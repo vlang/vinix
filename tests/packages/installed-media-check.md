@@ -69,10 +69,11 @@ SHA-256 is `a6ecf8ffff118837e04c8679c5fb80661cd978dfd6552d0062ea41acdcaaf9b0`.
 ## Application execution after media removal
 
 Set `VINIX_INSTALLED_MEDIA_SANDBOX` to a matching target `vinix-sandbox`
-executable before running the same four-boot fixture. It stages and hashes the
-sandbox on the installed root. The final two boots still have no release media
-or network device. Package maintenance uses `--offline`. Application launches
-use `run` and `run-args` against the installed generation.
+executable when running the fixture. It stages and hashes the
+sandbox on the installed root. Boots 3 and 4 have no release media or network
+device. Package maintenance uses `--offline`. Application launches use `run`
+and `run-args` against the installed generation. The sandbox option now also
+enables the removal and reinstall sequence below.
 
 On boot 3, UID 1000 launches native Hello with an explicit document grant,
 starts headless Neovim and checks its UID from inside the editor, creates a
@@ -98,6 +99,38 @@ SHA-256 values. The archive SHA-256 is
 `f87d8e97a737b01324513f59ef298134f1182c3601c6d35797ef0b794e5acf7b`.
 [Launch qualification archive](/Users/alex/.local/state/vinix/mlaunch.6wt6JK/qualification.tar.gz)
 
+## Detached removal and reinstall
+
+At the end of boot 4, UID 1000 reviews removal of SQLite. A separate apply
+removes only the SQLite CLI and its runtime from the active generation. The
+guest checks the retained database and WAV hashes and the unchanged publisher
+catalog and replay history.
+
+Boot 5 requires the post-removal generation and both release disks disconnected.
+Coverage finds exactly the two SQLite packages missing, and the remaining installed
+payloads pass verification. UID 1000 reviews the original SHA-256-pinned lock
+again. A separate apply installs exactly the two missing packages from cache.
+Coverage and payload verification then pass for the whole release. SQLite
+reopens its unchanged private database and passes `PRAGMA integrity_check`.
+[Maintenance fixture](installed-media-guest/maintenance.v)
+
+At `2ef40a8416bde1aca7757b71f2bf050368287935`, the complete eight-boot run
+passed under QEMU TCG in 976.936 seconds on AArch64 and 734.010 seconds on
+x86-64. Both recorded eight guest-initiated shutdowns. The controller verified
+that the baseline and update disks were attached only on boots 2 and 6,
+respectively. The final boots also passed upgrade, rollback and replay refusal.
+The first AArch64 run stopped on a host disk-space error during boot 4. The
+fresh run on a RAM volume passed with the same fixture and input versions.
+
+All six accepted installed and removable disk images decoded to their original
+SHA-256 values. The independent checker verified all 162 sealed files in the
+gzip archive with SHA-256
+`b9391bdbbc59c3431be235434e14d204ef47d5d6b8d016fe8376ed9eb8a03ef2`.
+The persistent 141,103,781-byte Zstandard delta reconstructed that archive's
+complete tar stream byte for byte. The delta SHA-256 is
+`8b28d10cf757c920102e615750e315810f6349ba8fc2c1d5a1d7df07e7e9c590`.
+[Restoration record](/Users/alex/.local/state/vinix/mreinstall.suf7eg/recovery/RESTORE.md)
+
 ## Signed updates from separate media
 
 Set `VINIX_INSTALLED_MEDIA_UPDATE` to a complete, current publisher export
@@ -106,16 +139,17 @@ advances the baseline publisher's sequence and changes only SQLite's runtime
 from 1.0.0 to the math-enabled 1.1.0. The controller checks the export against
 the publisher key in the baseline ISO receipt. [Signed update inputs](signed-legacy-routing-check.md#mixed-catalog-maintenance-on-an-installed-disk)
 
-The four baseline boots remain in the run. Boot 5 mounts a second release disk,
+After the detached reinstall, the next boot mounts a second release disk,
 imports the signed update and checks that the authenticated catalog and replay
-history advance while the active generation stays byte-identical. On boot 6,
-both disks are disconnected. The reviewed upgrade must change only SQLite's
-runtime, and a real math query confirms the change. Reviewed rollback restores
-the original release lock and preserves the database and WAV file.
+history advance while the active generation stays byte-identical. On the next
+boot, both disks are disconnected. The reviewed upgrade must change only
+SQLite's runtime, and a real math query confirms the change. Reviewed rollback
+restores the original release lock and preserves the database and WAV file.
 
-Boot 7 verifies the rolled-back release, the update's catalog and replay history,
-and the unchanged application data. The original signed index and signature,
-saved from boot 2, are refused as a replay without restoring either release disk.
+The final boot verifies the rolled-back release, the update's catalog and replay
+history, and the unchanged application data. The original signed index and
+signature, saved from boot 2, are refused as a replay with both release disks
+disconnected.
 [Maintenance fixture](installed-media-guest/maintenance.v)
 
 At `7670d02b607e33f20b1968ce435f4a6725f98fc8`, AArch64 passed in 607.038 seconds
