@@ -29,8 +29,6 @@ env:
   INSTALLER_TAG: m1-installer-latest
   PAYLOAD_ASSET: Vinix-M1-Payload.zip
   PAYLOAD_CHECKSUM_ASSET: Vinix-M1-Payload.zip.sha256
-  UI2_COMMIT: d13259f6167367ad8ebd6b2aa4a1f35c59bb1551
-  V_COMMIT: 9bfa1dc3f3455d5733d5c226662b6aaba8544f2c
 
 jobs:
   build:
@@ -44,14 +42,12 @@ jobs:
       - name: Check out Vinix
         uses: actions/checkout@v6
 
-      - name: Build pinned V compiler and ui2
+      - name: Build the latest V compiler and ui2
         run: |
           set -euo pipefail
-          git clone https://github.com/vlang/v "$RUNNER_TEMP/v"
-          git -C "$RUNNER_TEMP/v" checkout "$V_COMMIT"
+          git clone --depth 1 https://github.com/vlang/v "$RUNNER_TEMP/v"
           make -C "$RUNNER_TEMP/v"
-          git clone https://github.com/vlang/ui2 third_party/ui2
-          git -C third_party/ui2 checkout "$UI2_COMMIT"
+          git clone --depth 1 https://github.com/vlang/ui2 third_party/ui2
 
       - name: Test and build the installer app
         env:
