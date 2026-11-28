@@ -9,6 +9,8 @@ import tools.packages.pkgcore
 
 const launch_logs = '/run/vinix-audio-fixture'
 const launch_log_limit = 64 * 1024
+const wave_document = '/home/alex/Documents/approved.wav'
+const wave_player_id = 'org.vinix.wave-player'
 
 fn launch(package string, mode string, run string, frequency int) !int {
 	return child_start(['/usr/sbin/vinix-session', 'run', '--seat', 'alex', '/sbin/init', 'login',
@@ -62,7 +64,7 @@ fn gone(value Ready) ! {
 	return error('audio worker or exact endpoint survived cleanup: ${value.worker} ${value.socket}')
 }
 
-fn setup() ! {
+fn setup(scenario string) ! {
 	os.mkdir(launch_logs, mode: 0o700)!
 	command(['/usr/sbin/vinix-account', 'init'], '')!
 	command(['/usr/sbin/vinix-account', 'add', 'alex', 'Alex Example', 'admin'], 'alex has a password\n')!
@@ -82,8 +84,27 @@ fn setup() ! {
 	require(live, 'real account service unavailable')!
 	require(os.exists('/dev/dsp'), 'selected kernel/hardware has no /dev/dsp')!
 	command(['/usr/bin/vinix-package', 'update'], '')!
+	if scenario == 'packages-wave-player' {
+		command(['/usr/bin/vinix-package', 'install', wave_player_id], '')!
+		return
+	}
 	command(['/usr/bin/vinix-package', 'install', 'tone', 'noaudio'], '')!
 	println('AUDIO SETUP signed tone and noaudio installed PASS')
+}
+
+fn wave_playback() ! {
+	os.cp('/usr/share/wave-fixture/document.wav', wave_document)!
+	os.chmod(wave_document, 0o644)!
+	denied := launch(wave_player_id, 'wave-file', 'ungranted', 0)!
+	require(wait_launch(denied, 'ungranted')! == 1
+		&& text(launch_logs + '/ungranted').contains('Wave Player could not play the document.'),
+		'isolated player did not refuse the ungranted document')!
+	println('WAVE PLAYER ungranted document refused PASS')
+	allowed := launch(wave_player_id, 'wave-file', 'granted', 0)!
+	require(wait_launch(allowed, 'granted')! == 0, 'granted WAV did not play')!
+	entries := os.ls('/run/user/1000') or { []string{} }
+	require(!entries.any(it.starts_with('vinix-audio-')), 'audio endpoint survived Wave Player exit')!
+	println('WAVE PLAYER signed launch and endpoint cleanup PASS')
 }
 
 fn basic() ! {

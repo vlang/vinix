@@ -85,3 +85,29 @@ export VINIX_PACKAGE_IMAGE_APPLICATIONS_X86_64="$PWD/examples/package-catalog/mi
 Review both plans before passing `--package-review=reviewed-mixed-plans` to
 the release driver. The [release contract](../../tools/packages/SDK.md#application-requirements-files-in-desktop-builds)
 describes the other inputs and the checks performed before each build.
+
+## Publish Wave Player
+
+Pass `--wave-player` to build a separate, reviewable workspace containing
+`org.vinix.wave-player` for AArch64 and x86-64.
+
+```sh
+V=/path/to/v /path/to/v -path '@vlib|@vmodules|.' \
+  run examples/package-catalog/build.v 1.0.0 /tmp/new-wave-player --wave-player
+```
+
+Review both manifests and the build receipt, then sign `workspace` with your
+publisher key. The player links GPL-2.0-or-later code. Provide corresponding
+source when distributing it. The application declares `audio/wav` and requests
+the `files` and `audio` permissions. After installing it from an enrolled
+publisher, start playback from an active ordinary Vinix desktop session.
+
+```sh
+vinix-package run-args org.vinix.wave-player \
+  --file /home/alex/Documents/song.wav -- /home/alex/Documents/song.wav
+```
+
+Wave Player supports RIFF/WAVE files with one stream of 48 kHz, 16-bit stereo
+PCM. It reads the granted document in bounded chunks and drains the native PCM
+portal before exiting. Choose a file for each launch.
+[Playback qualification](../../tests/packages/wave-player-check.md)

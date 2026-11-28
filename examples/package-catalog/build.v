@@ -30,7 +30,38 @@ fn command(program string, arguments []string) ! {
 	if code != 0 { return error('${program} failed (${code})') }
 }
 
-fn build(version string, destination string) ! {
+fn compile_application(v string, cc string, repository string, output string, architecture string, example string, name string) ! {
+	directory := repository + '/examples/package-' + example
+	source := if example == 'wave-player' { directory } else { directory + '/main.v' }
+	c_file := output + '/' + architecture + '-' + name + '.c'
+	command(v, ['-nocache', '-gc', 'none', '-manualfree', '-path', '@vlib|@vmodules|' + repository,
+		'-d', 'no_backtrace', '-d', 'no_segfault_handler', '-os', 'linux', '-arch',
+		if architecture == 'aarch64' { 'arm64' } else { 'amd64' }, '-o', c_file, source])!
+	command(cc, ['-static', '-O2', '-std=gnu11', '-D_GNU_SOURCE', c_file,
+		'-o', output + '/roots/' + architecture + '/bin/' + name, '-lm', '-lpthread'])!
+	os.rm(c_file)!
+}
+
+fn pack_wave_player(output string, architecture string, version string) ! {
+	manifest := pkgcore.Package{
+		id: 'org.vinix.wave-player'
+		version: version
+		architecture: architecture
+		name: 'Wave Player'
+		description: 'Plays 48 kHz, 16-bit stereo PCM WAV documents through the Vinix audio portal.'
+		license: 'GPL-2.0-or-later'
+		kind: 'native'
+		entrypoint: 'bin/wave-player'
+		permissions: ['audio', 'files']
+		associations: ['audio/wav']
+	}
+	path := output + '/wave-player-' + architecture + '.json'
+	os.write_file(path, json2.encode(manifest) + '\n')!
+	mut packed := pkgcore.pack(path, output + '/roots/' + architecture, output + '/workspace')!
+	packed.close()
+}
+
+fn build(version string, destination string, wave_player bool) ! {
 	pkgcore.version_parts(version)!
 	repository := os.dir(os.dir(os.dir(@FILE)))
 	v := os.find_abs_path_of_executable(os.getenv_opt('V') or { 'v' })!
@@ -52,20 +83,23 @@ fn build(version string, destination string) ! {
 		os.cp(repository + '/tools/packages/appsdk/LICENSE', root + '/licenses/application-sdk-MIT.txt')!
 		os.cp(os.dir(v) + '/LICENSE', root + '/licenses/v-MIT.txt')!
 		os.cp(os.getenv_opt('VINIX_MUSL_COPYRIGHT') or { repository + '/build-support/musl/COPYRIGHT' }, root + '/licenses/musl-MIT.txt')!
-		for example in ['hello', 'counter', 'memo'] {
-			name := if example == 'hello' { 'package-hello' } else { example }
-			c_file := output + '/' + architecture + '-' + name + '.c'
-			command(v, ['-nocache', '-gc', 'none', '-manualfree', '-path', '@vlib|@vmodules|' + repository,
-				'-d', 'no_backtrace', '-d', 'no_segfault_handler', '-os', 'linux', '-arch',
-				if architecture == 'aarch64' { 'arm64' } else { 'amd64' }, '-o', c_file,
-				repository + '/examples/package-' + example + '/main.v'])!
-			command(compilers[architecture], ['-static', '-O2', '-std=gnu11', '-D_GNU_SOURCE', c_file,
-				'-o', root + '/bin/' + name, '-lm', '-lpthread'])!
-			os.rm(c_file)!
+		if wave_player {
+			os.cp(repository + '/LICENSE', root + '/licenses/GPL-2.0.txt')!
+			compile_application(v, compilers[architecture], repository, output, architecture, 'wave-player', 'wave-player')!
+			pack_wave_player(output, architecture, version)!
+		} else {
+			for example in ['hello', 'counter', 'memo'] {
+				name := if example == 'hello' { 'package-hello' } else { example }
+				compile_application(v, compilers[architecture], repository, output, architecture, example, name)!
+			}
 		}
 	}
-	profile := pkgcore.native_catalog(version, output + '/roots', output + '/lock')!
-	pkgcore.pack_catalog(profile.catalog, output + '/roots', output + '/workspace')!
+	mut catalog_sha256 := ''
+	if !wave_player {
+		profile := pkgcore.native_catalog(version, output + '/roots', output + '/lock')!
+		pkgcore.pack_catalog(profile.catalog, output + '/roots', output + '/workspace')!
+		catalog_sha256 = profile.catalog_sha256
+	}
 	mut paths := os.walk_ext(output + '/roots', '')
 	paths << v
 	for _, compiler in compilers { paths << compiler }
@@ -78,13 +112,19 @@ fn build(version string, destination string) ! {
 			bytes: u64(bytes.len), sha256: sha256.sum(bytes).hex() }
 		unsafe { bytes.free() }
 	}
-	os.write_file(output + '/build.json', json2.encode(Build{ version: version, compiler: v, artifacts: artifacts,
-		catalog_sha256: profile.catalog_sha256 }) + '\n')!
+	profile_name := if wave_player { 'wave-player' } else { 'native-sdk' }
+	os.write_file(output + '/build.json', json2.encode(Build{ profile: profile_name, version: version,
+		compiler: v, artifacts: artifacts, catalog_sha256: catalog_sha256 }) + '\n')!
 	completed = true
-	println('Native SDK catalog is ready for review/signing: ' + output + '/workspace')
+	message := if wave_player { 'Wave Player is ready for review/signing: ' } else { 'Native SDK catalog is ready for review/signing: ' }
+	println(message + output + '/workspace')
 }
 
 fn main() {
-	if os.args.len != 3 { eprintln('usage: v run examples/package-catalog/build.v VERSION NEW_BUILD_DIRECTORY'); exit(2) }
-	build(os.args[1], os.args[2]) or { eprintln(err); exit(1) }
+	wave_player := os.args.len == 4 && os.args[3] == '--wave-player'
+	if os.args.len != 3 && !wave_player {
+		eprintln('usage: v run examples/package-catalog/build.v VERSION NEW_BUILD_DIRECTORY [--wave-player]')
+		exit(2)
+	}
+	build(os.args[1], os.args[2], wave_player) or { eprintln(err); exit(1) }
 }

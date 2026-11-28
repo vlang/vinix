@@ -118,6 +118,12 @@ fn login() !int {
 	count := C.getgroups(32, &groups[0])
 	require(count > 0 && count <= 32 && u32(100) in groups[..count], 'outer login lacks ordinary users group')!
 	println('AUDIO LOGIN uid=1000 home=/home/alex supplementary-users PASS')
+	if os.args[3] == 'wave-file' {
+		mut args := ['/usr/bin/vinix-package', 'run-args', os.args[2]]
+		if os.args[4] == 'granted' { args << ['--file', wave_document] }
+		args << ['--', wave_document]
+		return wait(child_start(args, '', '')!)
+	}
 	mut args := ['/usr/bin/vinix-package', 'run-args', os.args[2], '--', os.args[3], os.args[4]]
 	if os.args[3] in ['tone', 'hold'] { args << os.args[5] }
 	pid := child_start(args, '', '')!
@@ -160,7 +166,7 @@ fn main() {
 	}
 	name := text('/etc/hwtest-scenario').trim_space()
 	println('HWTEST START ${name}')
-	setup() or {
+	setup(name) or {
 		eprintln('HWTEST FAIL ${name}: ${err}')
 		power_off()
 		return
@@ -179,6 +185,12 @@ fn main() {
 		}
 	} else if name == 'packages-audio-seat' {
 		seat() or {
+			eprintln('HWTEST FAIL ${name}: ${err}')
+			power_off()
+			return
+		}
+	} else if name == 'packages-wave-player' {
+		wave_playback() or {
 			eprintln('HWTEST FAIL ${name}: ${err}')
 			power_off()
 			return
