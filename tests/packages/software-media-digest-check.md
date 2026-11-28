@@ -137,3 +137,37 @@ types. [Software fixture](software_snapshot_export_fixture.v)
 The independent checker verified all 105 sealed files. The archive SHA-256
 is `54ea05cad2260641fa1d19155c3724301b76bd17b832f957a1f1dd6dc24311d8`.
 [Qualification archive](/Users/alex/.local/state/vinix/mexport.oYgsm6/qualification.tar.gz)
+
+## Transferring a locked export
+
+At `01ef67e2e0cd90a061211b5056f117df0afe3bb9`, Software passes the saved
+SHA-256 to deployment mirror review and to administrator-approved publication.
+The service checks the captured lock bytes before decoding or resolving the
+export. The review fingerprint still binds the lock and destination. Existing
+CLI calls without the optional digest remain supported.
+
+An offline mirror delivers full signed indexes and the objects needed by its
+lock. A plain import now handles missing indexed objects by checking the
+nonempty format-2 lock and caching the exact closure allowed by policy. The
+signed indexes and original repository configuration are preserved. Complete
+bundles, explicit publisher-directory imports and ISO-receipt imports retain
+their full acquisition checks.
+
+The production CLI and its ASan/UBSan build refused edits to the lock at both
+review and apply. A fresh consumer refused a malformed lock and a missing
+required object without publishing a catalog or replay history. With the
+original objects restored it imported the export, saved the identical lock,
+detached the media, installed from cache and verified coverage and payloads.
+An unrelated indexed application remained unavailable offline. The existing
+receipt, snapshot, deployment and administrator protocol checks passed.
+[Signed CLI fixture](distribution-cli.v)
+
+The full headless Software suite and its ASan/UBSan run passed. The Desktop
+and package CLI typechecks passed for Linux AArch64 and x86-64. The compact
+export fixture passed all five host modes. Its separate production Linux C
+generation stopped at deprecated `os.execute` calls in the retained UI2 file
+dialog and message box modules. Sanitizer leak detection was disabled.
+
+The independent checker verified all 760 sealed files. The archive SHA-256
+is `4c9d771ea460c29c95e6163fb63c88d25f121447bdf01b3d3d5d5bf548a03253`.
+[Qualification archive](/Users/alex/.local/state/vinix/mpind.h7q7UK/qualification.tar.gz)
