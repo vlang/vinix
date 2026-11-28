@@ -90,3 +90,26 @@ The independent checker verified all 1,719 sealed files, including the baseline
 and patched sources, host binaries, and test logs. The archive SHA-256 is
 `e2edf639604aa55e847763f92372c87b9b1d90149cf3c234ac40aa7d0daf395a`.
 [Qualification archive](/Users/alex/.local/state/vinix/mpin.m9ZoYY/qualification.tar.gz)
+
+## Reopening a saved lock
+
+At `8d86a241a31724776490c15e6697f59993e02a7f`, Software can use a trusted
+SHA-256 for a local lock selected in a fresh window. **Use lock SHA-256…**
+binds the digest to that file for the current window. **Check coverage**,
+**Review additions**, and the separately approved installation all carry
+the digest. [Offline workflow](../../tools/packages/SDK.md#offline-repository-bundles-in-release-images)
+
+The fresh-window headless fixture exercised compact and full-size forms,
+incomplete and malformed digests, cancellation, and a service refusal for a
+changed lock. It then checked coverage and reload, reviewed additions, and
+verified the exact path, digest, and review fingerprint on the separately
+approved apply. The complete Software driver passed, including the launcher
+fixture and AArch64 and x86-64 Linux desktop typechecks. The headless suite
+also passed with LLVM AddressSanitizer and UndefinedBehaviorSanitizer with
+process leak detection disabled. The tracked form check retained zero bytes
+after 1,000 digest edit, cancel, bind, and redraw cycles.
+[Software fixture](software_snapshot_fixture.v)
+
+The independent archive checker verified all 859 sealed files. The archive
+SHA-256 is `9285d34f79717a556f5891ddf6b152178592eebffc2dabe6b6062e1b876e6584`.
+[Qualification archive](/Users/alex/.local/state/vinix/mlock.gcrCmm/qualification.tar.gz)
