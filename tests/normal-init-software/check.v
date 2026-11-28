@@ -444,7 +444,7 @@ fn build_session(host hwhost.Host, work string) !string {
 	os.mkdir_all(work + '/session-build')!
 	c := work + '/session-build/session.c'
 	program := work + '/session-build/vinix-session'
-	produce([host.v, '-new-compiler', '-enable-globals', '-path',
+	produce([host.v, '-enable-globals', '-path',
 		'@vlib|@vmodules|' + host.root + '|' + host.root + '/tools/accounts', '-gc', 'none',
 		'-manualfree', '-d', 'no_backtrace', '-d', 'no_segfault_handler', '-os', 'linux', '-arch',
 		if host.arch == 'aarch64' { 'arm64' } else { 'amd64' }, '-o', c,

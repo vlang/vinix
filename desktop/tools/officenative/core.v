@@ -163,7 +163,7 @@ pub fn build_tls(args Options, vroot string, headers string) ![]string {
 
 pub fn app_command(args Options, name string) []string {
 	path := if name == 'calc' { 'cmd/excel' } else { 'cmd/word' }
-	return [args.v, '-new-compiler', '--no-parallel', '-no-memory-limit', '-os', 'linux', '-arch',
+	return [args.v, '--no-parallel', '-no-memory-limit', '-os', 'linux', '-arch',
 		args.arch, '-gc', 'none', '-manualfree', '-enable-globals', '-prod', '-d', 'glibc', '-d',
 		'no_backtrace', '-d', 'ui2_headless', '-path', '@vlib|' + args.work + '/vmodules', '-o',
 		args.work + '/' + name + '.c', args.office + '/' + path]

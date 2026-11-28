@@ -14,12 +14,12 @@ printf "Module { name: 'activity_tests' }\n" > "$work/ui/v.mod"
 # Compile the related cases together to validate their shared integration and
 # avoid repeatedly compiling the entire desktop for each small test module.
 "$root/build-support/run-v-tool.sh" "$root/desktop/tools/native-utility-source.v" merge-activity "$root" "$work/ui/activity_test.v"
-"$v" -new-compiler -nocache -gc none -manualfree -enable-globals -stats -d ui2_headless \
+"$v" -nocache -gc none -manualfree -enable-globals -stats -d ui2_headless \
     -path "@vlib|@vmodules|$work/modules|$root|$root/third_party" "$work/ui/activity_test.v"
 
 cp "$root/desktop/tools/tests/heap_tracker.h" "$work/ui/"
 for source in "$root/tests/activity_lifetime_test.v" "$root/desktop/tools/tests/activity_resources_memory_test.v" "$root/desktop/tools/tests/activity_preferences_memory_test.v"; do
     cp "$source" "$work/ui/"
-    "$v" -new-compiler -nocache -cc clang -gc none -manualfree -enable-globals -stats -d ui2_headless -d track_heap \
+    "$v" -nocache -cc clang -gc none -manualfree -enable-globals -stats -d ui2_headless -d track_heap \
         -path "@vlib|@vmodules|$work/modules|$root|$root/third_party" "$work/ui/$(basename "$source")"
 done

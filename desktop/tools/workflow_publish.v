@@ -21,7 +21,7 @@ fn main() {
 	appdir := '${work}/app'
 	workflowbuild.stage(source, ui, appdir, true) or { eprintln(err); exit(1) }
 	v := os.getenv_opt('V') or { '/Users/alex/code/v/v' }
-	workflowbuild.run(v, ['-new-compiler', '-no-memory-limit', '-os', 'linux', '-arch', 'arm64', '-gc', 'none', '-manualfree', '-enable-globals', '-prod', '-d', 'glibc', '-d', 'ui2_headless', '-path', '@vlib|${appdir}/modules|@vmodules|${source}|${root}/third_party', '-o', '${appdir}/desktop.c', appdir]) or { eprintln(err); exit(1) }
+	workflowbuild.run(v, ['-no-memory-limit', '-os', 'linux', '-arch', 'arm64', '-gc', 'none', '-manualfree', '-enable-globals', '-prod', '-d', 'glibc', '-d', 'ui2_headless', '-path', '@vlib|${appdir}/modules|@vmodules|${source}|${root}/third_party', '-o', '${appdir}/desktop.c', appdir]) or { eprintln(err); exit(1) }
 	generated := os.read_file('${appdir}/desktop.c') or { panic(err) }
 	os.write_file('${appdir}/desktop.c', generated.replace('\t#endif#define V_MANUAL_STDLIB_HEADERS 1', '\t#endif\n};\n#endif\n#undef V_CRT_STDIO_LINKAGE\n#undef V_CRT_LINKAGE\n#undef V_CRT_CALL\n#define V_MANUAL_STDLIB_HEADERS 1')) or { panic(err) }
 	sysroot := os.getenv_opt('VINIX_AARCH64_SYSROOT') or { '${root}/build-aarch64-userland/staging' }

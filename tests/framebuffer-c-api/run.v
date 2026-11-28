@@ -76,7 +76,7 @@ fn main() {
 		if name == 'client-shared' { flags << ['-Wl,-rpath,' + sdk + '/lib'] }
 		run('clang', flags)!
 	}
-	run(v, ['-new-compiler', '-gc', 'none', '-manualfree', '-d', 'no_backtrace', '-d',
+	run(v, ['-gc', 'none', '-manualfree', '-d', 'no_backtrace', '-d',
 		'no_segfault_handler', '-path', '@vlib|@vmodules|' + root, '-o', work + '/server',
 		@DIR + '/server.v'])!
 	for name in ['client-shared', 'client-static'] { exercise(work, name)! }

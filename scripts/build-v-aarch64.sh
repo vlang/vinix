@@ -156,6 +156,10 @@ echo "==> Translating V $V_COMMIT for $VINIX_ARCH-linux-musl..."
 # `v` command supplies Vinix as the default output target, so programs use the
 # Vinix-specific runtime paths while this large self-hosted compiler retains the
 # process and allocator behavior already exercised by the desktop build.
+# Newer V rejects the pinned source (math/bits.v: a parenthesized `if` as an
+# `if` condition), so V must be a compiler built from V_COMMIT itself; that
+# predates vlang/v #32745 and still takes -new-compiler. Moving the pin to
+# current V means porting both patches above to its rewritten driver.
 "$V" -new-compiler -no-memory-limit -cross -os linux -arch "$V_ARCH" -musl \
     -gc none -no-parallel -o "$BUILD_DIR/v.c" "$SOURCE_DIR/cmd/v"
 

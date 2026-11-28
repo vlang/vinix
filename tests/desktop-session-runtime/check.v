@@ -153,7 +153,7 @@ fn check() ! {
 	if host.firmware_vars != '' { hashes['firmware-vars'] = digest(host.firmware_vars)! }
 	os.write_file(work + '/inputs-before-build.json', json2.encode(hashes))!
 	frozen := os.dir(desktop) + '/source'
-	flags := ['-new-compiler', '-manualfree', '-enable-globals', '-path', '@vlib|' + frozen + '|@vmodules']
+	flags := ['-manualfree', '-enable-globals', '-path', '@vlib|' + frozen + '|@vmodules']
 	extras := work + '/extras'
 	os.mkdir_all(extras)!
 	invoke('cp', ['-Rp', rootfs + '/.', extras])!

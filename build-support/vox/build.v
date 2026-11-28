@@ -236,7 +236,7 @@ fn build() ! {
 		return
 	}
 	entry := stage_browser_source(vox, work)!
-	println(run_in(os.dir(compiler), [compiler, '-new-compiler', '-memory-limit', '10G',
+	println(run_in(os.dir(compiler), [compiler, '-memory-limit', '10G',
 		'-enable-globals', '-os', 'linux', '-arch', 'arm64', '-gc', 'none', '-prealloc', '-w',
 		'-n', '-nocache', '-prod', '-d', 'ui2_headless', '-d', 'no_backtrace', '-d',
 		'no_segfault_handler', '-d', 'use_openssl', '-exclude', '@vlib/time/zoneinfo.native.v',

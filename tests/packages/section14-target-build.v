@@ -345,7 +345,7 @@ fn build(options map[string]string) ! {
 				app + if name == 'gpucore' { '/presenter.c' } else { '/execinfo.c' }, version, [], module_capture)!
 		}
 		hosttest.emit_module_header(source + '/desktop/gpucore', app + '/presenter.c', app + '/gpu_present.h')!
-		capture([compiler, '-new-compiler', '-nocache', '-w', '-prod', '-os', 'linux', '-arch', version,
+		capture([compiler, '-nocache', '-w', '-prod', '-os', 'linux', '-arch', version,
 			'-gc', 'none', '-manualfree', '-enable-globals', '-d', 'no_segfault_handler', '-d', 'ui2_headless',
 			'-path', '@vlib|' + app + '/modules|' + source + '|' + source + '/tools/accounts|@vmodules',
 			'-o', app + '/desktop.c', app], arch_work + '/generate-command.log')!
@@ -374,7 +374,7 @@ fn build(options map[string]string) ! {
 			for name in ['software_image_fixture.v', 'software_terminal_fixture.v', 'software_hosted_fixture.v'] {
 				os.cp(source + '/tests/packages/' + name, image + '/' + if name == 'software_image_fixture.v' { 'main.v' } else { name })!
 			}
-			capture([compiler, '-new-compiler', '-nocache', '-w', '-prod', '-os', 'linux', '-arch', version,
+			capture([compiler, '-nocache', '-w', '-prod', '-os', 'linux', '-arch', version,
 				'-gc', 'none', '-manualfree', '-enable-globals', '-d', 'no_segfault_handler', '-d', 'ui2_headless',
 				'-path', '@vlib|' + app + '/modules|' + source + '|' + source + '/tools/accounts|@vmodules',
 				'-o', image + '/software-image.c', image], arch_work + '/image-generate-command.log')!

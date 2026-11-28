@@ -35,7 +35,7 @@ fn main() {
 	v := os.getenv_opt('V') or { 'v' }
 	for name in ['session_home', 'registration'] {
 		os.cp('${root}/desktop/tools/tests/${name}_test.v', '${app}/${name}_test.v')!
-		session_home_test(v, ['-new-compiler', '-nocache', '-cc', 'clang', '-gc', 'none',
+		session_home_test(v, ['-nocache', '-cc', 'clang', '-gc', 'none',
 			'-manualfree', '-enable-globals', '-d', 'ui2_headless', '-d', 'no_segfault_handler',
 			'-path', '@vlib|${app}/modules|${work}/source|${work}/source/tools/accounts|${work}/source/tools/packages|@vmodules|${root}/third_party',
 			'${app}/${name}_test.v'], app, name)!

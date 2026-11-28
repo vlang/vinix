@@ -72,7 +72,7 @@ fn host_tests(root string, compiler string, vlib string, path string, directory 
 		target := root + '/' + label
 		// Compile each real test runner directly and sequentially. Bootstrapping
 		// vtest adds another compiler process to the guarded aggregate RSS.
-		command(root, label + '-emit', [compiler, '-new-compiler', '-no-parallel', '-nocache',
+		command(root, label + '-emit', [compiler, '-no-parallel', '-nocache',
 			'-gc', 'none', '-enable-globals', '-cc', 'cc', '-path', path, '-o', target + '.c', directory + '/' + name])!
 		mut cc := ['cc', '-std=gnu11', '-O0', '-w', '-pthread', '-include', vlib + '/builtin/segfault_handler_nix.h',
 			'-o', target, target + '.c', vlib + '/builtin/segfault_handler_nix.c',
@@ -100,7 +100,7 @@ fn run() ! {
 	path := '@vlib|' + repo + '/build-support/android'
 	engine := repo + '/build-support/android/webviewengine'
 	mut sources := map[string]string{}
-	listing := command(root, 'source-closure', [compiler, '-new-compiler', '-no-parallel', '-nocache', '-gc', 'vgc', '-os', 'linux', '-arch',
+	listing := command(root, 'source-closure', [compiler, '-no-parallel', '-nocache', '-gc', 'vgc', '-os', 'linux', '-arch',
 		'arm64', '-path', path, '-print-v-files', engine])!
 	// A compiler can have a baked-in V root distinct from its executable's
 	// directory. Pin the library actually selected by this compiler.
@@ -136,10 +136,10 @@ fn run() ! {
 	}
 	mut cflags := '-O2 --param=ggc-min-expand=5 --param=ggc-min-heapsize=8192 -no-pie'
 	if zlib != '' { cflags += ' -I' + root + '/sources' + zlib + ' -L' + root + '/sources' + zlib }
-	command(root, 'cross-build', [compiler, '-new-compiler', '-no-parallel', '-nocache', '-gc', 'vgc', '-os', 'linux', '-arch', 'arm64', '-cc',
+	command(root, 'cross-build', [compiler, '-no-parallel', '-nocache', '-gc', 'vgc', '-os', 'linux', '-arch', 'arm64', '-cc',
 		'aarch64-linux-musl-gcc', '-cflags', cflags, '-showcc', '-path', frozen_path, '-o',
 		root + '/webview-engine', frozen_engine])!
-	command(root, 'api-audit', [compiler, '-new-compiler', '-no-parallel', '-nocache', '-gc', 'none', '-cc', 'cc', 'run',
+	command(root, 'api-audit', [compiler, '-no-parallel', '-nocache', '-gc', 'none', '-cc', 'cc', 'run',
 		root + '/sources' + repo + '/tests/android-webview-engine/verify_symbols.v',
 		'aarch64-linux-musl-nm', base + ':' + addon, frozen_engine + '/api.v',
 		root + '/api-audit.json',

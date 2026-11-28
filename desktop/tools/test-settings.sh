@@ -18,7 +18,7 @@ for name in backlight_client battery_client wifi_client power_client idle_timer 
     cp "$root/desktop/tools/tests/${name}_test.v" "$work/clients/"
     # Invoke the test file directly so older vtest runners cannot lose the
     # shell quoting around a module path containing '|'. V runs its tests.
-    "$v" -new-compiler -nocache -gc none -enable-globals -stats \
+    "$v" -nocache -gc none -enable-globals -stats \
         -path "@vlib|@vmodules|$root/kernel" "$work/clients/${name}_test.v"
 done
 if [ "${CLIENTS_ONLY:-0}" = 1 ]; then exit 0; fi
@@ -55,7 +55,7 @@ cp "$root/desktop/tools/tests/heap_tracker.h" "$work/ui/"
 sed '1,/^import ui2$/d' "$root/desktop/tools/tests/battery_test.v" >> "$work/ui/settings_test.v"
 printf "Module { name: 'settings_tests' }\n" > "$work/ui/v.mod"
 for name in settings settings_search switcher settings_persistence clock_settings keyboard_layout power_session settings_power i18n; do
-    "$v" -new-compiler -nocache -gc none -manualfree -enable-globals -stats -d ui2_headless \
+    "$v" -nocache -gc none -manualfree -enable-globals -stats -d ui2_headless \
         -path "@vlib|@vmodules|$work/modules|$root|$root/third_party" "$work/ui/${name}_test.v"
 done
 # Each area's translated text, beside i18n_test.v's checks that
@@ -63,20 +63,20 @@ done
 for test in "$root"/desktop/tools/tests/i18n_*_test.v; do
     case "$test" in *_memory_test.v) continue ;; esac
     cp "$test" "$work/ui/"
-    "$v" -new-compiler -nocache -gc none -manualfree -enable-globals -stats -d ui2_headless \
+    "$v" -nocache -gc none -manualfree -enable-globals -stats -d ui2_headless \
         -path "@vlib|@vmodules|$work/modules|$root|$root/third_party" "$work/ui/$(basename "$test")"
 done
-"$v" -new-compiler -nocache -gc none -manualfree -enable-globals -stats -d ui2_headless -d track_heap \
+"$v" -nocache -gc none -manualfree -enable-globals -stats -d ui2_headless -d track_heap \
     -path "@vlib|@vmodules|$work/modules|$root|$root/third_party" "$work/ui/memory_test.v"
 
-"$v" -new-compiler -nocache -cc clang -gc none -manualfree -enable-globals -stats -d ui2_headless -d track_heap \
+"$v" -nocache -cc clang -gc none -manualfree -enable-globals -stats -d ui2_headless -d track_heap \
     -path "@vlib|@vmodules|$work/modules|$root|$root/third_party" "$work/ui/settings_search_memory_test.v"
 
 cp "$root/desktop/tools/tests/i18n_japanese_memory_test.v" "$work/ui/"
-"$v" -new-compiler -nocache -cc clang -gc none -manualfree -enable-globals -stats -d ui2_headless -d track_heap \
+"$v" -nocache -cc clang -gc none -manualfree -enable-globals -stats -d ui2_headless -d track_heap \
     -path "@vlib|@vmodules|$work/modules|$root|$root/third_party" "$work/ui/i18n_japanese_memory_test.v"
 
 # What the desktop does for power for as long as it runs keeps nothing.
 cp "$root/desktop/tools/tests/power_memory_test.v" "$work/ui/"
-"$v" -new-compiler -nocache -cc clang -gc none -manualfree -enable-globals -stats -d ui2_headless -d track_heap \
+"$v" -nocache -cc clang -gc none -manualfree -enable-globals -stats -d ui2_headless -d track_heap \
     -path "@vlib|@vmodules|$work/modules|$root|$root/third_party" "$work/ui/power_memory_test.v"

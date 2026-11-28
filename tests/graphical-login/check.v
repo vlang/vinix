@@ -19,7 +19,7 @@ fn guest_arguments(host hwhost.Host, work string, cc string) map[string][]string
 	binary := work + '/build-guest/guest'
 	mut commands := {
 		'v': [host.v, '-os', 'linux', '-arch', if host.arch == 'aarch64' { 'arm64' } else { 'amd64' },
-			'-gc', 'none', '-d', 'no_backtrace', '-d', 'no_segfault_handler', '-new-compiler',
+			'-gc', 'none', '-d', 'no_backtrace', '-d', 'no_segfault_handler',
 			'-manualfree', '-o', c_file, work + '/source/guest/main.v']
 	}
 	commands['c'] = if host.arch == 'aarch64' {
@@ -233,7 +233,6 @@ fn check() ! {
 	os.write_file(work + '/arguments.json', json2.encode(os.args))!
 	os.write_file(work + '/guest-argv.json', json2.encode(guest_arguments(host, work, inputs['guest-c-compiler'])))!
 	guest := hwhost.build_program_with_flags(host, work + '/source/guest/main.v', work + '/build-guest', 'guest', [], [
-		'-new-compiler',
 		'-manualfree',
 	])!
 	rootfs := work + '/extras'

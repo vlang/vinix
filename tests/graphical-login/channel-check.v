@@ -53,7 +53,7 @@ fn check() ! {
 	os.write_file(work + '/inputs.json', json2.encode(hashes))!
 	os.write_file(work + '/input-paths.json', json2.encode(inputs))!
 	os.write_file(work + '/arguments.json', json2.encode(os.args))!
-	flags := ['-new-compiler', '-manualfree', '-enable-globals', '-path', '@vlib|' + work + '/source|@vmodules']
+	flags := ['-manualfree', '-enable-globals', '-path', '@vlib|' + work + '/source|@vmodules']
 	guest := hwhost.build_program_with_flags(host, work + '/source/guest/main.v', work + '/build-guest', 'guest', [], flags)!
 	scenario := hwhost.Scenario{
 		name: 'login-channel'

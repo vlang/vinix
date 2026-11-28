@@ -70,7 +70,7 @@ fn main() {
 	for name in tests {
 		os.cp('${root}/desktop/tools/tests/${name}_test.v', '${work}/source/desktop/tools/tests/${name}_test.v')!
 		os.cp('${root}/desktop/tools/tests/${name}_test.v', '${app}/${name}_test.v')!
-		mut args := ['-new-compiler', '-nocache', '-cc', 'clang', '-gc', 'none', '-manualfree',
+		mut args := ['-nocache', '-cc', 'clang', '-gc', 'none', '-manualfree',
 			'-enable-globals', '-d', 'ui2_headless', '-d', 'no_segfault_handler', '-path',
 			'@vlib|${app}/modules|@vmodules|${work}/source|${root}|${root}/tools/accounts|${root}/third_party', '${app}/${name}_test.v']
 		if os.getenv('VINIX_SETUP_PRODUCTION') == '1' { args.insert(0, '-prod') }

@@ -395,7 +395,7 @@ fn retain() ! {
 	} else if generated['rootfs/sbin/init'] != inputs['source/build-support/init-amd64/desktop-init'] {
 		return error('x86 production init script differs')
 	}
-	require_args(run, 'session-build/v.log.argv.json', host.v, ['-new-compiler', '-manualfree',
+	require_args(run, 'session-build/v.log.argv.json', host.v, ['-manualfree',
 		'-o', recorded_run + '/session-build/session.c', root + '/tools/accounts/session.v'])!
 	require_args(run, 'session-build/c.log.argv.json', '/opt/homebrew/bin/' + arch + '-linux-musl-gcc',
 		['-static', recorded_run + '/session-build/session.c', '-o',

@@ -109,6 +109,6 @@ pub fn has_capability(process &Process, cap int) bool {
 }
 EOF
 
-"$v" -new-compiler -gc none -manualfree -enable-globals \
+"$v" -gc none -manualfree -enable-globals \
     -path "@vlib|$work|@vmodules" -o "$work/policy-test" "$work/security/policy_test.v"
 "$work/policy-test"

@@ -37,7 +37,7 @@ fn check() ! {
 	for index, path in ['desktop/sessionruntime/runtime_test.v',
 		'desktop/sessionruntime/tests/integration_test.v', 'desktop/windowfb/protocol_test.v'] {
 		output := '${work}/test-${index}'
-		invoke(compiler, ['-new-compiler', '-nocache', '-cc', 'clang', '-gc', 'none',
+		invoke(compiler, ['-nocache', '-cc', 'clang', '-gc', 'none',
 			'-manualfree', '-enable-globals', '-d', 'no_segfault_handler',
 			'-path', '@vlib|${root}|@vmodules',
 			'-o', output + '.c', '${root}/${path}'])!

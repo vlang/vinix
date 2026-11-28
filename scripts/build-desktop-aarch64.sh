@@ -627,7 +627,7 @@ if [ "$DESKTOP_CACHE_HIT" -eq 0 ]; then
     # The generated ui2/VML program is large enough to cross V3's general-purpose
     # 10176 MiB watchdog while it is still making forward declarations. This is a
     # host-side release build, so let the machine's own memory limit govern it.
-    "$V" -new-compiler -no-memory-limit -os linux -arch arm64 -gc none -manualfree -enable-globals -prod \
+    "$V" -no-memory-limit -os linux -arch arm64 -gc none -manualfree -enable-globals -prod \
         -d glibc \
         -d ui2_headless \
         -path "@vlib|$UI2_MODULES|@vmodules|$SCRIPT_DIR|$SCRIPT_DIR/third_party|$SCRIPT_DIR/tools/accounts" \

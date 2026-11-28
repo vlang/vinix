@@ -38,7 +38,7 @@ fn main() {
 		'CC=/opt/homebrew/opt/llvm/bin/clang',
 		'LD_AARCH64=/opt/homebrew/opt/lld/bin/ld.lld',
 		'AR=/opt/homebrew/opt/llvm/bin/llvm-ar', 'V=' + v,
-		'VFLAGS=-new-compiler -no-parallel -nocache', 'PROD=1'])
+		'VFLAGS=-no-parallel -nocache', 'PROD=1'])
 	// Inherit stdout/stderr so guard termination still retains build diagnostics.
 	process.run()
 	process.wait()

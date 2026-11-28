@@ -15,7 +15,7 @@ trap 'rm -rf "$work"' EXIT HUP INT TERM
 rm "$work/ui/main.v"
 printf "Module { name: 'native_utility_tests' }\n" > "$work/ui/v.mod"
 "$root/build-support/run-v-tool.sh" "$root/desktop/tools/native-utility-source.v" merge "$root" "$work/ui/native_utility_test.v"
-"$v" -new-compiler -nocache -cc clang -gc none -manualfree -enable-globals -stats -d ui2_headless \
+"$v" -nocache -cc clang -gc none -manualfree -enable-globals -stats -d ui2_headless \
     -path "@vlib|@vmodules|$work/modules|$root|$root/third_party" "$work/ui/native_utility_test.v"
 cp "$root/desktop/tools/tests/heap_tracker.h" "$work/ui/"
 for test in preview_app_memory console_app_memory system_information_memory native_paste_memory \
@@ -26,13 +26,13 @@ for test in preview_app_memory console_app_memory system_information_memory nati
             utility_parity_memory files_trash_memory \
             text_copy_client_memory terminal_selection_memory; do
     cp "$root/desktop/tools/tests/${test}_test.v" "$work/ui/"
-    "$v" -new-compiler -nocache -cc clang -gc none -manualfree -enable-globals -stats -d ui2_headless -d track_heap \
+    "$v" -nocache -cc clang -gc none -manualfree -enable-globals -stats -d ui2_headless -d track_heap \
         -path "@vlib|@vmodules|$work/modules|$root|$root/third_party" "$work/ui/${test}_test.v"
     rm "$work/ui/${test}_test.v"
 done
 if [ "${SKIP_NATIVE_IPC:-0}" != 1 ]; then
     cp "$root/desktop/tools/tests/app_process_integration.v" "$work/ui/main.v"
-    "$v" -new-compiler -nocache -cc clang -gc none -manualfree -enable-globals -d ui2_headless \
+    "$v" -nocache -cc clang -gc none -manualfree -enable-globals -d ui2_headless \
         -path "@vlib|@vmodules|$work/modules|$root|$root/third_party" -o "$work/app-process-integration" "$work/ui"
     "$work/app-process-integration"
 fi

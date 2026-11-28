@@ -172,7 +172,7 @@ rm -f "$APP_SRC/gpu_present.h"
 
 echo "==> Translating the amd64 desktop to C..."
 BUILD_STAMP="${VINIX_BUILD_STAMP:-$(date '+%m-%d %H:%M')}"
-"$V" -new-compiler -os linux -arch x64 \
+"$V" -os linux -arch x64 \
     -gc none -d glibc -manualfree -enable-globals -prod \
     -d ui2_headless \
     -d "vinix_build_stamp=$BUILD_STAMP" \

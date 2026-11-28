@@ -41,7 +41,7 @@ fn main() {
 	for name, body in variants {
 		path := root + '/' + name
 		os.write_file(path + '.v', model + '\n' + body + '\n' + setter)!
-		checked([v, '-new-compiler', '-no-parallel', '-nocache', '-gc', 'none', '-cc', 'cc', '-o', path + '.c', path + '.v'])
+		checked([v, '-no-parallel', '-nocache', '-gc', 'none', '-cc', 'cc', '-o', path + '.c', path + '.v'])
 		vlib := os.dir(v) + '/vlib'
 		checked(['cc', '-O0', '-pthread', '-I' + vlib + '/builtin', path + '.c', vlib + '/builtin/segfault_handler_nix.c', vlib + '/os/execute_capture_nix.c', '-lm', '-o', path])
 		result := os.exec([path])
@@ -53,7 +53,7 @@ fn main() {
 	assembly := function(cpu_source, 'interrupt_save') + '\n' + function(cpu_source, 'interrupt_restore') + '\n' + function(cpu_source, 'read_tpidr_el1')
 	cross := root + '/arm64'
 	os.write_file(cross + '.v', '@[has_globals]\nmodule main\nstruct Thread { id u64 }\n__global ( per_cpu_current_thread [256]voidptr )\n' + accessor + '\n' + setter + '\n' + assembly + '\nfn main() { println(current_thread()) }\n')!
-	checked([v, '-new-compiler', '-no-parallel', '-nocache', '-gc', 'none', '-os', 'linux', '-arch', 'arm64', '-o', cross + '.c', cross + '.v'])
+	checked([v, '-no-parallel', '-nocache', '-gc', 'none', '-os', 'linux', '-arch', 'arm64', '-o', cross + '.c', cross + '.v'])
 	checked(['/opt/homebrew/bin/aarch64-linux-musl-gcc', '-O2', '-fno-inline', '-S', cross + '.c', '-o', cross + '.s'])
 	asm_text := os.read_file(cross + '.s')!
 	lookup := asm_text.all_after('\ncurrent_thread:').all_before('\n\t.size\tcurrent_thread,')

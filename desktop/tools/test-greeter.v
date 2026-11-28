@@ -20,7 +20,7 @@ fn main() {
 	os.rm(app + '/main.v')!
 	os.cp(root + '/desktop/tools/tests/greeter_test.v', app + '/greeter_test.v')!
 	v := os.getenv_opt('V') or { 'v' }
-	workflowbuild.run(v, ['-new-compiler', '-nocache', '-cc', 'clang', '-gc', 'none', '-manualfree',
+	workflowbuild.run(v, ['-nocache', '-cc', 'clang', '-gc', 'none', '-manualfree',
 		'-enable-globals', '-d', 'ui2_headless', '-d', 'no_segfault_handler', '-path',
 		'@vlib|' + app + '/modules|' + root + '|' + root + '/tools/accounts|' + root + '/tools/packages|@vmodules|' + root + '/../../third_party',
 		'-o', app + '/test.c', app + '/greeter_test.v'])!

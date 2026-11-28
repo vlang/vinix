@@ -100,7 +100,7 @@ fn build_guest(argv []string) ! {
 		private := sourcecommand.temporary('vinix-validation-guest-')!
 		defer { os.rmdir_all(private) or {} }
 		source := private + '/guest.c'
-		mut generate := [v, '-nocache', '-new-compiler', '-os', 'linux', '-arch',
+		mut generate := [v, '-nocache', '-os', 'linux', '-arch',
 			if arch == 'aarch64' { 'arm64' } else { 'amd64' }, '-gc', 'none', '-manualfree',
 			'-enable-globals', '-prod', '-d', 'glibc', '-d', 'no_backtrace', '-d', 'no_segfault_handler',
 			'-o', source]

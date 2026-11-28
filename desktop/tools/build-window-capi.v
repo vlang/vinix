@@ -38,7 +38,7 @@ fn main() {
 	os.mkdir_all(output + '/lib')!
 	api := root + '/desktop/windowfb/capi'
 	v := os.getenv_opt('V') or { os.find_abs_path_of_executable('v')! }
-	mut generate := ['-new-compiler', '-nocache', '-shared', '-prod', '-gc', 'none', '-manualfree',
+	mut generate := ['-nocache', '-shared', '-prod', '-gc', 'none', '-manualfree',
 		'-d', 'no_segfault_handler', '-d', 'no_backtrace', '-path', '@vlib|@vmodules|' + root,
 		'-o', output + '/window.c']
 	mut cc := os.getenv_opt('CC') or { 'clang' }

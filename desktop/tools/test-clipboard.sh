@@ -27,7 +27,7 @@ export VINIX_CLIPBOARD_TEST_URL="http://127.0.0.1:$(cat "$work/port")/clipboard"
 rm "$work/ui/main.v"
 for name in clipboard editor_utf8 terminal_utf8; do
     cp "$root/desktop/tools/tests/${name}_test.v" "$work/ui/"
-    "$v" -new-compiler -nocache -gc none -manualfree -enable-globals -d ui2_headless \
+    "$v" -nocache -gc none -manualfree -enable-globals -d ui2_headless \
         -path "@vlib|@vmodules|$work/modules|$root|$root/third_party" "$work/ui/${name}_test.v"
     rm "$work/ui/${name}_test.v"
 done

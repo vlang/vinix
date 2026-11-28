@@ -9,7 +9,7 @@ fn compile_arm(v string, source string, destination string, module_path string, 
 	extras []string) ! {
 	root := os.real_path('.')
 	generated := destination + '.c'
-	workflowbuild.run(v, ['-new-compiler', '-no-memory-limit', '-os', 'linux', '-arch', 'arm64',
+	workflowbuild.run(v, ['-no-memory-limit', '-os', 'linux', '-arch', 'arm64',
 		'-gc', 'none', '-manualfree', '-enable-globals', '-prod', '-d', 'glibc', '-d',
 		'no_segfault_handler', '-d', 'ui2_headless', '-path', module_path, '-o', generated, source])!
 	text := os.read_file(generated)!

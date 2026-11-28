@@ -85,7 +85,7 @@ fn build() ! {
 	source := root + '/build-support/android/accountui'
 	generated := output + '/account-ui.c'
 	binary := output + '/vinix-android-account-ui'
-	mut command := ['-new-compiler', '-nocache', '-gc', 'none', '-manualfree', '-d',
+	mut command := ['-nocache', '-gc', 'none', '-manualfree', '-d',
 		'no_segfault_handler', '-d', 'no_backtrace', '-path',
 		'@vlib|@vmodules|' + root + '|' + root + '/build-support/android']
 	mut compiler := os.getenv_opt('CC') or { 'clang' }

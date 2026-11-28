@@ -58,7 +58,7 @@ fn main() {
 		name := suite + '_test.v'
 		os.cp(root + '/desktop/tools/tests/' + name, work + '/ui/' + name)!
 		println('==> ${suite}')
-		run([v, '-new-compiler', '-nocache', '-w', '-gc', 'none', '-manualfree', '-enable-globals',
+		run([v, '-nocache', '-w', '-gc', 'none', '-manualfree', '-enable-globals',
 			'-d', 'ui2_headless', '-path',
 			'@vlib|' + work + '/modules|@vmodules|' + root + '|' + root + '/third_party|' + root + '/tools/accounts',
 			work + '/ui/' + name])!

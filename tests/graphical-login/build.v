@@ -104,7 +104,7 @@ fn build() ! {
 	if os.exists(source + '/ui2/.git') { os.rmdir_all(source + '/ui2/.git')! }
 	app := work + '/app'
 	workflowbuild.stage(source, source + '/ui2', app, true)!
-	flags := ['-new-compiler', '-nocache', '-w', '-prod', '-os', 'linux', '-arch', version, '-gc',
+	flags := ['-nocache', '-w', '-prod', '-os', 'linux', '-arch', version, '-gc',
 		'none', '-manualfree', '-enable-globals', '-d', 'no_segfault_handler', '-d', 'ui2_headless',
 		'-path',
 		'@vlib|' + app + '/modules|' + source + '|' + source + '/tools/accounts|@vmodules|' + root + '/third_party']

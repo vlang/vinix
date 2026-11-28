@@ -38,7 +38,7 @@ fn main() {
 	if tests.len == 0 { tests = ['files_trash', 'files_quicklook', 'editor_workflow'] }
 	for name in tests {
 		os.cp('${root}/desktop/tools/tests/${name}_test.v', '${app}/${name}_test.v') or { panic(err) }
-		mut args := ['-new-compiler', '-nocache', '-cc', 'clang', '-gc', 'none', '-manualfree', '-enable-globals', '-d', 'ui2_headless', '-d', 'workflow_test', '-path', '@vlib|${app}/modules|@vmodules|${root}|${root}/third_party']
+		mut args := ['-nocache', '-cc', 'clang', '-gc', 'none', '-manualfree', '-enable-globals', '-d', 'ui2_headless', '-d', 'workflow_test', '-path', '@vlib|${app}/modules|@vmodules|${root}|${root}/third_party']
 		if name.ends_with('_memory') {
 			os.cp('${root}/desktop/tools/tests/heap_tracker.h', '${app}/heap_tracker.h') or { panic(err) }
 			args << ['-d', 'track_heap']

@@ -156,7 +156,7 @@ fn main() {
 		binary := output + '/' + name
 		if os.is_executable(binary) && (os.read_file(binary + '.key') or { '' }) == key { continue }
 		println('Building ${name} (${arch})')
-		mut flags := ['-new-compiler', '-gc', 'none', '-manualfree', '-enable-globals', '-prod',
+		mut flags := ['-gc', 'none', '-manualfree', '-enable-globals', '-prod',
 			'-d', 'no_backtrace', '-d', 'no_segfault_handler', '-path', '@vlib|@vmodules|' + root]
 		source := root + '/desktop/services/' + service_sources[index]
 		if arch == 'native' {

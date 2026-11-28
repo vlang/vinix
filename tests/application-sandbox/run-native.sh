@@ -14,7 +14,7 @@ trap 'rm -rf "$work"' EXIT HUP INT TERM
 mkdir "$work/src"
 cp "$root/desktop/app_sandbox.c.v" "$work/src/"
 cp "$root/tests/application-sandbox/native_guest.v" "$work/src/main.v"
-"${V:-v}" -new-compiler -os linux -arch "$v_arch" -gc none -manualfree \
+"${V:-v}" -os linux -arch "$v_arch" -gc none -manualfree \
     -o "$work/native.c" "$work/src"
 # The production V backend emits runtime C with warnings unrelated to this
 # test. Match the desktop's -w C compilation; handwritten launcher tests keep

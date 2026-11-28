@@ -17,7 +17,7 @@ fn selector_check_run(compiler string, arguments []string) ! {
 fn main() {
 	root := os.real_path(os.join_path(os.dir(@FILE), '../..'))
 	compiler := os.getenv_opt('V') or { 'v' }
-	flags := ['-new-compiler', '-nocache', '-cc', 'clang', '-gc', 'none', '-manualfree', '-path',
+	flags := ['-nocache', '-cc', 'clang', '-gc', 'none', '-manualfree', '-path',
 		'@vlib|${root}|@vmodules', '-stats']
 	mut unit_arguments := flags.clone()
 	unit_arguments << '${root}/desktop/sessioncore/selectors_test.v'

@@ -31,7 +31,7 @@ fn main() {
 		os.rm(app + '/main.v')!
 		for name in ['client_frame', 'window_edges', 'window_actions', 'titlebar_click'] {
 			os.cp(root + '/desktop/tools/tests/' + name + '_test.v', app + '/' + name + '_test.v')!
-			workflowbuild.test(v, ['-new-compiler', '-nocache', '-gc', 'none', '-manualfree',
+			workflowbuild.test(v, ['-nocache', '-gc', 'none', '-manualfree',
 				'-enable-globals', '-d', 'ui2_headless', '-d', 'no_segfault_handler', '-path', '@vlib|' + app + '/modules|@vmodules|' +
 				work + '/desktop-source|' + root + '|' + root + '/third_party|' + root + '/tools/accounts',
 				app + '/' + name + '_test.v'], app, name)!
@@ -39,7 +39,7 @@ fn main() {
 		}
 		return
 	}
-	workflowbuild.run(v, ['-new-compiler', '-memory-limit', '10G', '-os', 'linux', '-arch', 'arm64',
+	workflowbuild.run(v, ['-memory-limit', '10G', '-os', 'linux', '-arch', 'arm64',
 		'-gc', 'none', '-manualfree', '-enable-globals', '-prod', '-d', 'glibc', '-d',
 		'no_segfault_handler', '-d', 'ui2_headless', '-path',
 		'@vlib|' + app + '/modules|@vmodules|' + work + '/desktop-source|' + root + '|' + root + '/third_party|' + root + '/tools/accounts',
@@ -69,7 +69,7 @@ fn build_services(root string, work string, v string) ! {
 	for index, service in ['session', 'timesync', 'runner'] {
 		name := ['vinix-session', 'vinix-timesync', 'vinix-service-runner'][index]
 		generated := work + '/services/' + name + '.c'
-		workflowbuild.run(v, ['-new-compiler', '-memory-limit', '10G', '-os', 'linux', '-arch',
+		workflowbuild.run(v, ['-memory-limit', '10G', '-os', 'linux', '-arch',
 			'arm64', '-gc', 'none', '-manualfree', '-enable-globals', '-prod', '-d', 'no_backtrace',
 			'-d', 'no_segfault_handler', '-path',
 			'@vlib|@vmodules|' + root + '|' + root + '/tools/accounts', '-o', generated,

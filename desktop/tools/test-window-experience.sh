@@ -37,7 +37,7 @@ fi
 for suite in $suites; do
     printf '==> Window experience: %s\n' "$suite"
     cp "$root/desktop/tools/tests/${suite}_test.v" "$work/ui/"
-    "$v" -new-compiler -nocache -gc none -manualfree -enable-globals -d ui2_headless \
+    "$v" -nocache -gc none -manualfree -enable-globals -d ui2_headless \
         -path "@vlib|$work/modules|@vmodules|$root|$root/third_party" "$work/ui/${suite}_test.v"
     rm -f "$work/ui/${suite}_test.v"
 done

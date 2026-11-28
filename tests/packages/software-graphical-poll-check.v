@@ -47,7 +47,7 @@ fn main() {
 	os.write_file(work + '/poll.v', staged)!
 	v := os.getenv('V')
 	if v == '' { return error('set V to the reviewed compiler') }
-	invoke(v, ['-new-compiler', '-nocache', '-gc', 'none', '-manualfree', '-cc', 'clang',
+	invoke(v, ['-nocache', '-gc', 'none', '-manualfree', '-cc', 'clang',
 		'-d', 'no_segfault_handler', '-cflags', '-fsanitize=address,undefined -fno-omit-frame-pointer',
 		'-ldflags', '-fsanitize=address,undefined', '-o', work + '/poll', work + '/poll.v'])!
 	invoke(work + '/poll', [])!

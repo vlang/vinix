@@ -26,7 +26,7 @@ fn main() {
 	os.mkdir_all(work) or { panic(err) }
 	defer { os.rmdir_all(work) or {} }
 	source := '${work}/tool.c'
-	command(v, ['-new-compiler', '-gc', 'none', '-manualfree', '-d', 'no_backtrace', '-d',
+	command(v, ['-gc', 'none', '-manualfree', '-d', 'no_backtrace', '-d',
 		'no_segfault_handler', '-path', '@vlib|@vmodules|${root}/tests/linuxkpi', '-o', source, '${root}/desktop/tools/workflow_${mode}.v'])
 	mut c := os.read_file(source) or { panic(err) }
 	$if macos { c = c.replace('ptrdiff_t offset);', 'int64_t offset);') }

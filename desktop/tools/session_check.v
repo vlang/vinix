@@ -262,7 +262,7 @@ fn main() {
 	if os.args.len > 1 && os.args[1] == 'core' {
 		for name in os.ls('${root}/desktop/sessioncore') or { panic(err) } {
 			if !name.ends_with('_test.v') { continue }
-			run(v, ['-new-compiler', '-cc', 'clang', '-gc', 'none', '-manualfree', '-stats',
+			run(v, ['-cc', 'clang', '-gc', 'none', '-manualfree', '-stats',
 				'${root}/desktop/sessioncore/${name}']) or {
 				eprintln(err)
 				exit(1)
@@ -282,7 +282,7 @@ fn main() {
 		eprintln(err)
 		exit(1)
 	}
-	mut args := ['-new-compiler', '-nocache', '-cc', 'clang', '-gc', 'none', '-manualfree',
+	mut args := ['-nocache', '-cc', 'clang', '-gc', 'none', '-manualfree',
 		'-enable-globals', '-d', 'ui2_headless', '-path',
 		'@vlib|${dest}/modules|@vmodules|${root}|${root}/third_party|${root}/tools/accounts']
 	if os.args.len > 1 && os.args[1] == 'build' {
@@ -358,7 +358,7 @@ fn test_hosted_html_fallback_preserves_unicode_and_bounds() {
 '
 	path := '${root}/build/session-x11/clipboard_fallback_test.v'
 	os.write_file(path, fixture)!
-	run(v, ['-new-compiler', '-cc', 'clang', '-gc', 'none', '-manualfree', '-stats', path])!
+	run(v, ['-cc', 'clang', '-gc', 'none', '-manualfree', '-stats', path])!
 }
 
 fn publish(root string) ! {
@@ -386,7 +386,7 @@ fn publish(root string) ! {
 fn cross_build(root string, dest string, v string, arch string) ! {
 	stage(root, dest)!
 	// Guest binaries must embed VML/data assets; host build paths are absent.
-	args := ['-new-compiler', '-nocache', '-prod', '-os', 'linux', '-arch', arch, '-gc', 'none', '-manualfree',
+	args := ['-nocache', '-prod', '-os', 'linux', '-arch', arch, '-gc', 'none', '-manualfree',
 		'-enable-globals', '-d', 'ui2_headless', '-path',
 		'@vlib|${dest}/modules|@vmodules|${root}|${root}/third_party', '-o', '${dest}/desktop.c',
 		dest]

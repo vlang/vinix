@@ -128,7 +128,7 @@ fn stage() ! {
 		installer.check()!
 		source := work + '/' + program + '.c'
 		binary := work + '/' + program
-		v_argv := ['-new-compiler', '-enable-globals', '-path',
+		v_argv := ['-enable-globals', '-path',
 			'@vlib|@vmodules|' + repository + '|' + repository + '/tools/accounts', '-gc', 'none',
 			'-manualfree', '-d', 'no_backtrace', '-d', 'no_segfault_handler', '-os', 'linux', '-arch',
 			if architecture == 'aarch64' { 'arm64' } else { 'amd64' }, '-o', source,

@@ -63,7 +63,7 @@ fn build(output string) ! {
 	}
 	run([v, '-gc', 'none', '-o', output + '/stage-runtime', 'run',
 		root + '/build-support/stage-v-runtime.v', output + '/v-runtime'], output, 'stage-runtime')!
-	run([v, '-new-compiler', '-no-memory-limit', '-os', 'linux', '-arch', 'ppc', '-gc', 'none',
+	run([v, '-no-memory-limit', '-os', 'linux', '-arch', 'ppc', '-gc', 'none',
 		'-manualfree', '-enable-globals', '-prod', '-d', 'glibc', '-d', 'ui2_headless', '-path',
 		'@vlib|' + output + '/vmodules|@vmodules|' + root + '|' + root + '/third_party|' + root + '/tools/accounts',
 		'-o', output + '/desktop.c', app], output, 'generate-desktop')!

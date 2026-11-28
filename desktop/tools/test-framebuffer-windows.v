@@ -9,7 +9,7 @@ import hosttest
 fn cross(root string, source string, ui string, work string, v string, arch string) ! {
 	app := work + '/' + arch
 	workflowbuild.stage(source, ui, app, true)!
-	flags := ['-new-compiler', '-nocache', '-w', '-prod', '-os', 'linux', '-arch', arch, '-gc',
+	flags := ['-nocache', '-w', '-prod', '-os', 'linux', '-arch', arch, '-gc',
 		'none', '-manualfree', '-enable-globals', '-d', 'no_segfault_handler', '-d', 'ui2_headless',
 		'-path',
 		'@vlib|' + app + '/modules|@vmodules|' + source + '|' + root + '|' + root + '/third_party']
@@ -91,7 +91,7 @@ fn main() {
 	}
 	os.rm(app + '/main.v')!
 	os.cp(root + '/desktop/tools/tests/framebuffer_window_test.v', app + '/framebuffer_window_test.v')!
-	workflowbuild.test(v, ['-new-compiler', '-nocache', '-w', '-gc', 'none', '-manualfree',
+	workflowbuild.test(v, ['-nocache', '-w', '-gc', 'none', '-manualfree',
 		'-enable-globals', '-d', 'no_segfault_handler', '-d', 'ui2_headless', '-path',
 		'@vlib|' + app + '/modules|@vmodules|' + work + '/source|' + root + '|' + root + '/third_party',
 		app + '/framebuffer_window_test.v'], app, 'framebuffer windows')!
