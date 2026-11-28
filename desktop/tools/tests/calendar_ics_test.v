@@ -4,8 +4,6 @@ module main
 import os
 import ui2
 
-fn C.mkfifo(path &char, mode u32) int
-
 const calendar_ics_test_header = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:Vinix tests\r\n'
 const calendar_ics_test_event = 'BEGIN:VEVENT\r\nUID:test-one\r\nDTSTAMP:20261005T120059Z\r\nDTSTART;VALUE=DATE:20261005\r\nSUMMARY:Planning\r\nEND:VEVENT\r\n'
 const calendar_ics_test_valid = calendar_ics_test_header + calendar_ics_test_event + 'END:VCALENDAR\r\n'

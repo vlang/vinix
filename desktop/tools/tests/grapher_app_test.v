@@ -7,8 +7,6 @@ import encoding.xml
 import strconv
 import ui2
 
-fn C.mkfifo(path &char, mode u32) int
-
 fn grapher_test_value(source string, x f64, expected f64) {
 	program := grapher_parse(source) or { panic('expected valid expression') }
 	actual := program.evaluate(x)

@@ -4,8 +4,6 @@ module main
 import os
 import ui2
 
-fn C.mkfifo(path &char, mode u32) int
-
 fn console_test_directory(name string) string {
 	path := os.join_path(os.temp_dir(), 'vinix-console-${os.getpid()}-${name}')
 	os.mkdir(path) or { panic(err) }

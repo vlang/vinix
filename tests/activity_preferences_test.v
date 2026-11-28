@@ -4,8 +4,6 @@ module main
 import os
 import ui2
 
-fn C.mkfifo(path &char, mode u32) int
-
 fn activity_preferences_test_home(suffix string) string {
 	pid := C.getpid().str()
 	home := os.join_path(os.temp_dir(), 'vinix-activity-preferences-${pid}-${suffix}')

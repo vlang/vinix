@@ -4,8 +4,6 @@ module main
 import os
 import ui2
 
-fn C.mkfifo(path &char, mode u32) int
-
 fn archive_test_root(name string) string {
 	// Darwin /var and /tmp are symlinks; the application intentionally rejects
 	// all symlink ancestors, so fixtures use the resolved ordinary directory.

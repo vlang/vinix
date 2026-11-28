@@ -9,8 +9,6 @@ import os
 
 #include <sys/stat.h>
 
-fn C.mkfifo(path &char, mode u32) int
-
 fn preference_test_home(name string) string {
 	home := os.join_path(os.temp_dir(), 'vinix-preferences-${name}-${os.getpid()}')
 	os.mkdir(home) or { panic(err) }

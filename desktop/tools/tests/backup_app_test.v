@@ -3,8 +3,6 @@ module main
 import os
 import ui2
 
-fn C.mkfifo(path &char, mode u32) int
-
 fn backup_test_home(name string) string {
 	base := os.real_path(os.temp_dir())
 	defer { unsafe { base.free() } }
