@@ -18,6 +18,7 @@
 #          QEMU, BIOS, i440fx, no HPET, one CPU (what VirtualBox gives a new VM)
 #          QEMU, UEFI, q35, two CPUs, a blank SATA disk
 #          UEFI and BIOS disk boots with the CD detached
+#          QEMU, UEFI, q35, Erase on a partitioned NVMe disk, then a boot from it
 #          VirtualBox, BIOS, a blank SATA disk       (x86 hosts)
 #   arm64  QEMU, UEFI, virt, USB keyboard, virtio tablet, a blank virtio disk
 #          UEFI boot from the installed disk with the CD detached
@@ -170,7 +171,7 @@ require_serial() {
 install_timeout() {
     boot_timeout=$TIMEOUT
     case "$1" in
-        qemu-amd64-uefi|qemu-arm64-virtio)
+        qemu-amd64-uefi|qemu-amd64-nvme|qemu-arm64-virtio)
             [ "$TIMEOUT" -ge 1200 ] || TIMEOUT=1200 ;;
     esac
 }
@@ -196,14 +197,24 @@ qemu_key() {
     qmp "{\"execute\":\"send-key\",\"arguments\":{\"keys\":[{\"type\":\"qcode\",\"data\":\"$1\"}]}}"
 }
 
+# Choose "Install Vinix on an empty disk", or with `erase` as "$3", open
+# "Erase a disk and install Vinix" below it and confirm.
 select_install() {
-    local serial="$1" pid="$2" deadline=$((SECONDS + 90))
+    local serial="$1" pid="$2" mode="${3:-install}" deadline=$((SECONDS + 90))
     while [ "$SECONDS" -lt "$deadline" ] && kill -0 "$pid" 2>/dev/null; do
         # UEFI serial redirects the menu through cursor escapes between letters.
         if LC_ALL=C sed -E $'s/\033\\[[0-9;?=]*[[:alpha:]]//g' "$serial" 2>/dev/null |
             LC_ALL=C grep -a 'Install Vinix on an empty disk' >/dev/null; then
             qemu_key down || return 1
             sleep 0.25
+            if [ "$mode" = erase ]; then
+                qemu_key down || return 1
+                sleep 0.25
+                qemu_key ret || return 1
+                sleep 0.5
+                qemu_key down || return 1
+                sleep 0.25
+            fi
             qemu_key ret
             return $?
         fi
@@ -316,6 +327,7 @@ run_qemu_boot() {
     VM_QMP="$dir/qmp.sock"
     case "$name" in
         qemu-amd64-uefi|qemu-arm64-virtio) select_install "$dir/serial.log" "$pid" || status=1 ;;
+        qemu-amd64-nvme) select_install "$dir/serial.log" "$pid" erase || status=1 ;;
     esac
     if [ "$status" -eq 0 ]; then
         check_boot "$name" "$dir/serial.log" "$pid" || status=1
@@ -384,6 +396,30 @@ qemu_amd64() {
         fi
         if [ "$KEEP_QEMU_DISKS" -eq 0 ]; then
             rm -f "$disk"
+        fi
+        # Erase an NVMe disk, where most PCs keep their system, that holds an
+        # old system's partitions -- here the image's own GPT -- install onto
+        # it, and boot from it alone.
+        local nvme="$OUT/qemu-amd64-nvme.img"
+        local nvme_drive=(-drive "file=$nvme,if=none,id=target,format=raw"
+            -device nvme,serial=vinix-target,drive=target)
+        name=qemu-amd64-nvme
+        blank_disk "$nvme"
+        dd if="$iso" of="$nvme" bs=1048576 conv=notrunc 2>/dev/null
+        install_timeout "$name"
+        run_qemu_boot "$name" "$qemu_bin" "${accel[@]}" \
+            -machine q35 -m 4096 -smp 2 -vga std -boot order=d \
+            -drive "if=pflash,format=raw,unit=0,readonly=on,file=$ovmf" \
+            -cdrom "$iso" "${nvme_drive[@]}" -nic user,model=e1000
+        TIMEOUT=$boot_timeout
+        if require_installed "$name" "$nvme"; then
+            run_qemu_boot qemu-amd64-nvme-disk "$qemu_bin" "${accel[@]}" \
+                -machine q35 -m 4096 -smp 2 -vga std \
+                -drive "if=pflash,format=raw,unit=0,readonly=on,file=$ovmf" \
+                "${nvme_drive[@]}" -nic user,model=e1000
+        fi
+        if [ "$KEEP_QEMU_DISKS" -eq 0 ]; then
+            rm -f "$nvme"
         fi
     else
         FAILED+=("qemu-amd64-uefi (no x86_64 UEFI firmware found)")

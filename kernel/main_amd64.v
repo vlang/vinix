@@ -122,8 +122,8 @@ fn kmain_thread() {
 	fs.mount(vfs_root, '', '/proc', 'procfs') or {}
 	hypervisor.initialise()
 
-	// Bring up IDE and SATA before selecting a root for the installer or
-	// installed system. NVMe remains available only in development builds.
+	// Bring up IDE, SATA and NVMe before selecting a root for the installer
+	// or installed system: most PCs keep their system disk on NVMe.
 	verified_root := verity.requested()
 	// A device named to keep an image of memory on is a disk too.
 	image_named := hibernate.device_name().len != 0
@@ -133,6 +133,7 @@ fn kmain_thread() {
 	if disk_requested {
 		ata.initialise()
 		ahci.initialise()
+		nvme.initialise()
 		// Here and nowhere later: the disks are up, and nothing on any of
 		// them has been mounted, replayed or written. If the device named
 		// for it holds an image of this machine, taken when it was last
@@ -212,8 +213,8 @@ fn kmain_thread() {
 		if !disk_requested {
 			ata.initialise()
 			ahci.initialise()
+			nvme.initialise()
 		}
-		nvme.initialise()
 	}
 
 	sched.new_kernel_thread(voidptr(maintenance_thread), unsafe { nil }, true)

@@ -909,6 +909,8 @@ describe_boot() {
         qemu-amd64-bios) echo "QEMU, BIOS (i440fx, no HPET, one CPU: VirtualBox's defaults)" ;;
         qemu-amd64-uefi) echo "QEMU, UEFI (q35), installing onto a blank SATA disk" ;;
         qemu-amd64-uefi-disk) echo "QEMU, UEFI (q35), again, from the system on that disk" ;;
+        qemu-amd64-nvme) echo "QEMU, UEFI (q35), erasing a partitioned NVMe disk and installing onto it" ;;
+        qemu-amd64-nvme-disk) echo "QEMU, UEFI (q35), again, from the system on that NVMe disk" ;;
         qemu-arm64-virtio) echo "QEMU, UEFI (virt, virtio keyboard and tablet), installing onto a blank virtio disk" ;;
         qemu-arm64-virtio-disk) echo "QEMU, UEFI (virt), again, from the system on that disk" ;;
         qemu-arm64-usb) echo "QEMU, UEFI (virt, USB keyboard and tablet)" ;;
@@ -941,7 +943,7 @@ describe_boot() {
     echo "remove the USB stick, and boot the installed disk. Users, files and apps"
     echo "persist on that disk. **Try Vinix** starts a temporary session in memory."
     echo
-    echo "Vinix drives IDE and SATA disks on amd64 and VirtIO block devices on arm64."
+    echo "Vinix drives IDE, SATA and NVMe disks on amd64 and VirtIO block devices on arm64."
     echo
     echo "### QEMU"
     echo
