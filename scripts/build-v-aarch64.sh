@@ -1,8 +1,11 @@
 #!/bin/bash
-# Cross-build the current pinned V compiler for Vinix/AArch64 (or amd64, with
+# Cross-build the latest V compiler for Vinix/AArch64 (or amd64, with
 # VINIX_ARCH=x86_64 as scripts/build-v-amd64.sh sets it) and stage the matching vlib
 # tree. The resulting layer is merged into every desktop image,
 # so V programs and vinix-desktop itself can be built natively inside Vinix.
+# The source is the commit the host compiler's checkout is on (find-v.sh),
+# taken with git archive, so edits in progress there stay out of the layer.
+# VINIX_V_COMMIT or VINIX_V_SOURCE select another one.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -42,7 +45,8 @@ BUILD_DIR="${VINIX_V_BUILD_DIR:-$SCRIPT_DIR/build-$ARCH_DIR-v}"
 STAGING="$BUILD_DIR/staging"
 DOWNLOADS="$BUILD_DIR/downloads"
 LLVM_BIN="${LLVM_BIN:-/opt/homebrew/opt/llvm/bin}"
-V_COMMIT="${VINIX_V_COMMIT:-${V_COMMIT:-4c70190a5059f5b4bfc977f55bb0a6d2c9917dd8}}"
+V_CHECKOUT="$(dirname "$V")"
+V_COMMIT="${VINIX_V_COMMIT:-${V_COMMIT:-}}"
 V_SOURCE="${VINIX_V_SOURCE:-}"
 CC_SHIM="$SCRIPT_DIR/build-support/aarch64-cc-shim"
 TCC_ALPINE_REPOSITORY="${VINIX_TCC_ALPINE_REPOSITORY:-https://dl-cdn.alpinelinux.org/alpine/v3.24/community/$VINIX_ARCH}"
@@ -111,23 +115,34 @@ if [ -n "$V_SOURCE" ]; then
         exit 1
     fi
 else
-    archive="$DOWNLOADS/v-$V_COMMIT.tar.gz"
-    SOURCE_DIR="$BUILD_DIR/source-$V_COMMIT"
-    if [ ! -f "$archive" ]; then
-        echo "==> Fetching V $V_COMMIT..."
-        archive_tmp="$archive.tmp.$$"
-        trap 'rm -f "$archive_tmp"' EXIT
-        curl -fL --retry 3 \
-            "https://github.com/vlang/v/archive/$V_COMMIT.tar.gz" \
-            -o "$archive_tmp"
-        mv -f "$archive_tmp" "$archive"
-        trap - EXIT
+    if [ -z "$V_COMMIT" ]; then
+        V_COMMIT="$(git -C "$V_CHECKOUT" rev-parse HEAD 2>/dev/null)" || {
+            echo "ERROR: $V is not in a git checkout; set VINIX_V_COMMIT or VINIX_V_SOURCE" >&2
+            exit 1
+        }
     fi
+    SOURCE_DIR="$BUILD_DIR/source-$V_COMMIT"
     if [ ! -f "$SOURCE_DIR/cmd/v/v.v" ]; then
         source_tmp="$BUILD_DIR/.source-$V_COMMIT.tmp.$$"
         rm -rf "$source_tmp"
         mkdir -p "$source_tmp"
-        tar xzf "$archive" --strip-components=1 -C "$source_tmp"
+        if git -C "$V_CHECKOUT" cat-file -e "$V_COMMIT^{commit}" 2>/dev/null; then
+            echo "==> Taking V $V_COMMIT from $V_CHECKOUT..."
+            git -C "$V_CHECKOUT" archive "$V_COMMIT" | tar -x -C "$source_tmp"
+        else
+            archive="$DOWNLOADS/v-$V_COMMIT.tar.gz"
+            if [ ! -f "$archive" ]; then
+                echo "==> Fetching V $V_COMMIT..."
+                archive_tmp="$archive.tmp.$$"
+                trap 'rm -f "$archive_tmp"' EXIT
+                curl -fL --retry 3 \
+                    "https://github.com/vlang/v/archive/$V_COMMIT.tar.gz" \
+                    -o "$archive_tmp"
+                mv -f "$archive_tmp" "$archive"
+                trap - EXIT
+            fi
+            tar xzf "$archive" --strip-components=1 -C "$source_tmp"
+        fi
         rm -rf "$SOURCE_DIR"
         mv "$source_tmp" "$SOURCE_DIR"
     fi
@@ -138,35 +153,24 @@ fetch_alpine_tcc_package "$TCC_DEV_PACKAGE" "$TCC_DEV_PACKAGE_SHA256"
 fetch_alpine_tcc_package "$TCC_LIBS_PACKAGE" "$TCC_LIBS_PACKAGE_SHA256"
 fetch_alpine_tcc_package "$TCC_STATIC_PACKAGE" "$TCC_STATIC_PACKAGE_SHA256"
 
-# Apply the small Vinix compatibility patches to a private source copy. This
-# keeps VINIX_V_SOURCE untouched and ensures both the bootstrap compiler and
-# the sources later consumed by `v self` contain the same fixes.
-PREPARED_SOURCE="$BUILD_DIR/source-vinix-$V_COMMIT"
-rm -rf "$PREPARED_SOURCE"
-mkdir -p "$PREPARED_SOURCE"
-cp -a "$SOURCE_DIR/cmd" "$SOURCE_DIR/vlib" "$SOURCE_DIR/thirdparty" "$PREPARED_SOURCE/"
-install -m644 "$SOURCE_DIR/GNUmakefile" "$PREPARED_SOURCE/GNUmakefile"
-install -m644 "$SOURCE_DIR/v.mod" "$PREPARED_SOURCE/v.mod"
-patch -d "$PREPARED_SOURCE" -p0 < "$SCRIPT_DIR/build-support/v-no-parallel-native-inputs.patch"
-patch -d "$PREPARED_SOURCE" -p0 < "$SCRIPT_DIR/build-support/v-serial-driver.patch"
-SOURCE_DIR="$PREPARED_SOURCE"
-
 echo "==> Translating V $V_COMMIT for $VINIX_ARCH-linux-musl..."
 # The compiler itself uses the mature hosted Linux/musl runtime. The installed
 # `v` command supplies Vinix as the default output target, so programs use the
 # Vinix-specific runtime paths while this large self-hosted compiler retains the
 # process and allocator behavior already exercised by the desktop build.
-# Newer V rejects the pinned source (math/bits.v: a parenthesized `if` as an
-# `if` condition), so V must be a compiler built from V_COMMIT itself; that
-# predates vlang/v #32745 and still takes -new-compiler. Moving the pin to
-# current V means porting both patches above to its rewritten driver.
-"$V" -new-compiler -no-memory-limit -cross -os linux -arch "$V_ARCH" -musl \
-    -gc none -no-parallel -o "$BUILD_DIR/v.c" "$SOURCE_DIR/cmd/v"
+# -d v3_no_parallel builds the compiler without its worker threads (transform,
+# markused and cgen lanes, native inputs), which stay off on Vinix until
+# their threading is qualified there; the `v self` flags in v-command keep it.
+"$V" -no-memory-limit -cross -os linux -arch "$V_ARCH" -musl \
+    -gc none -no-parallel -d v3_no_parallel -o "$BUILD_DIR/v.c" "$SOURCE_DIR/cmd/v"
 
-# V3 records @VMODROOT and @VEXEROOT as C string constants. A compiler copied
-# away from its checkout would otherwise keep looking for vlib in the host's
-# build directory. Rewrite only complete V string constants so the installed
-# compiler resolves its matching runtime tree beside itself.
+# V records @VMODROOT and @VEXEROOT, and paths under them such as the C
+# runtime files it compiles in, as C string constants. A compiler copied away
+# from its checkout would otherwise keep looking for vlib in the host's build
+# directory. Rewrite only complete V string constants, the root and paths
+# under it, so the installed compiler resolves its runtime tree beside itself.
+# Current V writes them as _SL(id, "...", length); older V as {"...", n, 1}.
+# The #include lines stay: they are for compiling v.c here.
 relocate_v_root() {
     old_root="$1"
     [ "$old_root" = "/usr/lib/vlang" ] && return
@@ -175,8 +179,10 @@ relocate_v_root() {
             $from = quotemeta($ENV{"V_RELOCATE_FROM"});
             $to = $ENV{"V_RELOCATE_TO"};
             $to_len = length($to);
+            $delta = length($to) - length($ENV{"V_RELOCATE_FROM"});
         }
         $count += s/\{"$from", \d+, 1\}/\{"$to", $to_len, 1\}/g;
+        $count += s/_SL\((\w+), "$from((?:\/[^"]*)?)", (\d+)\)/"_SL($1, \"$to$2\", " . ($3 + $delta) . ")"/ge;
         END { exit($count > 0 ? 0 : 1); }
     ' "$BUILD_DIR/v.c"; then
         echo "ERROR: V did not embed its source root as expected: $old_root" >&2
@@ -188,15 +194,21 @@ physical_source_dir="$(cd "$SOURCE_DIR" && pwd -P)"
 if [ "$physical_source_dir" != "$SOURCE_DIR" ]; then
     relocate_v_root "$physical_source_dir"
 fi
-if ! grep -Fq '{"/usr/lib/vlang", 14, 1}' "$BUILD_DIR/v.c"; then
+if ! grep -Fq '{"/usr/lib/vlang", 14, 1}' "$BUILD_DIR/v.c" &&
+    ! grep -Fq ', "/usr/lib/vlang", 14)' "$BUILD_DIR/v.c"; then
     echo "ERROR: failed to relocate V's embedded installation root" >&2
     exit 1
 fi
+for root in "$SOURCE_DIR" "$physical_source_dir"; do
+    if grep -Eq "^_SL\\(\\w+, \"$root(/|\")" "$BUILD_DIR/v.c"; then
+        echo "ERROR: V still names its build tree in a string constant: $root" >&2
+        exit 1
+    fi
+done
 
-# V's native-input preprocessing must obey -no-parallel in the generated
-# bootstrap too. The check makes patch/source drift fail during the build.
-if ! grep -Fq 'bool native_inputs_overlap = !current_no_parallel && driver__should_overlap_v3_native_inputs(' "$BUILD_DIR/v.c"; then
-    echo "ERROR: V native-input serialisation patch is missing from generated C" >&2
+# The compiler must be the serial build; V lists the defines it was built with.
+if ! grep -Eq '^//     Turned ON custom defines: (.*,)?v3_no_parallel(,|$)' "$BUILD_DIR/v.c"; then
+    echo "ERROR: the V compiler was not built with -d v3_no_parallel" >&2
     exit 1
 fi
 

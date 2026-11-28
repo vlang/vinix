@@ -99,7 +99,7 @@ fn (mut runner Runner) profile(name string) ! {
 			if kernel.sysname.to_lower() == 'vinix' {
 				// Match the installed native compiler's defaults without requiring
 				// a shell wrapper. Keep V3 workers serial and make failures final.
-				v_args.prepend(['-new-compiler', '-no-retry-compilation', '-no-parallel',
+				v_args.prepend(['-no-retry-compilation', '-no-parallel',
 					'-no-memory-limit', '-os', 'vinix', '-arch',
 					if kernel.machine == 'aarch64' { 'arm64' } else { 'amd64' }, '-musl'])
 			}

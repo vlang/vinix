@@ -532,7 +532,7 @@ fn run() !int {
 			steps << BuildStep{ name: 'help-v', argv: [project_v, '--help'], artifacts: []string{} }
 			steps << BuildStep{
 				name: 'compile-package'
-				argv: [project_v, '-new-compiler', '-nocache', '-showcc', '-no-retry-compilation', '-no-parallel', '-no-memory-limit',
+				argv: [project_v, '-nocache', '-showcc', '-no-retry-compilation', '-no-parallel', '-no-memory-limit',
 					'-os', 'linux', '-arch', if arch == 'aarch64' { 'arm64' } else { 'amd64' }, '-musl', '-gc', 'none',
 					'-cc', '{cc}', '-path', sourcecore.native_package_module_path('{work}'), '-o', '{work}/package-bin', '{work}/tools/packages/main.v']
 				artifacts: ['package-bin']
@@ -540,7 +540,7 @@ fn run() !int {
 			steps << BuildStep{ name: 'help-package', argv: ['{work}/package-bin', '--help'], artifacts: []string{} }
 			steps << BuildStep{
 				name: 'compile-assertion'
-				argv: [project_v, '-new-compiler', '-nocache', '-no-retry-compilation', '-no-parallel', '-no-memory-limit',
+				argv: [project_v, '-nocache', '-no-retry-compilation', '-no-parallel', '-no-memory-limit',
 					'-os', 'linux', '-arch', if arch == 'aarch64' { 'arm64' } else { 'amd64' }, '-musl', '-gc', 'none',
 					'-cc', '{cc}', '-o', '{work}/assert-bin', '{work}/assert-failure.v']
 				artifacts: ['assert-bin']
@@ -549,7 +549,7 @@ fn run() !int {
 				input := if name == 'init' { '/init' } else { '/util-vinix/' + name }
 				steps << BuildStep{
 					name: 'compile-' + name
-					argv: [project_v, '-new-compiler', '-nocache', '-no-retry-compilation', '-no-parallel',
+					argv: [project_v, '-nocache', '-no-retry-compilation', '-no-parallel',
 						'-no-memory-limit', '-os', 'vinix', '-arch', if arch == 'aarch64' { 'arm64' } else { 'amd64' },
 						'-musl', '-gc', 'none', '-cc', '{cc}', '-o', '{work}/' + name + '-bin', '{work}' + input]
 					artifacts: [name + '-bin']

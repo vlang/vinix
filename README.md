@@ -292,7 +292,7 @@ into one image with a single command:
 ```
 
 The resulting `build-support/init-aarch64/initramfs-desktop.tar` contains
-Python, Ruby, Go, the current pinned V compiler, network and native developer
+Python, Ruby, Go, the latest V compiler, network and native developer
 tools, X11, Hyprland, x86 translation, Codex and Claude Code, in addition
 to the native Vinix desktop. Firefox, Java, Minecraft and Wine are deliberately
 left out of this default image so users can install them on demand with `pkg`.

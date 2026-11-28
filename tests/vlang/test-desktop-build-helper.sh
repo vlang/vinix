@@ -179,7 +179,10 @@ if grep -Fq -- '-cc' "$work/v-args"; then
 	echo "desktop build disabled V3 module caching with an explicit C compiler" >&2
 	exit 1
 fi
-grep -F -- '-new-compiler' "$work/v-args" >/dev/null
+if grep -Fq -- '-new-compiler' "$work/v-args"; then
+	echo "desktop build passed -new-compiler, which current V rejects" >&2
+	exit 1
+fi
 grep -F -- '-no-retry-compilation' "$work/v-args" >/dev/null
 grep -F -- '-showcc' "$work/v-args" >/dev/null
 grep -F -- "-exclude @vlib/time/timer*.c.v,@vlib/sync/waitgroup*.c.v" "$work/v-args" >/dev/null

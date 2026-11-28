@@ -309,7 +309,7 @@ A plan has this shape (replace paths and hashes with actual values):
     },
     {
       "name": "package-cli",
-      "argv": ["{v}", "-new-compiler", "-nocache", "-no-retry-compilation", "-no-parallel", "-no-memory-limit", "-os", "linux", "-musl", "-gc", "none", "-cc", "{cc}", "-path", "@vlib|{work}", "-o", "{work}/vinix-package", "{work}/tools/packages/main.v"],
+      "argv": ["{v}", "-nocache", "-no-retry-compilation", "-no-parallel", "-no-memory-limit", "-os", "linux", "-musl", "-gc", "none", "-cc", "{cc}", "-path", "@vlib|{work}", "-o", "{work}/vinix-package", "{work}/tools/packages/main.v"],
       "artifacts": ["vinix-package"]
     }
   ]

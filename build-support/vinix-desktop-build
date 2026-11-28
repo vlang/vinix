@@ -286,7 +286,7 @@ fi
 # APIs. Their implementations both insert sync/thread_helper.h under different
 # C contexts, which makes V3 abandon the module cache for the entire build.
 echo "==> Building Vinix desktop with V3 and TCC"
-if ! VFLAGS= "$v_compiler" -new-compiler -no-memory-limit -no-parallel -os linux -arch arm64 -musl -showcc -gc none -manualfree \
+if ! VFLAGS= "$v_compiler" -no-memory-limit -no-parallel -os linux -arch arm64 -musl -showcc -gc none -manualfree \
 	-enable-globals -no-retry-compilation -cflags -I/usr/include -ldflags "-static $compat_object" \
 	-d ui2_headless -exclude '@vlib/time/timer*.c.v,@vlib/sync/waitgroup*.c.v' \
 	-path "@vlib|$module_path|@vmodules|$source_dir" \
