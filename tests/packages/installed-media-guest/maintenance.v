@@ -10,6 +10,7 @@ const sqlite_runtime = 'org.vinix.sqlite-runtime'
 const retained_index = assets + '/baseline-index'
 const update_index = media_directory + '/index.json'
 const update_checkpoint = '/root/offline-media.update'
+const sqlite_closure = [sqlite_app, sqlite_runtime]
 
 fn retain_baseline_index(publisher string) ! {
 	os.mkdir(retained_index)!
@@ -37,6 +38,64 @@ fn verify_sqlite_runtime(device u64, updated bool) ! {
 			else { code == 1 && output.contains('no such function: ceil') }
 		require(correct, 'SQLite runtime math capability did not match the reviewed generation: ' + output)!
 	})!
+}
+
+fn remove_offline_sqlite(document pkgprotocol.DeploymentDocument, device u64) ! {
+	previous := active_generation_digest()!
+	authenticated := catalog_digests()!
+	as_ordinary(fn () ! {
+		os.write_file(reviewed, package_command(['review', 'remove', sqlite_app], 0, '')!)!
+	})!
+	mut review := pkgprotocol.decode_review(os.read_file(reviewed)!)!
+	defer { review.close() }
+	changed := review.rows.filter(it.action != 'keep')
+	require(review.operation == 'remove' && review.names == [sqlite_app]
+		&& review.requested == document.packages.filter(it != sqlite_app)
+		&& review.rows.map(it.id) == document.locked.map(it.id)
+		&& changed.map(it.id) == sqlite_closure && changed.all(it.action == 'remove')
+		&& active_generation_digest()! == previous, 'offline removal review changed more than the SQLite closure')!
+	package_command(['apply', review.fingerprint, 'remove', sqlite_app], 0, '')!
+	require(active_generation_digest()! != previous && catalog_digests()! == authenticated,
+		'offline removal failed to activate or changed authenticated repository state')!
+	as_ordinary(fn [device] () ! { verify_retained_data(device)! })!
+	os.write_file(checkpoint_path, active_generation_digest()!)!
+	println('HWTEST PASS offline removal dropped only SQLite and its runtime while retaining private data')
+}
+
+fn reinstall_offline_sqlite(binding ImportBinding, device u64) ! {
+	require(!os.exists(bundled_lock) && !os.exists(update_index), 'offline reinstall requires detached release disks')!
+	previous := active_generation_digest()!
+	require(previous == os.read_file(checkpoint_path)!, 'removed generation changed across cold boot')!
+	authenticated := catalog_digests()!
+	mut document := checked_saved_lock(binding, device)!
+	defer { document.close() }
+	mut missing := pkgprotocol.decode_deployment_audit(package_command(['--json', 'deployment-add-audit',
+		saved_lock, binding.deployment_sha256], 3, '')!)!
+	defer { missing.close() }
+	require(missing.rows.map(it.id) == document.locked.map(it.id)
+		&& missing.rows.filter(it.status == 'missing').map(it.id) == sqlite_closure
+		&& missing.rows.filter(it.status == 'match').len == document.locked.len - sqlite_closure.len,
+		'offline removal left unexpected deployment drift')!
+	package_command(['verify'], 0, '')!
+	as_ordinary(fn [binding, device] () ! {
+		verify_retained_data(device)!
+		os.write_file(reviewed, package_command(['deployment-add-review', saved_lock, binding.deployment_sha256], 0, '')!)!
+	})!
+	mut review := pkgprotocol.decode_review(os.read_file(reviewed)!)!
+	defer { review.close() }
+	changed := review.rows.filter(it.action != 'keep')
+	require(review.operation == 'deploy-add' && review.requested == document.packages
+		&& review.rows.map(it.id) == document.locked.map(it.id) && review.generation == missing.generation
+		&& changed.map(it.id) == sqlite_closure && changed.all(it.action == 'install')
+		&& active_generation_digest()! == previous, 'offline reinstall review differed from the saved release closure')!
+	package_command(['deployment-add-apply', review.fingerprint, saved_lock, binding.deployment_sha256], 0, '')!
+	verify_generation(binding, document)!
+	verify_sqlite_runtime(device, false)!
+	require(active_generation_digest()! != previous && catalog_digests()! == authenticated,
+		'offline reinstall failed to activate or changed authenticated repository state')!
+	os.write_file(checkpoint_path, active_generation_digest()!)!
+	if binding.update_publisher != '' { os.write_file(phase_path, 'update-import')! }
+	println('HWTEST PASS detached cache reinstalled exact SQLite closure and reopened unchanged private database')
 }
 
 fn apply_maintenance(operation string, document pkgprotocol.DeploymentDocument, version string) ! {

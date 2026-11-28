@@ -212,10 +212,14 @@ fn run() ! {
 				println('HWTEST PASS detached media and cold boot allowed exact reviewed cache-only installation')
 			} else {
 				require(state == os.read_file(checkpoint_path)!, 'installed generation changed across cold boot')!
-				if binding.update_publisher != '' { os.write_file(phase_path, 'update-import')! }
 				println('HWTEST PASS seven release roots and their complete closure survived another cold boot')
+				if binding.sandbox_sha256 != '' {
+					remove_offline_sqlite(document, device)!
+					os.write_file(phase_path, 'reinstall')!
+				}
 			}
 		}
+		'reinstall' { reinstall_offline_sqlite(binding, device)! }
 		'update-import', 'update-detached', 'update-verified' { maintain_offline_release(phase, binding, device)! }
 		else { return error('unexpected installed offline media checkpoint') }
 	}

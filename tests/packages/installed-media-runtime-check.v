@@ -124,6 +124,7 @@ fn check() ! {
 	mut inputs := map[string]string{}
 	mut reboots := [hwhost.Reboot{ qemu: attach_media(arch, media_image) }, hwhost.Reboot{}, hwhost.Reboot{}]
 	mut attachments := {1: media_image}
+	if sandbox_path != '' { reboots << hwhost.Reboot{} }
 	if update_source != '' {
 		update_work := work + '/update'
 		os.mkdir(update_work)!
@@ -133,7 +134,7 @@ fn check() ! {
 		if captured.index_sha256 != update.index_sha256 { return error('offline update changed during capture') }
 		update_image := format_media(update_work, update_root, formatter, debugfs, ['/release', '/release/objects'])!
 		inputs[update_image] = pkgcore.hash_file(update_image)!
-		attachments[4] = update_image
+		attachments[reboots.len + 1] = update_image
 		reboots << [hwhost.Reboot{ qemu: attach_media(arch, update_image) }, hwhost.Reboot{}, hwhost.Reboot{}]
 	}
 	guest_source := root + '/tests/packages/installed-media-guest'
@@ -176,7 +177,9 @@ fn check() ! {
 			'HWTEST PASS seven release roots and their complete closure survived another cold boot',
 			...if sandbox_path != '' {
 				['HWTEST PASS five offline-installed applications ran as UID 1000',
-					'HWTEST PASS offline-installed applications reopened unchanged private data after cold boot']
+					'HWTEST PASS offline-installed applications reopened unchanged private data after cold boot',
+					'HWTEST PASS offline removal dropped only SQLite and its runtime while retaining private data',
+					'HWTEST PASS detached cache reinstalled exact SQLite closure and reopened unchanged private database']
 			} else { []string{} },
 			...if update_source != '' {
 				['HWTEST PASS signed update media populated cache without activating a generation',
