@@ -11,6 +11,12 @@ pub fn staged_source(name string, source string) !json2.Any {
 		// Vinix owns the framebuffer; there is no native host-window safe area.
 		return json2.Any(read(source, '')!.replace('native_safe_insets()', 'none').bytes().hex())
 	}
+	if name == 'control_state.c.v' {
+		// Its macOS branch asks AppKit views, which a headless build on a Mac
+		// (the desktop's host tests) does not have. Answer as every other
+		// headless platform does.
+		return json2.Any(read(source, '')!.replace('} \$else \$if macos {', '} \$else \$if macos && !ui2_headless ? {').bytes().hex())
+	}
 	if name in ['monitor_linux.v', 'monitor_nix.v'] {
 		// The compositor has fbdev outputs, not an X11 connection. ui2 uses
 		// zero for an unknown refresh rate, including its other headless ports.
