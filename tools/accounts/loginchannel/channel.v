@@ -18,8 +18,10 @@ fn C.poll(fds &C.pollfd, count uint, timeout int) int
 fn C.getenv(&char) &char
 fn C.strcmp(&char, &char) int
 
+// The desktop declares this struct too, and V keeps whichever declaration it
+// reads first, so both leave the fields public.
 struct C.pollfd {
-mut:
+pub mut:
 	fd      int
 	events  i16
 	revents i16

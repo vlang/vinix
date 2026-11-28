@@ -3,8 +3,6 @@ module main
 
 import loginchannel
 
-__global desktop_managed_session = false
-
 const action_start_switch_user = 'start.switch_user'
 
 fn (mut d Desktop) switch_login_user() {

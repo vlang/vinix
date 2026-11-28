@@ -83,7 +83,10 @@ struct C.passwd {
 
 fn C.getpwuid(uid u32) &C.passwd
 
+// loginchannel declares this struct too, and V keeps whichever declaration
+// it reads first, so both leave the fields public.
 struct C.pollfd {
+pub mut:
 	fd      int
 	events  i16
 	revents i16
@@ -809,6 +812,10 @@ const reboot_halt = u32(0xcdef0123)
 // by the compositor loop. A handler runs between two instructions of whatever
 // the loop was doing, so it may do nothing but this store.
 __global desktop_power_signal = int(0)
+
+// Whether the login service started this desktop for a user (main.v). Its
+// session channel then has to survive the compositor replacing itself.
+__global desktop_managed_session = false
 
 // The signal number arrives in a C `int`, which V's own `int` is wider than.
 fn desktop_power_signal_handler(signal i32) {
