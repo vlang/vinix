@@ -172,11 +172,16 @@ pub fn (pagemap &Pagemap) virt2pte(virt u64, allocate bool) ?&u64 {
 // TTBR1 keeps Limine's 4 KiB, 48-bit kernel geometry. TTBR0 uses the
 // independent 16 KiB, 47-bit user geometry above.
 fn (pagemap &Pagemap) kernel_virt2pte(virt u64, allocate bool) ?&u64 {
-	l0 := pagemap.lookup_root(allocate)?
-	l1 := get_next_level(pagemap, l0, (virt >> 39) & 0x1ff, allocate) or { return none }
-	l2 := get_next_level(pagemap, l1, (virt >> 30) & 0x1ff, allocate) or { return none }
-	l3 := get_next_level(pagemap, l2, (virt >> 21) & 0x1ff, allocate) or { return none }
-	return unsafe { &u64(u64(&l3[(virt >> 12) & 0x1ff]) + higher_half) }
+	// Its tables share pages (kernel_tables_arm64.v), which a user map's
+	// teardown would free whole: only the kernel's own map grows them.
+	if allocate && voidptr(pagemap) != voidptr(&kernel_pagemap) {
+		return none
+	}
+	l0 := u64(pagemap.lookup_root(allocate)?)
+	l1 := kernel_next_level(l0, (virt >> 39) & 0x1ff, allocate)?
+	l2 := kernel_next_level(l1, (virt >> 30) & 0x1ff, allocate)?
+	l3 := kernel_next_level(l2, (virt >> 21) & 0x1ff, allocate)?
+	return unsafe { &u64(l3 + higher_half + ((virt >> 12) & 0x1ff) * 8) }
 }
 
 pub fn (pagemap &Pagemap) virt2phys(virt u64) ?u64 {

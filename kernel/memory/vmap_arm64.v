@@ -18,13 +18,11 @@ fn vmap_leaf(virt u64, make bool) &u64 {
 			if !make {
 				return unsafe { nil }
 			}
-			next := u64(try_alloc_nozero(1))
+			// Zeroed, and the zeroes visible to the walker, before it is linked.
+			next := kernel_table_alloc(false)
 			if next == 0 {
 				return unsafe { nil }
 			}
-			unsafe { C.memset(voidptr(next + higher_half), 0, page_size) }
-			// The walker must not find the table before its zeroes.
-			cpu.dsb_ishst()
 			unsafe {
 				*entry = next | arm64_pte_table
 			}
