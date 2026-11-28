@@ -97,6 +97,10 @@ pub mut:
 	directory_released u64
 	overlay_refs  int
 	mount_covered bool
+	// Set on a directory whose entries are still only on its disk: ext2 reads a
+	// directory in when it is first looked in rather than the whole volume at
+	// mount. See ensure_loaded().
+	unloaded u32
 }
 
 __global (
@@ -105,6 +109,21 @@ __global (
 	vfs_root    &VFSNode
 	filesystems map[string]&FileSystem
 )
+
+// Read a directory's entries in from its filesystem if that has not been done
+// yet. Looking a name up does it; so must anything that looks at what a
+// directory holds as a whole (its being empty, a listing, an overlay's merge),
+// which a walk does not: a walk loads the directory it looks a name up in,
+// not the one it ends at. Never called with children_lock held.
+pub fn ensure_loaded(node &VFSNode) bool {
+	if node == unsafe { nil } || katomic.load(&node.unloaded) == 0 {
+		return true
+	}
+	node.filesystem.populate(node)
+	// Still unloaded: reading it failed, and errno says why. The directory
+	// must not then pass for empty, nor a name in it for absent.
+	return katomic.load(&node.unloaded) == 0
+}
 
 // Protect map storage separately from the VFS writer lock. Path walkers also
 // run inside writer operations, so they cannot acquire vfs_lock recursively.
@@ -117,6 +136,7 @@ fn lookup_child_synced(node &VFSNode, name string) &VFSNode {
 	if is_procfs_resource(node.resource) || is_sysfs_resource(node.resource) {
 		return lookup_child(node, name)
 	}
+	if !ensure_loaded(node) { return unsafe { nil } }
 	children_lock.acquire()
 	child := lookup_child(node, name)
 	children_lock.release()
@@ -128,6 +148,7 @@ fn directory_snapshot_synced(node &VFSNode) ([]string, []&VFSNode) {
 	if is_procfs_resource(node.resource) || is_sysfs_resource(node.resource) {
 		return directory_snapshot(node)
 	}
+	ensure_loaded(node)
 	children_lock.acquire()
 	names, nodes := directory_snapshot(node)
 	children_lock.release()
@@ -369,7 +390,10 @@ fn walk_path_resolved(parent &VFSNode, path string, depth int, effective bool, i
 			new_node = reduce_node_resolved(parent_node, false, depth + 1,
 				effective, identity, resolve)
 		} else {
-			overlay_lookup_refresh(current_node)
+			// A directory that could not be read in fails the walk with its
+			// errno: its names are not absent.
+			if !ensure_loaded(current_node) { return unsafe { nil }, unsafe { nil }, '' }
+			if !overlay_lookup_refresh(current_node) { return unsafe { nil }, unsafe { nil }, '' }
 			child := lookup_child_synced(current_node, elem_str)
 			if child == unsafe { nil } {
 				errno.set(errno.enoent)
@@ -711,6 +735,7 @@ fn unlink_on_mount(parent &VFSNode, name string, remove_dir bool, identity &lib.
 		if is_cgroup_resource(node.resource) {
 			cgroup_may_remove(node)?
 		}
+		if !ensure_loaded(node) { return none }
 		if node.children.len > 2 { errno.set(errno.enotempty); return none }
 	}
 	if parent_of_tgt.overlay != unsafe { nil } {
@@ -2198,7 +2223,9 @@ pub fn syscall_readdir(_ voidptr, fdnum int, mut buf stat.Dirent) (u64, u64) {
 	mut dir_node := unsafe { &VFSNode(dir_handle.node) }
 
 	if dir_handle.dirlist_valid == false {
-		overlay_lookup_refresh(dir_node)
+		if !overlay_lookup_refresh(dir_node) { return errno.err, errno.get() }
+		// A directory that could not be read in is not listed as empty.
+		if !ensure_loaded(dir_node) { return errno.err, errno.get() }
 		mut names, mut nodes := directory_snapshot_synced(dir_node)
 		defer {
 			unsafe {
@@ -2579,6 +2606,7 @@ fn rename_on_mount(oldparent &VFSNode, oldpath string, newparent &VFSNode, newpa
 			errno.set(errno.enotdir)
 			return none
 		}
+		if new_is_dir && !ensure_loaded(new_node) { return none }
 		if new_is_dir && new_node.children.len > 2 {
 			errno.set(errno.enotempty)
 			return none

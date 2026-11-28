@@ -323,8 +323,23 @@ fn resource_from_inode(filesystem &EXT2Filesystem, inode_index u32,
 	return res
 }
 
+// A directory whose entries have not been read in (see populate()): what is
+// in it on the disk is not known here, so nothing is added to it, and it is not
+// removed or replaced, whatever the VFS asks. vfs.ensure_loaded() reads it in
+// first; this is for when that failed.
+fn unread(node &vfs.VFSNode) bool {
+	if node != unsafe { nil } && katomic.load(&node.unloaded) != 0 {
+		errno.set(errno.eio)
+		return true
+	}
+	return false
+}
+
 fn (mut filesystem EXT2Filesystem) create_persistent(parent &vfs.VFSNode,
 	name string, mode u32, symlink_target string) &vfs.VFSNode {
+	if unread(parent) {
+		return unsafe { nil }
+	}
 	filesystem.l.acquire()
 	defer { filesystem.l.release() }
 	filesystem.begin_transaction() or { return unsafe { nil } }
@@ -447,6 +462,7 @@ fn (mut this EXT2Resource) unlink(handle voidptr) ? {
 	if handle == unsafe { nil } { errno.set(errno.einval); return none }
 	mut node := unsafe { &vfs.VFSNode(handle) }
 	if unsafe { node.parent == nil } { errno.set(errno.einval); return none }
+	if stat.isdir(this.stat.mode) && unread(node) { return none }
 	this.filesystem.l.acquire()
 	defer { this.filesystem.l.release() }
 	this.filesystem.begin_transaction()?
@@ -479,6 +495,7 @@ fn (mut this EXT2Resource) unlink(handle voidptr) ? {
 
 fn (mut this EXT2Filesystem) link_persistent(parent &vfs.VFSNode, name string,
 	mut old_node vfs.VFSNode) ?&vfs.VFSNode {
+	if unread(parent) { return none }
 	this.l.acquire()
 	defer { this.l.release() }
 	this.begin_transaction()?
@@ -551,6 +568,7 @@ fn (mut filesystem EXT2Filesystem) rename_with_whiteout(old_parent &vfs.VFSNode,
 		errno.set(errno.einval)
 		return none
 	}
+	if unread(old_parent) || unread(new_parent) { return none }
 	filesystem.l.acquire()
 	defer { filesystem.l.release() }
 	filesystem.begin_transaction()?
@@ -599,6 +617,7 @@ fn (mut filesystem EXT2Filesystem) rename_with_whiteout(old_parent &vfs.VFSNode,
 	mut new_parent_links_changed := false
 	if new_name in new_parent.children {
 		new_node := unsafe { new_parent.children[new_name] }
+		if stat.isdir(new_node.resource.stat.mode) && unread(new_node) { return none }
 		replaced := filesystem.dir_replace_inode(mut new_dir, new_parent_index,
 			new_name, old_inode_index, old_kind) or {
 			// Overlay whiteouts may be VFS device wrappers with no disk

@@ -123,6 +123,8 @@ pub mut:
 	// The interface box its nodes and descriptors hold, made once and freed
 	// with it; a box per conversion was 384 bytes nothing freed.
 	box &resource_mod.Resource = unsafe { nil }
+	// In its filesystem's index of inodes with more than one name.
+	aliased bool
 }
 
 fn (this &EXT2Resource) text_access_volume() u64 {
@@ -448,6 +450,9 @@ fn (mut this EXT2Resource) unref(handle voidptr) ? {
 		}
 	}
 
+	if this.aliased {
+		this.filesystem.forget_shared(this)
+	}
 	for mapped in this.mapped_pages {
 		memory.pmm_free(mapped.physical, 1)
 		unsafe { free(mapped) }
@@ -584,6 +589,10 @@ pub mut:
 	read_only bool
 	// The filesystem as the VFS holds it, boxed once; see as_filesystem().
 	box &vfs.FileSystem = unsafe { nil }
+	// The resources of inodes with more than one name, by inode; see
+	// shared_resource().
+	aliases      map[u32]&EXT2Resource
+	aliases_lock klock.Lock
 }
 
 // as_filesystem is the filesystem as nodes hold it. Passing `this` to
@@ -595,29 +604,73 @@ fn (mut this EXT2Filesystem) as_filesystem() &vfs.FileSystem {
 	return this.box
 }
 
+// A directory's entries are read in when it is first looked in (see
+// vfs.ensure_loaded), not the whole volume at mount: that made a node, a
+// resource and its box for every file on the disk, 55 MB of the QEMU
+// desktop's 45,000 files after boot, and more for every package installed.
+// Its subdirectories are left unloaded in turn. A failure leaves the
+// directory unloaded, and what was read of it stays: the next look reads the
+// rest.
 fn (mut this EXT2Filesystem) populate(node &vfs.VFSNode) {
 	this.populate_checked(node) or {}
-}
-
-struct EXT2PopulateAliases {
-mut:
-	resources map[u32]&EXT2Resource
 }
 
 fn (mut this EXT2Filesystem) populate_checked(node &vfs.VFSNode) ? {
 	this.l.acquire()
 	defer { this.l.release() }
-	// One walk populates the entire detached tree. The index borrows resources
-	// owned by nodes already in that tree, and disappears before mount publishes
-	// it. Later link(2) operations take their references from the source node.
-	mut aliases := unsafe { &EXT2PopulateAliases(C.vinix_stack_alloc(sizeof(EXT2PopulateAliases))) }
-	unsafe { *aliases = EXT2PopulateAliases{} }
-	defer { unsafe { aliases.resources.free() } }
-	this.populate_checked_locked(node, mut aliases)?
+	if katomic.load(&node.unloaded) == 0 {
+		return
+	}
+	this.populate_checked_locked(node)?
+	mut loaded := unsafe { node }
+	katomic.store(mut &loaded.unloaded, u32(0))
 }
 
-fn (mut this EXT2Filesystem) populate_checked_locked(node &vfs.VFSNode,
-	mut aliases EXT2PopulateAliases) ? {
+// The resource of an inode with more than one name, when a name of it already
+// read in has one that is not being freed; nil otherwise. Taken with a
+// reference.
+//
+// Every name of such an inode must share one resource, or a write through one
+// name would leave the other's size and mappings behind. When a whole volume
+// was read at once an index for the walk sufficed; read a directory at a time,
+// the second name can be read in long after the first, so the index lasts as
+// long as the resources in it. unref() takes a resource out before freeing
+// it, and one whose count has already reached nothing is not taken back.
+fn (mut this EXT2Filesystem) shared_resource(index u32) &EXT2Resource {
+	this.aliases_lock.acquire()
+	defer { this.aliases_lock.release() }
+	mut res := this.aliases[index] or { return unsafe { nil } }
+	for {
+		count := katomic.load(&res.refcount)
+		if count <= 0 {
+			return unsafe { nil }
+		}
+		if katomic.cas(mut &res.refcount, count, count + 1) {
+			return res
+		}
+	}
+	return unsafe { nil }
+}
+
+fn (mut this EXT2Filesystem) share_resource(index u32, mut res EXT2Resource) {
+	this.aliases_lock.acquire()
+	defer { this.aliases_lock.release() }
+	this.aliases[index] = res
+	res.aliased = true
+}
+
+// Called before the resource is freed.
+fn (mut this EXT2Filesystem) forget_shared(res &EXT2Resource) {
+	this.aliases_lock.acquire()
+	defer { this.aliases_lock.release() }
+	index := u32(res.stat.ino)
+	current := this.aliases[index] or { return }
+	if voidptr(current) == voidptr(res) {
+		this.aliases.delete(index)
+	}
+}
+
+fn (mut this EXT2Filesystem) populate_checked_locked(node &vfs.VFSNode) ? {
 	mut parent := unsafe { &EXT2Inode(C.vinix_stack_alloc(sizeof(EXT2Inode))) }
 	unsafe { *parent = EXT2Inode{} }
 	parent.read_entry(mut this, u32(node.resource.stat.ino))?
@@ -659,7 +712,8 @@ fn (mut this EXT2Filesystem) populate_checked_locked(node &vfs.VFSNode,
 		}
 		name := unsafe { tos(&u8(name_buffer), int(dir_entry.name_length)) }
 
-		if name == '.' || name == '..' {
+		// A name already there was read in by an attempt that failed further on.
+		if name == '.' || name == '..' || name in node.children {
 			memory.free(name_buffer)
 			i += dir_entry.entry_size
 			continue
@@ -723,26 +777,26 @@ fn (mut this EXT2Filesystem) populate_checked_locked(node &vfs.VFSNode,
 
 		index := dir_entry.inode_index
 		may_share := !stat.isdir(mode) && inode.hard_link_cnt > 1
-		mut res := if may_share {
-			aliases.resources[index] or { unsafe { &EXT2Resource(nil) } }
-		} else { unsafe { &EXT2Resource(nil) } }
+		// Asked whatever the count on the disk says now: a name read in
+		// earlier may have been unlinked since, leaving one, while what it
+		// named is still open.
+		mut res := if !stat.isdir(mode) { this.shared_resource(index) } else { unsafe { &EXT2Resource(nil) } }
 		if res == unsafe { nil } {
 			res = resource_from_inode(this, index, *inode)
 			res.stat.mode = mode
 			res.can_mmap = stat.isreg(mode)
-			if may_share { aliases.resources[index] = res }
-		} else {
-			katomic.inc(mut &res.refcount)
+			if may_share { this.share_resource(index, mut res) }
 		}
 		mut vfs_node := vfs.create_node(this.as_filesystem(), node, name, stat.isdir(mode))
 		vfs_node.read_only = this.read_only
 		vfs_node.resource = res.boxed()
 		vfs_node.symlink_target = symlink_target
-		vfs.publish_child(vfs_node.parent, name, vfs_node)
-		if stat.isdir(mode) && name != '.' && name != '..' {
+		if stat.isdir(mode) {
 			vfs_node.create_dotentries(node)
-			this.populate_checked_locked(vfs_node, mut aliases)?
+			// Read in when it is first looked in. Still unpublished: no barrier.
+			vfs_node.unloaded = 1
 		}
+		vfs.publish_child(vfs_node.parent, name, vfs_node)
 		i += dir_entry.entry_size
 	}
 
@@ -849,6 +903,8 @@ fn (mut this EXT2Filesystem) mount(parent &vfs.VFSNode, name string, source &vfs
 	target.filesystem = this.as_filesystem()
 	target.resource = resource.boxed()
 
+	// Only the root's own entries; the rest is read in as it is looked in.
+	target.unloaded = 1
 	this.populate_checked(target)?
 
 	return target

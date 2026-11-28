@@ -335,6 +335,8 @@ fn overlay_detach_work_locked(mut node VFSNode) {
 fn overlay_work_child(work &VFSNode, upper &VFSNode, owner u32, private bool) ?&VFSNode {
  child := lookup_child_synced(work, 'work')
  if child == unsafe { nil } || child.removed { errno.set(errno.enoent); return none }
+ // Staging names are checked against what it holds.
+ if !ensure_loaded(child) { return none }
  if child.resource == unsafe { nil } || !stat.isdir(child.resource.stat.mode)
   || child.redir != unsafe { nil } || child.mountpoint != unsafe { nil }
   || child.ns_mounts > 0 || !same_filesystem(child, upper) {
@@ -484,10 +486,25 @@ fn overlay_orphan_alias(mut node VFSNode) {
 
 // Work out a directory's entries from its layers, the first time it is
 // looked in.
-fn overlay_populate_locked(mut dir VFSNode) {
+// False when a layer could not be read, errno saying why: the merge is left to
+// be made again, and the caller must not take the directory for empty, nor a
+// name in it for absent.
+fn overlay_populate_locked(mut dir VFSNode) bool {
 	mut entry := dir.overlay
 	if entry == unsafe { nil } || entry.populated || dir.children == unsafe { nil } {
-		return
+		return true
+	}
+	// An ext2 layer reads its entries in when first looked in, and a lower
+	// overlay directory is merged when first looked in: every layer is made
+	// ready before the merge is, or it is not made.
+	if entry.upper != unsafe { nil } && !ensure_loaded(entry.upper) {
+		return false
+	}
+	for lower in entry.lowers {
+		mut layer := unsafe { lower }
+		if !ensure_loaded(layer) || !overlay_populate_locked(mut layer) {
+			return false
+		}
 	}
 	entry.populated = true
 
@@ -593,19 +610,21 @@ fn overlay_populate_locked(mut dir VFSNode) {
 		merged_names.free()
 		merged.free()
 	}
+	return true
 }
 
-// A directory's entries, made ready before a lookup or a listing in it.
-pub fn overlay_lookup_refresh(node &VFSNode) {
+// A directory's entries, made ready before a lookup or a listing in it. False
+// when they could not be; see overlay_populate_locked().
+pub fn overlay_lookup_refresh(node &VFSNode) bool {
 	if node == unsafe { nil } || node.overlay == unsafe { nil } || node.overlay.populated {
-		return
+		return true
 	}
 	overlay_lock.acquire()
 	defer {
 		overlay_lock.release()
 	}
 	mut dir := unsafe { node }
-	overlay_populate_locked(mut dir)
+	return overlay_populate_locked(mut dir)
 }
 
 // ── Copying up ───────────────────────────────────────────────────────────────
@@ -892,7 +911,7 @@ fn overlay_unlink(mut dir VFSNode, mut node VFSNode, name string) ? {
 	}
 	is_dir := stat.isdir(node.resource.stat.mode)
 	if is_dir {
-		overlay_populate_locked(mut node)
+		if !overlay_populate_locked(mut node) { return none }
 		if node.children.len > 2 {
 			errno.set(errno.enotempty)
 			return none
@@ -960,7 +979,7 @@ fn overlay_rename(mut old_dir VFSNode, old_name string, mut old_node VFSNode, mu
 	}
 	mut replaced := unsafe { new_node }
 	if replaced != unsafe { nil } && stat.isdir(replaced.resource.stat.mode) {
-		overlay_populate_locked(mut replaced)
+		if !overlay_populate_locked(mut replaced) { return none }
 		if replaced.children.len > 2 {
 			errno.set(errno.enotempty)
 			return none
@@ -1142,6 +1161,9 @@ fn overlay_mount(parent &VFSNode, mount_parent &VFSNode, name string, options st
 		if !same_filesystem(upper, work) { errno.set(errno.exdev); return none }
   if upper.resource.stat.ino == work.resource.stat.ino
    || is_ancestor(upper, work) || is_ancestor(work, upper) { errno.set(errno.einval); return none }
+		// An ext2 upper or work directory reads its entries in when first
+		// looked in; what follows looks at them directly.
+		if !ensure_loaded(upper) || !ensure_loaded(work) { return none }
 		// Persistent staging stays in a mode-zero directory owned by the
 		// mount creator. Validate preexisting directories before trusting them.
 		if 'work' !in work.children {
