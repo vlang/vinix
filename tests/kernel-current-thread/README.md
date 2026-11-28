@@ -9,7 +9,7 @@ It introduces no allocation, free or thread lifetime change.
 Run from the repository under the retained bounded-command limits:
 
 ```
-v -new-compiler -no-parallel -nocache -gc none -cc cc run \
+v -no-parallel -nocache -gc none -cc cc run \
   tests/kernel-current-thread/run.v /path/to/current/v /fresh/external/results
 ```
 

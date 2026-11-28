@@ -7,7 +7,7 @@ square; press `q` or Escape to exit, or close its normal desktop window.
 Build with the repository on V's module path:
 
 ```sh
-v -new-compiler -path '@vlib|@vmodules|.' -o framebuffer-demo examples/framebuffer
+v -path '@vlib|@vmodules|.' -o framebuffer-demo examples/framebuffer
 ```
 
 For Vinix, compile for the guest architecture and link against its musl SDK,

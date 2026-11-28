@@ -148,10 +148,10 @@ and client sockets alongside input devices, so PRESENT wakes an idle desktop.
 ## Validation
 
 ```sh
-v -new-compiler desktop/windowfb/protocol_test.v
+v desktop/windowfb/protocol_test.v
 v run desktop/tools/test-framebuffer-windows.v
 VINIX_FRAMEBUFFER_KEEP=1 v run desktop/tools/test-framebuffer-windows.v --cross
-v -new-compiler -path '@vlib|@vmodules|.' -o framebuffer-demo examples/framebuffer
+v -path '@vlib|@vmodules|.' -o framebuffer-demo examples/framebuffer
 ```
 
 The host integration test covers shared pixels through the real compositor

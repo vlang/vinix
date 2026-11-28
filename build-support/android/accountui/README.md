@@ -55,7 +55,7 @@ dismissal cancels the account request.
 Build and test with V, keeping outputs outside the checkout:
 
 ```sh
-v -new-compiler -cc clang -path '@vlib|@vmodules|/path/to/vinix|/path/to/vinix/build-support/android' test build-support/android/accountui
+v -cc clang -path '@vlib|@vmodules|/path/to/vinix|/path/to/vinix/build-support/android' test build-support/android/accountui
 v run build-support/android/accountui/tools/build.v --arch=arm64 --out=/external/state/account-ui
 ```
 
