@@ -183,6 +183,8 @@ mut:
 	deployment_form_compact bool
 	deployment_action int
 	deployment_path []u8
+	deployment_digest_mode bool
+	deployment_digest_input []u8
 	deployment_saved_media_path string
 	deployment_saved_media_sha256 string
 	deployment_pending string // frozen file path for deployment-review/apply
@@ -900,6 +902,7 @@ fn (mut a SoftwareApp) handle(event_id string) ! {
 	if a.policy_mode && a.policy_reader_mode { a.handle_policy_reader(event_id); return }
 	if a.report_reader_mode { a.handle_report_reader(event_id); return }
 	if a.status_reader.mode { a.status_reader.handle(event_id); return }
+	if a.deployment_digest_mode { a.handle_deployment_digest(event_id); return }
 	if a.maintenance_mode { a.handle_maintenance(event_id)!; return }
 	if event_id == 'software.status' { a.open_status_reader(); return }
 	if a.catalog_browser_mode { a.handle_catalog_browser(event_id); return }
@@ -1388,6 +1391,7 @@ fn (mut a SoftwareApp) build(size ui2.Rect) !ui2.Element {
 	if a.catalog_browser_mode { return a.build_catalog_browser(width, height) }
 	if a.maintenance_mode { return a.build_maintenance(width, height) }
 	if a.snapshot_mode { return a.build_deployment_snapshot(width, height) }
+	if a.deployment_digest_mode { return a.build_deployment_digest(width, height) }
 	if a.mirror_mode && (width < 640 || height < 610) { return a.build_mirror_compact(width, height) }
 	if a.audit_mode && (width < 640 || height < 610) { return a.build_deployment_audit_compact(width, height) }
 	if a.health_mode && (width < 640 || height < 610) { return a.build_health_compact(width, height) }
@@ -1632,6 +1636,7 @@ fn (mut a SoftwareApp) close_app() {
 		a.repository_key.free()
 		a.repository_result.free()
 		a.deployment_path.free()
+		a.deployment_digest_input.free()
 		a.snapshot_receipt_path.free()
 		a.snapshot_media_sha256.free()
 		a.release_deployment_path.free()

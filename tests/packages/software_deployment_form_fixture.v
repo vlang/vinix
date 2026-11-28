@@ -135,7 +135,7 @@ fn check_software_deployment_form() ! {
 	// Optional release/failure actions disappear without stranding selection.
 	app.clear_failure(); os.rm(path)!
 	app.handle('software.deployment.back')!; app.handle('software.deployment')!
-	app.deployment_action = 6
+	app.deployment_action = software_deployment_form_actions.index('software.deployment.release-audit')
 	free_window_tree(app.build(ui2.rect(0, 0, 320, 240))!)
 	assert app.deployment_action == 0
 	for _ in 0 .. 12 { app.handle('software.deployment.action.next')! }
@@ -153,9 +153,22 @@ fn check_software_deployment_form_memory() ! {
 		mut app := SoftwareApp{ deployment_mode: true, release_deployment_available: true }
 		app.initialize_deployment_field()
 		defer { app.close_app() }
+		digest := 'c'.repeat(64)
+		defer { unsafe { digest.free() } }
 		for warmup in 0 .. 2 {
 			if warmup == 1 { C.vinix_heap_begin() }
 			for _ in 0 .. 1000 {
+				software_repository_text(mut app.deployment_path, '/saved 部署.json')
+				app.handle('software.deployment.digest')!
+				app.paste_input(digest)
+				free_window_tree(app.build(ui2.rect(0, 0, 320, 240))!)
+				app.key_input('\x1b')
+				app.handle('software.deployment.digest')!
+				app.paste_input(digest)
+				app.handle('software.deployment.digest.use')!
+				assert app.saved_media_deployment_digest() == digest
+				app.clear_saved_media_deployment()
+				app.deployment_path.clear()
 				for index in 0 .. software_deployment_form_actions.len {
 					if !app.deployment_form_action_available(index) { continue }
 					app.deployment_action = index
@@ -171,6 +184,6 @@ fn check_software_deployment_form_memory() ! {
 		}
 		app.set_status('')
 		kept := C.vinix_heap_end(); assert kept == 0, 'compact deployment form retained ${kept} bytes'
-		println('Software compact deployment: 1000 render/edit/rejected-paste/keyboard/full/compact/tiny/retirement cycles retain zero tracked bytes PASS')
+		println('Software compact deployment: 1000 form and saved lock SHA-256 edit, cancel, bind and redraw cycles retain zero tracked bytes PASS')
 	}
 }

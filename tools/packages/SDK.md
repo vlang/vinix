@@ -894,9 +894,14 @@ directory, enter `deployment_sha256` from its trusted release receipt into
 **Expected SHA-256** to require the exact lock. The save receipt shows the saved
 digest.
 **Check coverage**, **Review additions**, and the separately approved apply
-carry that digest forward. The Deployment form keeps the most recently saved
-media file bound to its digest and offers those additive actions when that path
-is selected, including on retry after a failed review.
+carry that digest forward. The Deployment form can keep one saved media file
+bound to its digest while Software is open. It offers the additive actions
+when that path is selected, including on retry after a failed review. In a
+new Software window, choose the saved file in **Deployment**, select **Use
+lock SHA-256…**, and enter the digest from the save receipt or
+`deployment_sha256` from the trusted release receipt. This restores **Check
+coverage** and **Review additions** for that file. Applying a reviewed
+change still requires separate administrator approval.
 
 The equivalent CLI commands `deployment-add-audit FILE`, `deployment-add-review
 FILE` and `deployment-add-apply REVIEW_FINGERPRINT FILE` each accept an optional

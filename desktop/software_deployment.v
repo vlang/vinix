@@ -21,6 +21,22 @@ fn software_deployment_path_valid(path string) bool {
 		&& software_deployment_text_valid(path)
 }
 
+fn software_edit_sha256(mut field []u8, input string, select_all bool) string {
+	length := if select_all { 0 } else { field.len }
+	if input.len > 64 - length {
+		return 'The SHA-256 field accepts at most 64 digits. The field was kept intact.'
+	}
+	for byte in input {
+		if !((byte >= `0` && byte <= `9`) || (byte >= `a` && byte <= `f`)) {
+			return 'Use lowercase hexadecimal digits. The SHA-256 field was kept intact.'
+		}
+	}
+	if field.cap == 0 { field = []u8{cap: 64} }
+	if select_all { field.clear() }
+	for byte in input { field << byte }
+	return ''
+}
+
 fn (mut a SoftwareApp) initialize_deployment_field() {
 	if a.deployment_path.cap == 0 {
 		a.deployment_path = []u8{cap: software_deployment_path_limit}
@@ -43,6 +59,12 @@ fn (mut a SoftwareApp) clear_saved_media_deployment() {
 	unsafe { a.deployment_saved_media_path.free(); a.deployment_saved_media_sha256.free() }
 	a.deployment_saved_media_path = ''
 	a.deployment_saved_media_sha256 = ''
+}
+
+fn (mut a SoftwareApp) bind_saved_media_deployment(path string, sha256 string) {
+	a.clear_saved_media_deployment()
+	a.deployment_saved_media_path = path.clone()
+	a.deployment_saved_media_sha256 = sha256.clone()
 }
 
 fn (mut a SoftwareApp) begin_deployment_review_mode(additions bool) {
@@ -91,6 +113,7 @@ fn (mut a SoftwareApp) handle_deployment(event_id string) {
 		}
 		'software.deployment.review' { a.begin_deployment_review() }
 		'software.deployment.audit' { a.begin_deployment_audit() }
+		'software.deployment.digest' { a.open_deployment_digest() }
 		'software.deployment.snapshot' { a.begin_deployment_snapshot() }
 		'software.deployment.media-save' { a.begin_deployment_snapshot_mode(true) }
 		'software.deployment.back' {
@@ -104,6 +127,7 @@ fn (mut a SoftwareApp) handle_deployment(event_id string) {
 }
 
 fn (mut a SoftwareApp) deployment_key_input(input string) {
+	if a.deployment_digest_mode { a.deployment_digest_key_input(input); return }
 	if input == '\x1b' {
 		if a.deployment_review_running() { a.stop_deployment_review(); return }
 		if a.worker == unsafe { nil } {
@@ -137,6 +161,7 @@ fn (mut a SoftwareApp) deployment_key_input(input string) {
 }
 
 fn (mut a SoftwareApp) deployment_paste_input(input string) {
+	if a.deployment_digest_mode { a.deployment_digest_paste_input(input); return }
 	if !a.focus || a.review != '' || a.worker != unsafe { nil } || input.len == 0 { return }
 	length := if a.select_all { 0 } else { a.deployment_path.len }
 	if input.len > software_deployment_path_limit - length {
@@ -160,7 +185,7 @@ fn (mut a SoftwareApp) build_deployment(width int, height int) ui2.Element {
 	a.initialize_deployment_field()
 	// Include the actions, progress and failure controls without growing
 	// the manual-free frame buffer on each redraw.
-	mut children := frame_elements(21)
+	mut children := frame_elements(22)
 	pinned_media := a.saved_media_deployment_digest() != ''
 	children << software_label('Software · Deployment', 14, 8, width - 188, 28, false)
 	if a.worker == unsafe { nil } {
@@ -183,6 +208,7 @@ fn (mut a SoftwareApp) build_deployment(width int, height int) ui2.Element {
 	if a.worker == unsafe { nil } {
 		children << software_button('software.deployment.review', if pinned_media { 'Review additions' } else { 'Review deployment' }, 14, 286, 180)
 		children << software_button('software.deployment.audit', if pinned_media { 'Check coverage' } else { 'Check installed' }, 210, 286, 160)
+		children << software_button('software.deployment.digest', 'Use lock SHA-256…', 386, 286, 184)
 		children << software_button('software.policy', 'Organization policy', 14, 330, 180)
 		children << software_button('software.deployment.snapshot', 'Save installed…', 210, 330, 160)
 		children << software_button('software.deployment.media-save', 'Offline media…', 386, 330, 184)

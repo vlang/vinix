@@ -119,7 +119,20 @@ fn software_media_import_service_fixture() !bool {
 		println(json2.encode(pkgprotocol.Review{ ...review, fingerprint: 'e'.repeat(64) }))
 		return true
 	}
+	if args == ['--offline', '--json', 'deployment-add-audit', software_import_fixture_lock, 'c'.repeat(64)] {
+		report := software_audit_fixture_report(true, 2)
+		println(json2.encode(pkgprotocol.DeploymentAudit{ ...report, deployment_sha256: 'c'.repeat(64) }))
+		return true
+	}
 	if args == ['admin', '--progress', '--offline', 'deployment-add-apply', 'e'.repeat(64), software_import_fixture_lock, 'c'.repeat(64)] {
+		if mode == 'reopened-lock' {
+			mut credential := [2]u8{}
+			for index in 0 .. credential.len { assert C.read(0, &credential[index], 1) == 1 }
+			assert credential[0] == `!` && credential[1] == `\n`
+			os.write_file(work + '/applied-lock', args.last())!
+			println(pkgprotocol.progress_prefix + json2.encode(pkgprotocol.Progress{ phase: 'complete' }))
+			return true
+		}
 		mut intake := u8(0)
 		if C.read(0, &intake, 1) == 1 { return error('fixture unexpectedly received apply approval') }
 		return true
@@ -221,6 +234,63 @@ fn check_software_media_import() ! {
 	assert app.rows.len == 1 && editor_bytes_text(app.deployment_path) == software_media_fixture_source
 	println('Software media import: administrator approval and cancellation, literal frozen source, progress/exit guards, offline catalog reload, failure and offline save/review handoff PASS')
 	check_software_media_receipt_import(mut app, work)!
+	check_software_reopened_media_lock(work)!
+}
+
+fn check_software_reopened_media_lock(work string) ! {
+	mut app := SoftwareApp{ service_path: os.executable(), administration_required: true,
+		offline: true, offline_requested: true, output: []u8{cap: 8192} }
+	defer { app.close_app() }
+	digest := 'c'.repeat(64)
+	defer { unsafe { digest.free() } }
+	app.handle('software.deployment')!
+	assert app.deployment_saved_media_sha256 == '' && app.snapshot_import_sha256 == ''
+	app.handle('software.deployment.digest')!
+	assert !app.deployment_digest_mode && app.status.contains('absolute path')
+	app.handle('software.deployment.path')!; app.paste_input(software_import_fixture_lock)
+	deployment_form_select(mut app, 'software.deployment.digest')!
+	for size in [ui2.rect(0, 0, 319, 239), ui2.rect(0, 0, 320, 240), ui2.rect(0, 0, 640, 610)]! {
+		tree := app.build(size)!
+		assert tree.children.any(it.id == 'software.deployment.digest.back')
+		assert tree.children.any(it.id == 'software.deployment.digest.input') == (size.width >= 320)
+		assert !tree.children.any(it.id in ['software.deployment.review', 'software.deployment.audit', 'software.confirm']!)
+		deployment_form_geometry(tree, size.width, size.height)
+		free_window_tree(tree)
+	}
+	app.paste_input(digest[..63]); app.key_input('\r')
+	assert app.deployment_digest_mode && app.saved_media_deployment_digest() == '' && app.status.contains('Enter all 64')
+	app.paste_input('aa'); app.paste_input('C')
+	assert editor_bytes_text(app.deployment_digest_input) == digest[..63]
+	app.handle('software.deployment.path')!; app.handle('software.deployment.review')!
+	assert editor_bytes_text(app.deployment_path) == software_import_fixture_lock && app.worker == unsafe { nil }
+	app.key_input('\x01'); app.paste_input(digest); app.key_input('\r')
+	assert !app.deployment_digest_mode && app.saved_media_deployment_digest() == digest
+	assert app.worker == unsafe { nil } && !app.admin_prompt
+	wide := app.build(ui2.rect(0, 0, 640, 610))!
+	assert wide.children.any(it.id == 'software.deployment.digest' && it.text == 'Use lock SHA-256…')
+	assert wide.children.any(it.id == 'software.deployment.review' && it.text == 'Review additions')
+	assert wide.children.any(it.id == 'software.deployment.audit' && it.text == 'Check coverage')
+	free_window_tree(wide)
+	app.handle('software.deployment.digest')!; app.paste_input('bad'); app.key_input('\x1b')
+	assert !app.deployment_digest_mode && app.saved_media_deployment_digest() == digest
+	os.setenv('VINIX_SOFTWARE_MEDIA_IMPORT_MODE', 'receipt-review-changed', true)
+	app.handle('software.deployment.review')!
+	wait_for_software(mut app)
+	assert !app.review_ready && app.status.contains('SHA-256 differs') && app.saved_media_deployment_digest() == digest
+	os.setenv('VINIX_SOFTWARE_MEDIA_IMPORT_MODE', 'reopened-lock', true)
+	app.handle('software.deployment.audit')!
+	wait_for_software(mut app)
+	assert app.audit_ready && app.audit_additions && app.audit_expected_sha256 == digest && app.audit_path == software_import_fixture_lock
+	app.handle('software.audit.reload')!; wait_for_software(mut app)
+	assert app.audit_ready && app.audit_snapshot.matches
+	app.handle('software.audit.review')!; wait_for_software(mut app)
+	assert app.review_ready && app.review == 'deploy-add' && !app.admin_prompt && !os.exists(work + '/applied-lock')
+	app.handle('software.confirm')!
+	assert app.admin_prompt && app.worker.args == ['admin', '--progress', '--offline', 'deployment-add-apply',
+		'e'.repeat(64), software_import_fixture_lock, digest]
+	app.key_input('!'); app.handle('software.admin.approve')!; wait_for_software(mut app)
+	assert os.read_file(work + '/applied-lock')! == digest
+	println('Software reopened saved lock: fresh application, compact and wide SHA-256 entry, cancellation, changed-file refusal, coverage reload, additive review and administrator apply PASS')
 }
 
 fn check_software_media_receipt_import(mut app SoftwareApp, work string) ! {

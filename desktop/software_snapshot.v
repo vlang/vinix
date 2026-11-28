@@ -262,9 +262,7 @@ fn (mut a SoftwareApp) load_deployment_snapshot() bool {
 		return false
 	}
 	if a.snapshot_media {
-		a.clear_saved_media_deployment()
-		a.deployment_saved_media_path = a.snapshot_media_saved.destination.clone()
-		a.deployment_saved_media_sha256 = a.snapshot_media_saved.sha256.clone()
+		a.bind_saved_media_deployment(a.snapshot_media_saved.destination, a.snapshot_media_saved.sha256)
 	}
 	a.snapshot_ready = true
 	a.prepare_deployment_snapshot_details()
@@ -385,20 +383,8 @@ fn (mut a SoftwareApp) snapshot_paste_input(input string) {
 	if a.worker != unsafe { nil } || a.snapshot_ready || !a.focus { return }
 	if a.snapshot_sha256_focus {
 		if input == '' { return }
-		length := if a.select_all { 0 } else { a.snapshot_media_sha256.len }
-		if input.len > 64 - length {
-			a.set_status('The SHA-256 field accepts at most 64 digits. The field was kept intact.')
-			return
-		}
-		for byte in input {
-			if !((byte >= `0` && byte <= `9`) || (byte >= `a` && byte <= `f`)) {
-				a.set_status('Use lowercase hexadecimal digits. The SHA-256 field was kept intact.')
-				return
-			}
-		}
-		if a.snapshot_media_sha256.cap == 0 { a.snapshot_media_sha256 = []u8{cap: 64} }
-		if a.select_all { a.snapshot_media_sha256.clear() }
-		for byte in input { a.snapshot_media_sha256 << byte }
+		problem := software_edit_sha256(mut a.snapshot_media_sha256, input, a.select_all)
+		if problem != '' { a.set_status(problem); return }
 		a.select_all = false
 		return
 	}
