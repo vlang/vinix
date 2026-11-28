@@ -661,11 +661,20 @@ files.new_folder
 files.quicklook.cannot_preview
 Не удалось просмотреть этот файл.
 -----
+files.quicklook.items
+{0} объект|{0} объекта|{0} объектов
+-----
+files.quicklook.mono
+Моно
+-----
 files.quicklook.open
 Открыть
 -----
 files.quicklook.open_preview
 Открыть в Просмотре
+-----
+files.quicklook.stereo
+Стерео
 -----
 files.quicklook.truncated
 Показано начало файла

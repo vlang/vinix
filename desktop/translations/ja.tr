@@ -661,11 +661,20 @@ files.new_folder
 files.quicklook.cannot_preview
 このファイルをプレビューできません。
 -----
+files.quicklook.items
+{0} 項目
+-----
+files.quicklook.mono
+モノラル
+-----
 files.quicklook.open
 開く
 -----
 files.quicklook.open_preview
 プレビューで開く
+-----
+files.quicklook.stereo
+ステレオ
 -----
 files.quicklook.truncated
 ファイルの先頭を表示しています

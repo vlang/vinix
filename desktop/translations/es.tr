@@ -661,11 +661,20 @@ Nueva carpeta
 files.quicklook.cannot_preview
 No se puede previsualizar este archivo.
 -----
+files.quicklook.items
+{0} elemento|{0} elementos
+-----
+files.quicklook.mono
+Mono
+-----
 files.quicklook.open
 Abrir
 -----
 files.quicklook.open_preview
 Abrir con Vista previa
+-----
+files.quicklook.stereo
+Estéreo
 -----
 files.quicklook.truncated
 Se muestra el principio del archivo

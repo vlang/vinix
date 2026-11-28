@@ -268,7 +268,7 @@ fn test_files_quicklook_follows_the_selection_like_finder() {
 	}
 	assert app.files.browser.selected_row == sub
 	assert app.preview.open && app.preview.kind == .generic && app.preview.is_directory
-	assert app.preview.detail == tr('files.kind.folder')
+	assert app.preview.detail == tr('files.kind.folder') + ' · 0 items'
 	folder_view := app.build(ui2.rect(0, 0, 700, 400))!
 	folder_panel := quicklook_tree_find(folder_view, files_quicklook_panel_id) or { panic('no folder panel') }
 	assert !quicklook_tree_has_action(folder_panel, files_quicklook_open)

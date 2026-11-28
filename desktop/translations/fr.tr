@@ -661,11 +661,20 @@ Nouveau dossier
 files.quicklook.cannot_preview
 Impossible de prévisualiser ce fichier.
 -----
+files.quicklook.items
+{0} élément|{0} éléments
+-----
+files.quicklook.mono
+Mono
+-----
 files.quicklook.open
 Ouvrir
 -----
 files.quicklook.open_preview
 Ouvrir avec Aperçu
+-----
+files.quicklook.stereo
+Stéréo
 -----
 files.quicklook.truncated
 Affichage du début du fichier

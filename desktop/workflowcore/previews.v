@@ -32,6 +32,66 @@ pub:
 	text string
 	image string
 	provider string
+	// What ffprobe says about a sound or a video.
+	media MediaInfo
+}
+
+pub struct MediaInfo {
+pub mut:
+	duration    f64
+	codec       string
+	sample_rate int
+	channels    int
+	bit_rate    int
+	width       int
+	height      int
+	title       string
+	artist      string
+	album       string
+}
+
+// parse_media reads ffprobe's -show_format -show_streams output: the first
+// audio stream, the first video stream that is not cover art, and the
+// container's length, bit rate and tags.
+pub fn parse_media(probe string) MediaInfo {
+	mut info := MediaInfo{}
+	mut section := ''
+	mut fields := map[string]string{}
+	for raw in probe.split_into_lines() {
+		line := raw.trim_space()
+		if line.starts_with('[/') {
+			if section == 'STREAM' {
+				kind := fields['codec_type'] or { '' }
+				if kind == 'audio' && info.sample_rate == 0 {
+					info.sample_rate = (fields['sample_rate'] or { '0' }).int()
+					info.channels = (fields['channels'] or { '0' }).int()
+					if info.width == 0 { info.codec = fields['codec_name'] or { '' } }
+				} else if kind == 'video' && info.width == 0
+					&& (fields['disposition:attached_pic'] or { '0' }) != '1' {
+					info.width = (fields['width'] or { '0' }).int()
+					info.height = (fields['height'] or { '0' }).int()
+					info.codec = fields['codec_name'] or { '' }
+				}
+			} else if section == 'FORMAT' {
+				info.duration = (fields['duration'] or { '0' }).f64()
+				info.bit_rate = (fields['bit_rate'] or { '0' }).int()
+				info.title = fields['tag:title'] or { '' }
+				info.artist = fields['tag:artist'] or { '' }
+				info.album = fields['tag:album'] or { '' }
+			}
+			section = ''
+			fields.clear()
+			continue
+		}
+		if line.starts_with('[') && line.ends_with(']') {
+			section = line[1..line.len - 1]
+			continue
+		}
+		at := line.index('=') or { continue }
+		key := line[..at].to_lower()
+		fields[key] = line[at + 1..]
+	}
+	return info
 }
 
 fn preview_program(name string, args []string) !string {
@@ -132,16 +192,64 @@ fn zip_content(bytes []u8, entry PreviewZipEntry) ![]u8 {
 	return sink.bytes
 }
 
+// Office, OpenDocument and XHTML elements that end a line, and ones that end
+// a cell or stand for a tab. Every other tag, such as a run of text, adds
+// nothing: Word splits a word into runs where its formatting changes.
+const markup_line_tags = ['w:p', 'w:br', 'w:cr', 'a:p', 'a:br', 'text:p', 'text:h',
+	'text:line-break', 'text:list-item', 'table:table-row', 'si', 'row', 'p', 'br', 'div', 'li',
+	'tr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'title', 'blockquote', 'pre']
+const markup_cell_tags = ['w:tab', 'w:tc', 'a:tab', 'text:tab', 'table:table-cell', 'c', 'td',
+	'th']
+
+// readable_markup turns XML or XHTML into text: paragraphs and rows on their
+// own lines, cells and tabs apart, spaces collapsed and entities decoded.
 pub fn readable_markup(xml string) string {
 	mut out := strings.new_builder(xml.len)
 	defer { unsafe { out.free() } }
-	mut tag := false
-	for ch in xml {
-		if ch == `<` { tag = true; out.write_u8(` `) }
-		else if ch == `>` { tag = false }
-		else if !tag { out.write_u8(ch) }
+	mut index := 0
+	for index < xml.len {
+		ch := xml[index]
+		if ch != `<` {
+			if ch == ` ` || ch == `\n` || ch == `\r` || ch == `\t` {
+				if out.len > 0 && out[out.len - 1] !in [u8(` `), `\n`, `\t`] { out.write_u8(` `) }
+			} else {
+				out.write_u8(ch)
+			}
+			index++
+			continue
+		}
+		end := xml.index_after('>', index) or { break }
+		mut start := index + 1
+		if start < end && xml[start] == `/` { start++ }
+		mut stop := start
+		for stop < end && xml[stop] != ` ` && xml[stop] != `/` && xml[stop] != `\t` && xml[stop] != `\n` { stop++ }
+		name := xml[start..stop].to_lower()
+		closing := xml[index + 1] == `/` || xml[end - 1] == `/`
+		if closing && name in markup_line_tags {
+			for out.len > 0 && out[out.len - 1] == ` ` { out.go_back(1) }
+			out.write_u8(`\n`)
+		} else if closing && name in markup_cell_tags {
+			out.write_u8(`\t`)
+		}
+		unsafe { name.free() }
+		index = end + 1
 	}
-	return out.str().replace('&amp;', '&').replace('&lt;', '<').replace('&gt;', '>').replace('&quot;', '"').replace('&apos;', "'")
+	text := out.str()
+	lines := text.split_into_lines()
+	mut kept := strings.new_builder(text.len)
+	defer { unsafe { kept.free() } }
+	mut blank := true
+	for line in lines {
+		trimmed := line.trim_space()
+		if trimmed.len == 0 {
+			if !blank { kept.write_u8(`\n`) }
+			blank = true
+			continue
+		}
+		kept.writeln(line.trim_right(' \t'))
+		blank = false
+	}
+	return kept.str().replace('&amp;', '&').replace('&lt;', '<').replace('&gt;', '>').replace('&quot;', '"').replace('&apos;', "'").replace('&#xA;', '\n').replace('&#10;', '\n')
 }
 
 pub fn preview_document(path string, cache_directory string) !Preview {
@@ -152,6 +260,7 @@ pub fn preview_document(path string, cache_directory string) !Preview {
 	mut text := ''
 	mut image := ''
 	mut provider := ''
+	mut media := MediaInfo{}
 	if ext in ['.zip', '.docx', '.xlsx', '.pptx', '.odt', '.ods', '.odp', '.epub'] {
 		bytes := read_regular(path, 32 * 1024 * 1024)!
 		defer { unsafe { bytes.free() } }
@@ -180,13 +289,22 @@ pub fn preview_document(path string, cache_directory string) !Preview {
 			defer { unsafe { prefix.free() } }
 			if _ := preview_program('pdftoppm', ['-f', '1', '-l', '1', '-singlefile', '-scale-to', '640', '-png', path, prefix]) { image = prefix + '.png' }
 		}
-	} else if ext in ['.mp4', '.mkv', '.webm', '.mov', '.avi', '.mp3', '.wav', '.ogg', '.flac', '.m4a'] {
-		text = preview_program('ffprobe', ['-v', 'error', '-show_format', '-show_streams', path])!
+	} else if ext in ['.mp4', '.mkv', '.webm', '.mov', '.avi', '.mp3', '.wav', '.ogg', '.flac', '.m4a', '.aac', '.opus'] {
+		probe := preview_program('ffprobe', ['-v', 'error', '-show_format', '-show_streams', path])!
+		media = parse_media(probe)
 		provider = 'FFmpeg'
 		if ext in ['.mp4', '.mkv', '.webm', '.mov', '.avi'] {
 			image = os.join_path(cache_directory, 'frame.png')
 			preview_program('ffmpeg', ['-nostdin', '-v', 'error', '-i', path, '-frames:v', '1', '-vf', 'scale=640:640:force_original_aspect_ratio=decrease', '-y', image]) or { unsafe { image.free() }; image = '' }
+		} else if cache_directory.len > 0 {
+			// A sound is decoded to a small mono WAV, which Files draws as a
+			// waveform. At 2 kHz half an hour stays under the worker's
+			// output limit.
+			image = os.join_path(cache_directory, 'sound.wav')
+			preview_program('ffmpeg', ['-nostdin', '-v', 'error', '-i', path, '-vn', '-ac', '1', '-ar', '2000', '-t', '1800', '-f', 'wav', '-y', image]) or { unsafe { image.free() }; image = '' }
 		}
+		// Without a picture the probe itself is the preview.
+		if image.len == 0 { text = probe } else { unsafe { probe.free() } }
 	} else if ext in ['.tar', '.tgz', '.gz', '.bz2', '.xz', '.7z', '.rar'] {
 		text = preview_program(if ext in ['.7z', '.rar'] { 'bsdtar' } else { 'tar' }, ['-tf', path])!
 		provider = 'Archive'
@@ -195,5 +313,5 @@ pub fn preview_document(path string, cache_directory string) !Preview {
 		provider = 'Office'
 	} else { return error('No preview provider for this file type') }
 	if !before.unchanged(identify(path)!) { unsafe { text.free(); image.free() }; return error('File changed during preview') }
-	return Preview{text: text, image: image, provider: provider}
+	return Preview{text: text, image: image, provider: provider, media: media}
 }

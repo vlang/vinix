@@ -79,18 +79,29 @@ follows; a click on another item previews that one, and any other control
 closes the panel first. A folder or a file with no viewer shows its icon, name
 and size. Page Up and Page Down scroll a text preview, and the title bar's
 Open button opens an image in Preview and anything else in its default
-application. Preview shares the document provider while
-retaining its existing image tools. Office previews display extracted text;
-archives display a listing; media displays metadata and an optional video
-still. PDF text covers the first eight pages and an optional first-page image.
+application.
+
+As in macOS, a picture is shown upright (JPEG EXIF orientation) with its kind
+and size beneath it; a font as a sample of its letters with its name; a sound
+as its waveform with its length and format, and its artist and title when
+tagged; a video as its first frame with its length and size; comma- and
+tab-separated values as a table; HTML and RTF as readable text; and source
+code in the fixed-width face. A file of an unknown type whose start reads as
+UTF-8 text is shown as text. Preview shares the document provider while
+retaining its existing image tools. Office previews display extracted text with
+their paragraphs and cells; archives display a listing. PDF text covers the
+first eight pages and an optional first-page image.
 
 | Formats | Provider |
 | --- | --- |
-| PNG, JPEG, GIF, BMP and bounded text | Built in |
+| PNG, JPEG, GIF, BMP, TGA, PSD, HDR, PIC, PPM/PGM/PNM, ICO and CUR | Built in (`stb_image`) |
+| TrueType and OpenType fonts (TTF, OTF, TTC) | Built in (`stb_truetype`), in the preview worker |
+| WAV (8/16/24/32-bit PCM, 32-bit float) | Built in |
+| CSV and TSV tables; HTML and RTF text; plain text and code | Built in |
 | DOCX, XLSX, PPTX, ODT, ODS, ODP, EPUB and ZIP listings | Built-in ZIP/DEFLATE and markup readers |
 | PDF text and first-page image | `pdftotext`, optional `pdftoppm` |
-| Video and audio metadata; video stills | `ffprobe`, optional `ffmpeg` |
-| DOC / RTF, XLS, PPT | `catdoc`, `xls2csv`, `catppt` |
+| MP3, AAC, M4A, OGG, Opus and FLAC waveforms; video stills | `ffprobe`, optional `ffmpeg` |
+| DOC, XLS, PPT | `catdoc`, `xls2csv`, `catppt` |
 | TAR and compressed TAR | `tar` |
 | 7z and RAR listings | `bsdtar` |
 

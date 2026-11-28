@@ -10,6 +10,8 @@ import desktop.workflowcore
 struct FilesPreviewWork {
 	result workflowcore.Preview
 	error string
+	// A line under the picture, such as a font's name.
+	caption string
 }
 
 fn (mut p FilesQuickLook) start_document_preview() bool {
@@ -25,7 +27,8 @@ fn (mut p FilesQuickLook) start_document_preview() bool {
 		for fd in 3 .. 1024 { C.close(fd) }
 		workflowcore.preview_worker_limits() or { C._exit(1) }
 		mut work := FilesPreviewWork{}
-		if result := workflowcore.preview_document(p.path, p.work_directory) { work = FilesPreviewWork{result: result} }
+		if p.kind == .font { work = files_quicklook_font_work(p.path, p.work_directory) }
+		else if result := workflowcore.preview_document(p.path, p.work_directory) { work = FilesPreviewWork{result: result} }
 		else { work = FilesPreviewWork{error: err.msg()} }
 		encoded := json2.encode(work)
 		workflowcore.atomic_save(p.work_directory + '/result.json', encoded.bytes(), workflowcore.SaveOptions{}) or { C._exit(1) }
@@ -53,11 +56,26 @@ fn (mut p FilesQuickLook) poll_document_preview() bool {
 	work := json2.decode[FilesPreviewWork](text) or { p.message = err.msg().clone(); return true }
 	if work.error.len > 0 { p.message = work.error; unsafe { work.result.text.free(); work.result.image.free(); work.result.provider.free() }; return true }
 	unsafe { work.error.free() }
+	if work.caption.len > 0 { p.caption = work.caption }
 	if work.result.image.len > 0 {
 		original := p.path
 		p.path = work.result.image
-		if p.load_image() { p.kind = .image }
+		if work.result.image.ends_with('.wav') {
+			if p.load_audio() { p.kind = .audio }
+		} else if p.load_image() {
+			p.kind = .image
+		}
 		p.path = original
+	}
+	media := files_quicklook_media_caption(work.result.media, p.kind == .image)
+	if media.len > 0 {
+		unsafe { p.caption.free() }
+		p.caption = media
+	}
+	if p.kind == .font {
+		// The worker drew nothing it could show.
+		p.message = tr('files.quicklook.cannot_preview').clone()
+		p.cannot_preview = true
 	}
 	lines := work.result.text.split_into_lines()
 	defer { unsafe { lines.free() } }

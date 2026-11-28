@@ -661,11 +661,20 @@ New Folder
 files.quicklook.cannot_preview
 Unable to preview this file.
 -----
+files.quicklook.items
+{0} item|{0} items
+-----
+files.quicklook.mono
+Mono
+-----
 files.quicklook.open
 Open
 -----
 files.quicklook.open_preview
 Open with Preview
+-----
+files.quicklook.stereo
+Stereo
 -----
 files.quicklook.truncated
 Showing the beginning of the file

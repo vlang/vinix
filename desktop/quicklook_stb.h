@@ -8,6 +8,11 @@
 #define STBI_ONLY_PNG
 #define STBI_ONLY_BMP
 #define STBI_ONLY_GIF
+#define STBI_ONLY_TGA
+#define STBI_ONLY_PSD
+#define STBI_ONLY_HDR
+#define STBI_ONLY_PIC
+#define STBI_ONLY_PNM
 #define STBI_NO_STDIO
 #define STBI_NO_SIMD
 #include "stb_image.h"
