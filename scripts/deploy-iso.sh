@@ -24,6 +24,10 @@
 #   --inspect-creation=TAG  inspect the GitHub release for a pending creation record
 #   --verify-creation=TAG  verify the local assets for a pending creation record as JSON
 #   --package-review=DIR  require a reviewed package plan (amd64.json or arm64.json) for each target
+#   --whats-new=FILE   what changed since the previous release, in Markdown; it
+#                      heads the release notes. Required to publish or prepare:
+#                      "## What's new since TAG" sections ending in a link to
+#                      https://github.com/OWNER/NAME/compare/TAG...NEW (AGENTS.md)
 #   --yes              publish without asking
 #   --repo=OWNER/NAME  GitHub.com repository (default: the repository gh discovers)
 #
@@ -70,6 +74,8 @@ PREPARED_REVIEW=''
 ASSUME_YES=0
 REPO=''
 PACKAGE_REVIEW=''
+WHATS_NEW=''
+WHATS_NEW_TEXT=''
 RESUME_DRAFT=''
 RESUME_CREATE=''
 RETRY_CREATE=''
@@ -152,6 +158,17 @@ for arg in "$@"; do
                 exit 1
             fi
             PACKAGE_REVIEW="$(CDPATH= cd -- "$PACKAGE_REVIEW" && pwd)"
+            ;;
+        --whats-new=*)
+            BUILD_OPTIONS=1
+            WHATS_NEW="${arg#*=}"
+            if [ ! -s "$WHATS_NEW" ]; then
+                echo "ERROR: --whats-new requires a non-empty file" >&2
+                exit 1
+            fi
+            # Read it now: the build takes an hour, and the notes must say
+            # what was reviewed when it started.
+            WHATS_NEW_TEXT="$(cat "$WHATS_NEW")"
             ;;
         --yes|-y) ASSUME_YES=1 ;;
         --repo=*) REPO="${arg#*=}" ;;
@@ -635,6 +652,18 @@ fi
 if [ "$PREPARE_ONLY" -eq 1 ] && [ "${VINIX_RELEASE-$TAG}" != "$TAG" ]; then
     die "prepared builds require VINIX_RELEASE to match the release tag"
 fi
+# Every published release says what changed since the one before it
+# (AGENTS.md). Check before an hour of building, not after.
+if [ "$PUBLISH" -eq 1 ] || [ "$PREPARE_ONLY" -eq 1 ]; then
+    [ -n "$WHATS_NEW_TEXT" ] ||
+        die "write what changed since the previous release and pass it with --whats-new=FILE (see AGENTS.md)"
+fi
+if [ -n "$WHATS_NEW_TEXT" ]; then
+    [[ "$WHATS_NEW_TEXT" == "## What's new since "* ]] ||
+        die "--whats-new must start with \"## What's new since <previous tag>\""
+    [[ "$WHATS_NEW_TEXT" == *"/compare/"*"...$TAG)"* ]] ||
+        die "--whats-new must link the source comparison with this release, ending in ...$TAG)"
+fi
 OUT="$SCRIPT_DIR/build-release/$TAG"
 mkdir -p "$OUT" "$CACHE"
 
@@ -921,6 +950,11 @@ describe_boot() {
 }
 
 {
+    if [ -n "$WHATS_NEW_TEXT" ]; then
+        printf '%s\n\n' "$WHATS_NEW_TEXT"
+        echo "## Downloads and installation"
+        echo
+    fi
     echo "Vinix built from $COMMIT ($(git log -1 --format=%cs "$COMMIT")). Both images boot"
     echo "into the Vinix desktop."
     echo

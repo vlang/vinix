@@ -33,6 +33,26 @@
   The V pre-push check scans every outgoing commit, including files later
   deleted, and rejects generated result output and files larger than 5 MiB.
 
+## ISO releases
+
+- Every new ISO release says what changed. Before publishing, read all the
+  commits since the previous release, not only your own:
+  `git log <previous commit>..<release commit>`, where
+  `gh release view <previous tag> --json targetCommitish` names the
+  previous commit.
+- Write a Markdown file that starts with `## What's new since <previous tag>`.
+  Group the changes people will notice under `###` headings (installation,
+  desktop and apps, hardware and drivers, kernel and Linux compatibility,
+  packaging), and end it with
+  `[Full source comparison with <previous tag>](https://github.com/vlang/vinix/compare/<previous tag>...<new tag>).`
+  Describe what changed for users, not commit by commit, and name example or
+  development-only work as such.
+- Pass it as `scripts/deploy-iso.sh --whats-new=FILE`. The script puts it at
+  the top of the release notes and refuses to publish or prepare a release
+  without it.
+- If a release went out without it, write the section and update the
+  published notes with `gh release edit <tag> --notes-file <file>`.
+
 ## Finding memory leaks in the kernel
 
 The kernel is V built with `-gc none -manualfree`: nothing is freed unless the
