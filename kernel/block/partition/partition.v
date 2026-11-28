@@ -188,6 +188,14 @@ pub fn remove_boot_partitions(disk &fs.VFSNode) bool {
 	return true
 }
 
+// Whether a device node is a partition of another device, however its driver
+// named it: sd0-1 on SATA, nvme0n1p1 on NVMe.
+pub fn is_partition(node &fs.VFSNode) bool {
+	if node.resource == unsafe { nil } { return false }
+	part := node.resource
+	return part is Partition
+}
+
 // Publish an extent from a table the caller has already validated. The disk
 // driver may have published this same partition earlier in the boot.
 pub fn ensure_device(disk &fs.VFSNode, index int, first u64, count u64) ?&fs.VFSNode {
@@ -197,13 +205,22 @@ pub fn ensure_device(disk &fs.VFSNode, index int, first u64, count u64) ?&fs.VFS
 		|| count > u64(parent.stat.size) / sector - first {
 		return none
 	}
-	prefix := '${disk.name}-' @[freed]
+	dev := fs.get_node(vfs_root, '/dev', true) or { return none }
+	// The driver names what it finds itself; look for the extent, not a name.
+	for _, node in dev.children {
+		if node.resource == unsafe { nil } { continue }
+		part := node.resource
+		if part is Partition && voidptr(part.parent_device) == voidptr(disk.resource)
+			&& part.device_offset == first * sector && part.sector_cnt == count {
+			return node
+		}
+	}
+	// Name a new one as the disk's driver would: NVMe puts a `p` between the
+	// namespace and the number, as Linux does; the others a dash.
+	separator := if disk.name.starts_with('nvme') { 'p' } else { '-' }
+	prefix := '${disk.name}${separator}' @[freed]
 	defer { unsafe { prefix.free() } }
 	name := partition_name(prefix, index) @[freed]
-	dev := fs.get_node(vfs_root, '/dev', true) or {
-		unsafe { name.free() }
-		return none
-	}
 	if existing := fs.get_node(dev, name, false) {
 		unsafe { name.free() }
 		mut child := unsafe { existing.resource }

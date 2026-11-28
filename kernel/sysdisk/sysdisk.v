@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Alexander Medvednikov
 module sysdisk
 
+import block.partition
 import fs
 import fs.ext2
 import hibernate
@@ -135,14 +136,17 @@ fn mount_legacy(allow_format bool) Outcome {
 }
 
 // Block devices in /dev that are whole disks: sd0, ata0, nvme0n1, vda. A
-// partition's name has a dash (sd0-1), and a partition is never the target.
+// partition is never the target. Its name has a dash on SATA (sd0-1) but not
+// on NVMe (nvme0n1p1), so ask the device what it is as well: counted as
+// disks, an old system's NVMe partitions made Erase refuse to choose.
 fn whole_disks() []&fs.VFSNode {
 	mut disks := []&fs.VFSNode{}
 	dev := fs.get_node(vfs_root, '/dev', true) or { return disks }
 	for name, node in dev.children {
 		// Not `name == '.'`: V3 compiles a string comparison in this loop to
 		// a C == on the structs. No device name starts with a dot anyway.
-		if name.contains('-') || name.starts_with('.') || node.resource == unsafe { nil } {
+		if name.contains('-') || name.starts_with('.') || node.resource == unsafe { nil }
+			|| partition.is_partition(node) {
 			continue
 		}
 		// The device named to keep an image of memory on is that and nothing
