@@ -66,6 +66,41 @@ decoded SHA-256 values with the corresponding `*.raw-sha256` files. The archive
 SHA-256 is `a6ecf8ffff118837e04c8679c5fb80661cd978dfd6552d0062ea41acdcaaf9b0`.
 [Qualification archive](/Users/alex/.local/state/vinix/mdisk.Zv3ZqN/qualification.tar.gz)
 
+## Transferring a sparse export
+
+Set `VINIX_INSTALLED_MEDIA_TRANSFER=1` with the same baseline media, receipt
+and configuration. This mode uses the production package service on the host
+to import the full release by its receipt and export a digest-reviewed lock
+for six applications and nine packages. It omits Hello and checks that the
+original index and signature are byte-identical while an indexed Hello object
+for the target architecture is absent from the export. The runtime and update
+fixture options use the full seven-application release.
+
+The clean installed guest refuses the original ISO receipt for the export's
+different lock with no catalog, replay history or payloads published. Plain
+media import then caches the locked payloads, and UID 1000 saves the exact lock.
+On boot 3 the guest installs that closure from cache with the release disk
+detached. On boot 4 it verifies the same generation and every locked payload.
+Hello still appears in the signed catalog, and attempting to install it
+offline fails because its payload is absent. The refusal preserves the active
+generation, catalog and replay history. Both modes keep networking disabled.
+[Controller](installed-media-runtime-check.v) · [Guest assertions](installed-media-guest/main.v)
+
+At `78d61d491796d857325ad15a14741fb5f8ec8258`, the four cold boots passed
+under QEMU TCG on AArch64 in 415.628 seconds and x86-64 in 339.895 seconds.
+Both runs used previously qualified VJFS kernels and freshly built native
+package CLIs. Each recorded four guest-initiated shutdowns and attached
+the transfer disk exclusively on boot 2. On the host, the pre-fix importer
+refused both exports when it tried to fetch the omitted target-specific
+Hello executable and left the catalogs unpublished.
+
+The archive contains the paired signed release inputs, transfer locks and
+reviews, build inputs, serial and QMP logs, and compressed installed and
+transfer disks. The disks decoded to their original SHA-256 values. The
+independent archive check verified all 118 sealed entries. The
+archive SHA-256 is `0c04ef4cbcc456c0b72767ad7d5a661d398aa1b3191fd5a9a1ea458b384b2718`.
+[Qualification archive](/Users/alex/.local/state/vinix/mtransfer.MnpgVA/qualification.tar.gz)
+
 ## Application execution after media removal
 
 Set `VINIX_INSTALLED_MEDIA_SANDBOX` to a matching target `vinix-sandbox`
