@@ -276,10 +276,9 @@ pub mut:
 	drops          u64
 	total          [4]uint
 	used           [4]uint
-	firmware       [4194304]u8
-	nvram          [65536]u8
-	clm            [1048576]u8
-	txcap          [1048576]u8
+	// Where the firmware, NVRAM, CLM and TX-cap uploads are gathered for
+	// bw_start(), by part, in room the caller gives; see m1_part().
+	parts          [4]u64
 }
 
 __global bw_m1_host M1Host
@@ -928,32 +927,52 @@ pub fn brcm_m1_status(out &u8) i32 {
 	}
 }
 
+// Where part k (0 firmware, 1 NVRAM, 2 CLM, 3 TX cap) is gathered, nil until
+// the caller gives it room with m1_give_part(). The parts were arrays inside
+// bw_m1_host, 6 MiB of every arm64 kernel's image whether or not the machine
+// had this chip; the caller owns them now, as it owns the DMA pool.
 @[export: 'vinix_m1_core_part']
 pub fn m1_part(k u32) &u8 {
 	unsafe {
-	return if k == u32(0) {
-		 &bw_m1_host.firmware[0] 
-	} else {
-		(if k == u32(1) {
-			 &bw_m1_host.nvram[0] 
-		} else {
-			(if k == u32(2) {  &bw_m1_host.clm[0]  } else {  &bw_m1_host.txcap[0]  })
-		})
+	return if k > u32(3) { nil } else { &u8(bw_m1_host.parts[k]) }
+
 	}
+}
+
+// Whether uploads are being taken, and so room for them wanted.
+pub fn m1_wants_parts() bool {
+	return u32(bw_m1_host.dev.state) == u32(i32(Bw_state.bw_chip))
+}
+
+// Room for part k, m1_part_capacity(k) bytes, which stays the caller's.
+pub fn m1_give_part(k u32, room &u8) {
+	if k <= u32(3) {
+		bw_m1_host.parts[k] = u64(room)
+	}
+}
+
+// Take part k's room back, nil while the chip may still need it: until it
+// has left the state uploads are made in, after which neither
+// brcm_m1_upload() nor brcm_m1_boot() accepts them.
+pub fn m1_spent_part(k u32) &u8 {
+	unsafe {
+	if k > u32(3) || u32(bw_m1_host.dev.state) == u32(i32(Bw_state.bw_chip)) {
+		return nil
+	}
+	room := &u8(bw_m1_host.parts[k])
+	bw_m1_host.parts[k] = 0
+	return room
 
 	}
 }
 
 @[export: 'vinix_m1_core_part_capacity']
 pub fn m1_part_capacity(k u32) uint {
-	unsafe {
 	return uint(if k == u32(0) {
-		sizeof([4194304]u8)
+		u32(4194304)
 	} else {
-		(if k == u32(1) { sizeof([65536]u8) } else { sizeof([1048576]u8) })
+		(if k == u32(1) { u32(65536) } else { u32(1048576) })
 	})
-
-	}
 }
 
 @[export: 'brcm_m1_upload']
@@ -1014,8 +1033,12 @@ pub fn brcm_m1_upload(q &u8) i32 {
 	if __c2v_condition_36 {
 		return i32(i32(Bw_error.bw_einval))
 	}
+	part := m1_part(k)
+	if uint(part) == 0 {
+		return i32(i32(Bw_error.bw_enospc))
+	}
 	bw_m1_host.total[k] = uint(total)
-	C.memcpy(voidptr(m1_part(k) + off), voidptr(q + 16), u64(n))
+	C.memcpy(voidptr(part + off), voidptr(q + 16), u64(n))
 	bw_m1_host.used[k] += uint(n)
 	return 0
 
@@ -1094,11 +1117,20 @@ pub fn brcm_m1_boot(q &u8) i32 {
 			return i32(i32(Bw_error.bw_einval))
 		}
 	}
-	f := C.bw_firmware{
-		code:              &bw_m1_host.firmware[0] 
-		nvram:             &bw_m1_host.nvram[0] 
-		clm:               &bw_m1_host.clm[0] 
-		txcap:             &bw_m1_host.txcap[0] 
+	return m1_start_chip()
+
+	}
+}
+
+// Hand the gathered parts to the chip. Out of an unsafe block: V moves a
+// local whose address is taken inside one, here the descriptor and its MAC
+// array, to the heap for good.
+fn m1_start_chip() i32 {
+	mut f := C.bw_firmware{
+		code:              m1_part(0)
+		nvram:             m1_part(1)
+		clm:               m1_part(2)
+		txcap:             m1_part(3)
 		calibration:      bw_m1_host.p.calibration
 		seed:             bw_m1_host.p.seed
 		code_len:         bw_m1_host.total[0]
@@ -1110,17 +1142,17 @@ pub fn brcm_m1_boot(q &u8) i32 {
 		silicon_revision: bw_m1_host.dev.revision
 		mac:              [u8(0), u8(0), u8(0), u8(0), u8(0), u8(0)]!
 	}
-
-	C.memcpy(f.mac, bw_m1_host.p.mac, u64(6))
+	// Copied a byte at a time: with C.memcpy, V moves `f` to the heap too.
+	for i in 0 .. 6 {
+		unsafe {
+			f.mac[i] = bw_m1_host.p.mac[i]
+		}
+	}
 	// DART was populated, enabled and flushed before this first BME write.
 
 	m1_w16(bw_m1_host.endpoint + u64(4), u16(1030))
-	e := C.bw_start(&bw_m1_host.dev, &f)
 	// Caller owns the entropy storage and must wipe its consumed copy.
-
-	return e
-
-	}
+	return C.bw_start(&bw_m1_host.dev, unsafe { &f })
 }
 
 @[export: 'brcm_m1_join']

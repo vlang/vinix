@@ -396,6 +396,33 @@ fn prepare_seed() bool {
 	return true
 }
 
+// Room for each firmware part the core gathers uploads in: taken when the
+// first chunk is uploaded, rather than kept in every arm64 kernel image, and
+// given back once the core has copied the parts into the chip or been stopped.
+// A part with no room is refused by brcm_m1_upload(); the firmware needs 4 MiB
+// in one run, which a machine this early in its life has.
+fn give_firmware_room() {
+	for k in u32(0) .. 4 {
+		if m1core.m1_wants_parts() && m1core.m1_part(k) == unsafe { nil } {
+			pages := u64(m1core.m1_part_capacity(k)) / memory.page_size
+			room := memory.pmm_alloc_nozero_fallible(pages)
+			if room != unsafe { nil } {
+				m1core.m1_give_part(k, unsafe { &u8(u64(room) + memory.get_hhdm_offset()) })
+			}
+		}
+	}
+}
+
+fn take_back_firmware_room() {
+	for k in u32(0) .. 4 {
+		room := m1core.m1_spent_part(k)
+		if room != unsafe { nil } {
+			memory.pmm_free(voidptr(u64(room) - memory.get_hhdm_offset()),
+				u64(m1core.m1_part_capacity(k)) / memory.page_size)
+		}
+	}
+}
+
 fn alloc_aligned(bytes u64) u64 {
 	raw := memory.pmm_alloc((bytes + memory.page_size - 1) / memory.page_size + 1)
 	if raw == unsafe { nil } {
@@ -645,6 +672,7 @@ fn (mut d WifiDevice) ioctl(_ voidptr, request u64, arg voidptr) ?int {
 				errno.set(errno.efault)
 				return none
 			}
+			give_firmware_room()
 			result = C.brcm_m1_upload(&data[0])
 		}
 		0x5702 {
@@ -654,6 +682,7 @@ fn (mut d WifiDevice) ioctl(_ voidptr, request u64, arg voidptr) ?int {
 				return none
 			}
 			result = C.brcm_m1_boot(&data[0])
+			take_back_firmware_room()
 			if result != -1 {
 				unsafe { C.memset(&wifi_seed[0], 0, 256) }
 			}
@@ -668,7 +697,10 @@ fn (mut d WifiDevice) ioctl(_ voidptr, request u64, arg voidptr) ?int {
 			}
 			result = C.brcm_m1_join(&data[0])
 		}
-		0x5704 { C.brcm_m1_stop() }
+		0x5704 {
+			C.brcm_m1_stop()
+			take_back_firmware_room()
+		}
 		0x5705 {
 			mut data := [4]u8{}
 			if !usercopy.copy_from_user(&data[0], u64(arg), 4) {
