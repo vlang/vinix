@@ -39,7 +39,8 @@ const usage = 'usage: vinix-package [--root DIR] [--offline] [--json] [--progres
 	'  wine-prefix-additions ID PRIVATE_DATA [--generation N] (create missing builtin links; never retarget)\n' +
 	'  wine-prefix-migrate ID PRIVATE_DATA [--generation N] (explicit staged builtin retarget and additions)\n' +
 	'  mirror-review NEW_DIRECTORY ID... | mirror-apply REVIEW_FINGERPRINT NEW_DIRECTORY ID...\n' +
-	'  mirror-deployment-review NEW_DIRECTORY LOCK.json | mirror-deployment-apply REVIEW_FINGERPRINT NEW_DIRECTORY LOCK.json\n' +
+	'  mirror-deployment-review NEW_DIRECTORY LOCK.json [EXPECTED_SHA256]\n' +
+	'  mirror-deployment-apply REVIEW_FINGERPRINT NEW_DIRECTORY LOCK.json [EXPECTED_SHA256]\n' +
 	'  run-terminal ID [ABSOLUTE_FILE...] (terminal standard input/output required)\n' +
 	'  run-window ID [ABSOLUTE_FILE...] (declared native window broker protocol)\n' +
 	'  run-args|run-terminal-args ID [--data-cwd] [--file ABSOLUTE_FILE]... -- [LITERAL_ARGUMENT...]\n' +
@@ -696,16 +697,18 @@ fn checked(arguments []string) !int {
 			service.apply_mirror(names[1], names[2..], names[0])!
 		}
 		'mirror-deployment-review' {
-			if names.len != 2 { return error('mirror-deployment-review requires a new destination and format-2 deployment lock') }
-			mut review := service.review_deployment_mirror(names[0], names[1])!
+			if names.len !in [2, 3]! { return error('mirror-deployment-review requires a new destination, format-2 deployment lock and optional SHA-256') }
+			mut review := if names.len == 3 { service.review_deployment_mirror_with_digest(names[0], names[1], names[2])! }
+				else { service.review_deployment_mirror(names[0], names[1])! }
 			defer { review.close() }
 			text := json2.encode(review)
 			if text.len > pkgcore.max_metadata { return error('deployment mirror review exceeds metadata limit') }
 			println(text)
 		}
 		'mirror-deployment-apply' {
-			if names.len != 3 { return error('mirror-deployment-apply requires a fingerprint, new destination and format-2 deployment lock') }
-			service.apply_deployment_mirror(names[1], names[2], names[0])!
+			if names.len !in [3, 4]! { return error('mirror-deployment-apply requires a fingerprint, new destination, format-2 deployment lock and optional SHA-256') }
+			if names.len == 4 { service.apply_deployment_mirror_with_digest(names[1], names[2], names[0], names[3])! }
+			else { service.apply_deployment_mirror(names[1], names[2], names[0])! }
 		}
 		'run', 'run-terminal', 'run-window', 'run-args', 'run-terminal-args' {
 			if root != '' {

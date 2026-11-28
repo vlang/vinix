@@ -14,6 +14,7 @@ struct MirrorOptions {
 	progress fn (pkgprotocol.Progress) = no_progress
 	expected_review string
 	deployment string // exact format-2 deployment export; empty for catalog mirrors
+	deployment_sha256 string // independently supplied digest; optional for deployment exports
 }
 
 fn mirror_no_checkpoint(_ string, _ string) ! {}
@@ -255,7 +256,7 @@ fn mirror_space(plan Plan, snapshots []Snapshot, directory string) !(u64, u64) {
 
 fn mirror_export(config Config, directory string, destination string, names []string, options MirrorOptions) ! {
 	mut prepared := if options.deployment == '' { prepare_mirror(config, directory, destination, names)! }
-		else { prepare_deployment_mirror(config, directory, destination, options.deployment)! }
+		else { prepare_deployment_mirror(config, directory, destination, options.deployment, options.deployment_sha256)! }
 	defer { prepared.close() }
 	if options.expected_review != '' && options.expected_review != prepared.fingerprint {
 		return error('offline mirror review is stale: destination, publisher metadata, policy or resolved packages changed; review the export again')

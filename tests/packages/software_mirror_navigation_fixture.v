@@ -169,7 +169,8 @@ fn software_mirror_navigation_service_fixture(args []string) !bool {
 		return true
 	}
 	if mode.starts_with('writer-') && args[1] == 'mirror-deployment-apply' {
-		assert os.args[1] == '--progress' && args[2..] == ['d'.repeat(64), mirror_fixture_destination, software_snapshot_fixture_path]
+		assert os.args[1] == '--progress' && args[2..] == ['d'.repeat(64), mirror_fixture_destination,
+			software_snapshot_fixture_path, 'd'.repeat(64)]
 		println(pkgprotocol.progress_prefix + json2.encode(pkgprotocol.Progress{ phase: 'copy', package: 'runtime', path: 'lib/runtime', current: 1, total: 2 }))
 		flush_stdout()
 		mut release := u8(0); assert C.read(0, &release, 1) == 1 && release == `!`

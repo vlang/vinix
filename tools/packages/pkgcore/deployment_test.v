@@ -185,8 +185,20 @@ fn test_deployment_mirror_binds_exact_lock_bytes_before_side_effects_and_validat
 	destination := work + '/absent/media/export'
 	mut review := service.review_deployment_mirror(destination, path)!
 	defer { review.close() }
+	digest := review.deployment_sha256
+	mut pinned := service.review_deployment_mirror_with_digest(destination, path, digest)!
+	defer { pinned.close() }
+	assert pinned.mirror.review.fingerprint == review.mirror.review.fingerprint
 	os.write_file(path, text + '\n')!
 	mut refused := false
+	service.review_deployment_mirror_with_digest(destination, path, digest) or { refused = err.msg().contains('SHA-256 differs') }
+	assert refused && !os.exists(work + '/absent')
+	refused = false
+	service.apply_deployment_mirror_with_digest(destination, path, pinned.mirror.review.fingerprint, digest) or {
+		refused = err.msg().contains('SHA-256 differs')
+	}
+	assert refused && !os.exists(work + '/absent') && os.ls(state_directory(service.root) + '/objects')!.len == 0
+	refused = false
 	service.apply_deployment_mirror(destination, path, review.mirror.review.fingerprint) or { refused = err.msg().contains('stale') }
 	assert refused && !os.exists(work + '/absent') && os.ls(state_directory(service.root) + '/objects')!.len == 0
 	os.write_file(path, text)!

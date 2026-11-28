@@ -840,6 +840,15 @@ Import keeps the configured URLs and uses the existing keys and replay
 history. Any enrolled publisher absent from the directory needs a current
 cached snapshot.
 
+A deployment mirror carries complete signed indexes and payloads for its
+locked closure. If an indexed object is missing from both the bundle and the
+local cache, plain bundle import validates the nonempty format-2 lock against
+the delivered signed indexes and caches the locked closure allowed by policy.
+A required payload still missing from both sources prevents publication. The
+catalog retains the signed indexes for later reviews. Complete bundles,
+explicit publisher-directory pairs and ISO-receipt imports keep their full
+payload acquisition checks.
+
 ```sh
 vinix-package admin update-media /media/usb/release-apps
 vinix_deployment="$PWD/release-lock.json"
@@ -4920,10 +4929,11 @@ copies of the captured filename and saved bytes' SHA-256 into an exact locked
 export intent, retires the receipt, and clears the destination field. It invokes
 no service until the user chooses a new directory and requests review. Source
 and scope controls are fixed for this flow; mutable form storage cannot redirect
-the captured filename. `mirror-deployment-review` must return that source and
-the saved digest as well as the requested destination. A mismatch closes the
-decoded review before exposing confirmation, retains the source pin for retry,
-and explains that a new snapshot is needed after source changes.
+the captured filename. Software supplies the saved digest to
+`mirror-deployment-review`, which checks the source bytes before resolving the
+export. Software also checks the source, digest, and destination in the reply
+before exposing confirmation. It retains the source pin on refusal and passes
+it again alongside the fingerprint at administrator-approved apply.
 
 The existing path/digest disclosure, authenticated package/license review,
 administrator confirmation, stale-input admission and atomic mirror publication
@@ -5325,9 +5335,11 @@ Controlled ancestors and stable administrative inputs remain required. See
 [mirror admission qualification](../../tests/packages/mirror-admission-check.md).
 
 For a locked organization deployment use
-`mirror-deployment-review NEW_DIRECTORY LOCK.json`, followed by
-`mirror-deployment-apply FINGERPRINT NEW_DIRECTORY LOCK.json`. The lock must be
-nonempty format 2; format-1 root lists do not pin a reproducible closure.
+`mirror-deployment-review NEW_DIRECTORY LOCK.json [EXPECTED_SHA256]`, followed by
+`mirror-deployment-apply FINGERPRINT NEW_DIRECTORY LOCK.json [EXPECTED_SHA256]`.
+Supply a trusted digest on both commands to check the exact captured bytes
+before decoding or resolving the deployment. The lock must use nonempty
+format 2 to pin a reproducible closure.
 The format-1 `DeploymentMirrorReview` envelope requires `format`, literal
 `deployment` filename, `deployment_sha256` and a nested `mirror` with all fields
 of `MirrorReview`. The nested rows describe the exact authenticated versions,
@@ -5346,9 +5358,10 @@ keys, refresh local indexes and review/apply the copied lock; the document grant
 no new trust or license acceptance. Expiry and replay floors remain enforced.
 This export preserves installed state and supports `--progress` on apply.
 
-V clients use `Service.review_deployment_mirror`, `Service.apply_deployment_mirror`
-and `pkgprotocol.decode_deployment_mirror_review`. Produced/decoded envelopes own
-their presentation fields; `.close()` retires nested mirror/row storage too.
+V clients use `Service.review_deployment_mirror`, `Service.apply_deployment_mirror`,
+their `_with_digest` variants, and `pkgprotocol.decode_deployment_mirror_review`.
+Returned and decoded envelopes own their presentation fields. `.close()` also
+retires the nested mirror and package rows.
 Catalog mirrors and Software's existing export action continue to resolve current
 catalog versions; choose the deployment-specific commands for exact lock media.
 

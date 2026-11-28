@@ -1176,7 +1176,10 @@ fn (mut a SoftwareApp) handle(event_id string) ! {
 					return
 				}
 				mirroring := a.mirror_pending != ''
-				a.start(if a.mirror_lock_pending != '' {
+				a.start(if a.mirror_lock_pending != '' && a.mirror_source_sha256 != '' {
+					['mirror-deployment-apply', a.review_snapshot.fingerprint, a.mirror_pending, a.mirror_lock_pending,
+						a.mirror_source_sha256]
+				} else if a.mirror_lock_pending != '' {
 					['mirror-deployment-apply', a.review_snapshot.fingerprint, a.mirror_pending, a.mirror_lock_pending]
 				} else if mirroring {
 					['mirror-apply', a.review_snapshot.fingerprint, a.mirror_pending, ...a.review_snapshot.names]

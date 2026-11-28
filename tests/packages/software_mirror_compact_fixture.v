@@ -29,7 +29,7 @@ fn compact_mirror_service(args []string) !bool {
 	mode := os.getenv('VINIX_SOFTWARE_COMPACT_MIRROR')
 	if mode == 'writer' && args.len > 2 && args[1] == '--progress' {
 		compact_mirror_require(args == [args[0], '--progress', 'mirror-deployment-apply', 'd'.repeat(64),
-			compact_mirror_destination, compact_mirror_source], 'publication child received different frozen literal argv')!
+			compact_mirror_destination, compact_mirror_source, 'd'.repeat(64)], 'publication child received different frozen literal argv')!
 		progress := pkgprotocol.Progress{ phase: 'copy', package: 'editor', path: 'payload', current: 1, total: 2 }
 		progress.validate()!
 		println(pkgprotocol.progress_prefix + json2.encode(progress))
@@ -42,8 +42,10 @@ fn compact_mirror_service(args []string) !bool {
 	}
 	if mode == '' || args.len < 2 || args[1] !in ['mirror-review', 'mirror-deployment-review']! { return false }
 	locked := args[1] == 'mirror-deployment-review'
-	compact_mirror_require(args == if locked { [args[0], 'mirror-deployment-review', compact_mirror_destination, compact_mirror_source] }
-		else { [args[0], 'mirror-review', compact_mirror_destination, 'editor'] }, 'compact mirror child received different literal argv')!
+	expected := if locked { [args[0], 'mirror-deployment-review', compact_mirror_destination, compact_mirror_source] }
+		else { [args[0], 'mirror-review', compact_mirror_destination, 'editor'] }
+	compact_mirror_require(args == expected || (locked && args == [...expected, 'd'.repeat(64)]),
+		'compact mirror child received different literal argv')!
 	if mode == 'malformed' { print('{"format":1}'); return true }
 	if mode == 'diagnostic' { eprintln('Export destination is unavailable. Restore access and review again.'); exit(24) }
 	text := compact_mirror_wire(locked, mode == 'changed-source')

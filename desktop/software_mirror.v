@@ -180,7 +180,9 @@ fn (mut a SoftwareApp) begin_mirror_review() {
 	a.mirror_pending = path.clone()
 	a.focus = false
 	a.select_all = false
-	a.start(if a.mirror_locked {
+	a.start(if a.mirror_source_sha256 != '' {
+		['mirror-deployment-review', a.mirror_pending, a.mirror_lock_pending, a.mirror_source_sha256]
+	} else if a.mirror_locked {
 		['mirror-deployment-review', a.mirror_pending, a.mirror_lock_pending]
 	} else { ['mirror-review', a.mirror_pending, ...a.review_names] }, false)
 	if a.worker != unsafe { nil } {

@@ -84,7 +84,9 @@ pub fn validate_arguments(arguments []string) ! {
 			if (args.len == 3 || (args.len == 4 && hex(args[3], 64))) && path(args[2]) { return }
 		}
 		'mirror-apply' { if args.len >= 4 && path(args[2]) && args[3..].all(identifier(it)) { return } }
-		'mirror-deployment-apply' { if args.len == 4 && path(args[2]) && path(args[3]) { return } }
+		'mirror-deployment-apply' {
+			if (args.len == 4 || (args.len == 5 && hex(args[4], 64))) && path(args[2]) && path(args[3]) { return }
+		}
 		else {}
 	}
 	return error('unsupported or unreviewed administrator package operation')

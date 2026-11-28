@@ -50,7 +50,7 @@ fn check_software_snapshot_export() ! {
 	software_repository_text(mut app.mirror_lock_path, '/wrong-source')
 	for attempt in 0 .. 2 {
 		app.handle('software.mirror.review')!
-		assert app.worker.args == ['mirror-deployment-review', mirror_fixture_destination, software_snapshot_fixture_path]
+		assert app.worker.args == ['mirror-deployment-review', mirror_fixture_destination, software_snapshot_fixture_path, 'd'.repeat(64)]
 		assert app.worker_review && app.prepare_close() && !app.admin_prompt
 		app.handle('software.confirm')!; assert !os.exists(receipt)
 		wait_for_software(mut app)
@@ -76,12 +76,14 @@ fn check_software_snapshot_export() ! {
 	software_repository_text(mut app.mirror_lock_path, '/changed-source')
 	app.handle('software.confirm')!
 	assert app.admin_prompt && app.worker_mirror && !os.exists(receipt)
-	assert app.worker.args == ['admin', '--progress', 'mirror-deployment-apply', 'd'.repeat(64), mirror_fixture_destination, software_snapshot_fixture_path]
+	assert app.worker.args == ['admin', '--progress', 'mirror-deployment-apply', 'd'.repeat(64),
+		mirror_fixture_destination, software_snapshot_fixture_path, 'd'.repeat(64)]
 	app.paste_input('fixture secret é'); app.handle('software.admin.approve')!
 	assert !app.admin_prompt && !app.prepare_close()
 	wait_for_software(mut app)
 	assert app.progress_seen && app.status.contains('/_deployment.json')
-	assert json2.decode[[]string](os.read_file(receipt)!)! == ['d'.repeat(64), mirror_fixture_destination, software_snapshot_fixture_path]
+	assert json2.decode[[]string](os.read_file(receipt)!)! == ['d'.repeat(64), mirror_fixture_destination,
+		software_snapshot_fixture_path, 'd'.repeat(64)]
 	os.rm(receipt)!
 	app.handle('software.mirror.back')!
 	assert !app.mirror_mode && app.mirror_source == '' && app.mirror_source_sha256 == ''
@@ -154,7 +156,7 @@ fn check_software_media_lock_export(receipt string) ! {
 	app.paste_input(mirror_fixture_destination)
 	os.setenv('VINIX_SOFTWARE_MIRROR_MEDIA_CHANGED', '1', true)
 	app.handle('software.mirror.review')!
-	assert app.worker.args == ['--offline', 'mirror-deployment-review', mirror_fixture_destination, software_import_fixture_lock]
+	assert app.worker.args == ['--offline', 'mirror-deployment-review', mirror_fixture_destination, software_import_fixture_lock, 'c'.repeat(64)]
 	wait_for_software(mut app)
 	assert !app.review_ready && !app.admin_prompt && app.status.contains('trusted SHA-256 in Deployment')
 	assert app.mirror_source_sha256 == 'c'.repeat(64) && !os.exists(receipt)
@@ -166,11 +168,12 @@ fn check_software_media_lock_export(receipt string) ! {
 	app.handle('software.confirm')!
 	assert app.admin_prompt && !os.exists(receipt)
 	assert app.worker.args == ['admin', '--progress', '--offline', 'mirror-deployment-apply',
-		'd'.repeat(64), mirror_fixture_destination, software_import_fixture_lock]
+		'd'.repeat(64), mirror_fixture_destination, software_import_fixture_lock, 'c'.repeat(64)]
 	app.paste_input('fixture secret é'); app.handle('software.admin.approve')!
 	wait_for_software(mut app)
 	assert app.status.contains('/_deployment.json') && os.exists(receipt)
-	assert json2.decode[[]string](os.read_file(receipt)!)! == ['d'.repeat(64), mirror_fixture_destination, software_import_fixture_lock]
+	assert json2.decode[[]string](os.read_file(receipt)!)! == ['d'.repeat(64), mirror_fixture_destination,
+		software_import_fixture_lock, 'c'.repeat(64)]
 	app.handle('software.mirror.back')!
 	assert app.deployment_mode && app.saved_media_deployment_digest() == 'c'.repeat(64)
 	println('Software saved media export: compact and wide save receipt handoff, trusted reopen, changed lock refusal, offline review and approved publication PASS')

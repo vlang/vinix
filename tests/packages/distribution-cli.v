@@ -760,6 +760,51 @@ fn qualify_empty_deployment(binary string, directory string) ! {
 	println('Package CLI: empty formats 1/2 on both targets remove offline revoked app/runtime closures with damaged cache; review domains, surplus refusal, data retention, no-op and authorized rollback PASS')
 }
 
+fn qualify_export_consumer(binary string, work string, media string, lock_text string, digest string, config pkgcore.Config) ! {
+	root := work + '/export-consumer'
+	os.mkdir_all(root + '/etc/vinix-packages')!
+	consumer := pkgcore.Config{ ...config, policy: pkgcore.Policy{ offline: true, reserve_bytes: 0 },
+		repositories: config.repositories.map(pkgcore.Repository{ ...it, url: 'https://offline.example.invalid/' + it.id }) }
+	os.write_file(root + '/etc/vinix-packages/config.json', json2.encode(consumer))!
+	args := ['--root', root, '--offline']
+	store := root + '/var/lib/vinix-packages'
+	media_lock := media + '/' + pkgprotocol.deployment_mirror_filename
+	os.write_file(media_lock, '{')!
+	bad_lock := command(binary, [...args, 'update-media', media])!
+	assert bad_lock.code != 0 && !os.exists(store + '/catalog.json') && !os.exists(store + '/trust-history.json')
+	os.write_file(media_lock, lock_text)!
+	objects := media + '/fixture/objects'
+	payloads := os.ls(objects)!
+	assert payloads.len == 1
+	payload := objects + '/' + payloads[0]
+	withheld := work + '/withheld locked object'
+	os.mv(payload, withheld)!
+	missing := command(binary, [...args, 'update-media', media])!
+	assert missing.code != 0 && missing.text.contains('offline repository file unavailable')
+	assert !os.exists(store + '/catalog.json') && !os.exists(store + '/trust-history.json')
+	os.mv(withheld, payload)!
+	success(binary, [...args, 'update-media', media])!
+	assert pkgcore.load_config(root)!.repositories == consumer.repositories
+	assert json2.decode[pkgcore.State](success(binary, [...args, 'status'])!)!.generation == 0
+	path := root + '/saved lock; $literal.json'
+	mut saved := pkgprotocol.decode_deployment_media_saved(success(binary,
+		[...args, '--json', 'deployment-media-save', media, path, digest])!)!
+	defer { saved.close() }
+	assert saved.destination == path && saved.sha256 == digest && os.read_file(path)! == lock_text
+	os.mv(media, work + '/detached locked media')!
+	mut review := pkgprotocol.decode_review(success(binary, [...args, 'deployment-add-review', path, digest])!)!
+	defer { review.close() }
+	assert review.requested == ['app'] && review.rows.all(it.action == 'install')
+	success(binary, [...args, 'deployment-add-apply', review.fingerprint, path, digest])!
+	mut audit := pkgprotocol.decode_deployment_audit(success(binary, [...args, '--json', 'deployment-add-audit', path, digest])!)!
+	defer { audit.close() }
+	assert audit.matches && audit.deployment_sha256 == digest && audit.rows.map(it.id) == ['app']
+	success(binary, [...args, 'verify'])!
+	assert command(binary, [...args, 'install', 'other'])!.code != 0
+	assert json2.decode[pkgcore.State](success(binary, [...args, 'status'])!)!.requested == ['app']
+	println('Package CLI: digest-pinned offline export rejected changed bytes; fresh consumer imported, detached media, installed and verified the exact lock PASS')
+}
+
 fn qualify(binary string) ! {
 	work := os.real_path(os.temp_dir()) + '/vinix-package-cli-' + os.getpid().str()
 	os.mkdir_all(work + '/root/etc/vinix-packages')!
@@ -993,11 +1038,29 @@ fn qualify(binary string) ! {
 	assert locked_mirror.deployment_sha256 == pkgcore.hash_file(lock_path)!
 	assert !os.exists(locked_media)
 	qualify_deployment_decoder_cli(binary, work + '/root', lock_path, lock_text, locked_mirror.mirror.review.fingerprint)!
-	locked_output := success(binary, [...root_args, '--progress', 'mirror-deployment-apply',
-		locked_mirror.mirror.review.fingerprint, locked_media, lock_path])!
+	digest := locked_mirror.deployment_sha256
+	for operation in [['mirror-deployment-review', locked_media, lock_path, ''],
+		['mirror-deployment-apply', locked_mirror.mirror.review.fingerprint, locked_media, lock_path, 'A'.repeat(64)]] {
+		bad_digest := command(binary, [...root_args, ...operation])!
+		assert bad_digest.code != 0 && bad_digest.text.contains('64 lowercase hexadecimal digits')
+	}
+	mut pinned_mirror := pkgprotocol.decode_deployment_mirror_review(success(binary,
+		[...root_args, '--offline', 'mirror-deployment-review', locked_media, lock_path, digest])!)!
+	defer { pinned_mirror.close() }
+	assert pinned_mirror.deployment_sha256 == digest && !os.exists(locked_media)
+	os.write_file(lock_path, lock_text + '\n')!
+	for operation in [['mirror-deployment-review', locked_media, lock_path, digest],
+		['mirror-deployment-apply', pinned_mirror.mirror.review.fingerprint, locked_media, lock_path, digest]] {
+		changed := command(binary, [...root_args, '--offline', ...operation])!
+		assert changed.code != 0 && changed.text.contains('SHA-256 differs') && !os.exists(locked_media)
+	}
+	os.write_file(lock_path, lock_text)!
+	locked_output := success(binary, [...root_args, '--offline', '--progress', 'mirror-deployment-apply',
+		pinned_mirror.mirror.review.fingerprint, locked_media, lock_path, digest])!
 	assert locked_output.contains('"phase":"complete"')
 	assert os.read_file(locked_media + '/_deployment.json')! == lock_text
 	assert lock_document.format == 2 && lock_document.packages == ['app'] && lock_document.locked.len == 1
+	qualify_export_consumer(binary, work, locked_media, lock_text, digest, enrolled_config)!
 	os.write_file(lock_path, lock_text)!
 	mut deploy_review := pkgprotocol.decode_review(success(binary, ['--root', offline_root, 'deployment-review', lock_path])!)!
 	defer { deploy_review.close() }

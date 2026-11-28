@@ -54,7 +54,7 @@ fn (mut batch RepositoryMediaBatch) open_bundle(directory string, config Config)
 	}
 	batch.has_deployment = bundle.member_exists(pkgprotocol.deployment_mirror_filename)!
 	batch.check_receipt_publishers(config)!
-	batch.check_bundle()!
+	batch.check_bundle('')!
 	if batch.sources.len == 0 { return error('offline media bundle contains no enrolled repositories') }
 	if receipt := batch.receipt {
 		path := bundle.path + '/' + pkgprotocol.deployment_mirror_filename
@@ -81,7 +81,7 @@ fn (batch &RepositoryMediaBatch) check_receipt_publishers(config Config) ! {
 	}
 }
 
-fn (batch &RepositoryMediaBatch) check_bundle() ! {
+fn (batch &RepositoryMediaBatch) check_bundle(deployment_text string) ! {
 	if bundle := batch.bundle {
 		mut entries := map[string]u64{}
 		defer { unsafe { entries.free() } }
@@ -95,8 +95,8 @@ fn (batch &RepositoryMediaBatch) check_bundle() ! {
 			entries[name] = 0
 			path := bundle.path + '/' + name
 			defer { unsafe { path.free() } }
-			if batch.deployment_text == '' { export_stage_file(path)! }
-			else { export_stage_metadata(path, batch.deployment_text)! }
+			if deployment_text == '' { export_stage_file(path)! }
+			else { export_stage_metadata(path, deployment_text)! }
 		} else if batch.receipt != none {
 			return error('offline media is missing the ISO package receipt deployment lock')
 		}
@@ -109,17 +109,25 @@ fn (batch &RepositoryMediaBatch) check_receipt_deployment(catalog Catalog) ! {
 	if receipt := batch.receipt {
 		mut document := decode_offline_application_lock(batch.deployment_text, receipt.architecture, receipt.applications)!
 		defer { document.close() }
-		// The combined catalog can also contain snapshots from earlier imports.
-		// Every pin in this release must be backed by one of the delivered indexes.
-		for pin in document.locked {
-			if pin.repository !in batch.sources {
-				return error('${pin.id}: offline media deployment publisher is absent from the bundle: ${pin.repository}')
-			}
-		}
-		candidates := locked_deployment_candidates(catalog, document)!
-		defer { unsafe { (&array(&candidates)).free() } }
-		check_offline_deployment_closure(document, candidates)!
+		candidates := batch.locked_media_candidates(catalog, document)!
+		unsafe { (&array(&candidates)).free() }
 	}
+}
+
+fn (batch &RepositoryMediaBatch) locked_media_candidates(catalog Catalog, document DeploymentLock) ![]Installed {
+	// Earlier imports can supply other catalog snapshots. The lock must be
+	// backed by the delivered indexes before the bundle can publish any catalog.
+	for pin in document.locked {
+		if pin.repository !in batch.sources {
+			return error('${pin.id}: offline media deployment publisher is absent from the bundle: ${pin.repository}')
+		}
+	}
+	candidates := locked_deployment_candidates(catalog, document)!
+	check_offline_deployment_closure(document, candidates) or {
+		unsafe { (&array(&candidates)).free() }
+		return err
+	}
+	return candidates
 }
 
 fn (batch &RepositoryMediaBatch) check_receipt_snapshot(repository Repository, index Index, text string) ! {
@@ -184,9 +192,63 @@ struct MediaPayload {
 	payload Payload
 }
 
+// A deployment mirror carries authentic full indexes and only its locked
+// payloads. Keep the full acquisition path for complete and receipt-bound
+// media. A missing object outside a valid lock can be omitted from a mirror.
+fn (batch &RepositoryMediaBatch) needs_locked_payloads(config Config, directory string, catalog Catalog) !bool {
+	if !batch.has_deployment || batch.receipt != none { return false }
+	for id, source in batch.sources {
+		defer { unsafe { id.free() } }
+		source.check()!
+		fd := C.openat(source.fd, c'objects', C.O_RDONLY | C.O_DIRECTORY | C.O_NOFOLLOW | C.O_CLOEXEC, 0)
+		if fd < 0 && C.errno != C.ENOENT { return error('cannot inspect offline repository objects: ${id}') }
+		defer { if fd >= 0 { C.close(fd) } }
+		for installed in catalog.packages {
+			p := installed.package
+			if installed.repository != id || p.architecture !in [config.architecture, 'all']! { continue }
+			check_policy(p, config.policy) or { unsafe { err.free() }; continue }
+			for payload in p.files {
+				if fd >= 0 {
+					mut info := C.stat{}
+					if C.fstatat(fd, payload.sha256.str, unsafe { &info }, C.AT_SYMLINK_NOFOLLOW) == 0 { continue }
+					if C.errno != C.ENOENT { return error('cannot inspect offline repository object: ${payload.sha256}') }
+				}
+				cached := directory + '/objects/' + payload.sha256
+				defer { unsafe { cached.free() } }
+				if !verified_file(cached, payload) { return true }
+			}
+		}
+	}
+	return false
+}
+
+fn (batch &RepositoryMediaBatch) import_payloads(config Config, directory string, catalog Catalog,
+	report fn (pkgprotocol.Progress)) ! {
+	if batch.needs_locked_payloads(config, directory, catalog)! {
+		bundle := batch.bundle or { return error('locked payload import requires a media bundle') }
+		bundle.check()!
+		path := bundle.path + '/' + pkgprotocol.deployment_mirror_filename
+		defer { unsafe { path.free() } }
+		text := read_metadata(path)!
+		defer { unsafe { text.free() } }
+		mut document := decode_deployment(text, config.architecture)!
+		defer { document.close() }
+		if document.format != 2 || document.packages.len == 0 {
+			return error('partial offline media requires a nonempty format-2 deployment lock')
+		}
+		candidates := batch.locked_media_candidates(catalog, document)!
+		defer { unsafe { (&array(&candidates)).free() } }
+		batch.cache_media_payloads(config, directory, candidates, report)!
+		batch.check_bundle(text)!
+	} else {
+		batch.cache_media_payloads(config, directory, catalog.packages, report)!
+		batch.check_bundle(batch.deployment_text)!
+	}
+}
+
 // Check space before acquisition and cache only variants this installation can
 // use under its current policy. The catalog stays complete for later reviews.
-fn (batch &RepositoryMediaBatch) import_payloads(config Config, directory string, catalog Catalog,
+fn (batch &RepositoryMediaBatch) cache_media_payloads(config Config, directory string, packages []Installed,
 	report fn (pkgprotocol.Progress)) ! {
 	mut seen := map[string]u64{}
 	defer { unsafe { seen.free() } }
@@ -194,7 +256,7 @@ fn (batch &RepositoryMediaBatch) import_payloads(config Config, directory string
 	unsafe { missing.flags |= .noslices }
 	defer { unsafe { missing.free() } }
 	mut needed := u64(0)
-	for installed in catalog.packages {
+	for installed in packages {
 		p := installed.package
 		if installed.repository !in batch.sources || p.architecture !in [config.architecture, 'all']! { continue }
 		check_policy(p, config.policy) or { unsafe { err.free() }; continue }
@@ -230,7 +292,6 @@ fn (batch &RepositoryMediaBatch) import_payloads(config Config, directory string
 		defer { unsafe { id.free() } }
 		source.check()!
 	}
-	batch.check_bundle()!
 }
 
 fn (media RepositoryMedia) import_group(config Config, directory string, missing []MediaPayload,

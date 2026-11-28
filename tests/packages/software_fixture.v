@@ -452,7 +452,7 @@ fn main() {
 			if offline >= 0 { args.delete(offline) }
 		}
 		if args[1] == 'admin' {
-			exporting := args.len == 7 && args[2..5] == ['--progress', 'mirror-deployment-apply', 'd'.repeat(64)]
+			exporting := args.len in [7, 8]! && args[2..5] == ['--progress', 'mirror-deployment-apply', 'd'.repeat(64)]
 			assert exporting || args[2..] in [['--progress', 'apply', 'c'.repeat(64), 'install', 'editor'], ['--progress', 'apply', 'c'.repeat(64), 'repair']]
 			mut bytes := [257]u8{}
 			mut count := 0
@@ -862,7 +862,8 @@ const mirror_fixture_lock = '/etc/company/approved apps; $literal.json'
 
 fn software_mirror_service_fixture(args []string) !bool {
 	if args[1] == 'mirror-deployment-review' {
-		assert args.len == 4
+		assert args.len in [4, 5]!
+		if args.len == 5 { assert args[4] == if args[3] == software_import_fixture_lock { 'c'.repeat(64) } else { 'd'.repeat(64) } }
 		if args[3] == '/missing-lock' { eprintln('fixture: deployment lock is unreadable'); exit(18) }
 		if args[3] == '/root-only-lock' { eprintln('fixture: offline deployment export requires a nonempty format-2 lock'); exit(18) }
 		base := fixture_review('mirror', ['editor'])
@@ -882,7 +883,8 @@ fn software_mirror_service_fixture(args []string) !bool {
 	}
 	if args[1] == 'mirror-deployment-apply' {
 		assert os.args[1] == '--progress' || (os.args[1] == 'admin' && os.args[2] == '--progress')
-		assert args.len == 5 && args[2] == 'd'.repeat(64) && args[3] == mirror_fixture_destination
+		assert args.len in [5, 6]! && args[2] == 'd'.repeat(64) && args[3] == mirror_fixture_destination
+		if args.len == 6 { assert args[5] == if args[4] == software_import_fixture_lock { 'c'.repeat(64) } else { 'd'.repeat(64) } }
 		if args[4] == '/changed-lock' { eprintln('fixture: offline mirror review is stale; review again'); exit(23) }
 		assert args[4] in [mirror_fixture_lock, software_import_fixture_lock]! || args[4].len > 200
 		os.write_file(os.getenv('VINIX_SOFTWARE_MIRROR_FIXTURE'), json2.encode(args[2..]))!
