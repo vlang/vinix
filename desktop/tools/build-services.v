@@ -29,19 +29,59 @@ fn install_services(output string, staging string) ! {
 	}
 }
 
+// The editable in-guest desktop also needs every module it imports from this
+// repository: its own (desktop.workflowcore, ...), the package manager's
+// (tools.packages.*) and the login service's (authproto, loginchannel, ...),
+// and theirs in turn. build-desktop-aarch64.sh finds them through the
+// repository root and tools/accounts; vinix-desktop-build finds them in
+// vmodules, so stage each one there under its import path.
+const client_module_roots = ['', '/tools/accounts']
+
 fn stage_client_modules(root string, staging string) ! {
-	// The editable in-guest desktop also needs its shared client imports.
-	for name in ['sessioncore', 'sessionipc', 'sessionruntime'] {
-		destination := staging + '/usr/share/vinix/desktop-dev/vmodules/desktop/' + name
+	vmodules := staging + '/usr/share/vinix/desktop-dev/vmodules'
+	mut pending := client_module_imports(root + '/desktop')!
+	mut staged := map[string]bool{}
+	for pending.len > 0 {
+		name := pending.pop()
+		if name in staged { continue }
+		staged[name] = true
+		relative := name.replace('.', '/')
+		mut source := ''
+		for base in client_module_roots {
+			candidate := root + base + '/' + relative
+			if os.is_dir(candidate) && os.ls(candidate)!.any(it.ends_with('.v')) {
+				source = candidate
+				break
+			}
+		}
+		// vlib, ui2 and anything else the compiler provides.
+		if source == '' { continue }
+		destination := vmodules + '/' + relative
 		if os.is_dir(destination) { os.rmdir_all(destination)! }
-		os.mkdir_all(os.dir(destination))!
 		os.mkdir_all(destination)!
-		for path in os.walk_ext(root + '/desktop/' + name, '.v') {
-			if path.ends_with('_test.v') { continue }
-			filename := os.file_name(path)
+		// A module is one directory; its subdirectories are other modules.
+		for filename in os.ls(source)! {
+			path := source + '/' + filename
+			if !os.is_file(path) || filename.ends_with('_test.v') { continue }
+			if !filename.ends_with('.v') && !filename.ends_with('.h') && !filename.ends_with('.c') { continue }
 			os.cp(path, destination + '/' + filename)!
 		}
+		pending << client_module_imports(source)!
 	}
+}
+
+// client_module_imports lists the modules a directory's sources import.
+fn client_module_imports(directory string) ![]string {
+	mut names := []string{}
+	for filename in os.ls(directory)! {
+		if !filename.ends_with('.v') || filename.ends_with('_test.v') { continue }
+		for line in os.read_lines(directory + '/' + filename)! {
+			if !line.starts_with('import ') { continue }
+			fields := line[7..].trim_space().split(' ')
+			if fields.len > 0 && fields[0] != '' { names << fields[0] }
+		}
+	}
+	return names
 }
 
 fn main() {

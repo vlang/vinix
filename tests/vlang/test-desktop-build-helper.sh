@@ -13,6 +13,7 @@ mkdir -p "$work/home/desktop" "$work/home/vmodules/ui2" \
 printf 'module main\nfn main() {}\n' > "$work/home/desktop/main.v"
 printf 'Module { name: "ui2" }\n' > "$work/home/vmodules/ui2/v.mod"
 printf 'module main\nfn main() {}\n' > "$work/system/desktop/main.v"
+printf 'void vinix_gpu_present_frame(void) {}\n' > "$work/system/desktop/gpu-present-soft.c"
 printf 'Module { name: "ui2" }\n' > "$work/system/vmodules/ui2/v.mod"
 printf '%s\n' old-generation > "$work/home/.vinix-desktop-dev-version"
 printf '%s\n' current-generation > "$work/system/.source-version"
@@ -110,6 +111,8 @@ grep -Fqx '' "$work/vflags"
 grep -Fqx "$work/home/.cache/vinix-desktop/bin/cc" "$work/cc-path"
 grep -Fqx -- '-I/usr/include' "$work/tcc-args"
 [ -f "$work/home/.cache/vinix-desktop/compat/time-autostr.o" ]
+[ -f "$work/home/.cache/vinix-desktop/compat/gpu-present-soft.o" ]
+grep -F -- "$work/home/.cache/vinix-desktop/compat/gpu-present-soft.o" "$work/v-args" >/dev/null
 grep -F -- "$work/home/.cache/vinix-desktop/compat/time-autostr.o" "$work/v-args" >/dev/null
 ln "$work/home/.cache/vinix-desktop/bin/cc" "$work/first-cc-shim"
 ln "$work/home/.cache/vinix-desktop/bin/tcc" "$work/first-tcc-shim"

@@ -181,7 +181,8 @@ module_path=$module_dir
 if [ "$host_source" -eq 1 ]; then
 	# Python staging runs in the macOS source service. The guest consumes its
 	# materialized output directly and therefore needs only V and TCC.
-	module_path="$module_dir|$host_repo|$host_repo/third_party"
+	# tools/accounts holds the login modules the desktop imports by bare name.
+	module_path="$module_dir|$host_repo|$host_repo/third_party|$host_repo/tools/accounts"
 fi
 
 # The installed /usr/bin/v wrapper and an explicit -cc tcc both disable V3's
@@ -269,6 +270,25 @@ EOF
 	: > "$compat_version"
 fi
 
+# The desktop presents frames through desktop/gpucore, which builds compile
+# to C on their own and link beside it; the system source copy carries that
+# software presenter as gpu-present-soft.c. Compile it once per version, at a
+# stable path, as the compat object is.
+presenter_source=$source_dir/gpu-present-soft.c
+[ -f "$presenter_source" ] || presenter_source=$system_dev_dir/desktop/gpu-present-soft.c
+[ -f "$presenter_source" ] || {
+	echo "vinix-desktop-build: software presenter source not found: $presenter_source" >&2
+	exit 1
+}
+presenter_object=$cache_dir/compat/gpu-present-soft.o
+presenter_copy=$cache_dir/compat/gpu-present-soft.c
+if [ ! -f "$presenter_object" ] || ! cmp -s "$presenter_source" "$presenter_copy"; then
+	presenter_temp_o=$cache_dir/compat/.gpu-present-soft.$$.o
+	"$real_tcc" -c -o "$presenter_temp_o" -w -I/usr/include "$presenter_source"
+	mv -f "$presenter_temp_o" "$presenter_object"
+	cp "$presenter_source" "$presenter_copy"
+fi
+
 # Let V drive TCC instead of stopping at generated C. Its TCC flag plan adds
 # the compiler's backtrace runtime and Vinix's arm64 atomic support object;
 # invoking TCC on the C file by hand would omit both pieces. Link statically, matching
@@ -287,7 +307,7 @@ fi
 # C contexts, which makes V3 abandon the module cache for the entire build.
 echo "==> Building Vinix desktop with V3 and TCC"
 if ! VFLAGS= "$v_compiler" -no-memory-limit -no-parallel -os linux -arch arm64 -musl -showcc -gc none -manualfree \
-	-enable-globals -no-retry-compilation -cflags -I/usr/include -ldflags "-static $compat_object" \
+	-enable-globals -no-retry-compilation -cflags -I/usr/include -ldflags "-static $compat_object $presenter_object" \
 	-d ui2_headless -exclude '@vlib/time/timer*.c.v,@vlib/sync/waitgroup*.c.v' \
 	-path "@vlib|$module_path|@vmodules|$source_dir" \
 	-o "$build_output" "$source_dir" >"$build_log" 2>&1; then
