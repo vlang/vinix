@@ -14,8 +14,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$ROOT/build-support/find-v.sh"
 cd "$ROOT"
-BOOTSTRAP="${VINIX_V_BOOTSTRAP:-$HOME/.cache/v/v1-fallback/0.5.2/v}"
-if [ ! -x "$BOOTSTRAP" ]; then BOOTSTRAP="$V"; fi
+# V no longer ships its 0.5.2 fallback; the current compiler runs the driver.
+BOOTSTRAP="${VINIX_V_BOOTSTRAP:-$V}"
 exec env -u VEXE "$BOOTSTRAP" run desktop/tools/workflow_driver.v publish "$@"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
