@@ -46,6 +46,13 @@ struct ImportBinding {
 	sandbox_sha256 string
 	update_publisher string
 	update_index_sha256 string
+	omitted_package string
+	omitted_object string
+}
+
+fn (binding ImportBinding) lock_counts() (int, int) {
+	if binding.omitted_package != '' { return 6, 9 }
+	return 7, 10
 }
 
 fn require(condition bool, reason string) ! {
@@ -126,17 +133,26 @@ fn mount_media(device u64, metadata string, digest string) ! {
 fn import_media(binding ImportBinding, device u64) ! {
 	mount_media(device, bundled_lock, binding.deployment_sha256)!
 	args := ['update-media', media_directory, assets + '/receipt.json']
-	package_command([...args, '0'.repeat(64)], 1, 'ISO package receipt SHA-256 differs')!
+	if binding.omitted_package != '' {
+		package_command([...args, binding.receipt_sha256], 1, 'captured release lock differs from the ISO package receipt')!
+	} else {
+		package_command([...args, '0'.repeat(64)], 1, 'ISO package receipt SHA-256 differs')!
+	}
 	require(!os.exists(store + '/catalog.json') && !os.exists(store + '/trust-history.json')
 		&& (!os.exists(store + '/objects') || os.ls(store + '/objects')!.len == 0),
 		'a refused receipt changed authenticated package state')!
-	package_command([...args, binding.receipt_sha256], 0, '')!
+	if binding.omitted_package != '' {
+		package_command(['update-media', media_directory], 0, '')!
+		require(binding.omitted_object.len == 64 && !os.exists(store + '/objects/' + binding.omitted_object),
+			'sparse import cached an object outside the reviewed closure')!
+	} else { package_command([...args, binding.receipt_sha256], 0, '')! }
 	as_ordinary(fn [binding] () ! {
 		mut receipt := pkgprotocol.decode_deployment_media_saved(package_command(['--json', 'deployment-media-save',
 			media_directory, saved_lock, binding.deployment_sha256], 0, '')!)!
 		defer { receipt.close() }
+		roots, packages := binding.lock_counts()
 		require(receipt.destination == saved_lock && receipt.sha256 == binding.deployment_sha256
-			&& receipt.roots == 7 && receipt.packages == 10, 'ordinary media save receipt differs from the approved release')!
+			&& receipt.roots == u64(roots) && receipt.packages == u64(packages), 'ordinary media save receipt differs from the approved release')!
 	})!
 	require(os.read_file(saved_lock)! == os.read_file(bundled_lock)!, 'saved lock differs from the mounted media')!
 	require(!os.is_link(store + '/current'), 'media import activated packages')!
@@ -152,8 +168,10 @@ fn checked_saved_lock(binding ImportBinding, device u64) !pkgprotocol.Deployment
 		'ordinary saved lock did not survive on the installed filesystem')!
 	document := pkgprotocol.decode_deployment_document(text)!
 	arch := $if arm64 { 'aarch64' } $else { 'x86_64' }
-	require(document.format == 2 && document.architecture == arch && document.packages.len == 7
-		&& document.locked.len == 10, 'expected seven release applications and ten locked packages')!
+	roots, packages := binding.lock_counts()
+	require(document.format == 2 && document.architecture == arch && document.packages.len == roots
+		&& document.locked.len == packages && !document.locked.any(it.id == binding.omitted_package),
+		'expected the exact reviewed application roots and package closure')!
 	return document
 }
 
@@ -196,7 +214,8 @@ fn run() ! {
 		'attach' {
 			import_media(binding, device)!
 			os.write_file(phase_path, 'detached')!
-			println('HWTEST PASS receipt-bound media imported and UID 1000 saved its lock on the installed disk')
+			println(if binding.omitted_package != '' { 'HWTEST PASS sparse export imported and UID 1000 saved its exact lock on the installed disk' }
+				else { 'HWTEST PASS receipt-bound media imported and UID 1000 saved its lock on the installed disk' })
 		}
 		'detached', 'verified' {
 			require(!os.exists(bundled_lock), 'the release medium must be absent')!
@@ -212,7 +231,15 @@ fn run() ! {
 				println('HWTEST PASS detached media and cold boot allowed exact reviewed cache-only installation')
 			} else {
 				require(state == os.read_file(checkpoint_path)!, 'installed generation changed across cold boot')!
-				println('HWTEST PASS seven release roots and their complete closure survived another cold boot')
+				if binding.omitted_package != '' {
+					authenticated := catalog_digests()!
+					package_command(['info', binding.omitted_package], 0, binding.omitted_package)!
+					package_command(['install', binding.omitted_package], 1, 'verified payload is missing from cache')!
+					require(!os.exists(store + '/objects/' + binding.omitted_object)
+						&& active_generation_digest()! == state && catalog_digests()! == authenticated,
+						'omitted app refusal changed installed or authenticated state')!
+					println('HWTEST PASS six transferred roots survived another cold boot and the omitted app stayed unavailable')
+				} else { println('HWTEST PASS seven release roots and their complete closure survived another cold boot') }
 				if binding.sandbox_sha256 != '' {
 					remove_offline_sqlite(document, device)!
 					os.write_file(phase_path, 'reinstall')!

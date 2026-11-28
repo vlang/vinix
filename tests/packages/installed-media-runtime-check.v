@@ -6,8 +6,10 @@ import json2
 import os
 import plainiso
 import tools.packages.pkgcore
+import tools.packages.pkgprotocol
 
 const image_id = 'vinix-installed-offline-media-1'
+const omitted_application = 'org.vinix.package-hello'
 
 struct ImportBinding {
 	receipt_sha256 string
@@ -16,6 +18,69 @@ struct ImportBinding {
 	sandbox_sha256 string
 	update_publisher string
 	update_index_sha256 string
+	omitted_package string
+	omitted_object string
+}
+
+struct InstalledTransfer {
+	root string
+	digest string
+	omitted_object string
+}
+
+fn prepare_locked_transfer(work string, source string, configuration string, receipt_path string, receipt pkgcore.IsoPackageReceipt) !InstalledTransfer {
+	producer := work + '/producer'
+	os.mkdir(producer)!
+	mut config := pkgcore.prepare_image_configuration(producer, receipt.architecture, configuration)!
+	defer { config.close() }
+	config.publish()!
+	service := pkgcore.Service{ root: producer, offline: true }
+	mut imported := service.import_repository_media_bundle_with_receipt(source, receipt_path, pkgcore.hash_file(receipt_path)!)!
+	imported.close()
+	requested := receipt.applications.filter(it != omitted_application)
+	mut document := service.lock_deployment(requested)!
+	defer { document.close() }
+	if document.packages != requested || document.locked.len != 9 || document.locked.any(it.id == omitted_application) {
+		return error('expected a transfer lock for six applications and nine packages')
+	}
+	path := work + '/transfer-lock.json'
+	os.write_file(path, json2.encode(document) + '\n')!
+	digest := pkgcore.hash_file(path)!
+	root := work + '/media-root'
+	os.mkdir(root)!
+	destination := root + '/release'
+	mut review := service.review_deployment_mirror_with_digest(destination, path, digest)!
+	defer { review.close() }
+	if review.deployment_sha256 != digest || review.mirror.review.rows.map(it.id) != document.locked.map(it.id) {
+		return error('transfer review differs from the selected deployment lock')
+	}
+	service.apply_deployment_mirror_with_digest(destination, path, review.mirror.review.fingerprint, digest)!
+	if pkgcore.hash_file(destination + '/' + pkgprotocol.deployment_mirror_filename)! != digest {
+		return error('exported media does not contain the reviewed lock')
+	}
+	mut omitted_object := ''
+	for publisher in receipt.publishers {
+		input := source + '/' + publisher.id
+		exported := destination + '/' + publisher.id
+		for leaf in ['index.json', 'index.sig'] {
+			if pkgcore.hash_file(input + '/' + leaf)! != pkgcore.hash_file(exported + '/' + leaf)! {
+				return error('transfer changed original signed publisher metadata')
+			}
+		}
+		index := json2.decode[pkgcore.Index](os.read_file(input + '/index.json')!)!
+		for package in index.packages {
+			if package.id != omitted_application || package.architecture != receipt.architecture { continue }
+			for file in package.files {
+				if os.is_file(input + '/objects/' + file.sha256) && !os.exists(exported + '/objects/' + file.sha256) {
+					omitted_object = file.sha256
+					break
+				}
+			}
+		}
+	}
+	if omitted_object == '' { return error('transfer is missing its target-specific sparse payload control') }
+	os.write_file(work + '/transfer-review.json', json2.encode(review) + '\n')!
+	return InstalledTransfer{ root: root, digest: digest, omitted_object: omitted_object }
 }
 
 fn capture_media(work string, source string) !string {
@@ -91,6 +156,10 @@ fn check() ! {
 	sandbox_path := if sandbox != '' { os.real_path(sandbox) } else { '' }
 	sandbox_sha256 := if sandbox_path != '' { pkgcore.hash_file(sandbox_path)! } else { '' }
 	update_source := os.getenv('VINIX_INSTALLED_MEDIA_UPDATE')
+	locked_transfer := os.getenv('VINIX_INSTALLED_MEDIA_TRANSFER') == '1'
+	if locked_transfer && (sandbox_path != '' || update_source != '') {
+		return error('the six-app transfer fixture omits Hello, which the sandbox and update workload requires')
+	}
 	mut update := check_update(update_source, sandbox_path, receipt.publishers)!
 	defer { update.close() }
 	os.mkdir(work)!
@@ -103,19 +172,25 @@ fn check() ! {
 	config.publish()!
 	config_path := extras + '/etc/vinix-packages/config.json'
 	config_sha256 := pkgcore.hash_file(config_path)!
+	transfer := if locked_transfer { prepare_locked_transfer(work, media, configuration, receipt_path, receipt)! }
+		else { InstalledTransfer{} }
 	os.write_file(fixture + '/receipt.json', receipt_text)!
 	os.write_file(fixture + '/binding.json', json2.encode(ImportBinding{
 		receipt_sha256: pkgcore.hash_file(fixture + '/receipt.json')!
-		deployment_sha256: receipt.deployment_sha256
+		deployment_sha256: if locked_transfer { transfer.digest } else { receipt.deployment_sha256 }
 		configuration_sha256: config_sha256
 		sandbox_sha256: sandbox_sha256
 		update_publisher: update.repository
 		update_index_sha256: update.index_sha256
+		omitted_package: if locked_transfer { omitted_application } else { '' }
+		omitted_object: transfer.omitted_object
 	}) + '\n')!
 	os.write_file(extras + '/.vinix-image-id', image_id + '\n')!
-	media_root := capture_media(work, media)!
-	pkgcore.verify_iso_offline_media(media_root + '/release', arch, receipt.applications, receipt.deployment_sha256,
-		receipt.publishers)!
+	media_root := if locked_transfer { transfer.root } else { capture_media(work, media)! }
+	if !locked_transfer {
+		pkgcore.verify_iso_offline_media(media_root + '/release', arch, receipt.applications, receipt.deployment_sha256,
+			receipt.publishers)!
+	}
 	mut directories := ['/release']
 	for publisher in receipt.publishers {
 		directories << ['/release/' + publisher.id, '/release/' + publisher.id + '/objects']
@@ -172,9 +247,11 @@ fn check() ! {
 		ending: .poweroff
 		required: [
 			'HWTEST PASS clean disk root before offline media attachment',
-			'HWTEST PASS receipt-bound media imported and UID 1000 saved its lock on the installed disk',
+			if locked_transfer { 'HWTEST PASS sparse export imported and UID 1000 saved its exact lock on the installed disk' }
+				else { 'HWTEST PASS receipt-bound media imported and UID 1000 saved its lock on the installed disk' },
 			'HWTEST PASS detached media and cold boot allowed exact reviewed cache-only installation',
-			'HWTEST PASS seven release roots and their complete closure survived another cold boot',
+			if locked_transfer { 'HWTEST PASS six transferred roots survived another cold boot and the omitted app stayed unavailable' }
+				else { 'HWTEST PASS seven release roots and their complete closure survived another cold boot' },
 			...if sandbox_path != '' {
 				['HWTEST PASS five offline-installed applications ran as UID 1000',
 					'HWTEST PASS offline-installed applications reopened unchanged private data after cold boot',
