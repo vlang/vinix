@@ -155,6 +155,17 @@ const files_file_icon = u32(0x9aa5b5)
 const files_sidebar_bg = u32(0xf3f5f9)
 const files_sidebar_selected = u32(0xdfe7f5)
 const files_sidebar_icon = u32(0x6d82a0)
+// The default theme's Files toolbar: borderless icon buttons, and the views as
+// one segmented control whose chosen segment is a raised white tile.
+const files_toolbar_glyph = u32(0x465264)
+const files_toolbar_glyph_disabled = u32(0xbcc3ce)
+const files_segment_groove = u32(0xebeef3)
+const files_segment_selected = u32(0xffffff)
+const files_segment_shadow = u32(0xcdd3dc)
+const files_segment_glyph = u32(0x6b7588)
+const files_segment_glyph_selected = u32(0x1f2a3c)
+// What a borderless toolbar button is tinted with under the pointer.
+const toolbar_button_tint = u32(0x1d2939)
 
 // Finder in Catalina 10.15.7, which Files becomes under the macOS theme. The
 // toolbar and sidebar come from docs/catalina-reference/installed-finder-window.png,

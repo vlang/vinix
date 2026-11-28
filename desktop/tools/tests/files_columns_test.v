@@ -100,9 +100,9 @@ fn test_file_browser_miller_columns_follow_directory_selection() {
 	assert app.rows_top == files_header_height()
 	assert app.column_offset == app.max_column_offset()
 	assert app.max_column_offset() > 0
-	assert files_columns_tree_has_view_button(tree, files_action_view_list, 'builtin:list_view',
+	assert files_columns_tree_has_view_button(tree, files_action_view_list, 'builtin:toolbar_list',
 		false)
-	assert files_columns_tree_has_view_button(tree, files_action_view_columns, 'builtin:column_view',
+	assert files_columns_tree_has_view_button(tree, files_action_view_columns, 'builtin:toolbar_columns',
 		true)
 	assert !files_columns_tree_has_text(tree, '-')
 	assert !files_columns_tree_has_text(tree, '+')
@@ -149,9 +149,9 @@ fn test_file_browser_miller_columns_follow_directory_selection() {
 	assert app.browser.entries.len == 0
 	list_tree := app.build(ui2.rect(0, 0, 460, 330))!
 	assert files_columns_tree_has_view_button(list_tree, files_action_view_list,
-		'builtin:list_view', true)
+		'builtin:toolbar_list', true)
 	assert files_columns_tree_has_view_button(list_tree, files_action_view_columns,
-		'builtin:column_view', false)
+		'builtin:toolbar_columns', false)
 	free_tree(list_tree)
 	app.handle(files_action_view_list)!
 	assert app.view_mode == .list

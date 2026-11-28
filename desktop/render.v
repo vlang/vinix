@@ -1308,7 +1308,8 @@ fn (mut d Desktop) draw_button(el &ui2.Element, x int, y int, w int, h int) {
 	} else {
 		el.text_style.color
 	}
-	if (el.kind == .button || el.kind == .toggle_button) && el.native_style
+	// A borderless native button is a toolbar button, below, in every theme.
+	if (el.kind == .button || el.kind == .toggle_button) && el.native_style && !el.box.transparent
 		&& d.settings.theme == .macos {
 		text_color = d.draw_catalina_button(el, x, y, w, h)
 	} else if !el.box.transparent && d.walk.kind != .flat && (d.walk.on_bar || d.walk.on_menu) {
@@ -1345,6 +1346,21 @@ fn (mut d Desktop) draw_button(el &ui2.Element, x int, y int, w int, h int) {
 		if !(is_traffic_light && d.canvas.scale > 1) && is_title_button && el.box.border_left == 1 && el.box.border_top == 1 && el.box.border_right == 1
 			&& el.box.border_bottom == 1 {
 			d.canvas.stroke_round_rect(x, y, w, h, radius, control_box.border_color, 255)
+		}
+	}
+	// A borderless button that asks for native styling is a toolbar button: it
+	// has no face of its own. A soft tile shows under the pointer and darkens
+	// while the button is held; Catalina, like AppKit, shows only the latter.
+	if el.native_style && el.box.transparent && el.enabled && el.kind == .button
+		&& !d.walk.on_bar && !d.walk.on_menu {
+		action := if el.action_id.len > 0 { el.action_id } else { el.id }
+		pressed := d.buttons & button_left != 0
+		if action.len > 0 && d.hover == action && (pressed || d.settings.theme != .macos) {
+			d.canvas.blend_round_rect(x, y, w, h, if el.box.radius > 0 {
+				int(el.box.radius)
+			} else {
+				5
+			}, toolbar_button_tint, if pressed { u32(40) } else { u32(20) })
 		}
 	}
 
@@ -1590,6 +1606,31 @@ fn (mut d Desktop) draw_builtin_glyph(path string, x int, y int, w int, h int, c
 			d.canvas.stroke_round_rect(cx - 7, cy - 6, 14, 12, 2, color, 255)
 			d.canvas.fill_rect(cx - 3, cy - 5, 1, 10, color)
 			d.canvas.fill_rect(cx + 2, cy - 5, 1, 10, color)
+		}
+		// The default theme's toolbar icons: toolbar_glyphs.v.
+		'toolbar_back' {
+			d.canvas.draw_toolbar_glyph(toolbar_glyph_back, x, y, w, h, color)
+		}
+		'toolbar_forward' {
+			d.canvas.draw_toolbar_glyph(toolbar_glyph_forward, x, y, w, h, color)
+		}
+		'toolbar_up' {
+			d.canvas.draw_toolbar_glyph(toolbar_glyph_up, x, y, w, h, color)
+		}
+		'toolbar_list' {
+			d.canvas.draw_toolbar_glyph(toolbar_glyph_list, x, y, w, h, color)
+		}
+		'toolbar_columns' {
+			d.canvas.draw_toolbar_glyph(toolbar_glyph_columns, x, y, w, h, color)
+		}
+		'toolbar_panes' {
+			d.canvas.draw_toolbar_glyph(toolbar_glyph_panes, x, y, w, h, color)
+		}
+		'toolbar_gear' {
+			d.canvas.draw_toolbar_glyph(toolbar_glyph_gear, x, y, w, h, color)
+		}
+		'toolbar_info' {
+			d.canvas.draw_toolbar_glyph(toolbar_glyph_info, x, y, w, h, color)
 		}
 		'dual_pane' {
 			d.canvas.stroke_round_rect(cx - 8, cy - 6, 16, 12, 2, color, 255)

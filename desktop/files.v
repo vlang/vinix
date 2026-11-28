@@ -339,8 +339,17 @@ fn files_sidebar_width() int {
 const files_pane_header_height = 27
 const files_padding = 10
 const files_column_min_width = 200
-const files_view_button_width = 28
-const files_path_left = 60
+// The toolbar's borderless buttons, and the segments of its view switcher.
+const files_toolbar_button_width = 28
+const files_toolbar_button_height = 24
+const files_toolbar_button_top = 7
+const files_toolbar_back_x = 8
+const files_toolbar_up_x = files_toolbar_back_x + 2 * files_toolbar_button_width + 4
+const files_toolbar_gap = 8
+const files_segment_width = 30
+const files_segment_inset = 2
+const files_segment_track_width = 3 * files_segment_width + 2 * files_segment_inset
+const files_path_left = files_toolbar_up_x + files_toolbar_button_width + 8
 const files_path_top = 8
 const files_path_height = 22
 const files_horizontal_bar_height = 20
@@ -392,8 +401,18 @@ fn files_content_left(width int) int {
 	return if width >= files_sidebar_min_window_width { files_sidebar_width() } else { 0 }
 }
 
+// files_toolbar_views_x is where the view switcher starts. Settings and Get
+// Info follow it, the last ending as far from the edge as Back starts.
+fn files_toolbar_views_x(width int) int {
+	return width - files_toolbar_back_x - 2 * files_toolbar_button_width - files_toolbar_gap - files_segment_track_width
+}
+
+fn files_segment_x(views_x int, index int) int {
+	return views_x + files_segment_inset + index * files_segment_width
+}
+
 fn files_path_width(width int) int {
-	right := width - files_padding - 5 * files_view_button_width - 4 * 2 - 8
+	right := files_toolbar_views_x(width) - 12
 	return if right > files_path_left { right - files_path_left } else { 1 }
 }
 
@@ -979,32 +998,56 @@ fn (mut a FileBrowserApp) build(size ui2.Rect) !ui2.Element {
 	if a.view_mode == .list {
 		a.clamp_scroll()
 	}
-	mut children := frame_elements(a.visible_rows * (slot_count + 2) + 18)
+	mut children := frame_elements(a.visible_rows * (slot_count + 2) + 22)
 
-	// Header: where we are, the way back out, and the view choices.
-	view_button_gap := 2
-	view_x := width - files_padding - 5 * files_view_button_width - 4 * view_button_gap
-	children << ui2.button(files_action_up, tr('files.toolbar.up'), ui2.rect(f64(files_padding), files_path_top, 40, files_path_height), ui2.BoxStyle{
-		bg:     if a.current_path() == '/' { files_up_disabled } else { files_up }
-		radius: 5
-	}, ui2.TextStyle{
-		color: if a.current_path() == '/' { body_muted } else { app_on_accent }
-		size:  12
-		align: .center
-	})
-	children << files_view_button(files_action_view_commander, tr('files.toolbar.commander'),
-		'builtin:dual_pane', view_x, a.view_mode == .commander)
-	children << files_view_button(files_action_view_list, tr('files.toolbar.list'), 'builtin:list_view',
-		view_x + files_view_button_width + view_button_gap, a.view_mode == .list)
-	children << files_view_button(files_action_view_columns, tr('files.toolbar.columns'), 'builtin:column_view',
-		view_x + 2 * (files_view_button_width + view_button_gap), a.view_mode == .columns)
-	children << files_view_button(files_action_settings, tr('files.toolbar.settings'), 'builtin:settings',
-		view_x + 3 * (files_view_button_width + view_button_gap), false)
-	children << ui2.Element{
-		...ui2.button(files_action_info, tr('files.info.symbol'), ui2.rect(f64(view_x + 4 * (files_view_button_width + view_button_gap)), 8, files_view_button_width, 22), ui2.BoxStyle{ bg: body_panel, radius: 5 }, ui2.TextStyle{ color: body_text, size: 14, bold: true, align: .center })
-		tooltip:             tr('files.info.title')
-		accessibility_label: tr('files.info.title')
+	// Header: Back, Forward and Up, where we are, then the views as one
+	// segmented control, the settings and Get Info.
+	back_icon := files_toolbar_image('builtin:toolbar_back', 'builtin:arrow_left')
+	forward_icon := files_toolbar_image('builtin:toolbar_forward', 'builtin:arrow_right')
+	up_icon := files_toolbar_image('builtin:toolbar_up', 'builtin:arrow_up')
+	children << files_toolbar_button(files_action_back, tr('files.toolbar.back'), back_icon,
+		files_toolbar_back_x, a.history_back.len > 0)
+	children << files_toolbar_button(files_action_forward, tr('files.toolbar.forward'),
+		forward_icon, files_toolbar_back_x + files_toolbar_button_width, a.history_forward.len > 0)
+	children << files_toolbar_button(files_action_up, tr('files.toolbar.up'), up_icon,
+		files_toolbar_up_x, a.current_path() != '/' || a.active_tag_id >= 0)
+	views_x := files_toolbar_views_x(width)
+	selected := match a.view_mode {
+		.commander { 0 }
+		.list { 1 }
+		.columns { 2 }
 	}
+	files_view_groove(mut children, views_x, selected)
+	panes_icon := files_toolbar_image('builtin:toolbar_panes', 'builtin:dual_pane')
+	list_icon := files_toolbar_image('builtin:toolbar_list', 'builtin:list_view')
+	columns_icon := files_toolbar_image('builtin:toolbar_columns', 'builtin:column_view')
+	children << files_view_button(files_action_view_commander, tr('files.toolbar.commander'),
+		panes_icon, files_segment_x(views_x, 0), selected == 0)
+	children << files_view_button(files_action_view_list, tr('files.toolbar.list'), list_icon,
+		files_segment_x(views_x, 1), selected == 1)
+	children << files_view_button(files_action_view_columns, tr('files.toolbar.columns'),
+		columns_icon, files_segment_x(views_x, 2), selected == 2)
+	settings_x := views_x + files_segment_track_width + files_toolbar_gap
+	gear_icon := files_toolbar_image('builtin:toolbar_gear', 'builtin:finder_gear')
+	children << files_toolbar_button(files_action_settings, tr('files.toolbar.settings'),
+		gear_icon, settings_x, true)
+	mut info := files_toolbar_button(files_action_info, tr('files.info.title'),
+		files_toolbar_image('builtin:toolbar_info', ''), settings_x + files_toolbar_button_width,
+		true)
+	if info.image_path.len == 0 {
+		// Such a compositor has no circled i: a lettered one, as Finder's.
+		info = ui2.Element{
+			...info
+			text:       tr('files.info.symbol')
+			text_style: ui2.TextStyle{
+				color: files_toolbar_glyph
+				size:  14
+				bold:  true
+				align: .center
+			}
+		}
+	}
+	children << info
 	if a.view_mode != .columns {
 		children << ui2.label('', a.current_path(), ui2.rect(files_path_left, files_path_top,
 			f64(a.path_viewport_width), files_path_height), ui2.TextStyle{
@@ -1090,15 +1133,66 @@ fn (mut a FileBrowserApp) build(size ui2.Rect) !ui2.Element {
 	return a.screen_with_sidebar(width, height, mut children)
 }
 
-fn files_view_button(action string, label string, icon string, x int, selected bool) ui2.Element {
+// files_toolbar_image is a toolbar icon. A compositor from before the line
+// glyphs, which Files can be published to on its own, gets the older glyph.
+fn files_toolbar_image(glyph string, older string) string {
+	return if app_compositor_extended & app_extended_toolbar_glyphs != 0 { glyph } else { older }
+}
+
+// files_toolbar_button is a borderless icon button. Native styling has the
+// compositor tint it under the pointer; a disabled one is greyed out.
+fn files_toolbar_button(action string, label string, icon string, x int, enabled bool) ui2.Element {
 	return ui2.Element{
-		...ui2.button_with_image(action, '', icon, ui2.rect(f64(x), 8, files_view_button_width,
-			22), ui2.BoxStyle{
-			bg:     if selected { files_up } else { body_panel }
-			radius: 5
+		...ui2.button_with_image(action, '', icon, ui2.rect(f64(x), files_toolbar_button_top,
+			files_toolbar_button_width, files_toolbar_button_height), ui2.BoxStyle{
+			transparent: true
+			radius:      6
 		}, ui2.TextStyle{
-			color: if selected { app_on_accent } else { body_text }
+			color: if enabled { files_toolbar_glyph } else { files_toolbar_glyph_disabled }
 		})
+		native_style:        true
+		enabled:             enabled
+		tooltip:             label
+		accessibility_label: label
+	}
+}
+
+// files_segment_frame is a view segment's frame, inside the groove.
+fn files_segment_frame(x int) ui2.Rect {
+	return ui2.rect(f64(x), files_toolbar_button_top + files_segment_inset, files_segment_width,
+		files_toolbar_button_height - 2 * files_segment_inset)
+}
+
+// files_view_groove lays the view switcher's groove, and the shadow under
+// its chosen segment, behind the segments themselves.
+fn files_view_groove(mut children []ui2.Element, views_x int, selected int) {
+	children << ui2.view('', ui2.rect(f64(views_x), files_toolbar_button_top, files_segment_track_width,
+		files_toolbar_button_height), ui2.BoxStyle{
+		bg:     files_segment_groove
+		radius: 7
+	}, [])
+	chosen := files_segment_frame(files_segment_x(views_x, selected))
+	shadow := ui2.rect(chosen.x, chosen.y + 1, chosen.width, chosen.height)
+	children << ui2.view('', shadow, ui2.BoxStyle{
+		bg:     files_segment_shadow
+		radius: 5
+	}, [])
+}
+
+// files_view_button is one segment of the view switcher: the chosen one is a
+// raised white tile, the others are borderless over the groove.
+fn files_view_button(action string, label string, icon string, x int, selected bool) ui2.Element {
+	face := ui2.BoxStyle{
+		bg:          files_segment_selected
+		transparent: !selected
+		radius:      5
+	}
+	glyph := ui2.TextStyle{
+		color: if selected { files_segment_glyph_selected } else { files_segment_glyph }
+	}
+	return ui2.Element{
+		...ui2.button_with_image(action, '', icon, files_segment_frame(x), face, glyph)
+		native_style:        !selected
 		tooltip:             label
 		accessibility_label: label
 		accessibility_value: if selected { tr('settings.choice.selected') } else { '' }

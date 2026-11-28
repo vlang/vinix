@@ -60,7 +60,9 @@ const app_features = app_feature_toolbar | app_feature_close_guard | app_feature
 const app_extended_luna = u32(1) // the Windows XP theme
 const app_extended_taskbar_visibility = u32(2)
 const app_extended_client_frame = u32(4)
-const app_extended = app_extended_luna | app_extended_taskbar_visibility | app_extended_client_frame
+// Borderless native toolbar buttons and the builtin:toolbar_* line glyphs.
+const app_extended_toolbar_glyphs = u32(8)
+const app_extended = app_extended_luna | app_extended_taskbar_visibility | app_extended_client_frame | app_extended_toolbar_glyphs
 const app_extended_option = '--app-extended='
 const app_extended_mark = [u8(`V`), `E`, `X`, `T`]!
 

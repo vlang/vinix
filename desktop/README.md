@@ -556,8 +556,12 @@ proxy knows nothing about files.
 
 Directories sort before files and both sort by name, because the order a
 directory is read in is whatever the filesystem happens to store. Clicking a
-directory descends, `Up` goes back, and `-`/`+` scroll when there are more
-entries than the window has room for.
+directory descends, and `-`/`+` scroll when there are more entries than the
+window has room for. The toolbar is borderless icons: Back and Forward retrace
+the folders visited and Up opens the parent; on the right, one segmented
+control switches between the commander, list and column views, followed by
+the settings and Get Info. The icons are line glyphs drawn with per-pixel
+coverage (`toolbar_glyphs.v`), so they stay sharp at 100% and 200%.
 
 The image carries the desktop's own source at `/root/desktop`, so there is
 something real to browse and so the machine holds the code it is running.
