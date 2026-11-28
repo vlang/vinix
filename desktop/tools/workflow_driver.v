@@ -32,7 +32,8 @@ fn main() {
 	$if macos { c = c.replace('ptrdiff_t offset);', 'int64_t offset);') }
 	os.write_file(source, c) or { panic(err) }
 	mut runtime_sources := []string{}
-	process_runtime := os.dir(v) + '/vlib/os/execute_capture_nix.c'
+	// V's tree is beside the real executable, not beside a link to it on PATH.
+	process_runtime := os.dir(os.real_path(v)) + '/vlib/os/execute_capture_nix.c'
 	if os.is_file(process_runtime) { runtime_sources << process_runtime }
 	command('clang', ['-w', '-O1', source, ...runtime_sources, '-lpthread', '-lm', '-o', '${work}/tool'])
 	command('${work}/tool', os.args[2..])

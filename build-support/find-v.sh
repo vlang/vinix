@@ -33,6 +33,16 @@ select_v() {
             return 1
         } ;;
     esac
+    # Follow links to the executable in its checkout. Build tools find vlib
+    # and V's C runtime beside $V, and a `v` on PATH is usually a link.
+    local link
+    while [ -L "$candidate" ]; do
+        link="$(readlink "$candidate")"
+        case "$link" in
+            /*) candidate="$link" ;;
+            *) candidate="$(dirname "$candidate")/$link" ;;
+        esac
+    done
     case "$candidate" in
         */vnew)
             if [ -x "${candidate%vnew}v" ]; then
