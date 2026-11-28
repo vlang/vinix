@@ -72,7 +72,14 @@ cross-mount traversal are excluded. Explicitly enabled roots cover mounts.
 
 ## Previews and providers
 
-Space opens Quick Look in Files. Preview shares the document provider while
+Space opens Quick Look in Files, and Space or Escape closes it. As in Finder,
+the panel floats over the browser and an image's panel takes the image's
+proportions. While it is open the arrow keys move the selection and the panel
+follows; a click on another item previews that one, and any other control
+closes the panel first. A folder or a file with no viewer shows its icon, name
+and size. Page Up and Page Down scroll a text preview, and the title bar's
+Open button opens an image in Preview and anything else in its default
+application. Preview shares the document provider while
 retaining its existing image tools. Office previews display extracted text;
 archives display a listing; media displays metadata and an optional video
 still. PDF text covers the first eight pages and an optional first-page image.

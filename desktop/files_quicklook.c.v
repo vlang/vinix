@@ -14,6 +14,13 @@ fn C.stbi_load_from_memory(buffer &u8, length int, width &int, height &int, chan
 fn C.stbi_image_free(buffer voidptr)
 
 const files_quicklook_close = 'files.quicklook.close'
+const files_quicklook_open = 'files.quicklook.open'
+// The compositor draws the panel with this id as a floating surface.
+const files_quicklook_panel_id = 'files.quicklook.panel'
+const files_quicklook_image_app = 'vinix-preview'
+const files_quicklook_title_height = 36
+const files_quicklook_inset = 8
+const files_quicklook_min_width = 320
 const files_quicklook_max_source = u64(32 * 1024 * 1024)
 const files_quicklook_max_pixels = 32 * 1024 * 1024
 const files_quicklook_surface_pixels = 4 * 1024 * 1024
@@ -26,6 +33,8 @@ enum FilesQuickLookKind {
 	image
 	text
 	document
+	// A folder or a file with no viewer: its icon, name and size.
+	generic
 }
 
 struct FilesQuickLook {
@@ -44,6 +53,11 @@ mut:
 	worker int
 	work_directory string
 	source_identity workflowcore.Identity
+	is_directory   bool
+	detail         string
+	// The message is files.quicklook.cannot_preview, which is looked up
+	// again as it is drawn so an open panel follows a change of language.
+	cannot_preview bool
 }
 
 fn files_quicklook_kind(path string) FilesQuickLookKind {
@@ -81,6 +95,12 @@ fn (mut p FilesQuickLook) close() {
 	if p.message.len > 0 {
 		unsafe { p.message.free() }
 	}
+	if p.detail.len > 0 {
+		unsafe { p.detail.free() }
+	}
+	p.detail = ''
+	p.is_directory = false
+	p.cannot_preview = false
 	p.surface_path = ''
 	p.path = ''
 	p.lines = []string{}
@@ -243,25 +263,89 @@ fn (mut p FilesQuickLook) show(path string) {
 		.image { p.load_image() }
 		.text { p.load_text() }
 		.document { p.start_document_preview() }
-		.none_ { false }
+		.none_, .generic { false }
 	}
 	if !ok {
 		// close() frees the message, so it is the preview's own copy.
 		p.message = tr('files.quicklook.cannot_preview').clone()
+		p.cannot_preview = true
 	}
 	if ok && p.kind == .image { files_store_thumbnail(p.path, p.surface_path, p.source_identity) or {} }
 }
 
-fn files_quicklook_panel(size ui2.Rect) (int, int, int, int) {
-	width := int(size.width)
-	height := int(size.height)
-	margin := if width < 400 || height < 260 { 12 } else { 30 }
-	return margin, margin, width - margin * 2, height - margin * 2
+// show_any previews whatever is selected, as Finder's Quick Look does: a
+// folder or a file with no viewer gets its icon, name and size, so moving
+// through a folder with the arrow keys never closes the panel.
+fn (mut p FilesQuickLook) show_any(path string) {
+	p.show(path)
+	if p.open {
+		return
+	}
+	p.path = workflowcore.canonical(path) or { path.clone() }
+	p.kind = .generic
+	p.open = true
+	if info := desktop_stat(p.path) {
+		p.is_directory = info.is_dir
+		p.detail = if info.is_dir { tr('files.kind.folder').clone() } else { human_size(info.size) }
+	} else {
+		p.message = tr('files.quicklook.cannot_preview').clone()
+		p.cannot_preview = true
+	}
+}
+
+// files_quicklook_fit scales width x height down, never up, to fit inside
+// max_width x max_height, keeping its proportions.
+fn files_quicklook_fit(width int, height int, max_width int, max_height int) (int, int) {
+	mut fit_width := if width > 0 { width } else { 1 }
+	mut fit_height := if height > 0 { height } else { 1 }
+	if fit_width > max_width {
+		fit_height = fit_height * max_width / fit_width
+		fit_width = max_width
+	}
+	if fit_height > max_height {
+		fit_width = fit_width * max_height / fit_height
+		fit_height = max_height
+	}
+	return if fit_width > 0 { fit_width } else { 1 }, if fit_height > 0 { fit_height } else { 1 }
+}
+
+// panel is the Quick Look panel's frame in a Files window of width x height.
+// Like Finder's, it floats over the browser: an image's panel takes the
+// image's proportions, a text preview's as much of the window as it can, and a
+// message's or a folder's only what they need. The vertical layout depends on
+// the height alone, so keyboard scrolling can work without the width.
+fn (p &FilesQuickLook) panel(width int, height int) (int, int, int, int) {
+	margin_x := if width < 400 { 8 } else { 24 }
+	margin_y := if height < 260 { 8 } else { 20 }
+	max_width := if width - margin_x * 2 > 160 { width - margin_x * 2 } else { 160 }
+	max_height := if height - margin_y * 2 > 120 { height - margin_y * 2 } else { 120 }
+	mut panel_width := max_width
+	mut panel_height := max_height
+	if p.message == '' && p.kind == .image && p.image_width > 0 && p.image_height > 0 {
+		image_width, image_height := files_quicklook_fit(p.image_width, p.image_height,
+			max_width - files_quicklook_inset * 2,
+			max_height - files_quicklook_title_height - files_quicklook_inset * 2)
+		minimum := if max_width < files_quicklook_min_width { max_width } else { files_quicklook_min_width }
+		panel_width = image_width + files_quicklook_inset * 2
+		if panel_width < minimum {
+			panel_width = minimum
+		}
+		panel_height = image_height + files_quicklook_title_height + files_quicklook_inset * 2
+	} else if p.message != '' || p.kind == .generic {
+		panel_width = if max_width < 360 { max_width } else { 360 }
+		panel_height = if max_height < 230 { max_height } else { 230 }
+	}
+	return (width - panel_width) / 2, (height - panel_height) / 2, panel_width, panel_height
+}
+
+fn (p &FilesQuickLook) contains(x int, y int, width int, height int) bool {
+	left, top, panel_width, panel_height := p.panel(width, height)
+	return x >= left && x < left + panel_width && y >= top && y < top + panel_height
 }
 
 fn (p &FilesQuickLook) visible_lines(height int) int {
-	_, _, _, panel_height := files_quicklook_panel(ui2.rect(0, 0, 500, f64(height)))
-	count := (panel_height - 62) / files_quicklook_line_height
+	_, _, _, panel_height := p.panel(1000, height)
+	count := (panel_height - files_quicklook_title_height - 20) / files_quicklook_line_height
 	return if count > 1 { count } else { 1 }
 }
 
@@ -273,67 +357,117 @@ fn (mut p FilesQuickLook) scroll_by(delta int, height int) {
 	p.scroll = files_clamp(p.scroll + delta, if maximum > 0 { maximum } else { 0 })
 }
 
+// open_label names what the title bar's Open button does: an image opens in
+// Preview, anything else in its default application.
+fn (p &FilesQuickLook) open_label() string {
+	return if p.kind == .image && files_quicklook_kind(p.path) == .image {
+		tr('files.quicklook.open_preview')
+	} else {
+		tr('files.quicklook.open')
+	}
+}
+
 fn (p &FilesQuickLook) build(size ui2.Rect) ui2.Element {
-	x, y, width, height := files_quicklook_panel(size)
-	mut body := frame_elements(4 + p.visible_lines(int(size.height)))
-	body << ui2.label('', file_path_name(p.path), ui2.rect(18, 8, f64(width - 70), 27), ui2.TextStyle{
-		color: body_heading
-		size:  15
-		bold:  true
-	})
-	body << ui2.button(files_quicklook_close, '×', ui2.rect(f64(width - 36), 10, 24, 24),
-		ui2.BoxStyle{ bg: body_panel, radius: 5 }, ui2.TextStyle{
+	x, y, width, height := p.panel(int(size.width), int(size.height))
+	title_height := files_quicklook_title_height
+	open_label := p.open_label()
+	open_width := if p.is_directory { 0 } else { 24 + open_label.len * 7 }
+	mut title := frame_elements(4)
+	title << ui2.button(files_quicklook_close, '×', ui2.rect(8, f64((title_height - 22) / 2), 22, 22),
+		ui2.BoxStyle{ bg: 0xe2e5ea, radius: 11 }, ui2.TextStyle{
 			color: body_text
-			size:  17
+			size:  15
 			align: .center
 		})
-	body << ui2.view('', ui2.rect(0, 42, f64(width), 1), ui2.BoxStyle{ bg: body_rule }, [])
+	name_left := if open_width + 12 > 40 { open_width + 12 } else { 40 }
+	title << ui2.label('', file_path_name(p.path), ui2.rect(f64(name_left), 0,
+		f64(width - name_left * 2), f64(title_height)), ui2.TextStyle{
+		color: body_heading
+		size:  13
+		bold:  true
+		align: .center
+	})
+	if open_width > 0 && width > open_width + 120 {
+		title << ui2.button(files_quicklook_open, open_label, ui2.rect(f64(width - open_width - 8),
+			f64((title_height - 24) / 2), f64(open_width), 24), ui2.BoxStyle{
+			bg:     0xffffff
+			radius: 6
+			border_color: 0xcfd4dc
+			border_left: 1
+			border_top: 1
+			border_right: 1
+			border_bottom: 1
+		}, ui2.TextStyle{
+			color: body_text
+			size:  12
+			align: .center
+		})
+	}
+	mut body := frame_elements(7 + p.visible_lines(int(size.height)))
+	// The title bar is rounded at the top only, like the panel.
+	body << ui2.view('', ui2.rect(0, 0, f64(width), f64(title_height)), ui2.BoxStyle{
+		bg:     body_panel
+		radius: 10
+	}, [])
+	body << ui2.view('', ui2.rect(0, 10, f64(width), f64(title_height - 10)), ui2.BoxStyle{ bg: body_panel }, [])
+	body << ui2.view('', ui2.rect(0, 0, f64(width), f64(title_height)), ui2.BoxStyle{ transparent: true }, title)
+	body << ui2.view('', ui2.rect(0, f64(title_height - 1), f64(width), 1), ui2.BoxStyle{ bg: body_rule }, [])
+	content_height := height - title_height
 	if p.message != '' {
-		// The only message is this one. It is looked up as it is drawn, so a
-		// preview left open follows a change of language.
-		body << ui2.label('', p.message, ui2.rect(18, 62, f64(width - 36), 80), ui2.TextStyle{
+		body << ui2.label('', if p.cannot_preview { tr('files.quicklook.cannot_preview') } else { p.message }, ui2.rect(20, f64(title_height + 24), f64(width - 40), 80), ui2.TextStyle{
 			color: files_error
 			size:  13
 			lines: 4
+			align: .center
 		})
 	} else if p.kind == .image {
-		available_width := width - 32
-		available_height := height - 60
-		mut image_width := available_width
-		mut image_height := available_height
-		if p.image_width * available_height < p.image_height * available_width {
-			image_width = p.image_width * available_height / p.image_height
-		} else {
-			image_height = p.image_height * available_width / p.image_width
-		}
-		body << ui2.image('', '${vinix_preview_image_prefix}${p.surface_path}', ui2.rect(f64((width - image_width) / 2), f64(50 + (available_height - image_height) / 2),
-			f64(image_width), f64(image_height)))
+		image_width, image_height := files_quicklook_fit(p.image_width, p.image_height,
+			width - files_quicklook_inset * 2, content_height - files_quicklook_inset * 2)
+		body << ui2.image('', '${vinix_preview_image_prefix}${p.surface_path}', ui2.rect(f64((width - image_width) / 2),
+			f64(title_height + (content_height - image_height) / 2), f64(image_width), f64(image_height)))
+	} else if p.kind == .generic {
+		icon := 72
+		body << ui2.button_with_image('', '', if p.is_directory { 'builtin:folder' } else { 'builtin:file' },
+			ui2.rect(f64((width - icon) / 2), f64(title_height + 22), f64(icon), f64(icon)),
+			ui2.BoxStyle{ transparent: true }, ui2.TextStyle{
+			color: if p.is_directory { files_folder_icon } else { files_file_icon }
+		})
+		body << ui2.label('', file_path_name(p.path), ui2.rect(16, f64(title_height + 30 + icon),
+			f64(width - 32), 20), ui2.TextStyle{
+			color: body_heading
+			size:  14
+			bold:  true
+			align: .center
+		})
+		body << ui2.label('', p.detail, ui2.rect(16, f64(title_height + 52 + icon), f64(width - 32), 18),
+			ui2.TextStyle{
+			color: body_muted
+			size:  12
+			align: .center
+		})
 	} else {
-		mut text_children := frame_elements(p.visible_lines(int(size.height)) + 1)
-		for row := 0; row < p.visible_lines(int(size.height)); row++ {
+		visible := p.visible_lines(int(size.height))
+		mut text_children := frame_elements(visible + 1)
+		for row := 0; row < visible; row++ {
 			index := p.scroll + row
 			if index >= p.lines.len { break }
 			text_children << ui2.label('', p.lines[index], ui2.rect(0, f64(row * files_quicklook_line_height),
 				f64(width - 40), files_quicklook_line_height), ui2.TextStyle{ color: body_text, size: 12 })
 		}
-		body << ui2.view('', ui2.rect(20, 52, f64(width - 40), f64(height - 72)),
+		body << ui2.view('', ui2.rect(20, f64(title_height + 10), f64(width - 40), f64(content_height - 30)),
 			ui2.BoxStyle{ transparent: true }, text_children)
 		if p.truncated {
 			body << ui2.label('', tr('files.quicklook.truncated'), ui2.rect(20, f64(height - 20),
 				f64(width - 40), 16), ui2.TextStyle{ color: body_muted, size: 11 })
 		}
 	}
-	mut children := frame_elements(2)
-	children << ui2.view('', ui2.rect(0, 0, size.width, size.height), ui2.BoxStyle{
-		bg: 0x35404f
-	}, [])
-	children << ui2.view('', ui2.rect(f64(x), f64(y), f64(width), f64(height)), ui2.BoxStyle{
+	// The panel is a hit target of its own, so a click on the picture does not
+	// reach the row under it. The compositor gives it a window's shadow.
+	return ui2.clickable_view(files_quicklook_panel_id, ui2.rect(f64(x), f64(y), f64(width), f64(height)),
+		ui2.BoxStyle{
 		bg:     0xffffff
-		radius: 9
+		radius: 10
 	}, body)
-	return ui2.view('', ui2.rect(0, 0, size.width, size.height), ui2.BoxStyle{
-		transparent: true
-	}, children)
 }
 
 fn (mut a FilesContextApp) quicklook_move_selection(delta int) {
@@ -376,20 +510,69 @@ fn (mut a FilesContextApp) quicklook_move_selection(delta int) {
 	a.focus_path(a.context_path)
 }
 
+// quicklook_follow_selection keeps an open panel on the selected item, as
+// Finder's does while the selection moves.
+fn (mut a FilesContextApp) quicklook_follow_selection() {
+	if !a.preview.open || a.context_path.len == 0 || a.context_path == a.preview.path {
+		return
+	}
+	a.preview.show_any(a.context_path)
+}
+
+// quicklook_action is what the panel does with a click while it is open. A
+// click on another item previews that item; any other control closes the
+// panel and then does what it does.
+fn (mut a FilesContextApp) quicklook_action(event_id string) ! {
+	match event_id {
+		files_quicklook_close {
+			a.preview.close()
+		}
+		files_quicklook_open {
+			if a.preview.is_directory {
+				return
+			}
+			if a.preview.kind == .image && files_quicklook_kind(a.preview.path) == .image {
+				a.queue_document_open(a.preview.path, files_quicklook_image_app)
+			} else {
+				a.queue_document_open(a.preview.path, '')
+			}
+			a.preview.close()
+		}
+		files_quicklook_panel_id {}
+		else {
+			follow := a.is_row_action(event_id)
+			a.preview.close()
+			a.handle(event_id)!
+			if follow && !a.preview.open && a.context_path.len > 0 {
+				a.preview.show_any(a.context_path)
+			}
+		}
+	}
+}
+
 fn (mut a FilesContextApp) quicklook_key_input(input string) {
 	if a.rename_path.len > 0 { return }
+	height := a.files.rows_height + files_header_height()
 	mut index := 0
 	for index < input.len {
 		ch := input[index]
 		if ch == 0x1b && index + 2 < input.len && input[index + 1] == `[` {
 			code := input[index + 2]
-			if code == `A` || code == `B` {
-				if a.preview.open {
-					a.preview.scroll_by(if code == `A` { -1 } else { 1 }, a.files.rows_height + files_header_height())
-				} else {
-					a.quicklook_move_selection(if code == `A` { -1 } else { 1 })
-				}
+			// Up and Down move the selection; with the panel open Left and
+			// Right do too, and the panel follows the selection.
+			if code == `A` || code == `B` || (a.preview.open && (code == `C` || code == `D`)) {
+				a.quicklook_move_selection(if code == `A` || code == `D` { -1 } else { 1 })
+				a.quicklook_follow_selection()
 				index += 3
+				continue
+			}
+			// Page Up and Page Down scroll a text preview.
+			if (code == `5` || code == `6`) && index + 3 < input.len && input[index + 3] == `~` {
+				if a.preview.open {
+					page := a.preview.visible_lines(height) - 1
+					a.preview.scroll_by(if code == `5` { -page } else { page }, height)
+				}
+				index += 4
 				continue
 			}
 		}
@@ -398,7 +581,7 @@ fn (mut a FilesContextApp) quicklook_key_input(input string) {
 				a.preview.close()
 			}
 		} else if ch == ` ` && a.context_path.len > 0 {
-			a.preview.show(a.context_path)
+			a.preview.show_any(a.context_path)
 		}
 		index++
 	}

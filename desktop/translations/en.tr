@@ -661,6 +661,12 @@ New Folder
 files.quicklook.cannot_preview
 Unable to preview this file.
 -----
+files.quicklook.open
+Open
+-----
+files.quicklook.open_preview
+Open with Preview
+-----
 files.quicklook.truncated
 Showing the beginning of the file
 -----

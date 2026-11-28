@@ -661,6 +661,12 @@ files.new_folder
 files.quicklook.cannot_preview
 このファイルをプレビューできません。
 -----
+files.quicklook.open
+開く
+-----
+files.quicklook.open_preview
+プレビューで開く
+-----
 files.quicklook.truncated
 ファイルの先頭を表示しています
 -----

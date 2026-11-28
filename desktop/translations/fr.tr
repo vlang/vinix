@@ -661,6 +661,12 @@ Nouveau dossier
 files.quicklook.cannot_preview
 Impossible de prévisualiser ce fichier.
 -----
+files.quicklook.open
+Ouvrir
+-----
+files.quicklook.open_preview
+Ouvrir avec Aperçu
+-----
 files.quicklook.truncated
 Affichage du début du fichier
 -----

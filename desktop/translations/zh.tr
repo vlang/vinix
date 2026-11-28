@@ -661,6 +661,12 @@ files.new_folder
 files.quicklook.cannot_preview
 无法预览此文件。
 -----
+files.quicklook.open
+打开
+-----
+files.quicklook.open_preview
+用预览打开
+-----
 files.quicklook.truncated
 正在显示文件开头
 -----

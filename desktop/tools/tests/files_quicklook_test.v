@@ -52,7 +52,7 @@ fn test_files_quicklook_text_from_list_and_column_selection() {
 	app.key_input(' ')
 	assert app.preview.open && app.preview.kind == .text
 	assert app.preview.lines == ['first', 'second', 'third']
-	assert app.preview.path == os.join_path(root, 'notes.py')
+	assert app.preview.path == os.real_path(os.join_path(root, 'notes.py'))
 	view := app.build(ui2.rect(0, 0, 700, 400))!
 	assert quicklook_tree_has_action(view, files_quicklook_close)
 	free_tree(view)
@@ -176,4 +176,129 @@ fn test_files_quicklook_only_opens_supported_regular_files() {
 	preview.show(root)
 	assert preview.open && preview.message != ''
 	preview.close()
+}
+
+fn quicklook_tree_find(element ui2.Element, id string) ?ui2.Element {
+	if element.id == id {
+		return element
+	}
+	for child in element.children {
+		if found := quicklook_tree_find(child, id) {
+			return found
+		}
+	}
+	return none
+}
+
+fn test_files_quicklook_panel_takes_the_image_proportions() {
+	mut preview := FilesQuickLook{
+		open:         true
+		kind:         .image
+		image_width:  1000
+		image_height: 300
+	}
+	x, y, width, height := preview.panel(700, 400)
+	// The image is scaled down to the window and the panel wraps it.
+	assert width == 652
+	assert height == (width - files_quicklook_inset * 2) * 3 / 10 + files_quicklook_title_height + files_quicklook_inset * 2
+	assert x == (700 - width) / 2 && y == (400 - height) / 2
+	// A tall image is limited by the window's height instead.
+	preview.image_width = 1000
+	preview.image_height = 1000
+	_, _, tall_width, tall_height := preview.panel(700, 400)
+	assert tall_height == 360
+	assert tall_width == 360 - files_quicklook_title_height
+	// A small image is not enlarged; the panel keeps a usable width.
+	preview.image_width = 40
+	preview.image_height = 30
+	_, _, small_width, small_height := preview.panel(700, 400)
+	assert small_width == files_quicklook_min_width
+	assert small_height == 30 + files_quicklook_title_height + files_quicklook_inset * 2
+	assert preview.contains(350, 200, 700, 400)
+	assert !preview.contains(10, 10, 700, 400)
+	// Text takes all the room the window has.
+	preview.kind = .text
+	_, _, text_width, text_height := preview.panel(700, 400)
+	assert text_width == 652 && text_height == 360
+}
+
+fn test_files_quicklook_follows_the_selection_like_finder() {
+	root := os.real_path(os.temp_dir()) + '/vinix-files-quicklook-follow-test'
+	os.rmdir_all(root) or {}
+	os.mkdir_all(os.join_path(root, 'sub')) or { panic(err) }
+	defer { os.rmdir_all(root) or {} }
+	image := base64.decode('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAD0lEQVR4nGP4z8DwHwgbABB5A359Y87XAAAAAElFTkSuQmCC')
+	os.write_file_array(os.join_path(root, 'a.png'), image) or { panic(err) }
+	os.write_file_array(os.join_path(root, 'b.png'), image) or { panic(err) }
+	os.write_file(os.join_path(root, 'notes.txt'), 'hello\n') or { panic(err) }
+
+	mut app := FilesContextApp{}
+	app.files.browser.read(root.clone())
+	a := quicklook_entry_index(app.files.browser.entries, 'a.png')
+	b := quicklook_entry_index(app.files.browser.entries, 'b.png')
+	sub := quicklook_entry_index(app.files.browser.entries, 'sub')
+	notes := quicklook_entry_index(app.files.browser.entries, 'notes.txt')
+	assert a >= 0 && b == a + 1 && sub >= 0 && notes >= 0
+	app.handle(app.files.browser.entries[a].row_action)!
+	app.key_input(' ')
+	assert app.preview.open && app.preview.kind == .image
+	assert app.preview.path == os.join_path(root, 'a.png')
+
+	// The panel floats over the browser, which stays in the tree beneath it.
+	view := app.build(ui2.rect(0, 0, 700, 400))!
+	panel := quicklook_tree_find(view, files_quicklook_panel_id) or { panic('no Quick Look panel') }
+	assert panel.clickable && panel.frame.width < 700
+	assert quicklook_tree_has_preview_image(panel)
+	assert quicklook_tree_has_action(panel, files_quicklook_close)
+	assert quicklook_tree_has_action(panel, files_quicklook_open)
+	assert quicklook_tree_has_action(view, app.files.browser.entries[b].row_action)
+	free_tree(view)
+
+	// Down moves the selection and the panel follows it.
+	app.key_input('\x1b[B')
+	assert app.files.browser.selected_row == b
+	assert app.preview.open && app.preview.path == os.join_path(root, 'b.png')
+	// Left and Right step through the items while the panel is open.
+	app.key_input('\x1b[D')
+	assert app.preview.open && app.preview.path == os.join_path(root, 'a.png')
+
+	// A folder keeps the panel open with its icon, name and kind.
+	for _ in 0 .. a - sub {
+		app.key_input('\x1b[A')
+	}
+	assert app.files.browser.selected_row == sub
+	assert app.preview.open && app.preview.kind == .generic && app.preview.is_directory
+	assert app.preview.detail == tr('files.kind.folder')
+	folder_view := app.build(ui2.rect(0, 0, 700, 400))!
+	folder_panel := quicklook_tree_find(folder_view, files_quicklook_panel_id) or { panic('no folder panel') }
+	assert !quicklook_tree_has_action(folder_panel, files_quicklook_open)
+	free_tree(folder_view)
+
+	// Clicking another item previews it; clicking the panel itself does nothing.
+	app.handle(app.files.browser.entries[notes].row_action)!
+	assert app.preview.open && app.preview.kind == .text && app.preview.lines == ['hello']
+	app.handle(files_quicklook_panel_id)!
+	assert app.preview.open
+
+	// Open hands the image to Preview and closes the panel.
+	app.handle(app.files.browser.entries[a].row_action)!
+	assert app.preview.kind == .image
+	app.handle(files_quicklook_open)!
+	assert !app.preview.open
+	assert app.document_request.contains(files_quicklook_image_app)
+
+	// Any other control closes the panel and then acts.
+	app.key_input(' ')
+	assert app.preview.open
+	app.handle(files_action_view_columns)!
+	assert !app.preview.open && app.files.view_mode == .columns
+
+	app.close_app()
+	app.files.free_miller_columns()
+	app.files.browser.free_entries()
+	unsafe {
+		app.files.browser.path.free()
+		app.context_path.free()
+		app.document_request.free()
+	}
 }

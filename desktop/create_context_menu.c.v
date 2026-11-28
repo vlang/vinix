@@ -852,6 +852,10 @@ fn (mut a FilesContextApp) rename_key_input(input string) ! {
 
 fn (mut a FilesContextApp) handle(event_id string) ! {
 	a.follow_theme()
+	if a.preview.open {
+		a.quicklook_action(event_id)!
+		return
+	}
 	if a.document_open_action(event_id) { return }
 	if a.index_action(event_id) { return }
 	if a.operation_action(event_id) || a.tab_action(event_id) { return }
@@ -896,12 +900,6 @@ fn (mut a FilesContextApp) handle(event_id string) ! {
 	}
 	if a.settings_only {
 		a.handle_settings(event_id)
-		return
-	}
-	if a.preview.open {
-		if event_id == files_quicklook_close {
-			a.preview.close()
-		}
 		return
 	}
 	if a.tag_picker {
@@ -1077,7 +1075,9 @@ fn (mut a FilesContextApp) pointer_event(phase AppPointerPhase, button AppPointe
 		}
 		return
 	}
-	if a.preview.open {
+	// Quick Look scrolls under the pointer; the browser around it scrolls as
+	// it does with the panel closed.
+	if a.preview.open && (phase != .scroll || a.preview.contains(x, y, width, height)) {
 		if phase == .scroll {
 			a.preview.scroll_by(-scroll * 3, height)
 		}

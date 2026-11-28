@@ -661,6 +661,12 @@ files.new_folder
 files.quicklook.cannot_preview
 Не удалось просмотреть этот файл.
 -----
+files.quicklook.open
+Открыть
+-----
+files.quicklook.open_preview
+Открыть в Просмотре
+-----
 files.quicklook.truncated
 Показано начало файла
 -----

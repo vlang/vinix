@@ -653,6 +653,8 @@ fn (mut d Desktop) draw_surface(el &ui2.Element, x int, y int, w int, h int, dep
 		|| el.id == action_start_panel || el.id == taskbar_preview_panel
 		|| el.id == action_tray_flyout || el.id == taskbar_tooltip_id
 		|| el.id == window_layout_panel_id || el.id == window_overview_panel)) || el.id == window_snap_assist_panel || el.id == window_actions_panel
+		// Files' Quick Look panel floats over the browser in its window.
+		|| el.id == files_quicklook_panel_id
 	// The switcher is drawn through: it covers the middle of the screen for as
 	// long as a key is held, and what it covers should stay legible behind it.
 	// Alpha is not something a ui2 box style can declare, so like the shadow
