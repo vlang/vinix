@@ -80,6 +80,9 @@ mut:
 	cannot_preview bool
 	// Code and data are shown in the fixed-width face.
 	mono           bool
+	// Syntax colouring: every line's tokens, and where each line's begin.
+	tokens         []FilesQuickLookToken
+	line_tokens    []int
 }
 
 fn (mut p FilesQuickLook) close() {
@@ -110,6 +113,7 @@ fn (mut p FilesQuickLook) close() {
 	if p.caption.len > 0 {
 		unsafe { p.caption.free() }
 	}
+	p.free_tokens()
 	p.caption = ''
 	p.detail = ''
 	p.mono = false
@@ -379,6 +383,9 @@ fn (mut p FilesQuickLook) load_text() bool {
 		return true
 	}
 	p.add_text(source[..int(got)])
+	if p.mono {
+		p.highlight()
+	}
 	return true
 }
 
@@ -639,8 +646,12 @@ fn (p &FilesQuickLook) build(size ui2.Rect) ui2.Element {
 		}
 	} else {
 		visible := p.visible_lines(int(size.height))
-		mut text_children := frame_elements(visible + 1)
-		for row := 0; row < visible; row++ {
+		mut text_children := if p.highlighted() {
+			p.highlighted_rows(visible, width - 40)
+		} else {
+			frame_elements(visible + 1)
+		}
+		for row := 0; row < visible && !p.highlighted(); row++ {
 			index := p.scroll + row
 			if index >= p.lines.len { break }
 			text_children << ui2.label('', p.lines[index], ui2.rect(0, f64(row * files_quicklook_line_height),
@@ -847,4 +858,36 @@ fn (p &FilesQuickLook) build_table(mut body []ui2.Element, width int, window_hei
 		body << ui2.label('', tr('files.quicklook.truncated'), ui2.rect(20, f64(panel_height - 20),
 			f64(width - 40), 16), ui2.TextStyle{ color: body_muted, size: 11 })
 	}
+}
+
+fn (p &FilesQuickLook) highlighted() bool {
+	return p.mono && p.line_tokens.len == p.lines.len + 1 && p.lines.len > 0
+}
+
+// highlighted_rows draws the visible lines of coloured code: each token is a
+// label at its column in the fixed-width face, and what runs past the right
+// edge is cut off there.
+fn (p &FilesQuickLook) highlighted_rows(visible int, width int) []ui2.Element {
+	columns := width / files_quicklook_mono_advance
+	last := if p.scroll + visible < p.lines.len { p.scroll + visible } else { p.lines.len }
+	first := if p.scroll < last { p.scroll } else { last }
+	mut rows := frame_elements(p.line_tokens[last] - p.line_tokens[first] + 1)
+	for index in first .. last {
+		y := f64((index - p.scroll) * files_quicklook_line_height)
+		for k in p.line_tokens[index] .. p.line_tokens[index + 1] {
+			token := p.tokens[k]
+			if token.column >= columns {
+				break
+			}
+			// One column to spare, so a token that fits is never ellipsised.
+			span := columns - token.column
+			rows << ui2.label('', token.text, ui2.rect(f64(token.column * files_quicklook_mono_advance), y,
+				f64(span * files_quicklook_mono_advance), files_quicklook_line_height), ui2.TextStyle{
+				color:       if token.color == 0 { body_text } else { token.color }
+				size:        12
+				font_family: 'mono'
+			})
+		}
+	}
+	return rows
 }

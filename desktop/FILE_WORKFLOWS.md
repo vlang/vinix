@@ -86,7 +86,12 @@ and size beneath it; a font as a sample of its letters with its name; a sound
 as its waveform with its length and format, and its artist and title when
 tagged; a video as its first frame with its length and size; comma- and
 tab-separated values as a table; HTML and RTF as readable text; and source
-code in the fixed-width face. A file of an unknown type whose start reads as
+code in the fixed-width face with Xcode's syntax colours: keywords, types,
+functions, strings, numbers, comments and directives for V, C and C++, Go,
+Rust, Zig, JavaScript and TypeScript, Java, Kotlin, C#, Swift, Dart, PHP,
+Python, Ruby, Perl, shell, SQL, Lua, Haskell and CSS; keys and values for
+JSON, YAML, TOML and INI; tags and attributes for XML and SVG; added and
+removed lines for diffs; and targets for Makefiles, CMake and Dockerfiles. A file of an unknown type whose start reads as
 UTF-8 text is shown as text. Preview shares the document provider while
 retaining its existing image tools. Office previews display extracted text with
 their paragraphs and cells; archives display a listing. PDF text covers the

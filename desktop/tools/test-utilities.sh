@@ -175,6 +175,12 @@ cp "$root/desktop/tools/tests/files_quicklook_formats_test.v" "$work/ui/"
     -path "@vlib|@vmodules|$work/modules|$root|$root/third_party" "$work/ui/files_quicklook_formats_test.v"
 rm -f "$work/ui/files_quicklook_formats_test.v"
 
+# Syntax colouring of source code, and the fixed-width face it lines up in.
+cp "$root/desktop/tools/tests/files_quicklook_syntax_test.v" "$work/ui/"
+"$v" -new-compiler -nocache -cc clang -gc none -manualfree -enable-globals -stats -d ui2_headless \
+    -path "@vlib|@vmodules|$work/modules|$root|$root/third_party" "$work/ui/files_quicklook_syntax_test.v"
+rm -f "$work/ui/files_quicklook_syntax_test.v"
+
 cp "$root/desktop/tools/tests/files_mouse_back_test.v" "$work/ui/"
 "$v" -new-compiler -nocache -gc none -manualfree -enable-globals -stats -d ui2_headless \
     -path "@vlib|@vmodules|$work/modules|$root|$root/third_party" "$work/ui/files_mouse_back_test.v"
