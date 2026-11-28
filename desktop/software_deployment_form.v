@@ -4,18 +4,19 @@ module main
 import ui2
 
 const software_deployment_form_actions = ['software.deployment.choose', 'software.deployment.review',
-	'software.deployment.audit', 'software.deployment.digest', 'software.deployment.snapshot', 'software.policy',
+	'software.deployment.audit', 'software.deployment.digest', 'software.deployment.export', 'software.deployment.snapshot', 'software.policy',
 	'software.deployment.release', 'software.deployment.release-audit', 'software.failure',
 	'software.deployment.release-add', 'software.deployment.release-coverage',
 	'software.deployment.media-save']
 const software_deployment_form_titles = ['Choose file…', 'Review deployment', 'Check installed',
-	'Use lock SHA-256…', 'Save installed…', 'Organization policy', 'Review release apps', 'Check release apps', 'Failure details',
+	'Use lock SHA-256…', 'Export offline…', 'Save installed…', 'Organization policy', 'Review release apps', 'Check release apps', 'Failure details',
 	'Add release apps', 'Check release coverage', 'Offline media…']
 const software_deployment_form_help = [
 	'Choose a file. Selection fills the path; it starts no package changes.',
 	'Review the full app set and removals. Applying it needs separate approval.',
 	'Compare exact installed metadata. Trust and health are separate checks.',
 	'Use the trusted SHA-256 for the selected lock to check coverage or review additions.',
+	'Review an offline export of the saved lock and its exact applications and runtimes.',
 	'Save metadata to a new file. Payloads, trust and personal data stay out.',
 	'Read organization policy before reviewing a change.',
 	'Review all release apps and removals. Applying it needs separate approval.',
@@ -37,6 +38,7 @@ fn (a &SoftwareApp) deployment_form_action_available(index int) bool {
 		'software.deployment.release', 'software.deployment.release-audit', 'software.deployment.release-add',
 		'software.deployment.release-coverage' { a.release_deployment_available }
 		'software.failure' { a.failure_pages.len > 0 }
+		'software.deployment.export' { a.saved_media_deployment_digest() != '' }
 		else { true }
 	}
 }

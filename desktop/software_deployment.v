@@ -114,6 +114,12 @@ fn (mut a SoftwareApp) handle_deployment(event_id string) {
 		'software.deployment.review' { a.begin_deployment_review() }
 		'software.deployment.audit' { a.begin_deployment_audit() }
 		'software.deployment.digest' { a.open_deployment_digest() }
+		'software.deployment.export' {
+			digest := a.saved_media_deployment_digest()
+			if a.deployment_form_idle() && digest != '' {
+				a.begin_saved_lock_export(editor_bytes_text(a.deployment_path), digest, true)
+			}
+		}
 		'software.deployment.snapshot' { a.begin_deployment_snapshot() }
 		'software.deployment.media-save' { a.begin_deployment_snapshot_mode(true) }
 		'software.deployment.back' {
@@ -185,7 +191,7 @@ fn (mut a SoftwareApp) build_deployment(width int, height int) ui2.Element {
 	a.initialize_deployment_field()
 	// Include the actions, progress and failure controls without growing
 	// the manual-free frame buffer on each redraw.
-	mut children := frame_elements(22)
+	mut children := frame_elements(23)
 	pinned_media := a.saved_media_deployment_digest() != ''
 	children << software_label('Software · Deployment', 14, 8, width - 188, 28, false)
 	if a.worker == unsafe { nil } {
@@ -212,6 +218,9 @@ fn (mut a SoftwareApp) build_deployment(width int, height int) ui2.Element {
 		children << software_button('software.policy', 'Organization policy', 14, 330, 180)
 		children << software_button('software.deployment.snapshot', 'Save installed…', 210, 330, 160)
 		children << software_button('software.deployment.media-save', 'Offline media…', 386, 330, 184)
+		if pinned_media {
+			children << software_button('software.deployment.export', 'Export offline…', 386, 374, 184)
+		}
 		if a.release_deployment_available {
 			children << software_button('software.deployment.release', 'Review release apps', 14, 374, 180)
 			children << software_button('software.deployment.release-audit', 'Check release apps', 210, 374, 160)

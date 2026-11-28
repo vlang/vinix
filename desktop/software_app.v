@@ -206,6 +206,7 @@ mut:
 	mirror_lock_sha256 string
 	mirror_source string
 	mirror_source_sha256 string
+	mirror_from_media bool
 	mirror_pending string
 	mirror_snapshot pkgprotocol.MirrorReview // review rows are owned by review_snapshot
 	mirror_details bool
@@ -516,7 +517,8 @@ fn (mut a SoftwareApp) load_review() {
 			changed_source := err.msg() == software_saved_deployment_changed
 			unsafe { err.free() }
 			a.clear_review()
-			a.set_status(if changed_source { 'The saved deployment file changed. Save a new snapshot before exporting it.' }
+			a.set_status(if changed_source && a.mirror_from_media { 'The saved deployment file changed. Restore the exact lock or check its trusted SHA-256 in Deployment.' }
+				else if changed_source { 'The saved deployment file changed. Save a new snapshot before exporting it.' }
 				else { 'Unsupported or different offline export review. Review the export again.' })
 			return
 		}

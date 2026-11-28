@@ -62,6 +62,7 @@ fn check_software_deployment_form() ! {
 	app.handle('software.deployment')!
 	for size in [ui2.rect(0, 0, 320, 240), ui2.rect(0, 0, 639, 609), ui2.rect(0, 0, 640, 240), ui2.rect(0, 0, 320, 610)]! {
 		for index in 0 .. software_deployment_form_actions.len {
+			if !app.deployment_form_action_available(index) { continue }
 			app.deployment_action = index
 			tree := app.build(size)!
 			assert app.deployment_form_compact && tree.children.any(it.id == software_deployment_form_actions[index])

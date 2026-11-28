@@ -903,6 +903,16 @@ lock SHA-256…**, and enter the digest from the save receipt or
 coverage** and **Review additions** for that file. Applying a reviewed
 change still requires separate administrator approval.
 
+To package that lock and its payloads for another drive, choose **Export
+offline…** from its save receipt or from **Deployment** while the lock's
+trusted digest is set. Choose a new destination directory. Software refuses
+an export review if the lock's bytes have changed. The reviewed fingerprint
+binds the same bytes at apply. The export includes the exact lock, current
+signed repository metadata, and payloads for the locked applications and
+runtimes. Publication requires separate administrator approval. Verification
+against the original ISO receipt also requires its exact publisher set and
+index digests.
+
 The equivalent CLI commands `deployment-add-audit FILE`, `deployment-add-review
 FILE` and `deployment-add-apply REVIEW_FINGERPRINT FILE` each accept an optional
 trailing `EXPECTED_SHA256`. With that argument, the service verifies the exact

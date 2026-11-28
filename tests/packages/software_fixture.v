@@ -447,6 +447,10 @@ fn main() {
 		if software_view_service_fixture(args) { return }
 		if software_policy_service_fixture(args) or { panic(err) } { return }
 		if software_metadata_service_fixture(args) { return }
+		if 'mirror-deployment-review' in args || 'mirror-deployment-apply' in args {
+			offline := args.index('--offline')
+			if offline >= 0 { args.delete(offline) }
+		}
 		if args[1] == 'admin' {
 			exporting := args.len == 7 && args[2..5] == ['--progress', 'mirror-deployment-apply', 'd'.repeat(64)]
 			assert exporting || args[2..] in [['--progress', 'apply', 'c'.repeat(64), 'install', 'editor'], ['--progress', 'apply', 'c'.repeat(64), 'repair']]
@@ -870,7 +874,9 @@ fn software_mirror_service_fixture(args []string) !bool {
 		text := json2.encode(pkgprotocol.DeploymentMirrorReview{ format: 1,
 			deployment: if args[3] == '/wrong-source' { '/other.json' } else { args[3] },
 			deployment_sha256: if args[3] == '/invalid-digest' { 'invalid' }
-				else if args[3] == software_snapshot_fixture_path { 'd'.repeat(64) } else { 'e'.repeat(64) }, mirror: mirror })
+				else if args[3] == software_snapshot_fixture_path { 'd'.repeat(64) }
+				else if args[3] == software_import_fixture_lock && os.getenv('VINIX_SOFTWARE_MIRROR_MEDIA_CHANGED') == '' { 'c'.repeat(64) }
+				else { 'e'.repeat(64) }, mirror: mirror })
 		println(if args[3] == '/missing-digest' { text.replace('"deployment_sha256":"' + 'e'.repeat(64) + '",', '') } else { text })
 		return true
 	}
@@ -878,7 +884,7 @@ fn software_mirror_service_fixture(args []string) !bool {
 		assert os.args[1] == '--progress' || (os.args[1] == 'admin' && os.args[2] == '--progress')
 		assert args.len == 5 && args[2] == 'd'.repeat(64) && args[3] == mirror_fixture_destination
 		if args[4] == '/changed-lock' { eprintln('fixture: offline mirror review is stale; review again'); exit(23) }
-		assert args[4] == mirror_fixture_lock || args[4].len > 200
+		assert args[4] in [mirror_fixture_lock, software_import_fixture_lock]! || args[4].len > 200
 		os.write_file(os.getenv('VINIX_SOFTWARE_MIRROR_FIXTURE'), json2.encode(args[2..]))!
 		println(pkgprotocol.progress_prefix + json2.encode(pkgprotocol.Progress{ phase: 'copy', package: 'runtime', repository: 'runtime-publisher', path: 'bin/app', current: 4096, total: 4096 }))
 		println(pkgprotocol.progress_prefix + json2.encode(pkgprotocol.Progress{ phase: 'complete', current: 1, total: 1 }))

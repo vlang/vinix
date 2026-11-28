@@ -539,10 +539,9 @@ fn check_software_media_save() ! {
 	compact := app.build(ui2.rect(0, 0, 320, 240))!
 	assert compact.children.any(it.id == 'software.snapshot.review' && it.text == 'Review additions')
 	assert compact.children.any(it.id == 'software.report.read')
+	assert compact.children.any(it.id == 'software.snapshot.export')
 	deployment_form_geometry(compact, 320, 240)
 	free_window_tree(compact)
-	app.handle('software.snapshot.export')!
-	assert app.snapshot_media && !app.mirror_mode
 	app.handle('software.snapshot.review')!
 	assert !app.snapshot_mode && app.snapshot_media_source == '' && app.snapshot_media_saved.destination == ''
 	assert app.worker.args == ['deployment-add-review', software_snapshot_fixture_path, 'c'.repeat(64)] && !app.admin_prompt

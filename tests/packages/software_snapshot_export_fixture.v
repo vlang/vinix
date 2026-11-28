@@ -109,6 +109,71 @@ fn check_software_snapshot_export() ! {
 	assert !app.build(ui2.rect(0, 0, 640, 610))!.children.any(it.id == 'software.snapshot.export')
 	app.handle('software.snapshot.export')!; assert app.snapshot_mode && !app.mirror_mode
 	println('Software saved deployment export: frozen source/digest, explicit new destination, no catalog selection, full path/package/license review, administrator apply, progress, changed-source refusal, retry and retirement passed')
+	check_software_media_lock_export(receipt)!
+}
+
+fn check_software_media_lock_export(receipt string) ! {
+	mut app := SoftwareApp{ service_path: os.executable(), administration_required: true,
+		output: []u8{cap: 8192} }
+	defer { app.close_app(); os.unsetenv('VINIX_SOFTWARE_MIRROR_MEDIA_CHANGED') }
+	app.handle('software.deployment')!
+	app.handle('software.deployment.media-save')!
+	app.paste_input(software_media_fixture_source); app.handle('software.snapshot.save')!
+	app.paste_input(software_import_fixture_lock); app.handle('software.snapshot.save')!
+	app.handle('software.snapshot.export')!
+	assert app.snapshot_mode && app.worker_snapshot && !app.mirror_mode
+	wait_for_software(mut app)
+	assert app.snapshot_ready && app.snapshot_media_saved.sha256 == 'c'.repeat(64)
+	for size in [ui2.rect(0, 0, 320, 240), ui2.rect(0, 0, 640, 610)]! {
+		tree := app.build(size)!
+		assert tree.children.any(it.id == 'software.snapshot.export' && it.text == 'Export offline…')
+		deployment_form_geometry(tree, size.width, size.height)
+		free_window_tree(tree)
+	}
+	software_repository_text(mut app.deployment_path, '/wrong-form.json')
+	app.handle('software.snapshot.export')!
+	assert app.mirror_from_media && app.mirror_source == software_import_fixture_lock && app.mirror_source_sha256 == 'c'.repeat(64)
+	assert !app.snapshot_mode && app.worker == unsafe { nil } && !app.admin_prompt
+	app.handle('software.mirror.back')!
+	assert app.deployment_mode && !app.mirror_mode && app.mirror_source == '' && !app.mirror_from_media
+	assert !app.mirror_locked && app.mirror_lock_path.len == 0
+	assert editor_bytes_text(app.deployment_path) == software_import_fixture_lock
+	// Reopen the lock in a fresh window using its trusted receipt digest.
+	app.close_app()
+	app = SoftwareApp{ service_path: os.executable(), administration_required: true,
+		offline: true, offline_requested: true, output: []u8{cap: 8192} }
+	app.handle('software.deployment')!
+	app.handle('software.deployment.path')!; app.paste_input(software_import_fixture_lock)
+	wide := app.build(ui2.rect(0, 0, 640, 610))!
+	assert !wide.children.any(it.id == 'software.deployment.export')
+	free_window_tree(wide)
+	app.handle('software.deployment.export')!; assert !app.mirror_mode
+	app.handle('software.deployment.digest')!; app.paste_input('c'.repeat(64)); app.key_input('\r')
+	deployment_form_select(mut app, 'software.deployment.export')!
+	assert app.mirror_from_media && app.mirror_source == software_import_fixture_lock && app.worker == unsafe { nil }
+	app.paste_input(mirror_fixture_destination)
+	os.setenv('VINIX_SOFTWARE_MIRROR_MEDIA_CHANGED', '1', true)
+	app.handle('software.mirror.review')!
+	assert app.worker.args == ['--offline', 'mirror-deployment-review', mirror_fixture_destination, software_import_fixture_lock]
+	wait_for_software(mut app)
+	assert !app.review_ready && !app.admin_prompt && app.status.contains('trusted SHA-256 in Deployment')
+	assert app.mirror_source_sha256 == 'c'.repeat(64) && !os.exists(receipt)
+	os.unsetenv('VINIX_SOFTWARE_MIRROR_MEDIA_CHANGED')
+	app.handle('software.mirror.review')!; wait_for_software(mut app)
+	assert app.review_ready && app.mirror_lock_sha256 == 'c'.repeat(64)
+	for app.mirror_seen + 1 < app.mirror_pages.len { app.handle('software.mirror.next')! }
+	app.handle('software.mirror.packages')!
+	app.handle('software.confirm')!
+	assert app.admin_prompt && !os.exists(receipt)
+	assert app.worker.args == ['admin', '--progress', '--offline', 'mirror-deployment-apply',
+		'd'.repeat(64), mirror_fixture_destination, software_import_fixture_lock]
+	app.paste_input('fixture secret é'); app.handle('software.admin.approve')!
+	wait_for_software(mut app)
+	assert app.status.contains('/_deployment.json') && os.exists(receipt)
+	assert json2.decode[[]string](os.read_file(receipt)!)! == ['d'.repeat(64), mirror_fixture_destination, software_import_fixture_lock]
+	app.handle('software.mirror.back')!
+	assert app.deployment_mode && app.saved_media_deployment_digest() == 'c'.repeat(64)
+	println('Software saved media export: compact and wide save receipt handoff, trusted reopen, changed lock refusal, offline review and approved publication PASS')
 }
 
 fn check_software_snapshot_export_memory() ! {
@@ -118,14 +183,21 @@ fn check_software_snapshot_export_memory() ! {
 		changed := json2.encode(software_snapshot_export_review(software_snapshot_fixture_path, true))
 		mut app := SoftwareApp{ output: []u8{cap: 8192} }
 		app.initialize_mirror_field()
+		app.initialize_deployment_field()
 		defer { app.close_app() }
 		for warmup in 0 .. 2 {
 			if warmup == 1 { C.vinix_heap_begin() }
-			for _ in 0 .. 1000 {
+			for index in 0 .. 1000 {
 				for mismatched in [false, true]! {
 					app.snapshot_ready = true; app.snapshot_mode = true
 					app.snapshot_pending = software_snapshot_fixture_path.clone()
-					app.snapshot_saved = software_snapshot_fixture_receipt(software_snapshot_fixture_path)
+					if index % 2 == 0 {
+						app.snapshot_saved = software_snapshot_fixture_receipt(software_snapshot_fixture_path)
+					} else {
+						app.snapshot_media = true
+						app.snapshot_media_saved = pkgprotocol.DeploymentMediaSaved{
+							destination: software_snapshot_fixture_path.clone(), sha256: 'd'.repeat(64), packages: 2 }
+					}
 					app.handle_deployment_snapshot('software.snapshot.export')
 					app.review = 'mirror'.clone()
 					app.mirror_pending = mirror_fixture_destination.clone()

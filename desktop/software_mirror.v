@@ -9,6 +9,11 @@ const software_saved_deployment_changed = 'saved deployment changed; save a new 
 fn (mut a SoftwareApp) clear_mirror_source() {
 	unsafe { a.mirror_source.free(); a.mirror_source_sha256.free() }
 	a.mirror_source = ''; a.mirror_source_sha256 = ''
+	if a.mirror_from_media {
+		a.mirror_locked = false
+		a.mirror_lock_path.clear()
+	}
+	a.mirror_from_media = false
 }
 
 fn (a &SoftwareApp) mirror_review_running() bool {
@@ -83,12 +88,23 @@ fn (mut a SoftwareApp) stop_mirror_review() {
 }
 
 fn (mut a SoftwareApp) export_deployment_snapshot() {
-	if !a.snapshot_ready || a.snapshot_saved.packages == 0 { return }
+	if !a.snapshot_ready { return }
+	if a.snapshot_media {
+		if a.snapshot_media_saved.packages == 0 { return }
+		software_repository_text(mut a.deployment_path, a.snapshot_pending)
+		a.begin_saved_lock_export(a.snapshot_pending, a.snapshot_media_saved.sha256, true)
+	} else if a.snapshot_saved.packages > 0 {
+		a.begin_saved_lock_export(a.snapshot_pending, a.snapshot_saved.sha256, false)
+	}
+}
+
+fn (mut a SoftwareApp) begin_saved_lock_export(source string, sha256 string, from_media bool) {
 	// Capture receipt identity before retiring it. Choosing a destination does
 	// not acquire payloads or authorize publication; the full review still runs.
 	a.clear_mirror_source()
-	a.mirror_source = a.snapshot_pending.clone()
-	a.mirror_source_sha256 = a.snapshot_saved.sha256.clone()
+	a.mirror_source = source.clone()
+	a.mirror_source_sha256 = sha256.clone()
+	a.mirror_from_media = from_media
 	a.clear_deployment_snapshot()
 	a.clear_review()
 	a.repository_mode = false; a.deployment_mode = false; a.mirror_mode = true
@@ -275,7 +291,11 @@ fn (mut a SoftwareApp) handle_mirror(event_id string) {
 			a.select_all = false
 		}
 		'software.mirror.review' { a.begin_mirror_review() }
-		'software.mirror.back' { a.clear_mirror_source(); a.mirror_mode = false; a.focus = false; a.select_all = false }
+		'software.mirror.back' {
+			a.deployment_mode = a.mirror_from_media
+			a.clear_mirror_source()
+			a.mirror_mode = false; a.focus = false; a.select_all = false
+		}
 		else {}
 	}
 }
@@ -438,7 +458,7 @@ fn (mut a SoftwareApp) build_mirror(width int, height int) ui2.Element {
 		} else { 'Exports current authenticated catalog versions and their complete dependency closure. Review publishers, permissions, licenses and disk requirements before confirming. The installed applications stay as they are.' }, 14, 258, width - 28, 72, false)
 		if a.worker == unsafe { nil } {
 			children << software_button('software.mirror.review', 'Review export', 14, 354, 150)
-			children << software_button('software.mirror.back', 'Back to catalog', 176, 354, 160)
+			children << software_button('software.mirror.back', if a.mirror_from_media { 'Back to deployment' } else { 'Back to catalog' }, 176, 354, 160)
 		}
 	}
 	if a.progress_seen { children << a.progress_bar(width, height) }

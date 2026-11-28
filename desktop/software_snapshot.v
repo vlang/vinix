@@ -302,7 +302,7 @@ fn (mut a SoftwareApp) handle_deployment_snapshot(event_id string) {
 			} else { a.clear_deployment_snapshot() }
 		}
 		'software.snapshot.another' { a.begin_deployment_snapshot_mode(a.snapshot_media) }
-		'software.snapshot.export' { if !a.snapshot_media { a.export_deployment_snapshot() } }
+		'software.snapshot.export' { a.export_deployment_snapshot() }
 		'software.snapshot.import' {
 			if a.snapshot_media && a.snapshot_media_source == '' && !a.snapshot_ready { a.import_offline_media() }
 		}
@@ -491,6 +491,10 @@ fn (a &SoftwareApp) build_snapshot_compact(width int, height int) ui2.Element {
 			children << software_button('software.snapshot.review', 'Review additions', 26 + receipt_width, next_y, receipt_width)
 		}
 		next_y += 38
+		if a.snapshot_media && a.snapshot_media_saved.packages > 0 {
+			children << software_button('software.snapshot.export', 'Export offline…', 14, next_y, receipt_width)
+			next_y += 38
+		}
 	}
 	if available { children << software_button('software.failure', 'Failure details', 14, next_y, button_width); next_y += 38 }
 	preferred_y := if height > 230 { height - 98 } else { next_y }
@@ -553,7 +557,7 @@ fn (mut a SoftwareApp) build_deployment_snapshot(width int, height int) ui2.Elem
 		children << software_button('software.snapshot.another', 'Save another…', 366, height - 168, 160)
 		children << software_button('software.snapshot.audit', if a.snapshot_media { 'Check coverage' } else { 'Check installed' }, 14, height - 130, 180)
 		children << software_button('software.snapshot.review', if a.snapshot_media { 'Review additions' } else { 'Review deployment' }, 210, height - 130, 180)
-		if !a.snapshot_media && a.snapshot_saved.packages > 0 {
+		if a.snapshot_media_saved.packages > 0 || a.snapshot_saved.packages > 0 {
 			children << software_button('software.snapshot.export', 'Export offline…', 406, height - 130, 180)
 		}
 	} else {
