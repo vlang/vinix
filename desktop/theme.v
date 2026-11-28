@@ -76,6 +76,13 @@ const catalina_button_text = u32(0x262626)
 const catalina_button_disabled_edge = u32(0xd5d5d5)
 const catalina_button_disabled_face = u32(0xf5f5f5)
 const catalina_button_disabled_text = u32(0xa5a5a5)
+// The flat faces as one-colour palettes, made once: an array literal at the
+// call is a new allocation every time a button is drawn.
+const catalina_button_face_palette = [catalina_button_face, catalina_button_face]
+const catalina_button_disabled_edge_palette = [catalina_button_disabled_edge,
+	catalina_button_disabled_edge]
+const catalina_button_disabled_face_palette = [catalina_button_disabled_face,
+	catalina_button_disabled_face]
 // The default face is the softer blue of docs/catalina-reference/
 // push-buttons-focus-default.png, with tighter corners than the white bezel.
 // Its side edge was measured on rows 4-16; the rows the corners hide continue

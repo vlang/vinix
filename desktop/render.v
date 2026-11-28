@@ -919,7 +919,7 @@ fn (mut d Desktop) draw_catalina_button(el &ui2.Element, x int, y int, w int, h 
 	// the darker blue face even when the button was white before the click.
 	if !el.enabled {
 		d.canvas.fill_native_vertical_palette_round_rect(x, bezel_y, w, bezel_height,
-			radius, [catalina_button_disabled_edge, catalina_button_disabled_edge])
+			radius, catalina_button_disabled_edge_palette)
 	} else if pressed {
 		d.canvas.fill_native_vertical_palette_round_rect(x, bezel_y, w, bezel_height,
 			radius, catalina_button_pressed_outer)
@@ -934,8 +934,7 @@ fn (mut d Desktop) draw_catalina_button(el &ui2.Element, x int, y int, w int, h 
 		inner_radius := if face_radius > 0 { face_radius - 1 } else { 0 }
 		if !el.enabled {
 			d.canvas.fill_native_vertical_palette_round_rect(x + 1, bezel_y + 1, w - 2,
-				bezel_height - 2, inner_radius, [catalina_button_disabled_face,
-					catalina_button_disabled_face])
+				bezel_height - 2, inner_radius, catalina_button_disabled_face_palette)
 		} else if pressed {
 			d.canvas.fill_native_vertical_palette_round_rect(x + 1, bezel_y + 1, w - 2,
 				bezel_height - 2, inner_radius, catalina_button_pressed_inner)
@@ -944,7 +943,7 @@ fn (mut d Desktop) draw_catalina_button(el &ui2.Element, x int, y int, w int, h 
 				bezel_height - 2, inner_radius, catalina_button_default_inner)
 		} else {
 			d.canvas.fill_native_vertical_palette_round_rect(x + 1, bezel_y + 1, w - 2,
-				bezel_height - 2, inner_radius, [catalina_button_face, catalina_button_face])
+				bezel_height - 2, inner_radius, catalina_button_face_palette)
 		}
 	}
 	// The ring covers the bezel's one-pixel edge and the three pixels around

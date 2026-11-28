@@ -566,3 +566,29 @@ fn test_unused_calculator_releases_placeholder_stylesheet() {
 	unsafe { free(app) }
 	assert C.vinix_heap_end() == 0
 }
+
+fn test_catalina_push_buttons_draw_without_allocating() {
+	mut desktop := Desktop{
+		canvas: new_canvas(160, 60)
+	}
+	desktop.settings.theme = .macos
+	button := ui2.Element{
+		...ui2.button('memory.push', '', ui2.rect(10, 10, 80, 24), ui2.BoxStyle{
+			bg:     0xffffff
+			radius: 5
+		}, ui2.TextStyle{})
+		native_style: true
+	}
+	disabled := ui2.Element{
+		...button
+		enabled: false
+	}
+	C.vinix_heap_begin()
+	for _ in 0 .. 8 {
+		desktop.draw_catalina_button(&button, 10, 10, 80, 24)
+		desktop.draw_catalina_button(&disabled, 10, 10, 80, 24)
+	}
+	live := C.vinix_heap_end()
+	if live != 0 { print_heap_sizes('Catalina push button allocations by size') }
+	assert live == 0, 'Catalina push buttons retained ${live} bytes'
+}
