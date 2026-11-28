@@ -162,7 +162,12 @@ fn (c Config) host() !map[string]json2.Any {
 	os.mkdir(original_directory)!
 	fixturehost.write(append_path(original_directory, 'platform_test.c'), original)!
 	original_header := c.capture(['git', 'show', original_revision + ':tests/m1-wifi/platform_fixture.h'], c.root, true)!
-	fixturehost.write(append_path(original_directory, 'platform_fixture.h'), original_header)!
+	// The original test is pinned, but bw_m1_state is the core's layout, and
+	// the upload arrays have left it for room the caller gives (parts).
+	arrays := '    uint8_t firmware[4u*1024u*1024u],nvram[65536],clm[1024u*1024u],txcap[1024u*1024u];'
+	if !original_header.contains(arrays) { return error('original platform_fixture.h layout changed') }
+	header := original_header.replace(arrays, '    uint64_t parts[4];')
+	fixturehost.write(append_path(original_directory, 'platform_fixture.h'), header)!
 	provider := c.path('kernel/apple/wifi/m1core/core.v')
 	hosttest.module_copy_file(metadata(here, 'platform-native-abi.h'), c.output('platform-native-abi.h'))!
 	hosttest.module_copy_file(append_path(here, 'platform_fixture.h'), c.output('platform_fixture.h'))!
@@ -178,6 +183,7 @@ fn (c Config) host() !map[string]json2.Any {
 		'provider_sha256': json2.Any(provider_sha)
 		'host_arch': json2.Any(c.host_arch)
 		'original_header_sha256': json2.Any(hashes_text(original_header))
+		'header_sha256': json2.Any(hashes_text(header))
 		'provider_sources': json2.Any(providers)
 	}
 	mut files := os.ls(append_path(here, 'platformfixture'))!

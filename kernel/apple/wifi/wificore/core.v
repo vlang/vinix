@@ -1303,7 +1303,7 @@ pub fn wifi_rings_start(d &C.bw_device) i32 {
 			if e {
 				return e
 			}
-			idx[i] = u32((i64((int(d.indices[i].cpu) - int(d.pool.cpu)) / int(sizeof(u8)))))
+			idx[i] = u32(d.indices[i].dma - d.pool.dma)
 			wifi_wr(d, u32(Bw_space.bw_tcm), d.ring_info + u32(20) + u32(8) * i, u32(4), u32(d.indices[i].dma))
 			wifi_wr(d, u32(Bw_space.bw_tcm), d.ring_info + u32(24) + u32(8) * i, u32(4), u32((d.indices[i].dma >> 32)))
 		} else {
