@@ -110,16 +110,13 @@ fn reserve_main_stack(mut process proc.Process, want_elf bool) ?(u64, u64) {
 	mmap.mmap(process.pagemap, voidptr(stack_bottom_vma), user_stack_size,
 		mmap.prot_read | mmap.prot_write, mmap.map_private | mmap.map_anonymous | mmap.map_fixed | mmap.map_stack,
 		unsafe { nil }, 0, unsafe { nil }, unsafe { nil }, unsafe { nil }) or { return none }
-	// The 8 MiB a stack had are there from the start, as before; only what lies
-	// past them is filled in as it is touched. HVF does not always resume a
-	// fault taken on an STP or LDP, which is mostly what an arm64 stack is
-	// touched with.
-	eager := if user_stack_size < default_user_stack_size {
-		user_stack_size
-	} else {
-		default_user_stack_size
-	}
-	mmap.populate(mut process.pagemap, stack_vma - eager, eager) or { return none }
+	// The stack is filled in as it is touched, as Linux does; what exec writes
+	// on it, write_initial_stack() fills in. Its top 8 MiB used to be
+	// allocated at exec, for a fault on an STP or LDP that HVF was thought
+	// not to resume, which made every process cost 8 MiB of RAM it mostly
+	// never used: init and a shell kept 8.3 MiB each, and now keep under
+	// half a MiB. Threads' stacks, heaps and memcpy are faulted in with the
+	// same instructions all the time.
 	return stack_vma, stack_bottom_vma
 }
 
