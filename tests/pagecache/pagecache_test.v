@@ -355,9 +355,16 @@ fn test_clustered_prefetch_allocation_failures_keep_owned_prefix() {
 		memory.packed_left = match failure { 0 { 0 } 1 { 1 } 2 { 4 } else { -1 } }
 		memory.pmm_left = if failure == 3 { 2 } else { -1 }
 		cache.prefetch(voidptr(d), load, store, 0, u64(d.bytes.len), u64(d.bytes.len))
-		expected := match failure { 2 { 3 } 3 { 2 } else { 0 } }
+		// Blocks to a page: 1 with 4 KiB pages, 4 with 16 KiB ones, where the
+		// two pages failure 3 allows hold all eight blocks.
+		blocks := int(page_size / page_bytes)
+		expected := match failure {
+			2 { 3 }
+			3 { if 2 * blocks < 8 { 2 * blocks } else { 8 } }
+			else { 0 }
+		}
 		assert cache.resident == expected
-		assert memory.live_pmm == before + expected
+		assert memory.live_pmm == before + (expected + blocks - 1) / blocks
 		memory.packed_left = -1
 		memory.pmm_left = -1
 		cache.prefetch(voidptr(d), load, store, 0, u64(d.bytes.len), u64(d.bytes.len))
@@ -609,4 +616,49 @@ fn test_writes_past_the_dirty_ceiling_write_the_oldest_back() {
 		assert d.bytes[page * 4096] == u8(page % 200 + 1)
 	}
 	cache.release(voidptr(d), store) or { panic('release failed') }
+}
+
+// blocks.v: with pages larger than a block, blocks share pages, come zeroed,
+// and a page goes back only with the last of its blocks, in whatever order
+// they are freed.
+fn test_blocks_share_pages_and_give_them_back() {
+	blocks := int(page_size / page_bytes)
+	if blocks == 1 {
+		return
+	}
+	println('blocks.v: ${blocks} blocks to a ${page_size}-byte page')
+	before := memory.live_pmm
+	mut held := []&u8{}
+	for _ in 0 .. 2 * blocks + 1 {
+		block := alloc_block()
+		assert block != unsafe { nil }
+		for i in 0 .. int(page_bytes) {
+			assert unsafe { block[i] } == 0
+		}
+		unsafe { C.memset(block, 0x5a, page_bytes) }
+		held << block
+	}
+	assert memory.live_pmm == before + 3
+	for i, a in held {
+		for j, b in held {
+			if i != j {
+				assert voidptr(a) != voidptr(b)
+			}
+		}
+	}
+	// Every other block first: no page is empty until the second pass.
+	for i := 0; i < held.len; i += 2 {
+		free_block(held[i])
+	}
+	assert memory.live_pmm == before + 2
+	reused := alloc_block()
+	assert unsafe { reused[0] } == 0
+	assert memory.live_pmm == before + 2
+	free_block(reused)
+	for i := 1; i < held.len; i += 2 {
+		free_block(held[i])
+	}
+	assert memory.live_pmm == before
+	assert free_blocks == unsafe { nil }
+	unsafe { held.free() }
 }

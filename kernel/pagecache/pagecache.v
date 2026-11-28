@@ -72,6 +72,7 @@ mut:
 // pages, so each cached page took three contiguous physical pages: 12 KiB, in
 // runs that left memory too broken up for any larger allocation. There the
 // contents now take one page of their own; larger pages are shared.
+// See blocks.v.
 fn new_data() &u8 {
 	if page_size == page_bytes {
 		physical := memory.pmm_alloc_nozero_fallible(1)
@@ -80,7 +81,7 @@ fn new_data() &u8 {
 		}
 		return unsafe { &u8(u64(physical) + higher_half) }
 	}
-	return unsafe { &u8(memory.malloc_packed_fallible(page_bytes)) }
+	return alloc_block()
 }
 
 // A page that is in no cache yet, or nil when memory has run out.
@@ -103,7 +104,7 @@ fn free_page(page &Page) {
 		if page_size == page_bytes {
 			memory.pmm_free(voidptr(u64(page.data) - higher_half), 1)
 		} else {
-			unsafe { free(page.data) }
+			free_block(page.data)
 		}
 	}
 	unsafe { free(page) }
