@@ -113,3 +113,27 @@ after 1,000 digest edit, cancel, bind, and redraw cycles.
 The independent archive checker verified all 859 sealed files. The archive
 SHA-256 is `9285d34f79717a556f5891ddf6b152178592eebffc2dabe6b6062e1b876e6584`.
 [Qualification archive](/Users/alex/.local/state/vinix/mlock.gcrCmm/qualification.tar.gz)
+
+## Exporting a verified media lock
+
+At `e602ba6284c879dc1461cb93ab04b0ce9cdad6d9`, Software offers **Export
+offline…** from a completed media save receipt and from Deployment with the
+saved lock's known SHA-256. The export form captures the literal source and
+digest. The review must report that digest before it can reach confirmation.
+The reviewed fingerprint binds the exact lock bytes at apply, after separate
+administrator approval. [Offline workflow](../../tools/packages/SDK.md#offline-repository-bundles-in-release-images)
+
+The headless fixture exercised both entry points, 320×240 and full-size save
+forms, a pending writer, a mismatched review digest, an exact retry, and the
+approved offline apply argument list. The signed production CLI fixture
+exported the exact deployment bytes. The package-core check refused a lock
+changed after review before creating a destination or acquiring payloads.
+The full Software driver, launcher fixture, AArch64 and x86-64 Linux desktop
+typechecks, and LLVM ASan/UBSan checks passed on retry after host disk space
+became available. Sanitizer leak detection was disabled. The tracked test
+retained zero bytes across 1,000 saved export cycles covering both source
+types. [Software fixture](software_snapshot_export_fixture.v)
+
+The independent checker verified all 105 sealed files. The archive SHA-256
+is `54ea05cad2260641fa1d19155c3724301b76bd17b832f957a1f1dd6dc24311d8`.
+[Qualification archive](/Users/alex/.local/state/vinix/mexport.oYgsm6/qualification.tar.gz)
