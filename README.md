@@ -62,8 +62,8 @@ machine options are required. Without a disk, changes are lost on restart.
    and installed apps across boots.
 
 The installer uses the whole target disk and requires 512-byte logical sectors.
-It supports IDE or SATA on amd64 (BIOS or UEFI) and VirtIO block disks on arm64
-(UEFI). **Try Vinix** is the default
+It supports IDE, SATA or NVMe disks on amd64 (BIOS or UEFI) and VirtIO block
+disks on arm64 (UEFI). **Try Vinix** is the default
 and runs a temporary session in memory. For a disk created by an older ISO,
 choose **Boot or update a legacy Vinix disk** and keep the ISO attached.
 
