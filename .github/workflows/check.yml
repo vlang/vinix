@@ -71,7 +71,7 @@ jobs:
           export VEXE="$RUNNER_TEMP/v-util/v/v"
           cd util-vinix
           make PROD=false \
-            VFLAGS="-os vinix -gc none" \
+            VFLAGS="-os vinix -arch amd64 -gc none" \
             CFLAGS="-Ulinux -U__linux -U__linux__ -U__gnu_linux__ -D__vinix__ -O2 -g -pipe" \
             V="$VEXE"
           make clean
@@ -82,7 +82,7 @@ jobs:
           export VEXE="$RUNNER_TEMP/v-util/v/v"
           cd util-vinix
           make PROD=true \
-            VFLAGS="-os vinix -gc none" \
+            VFLAGS="-os vinix -arch amd64 -gc none" \
             CFLAGS="-Ulinux -U__linux -U__linux__ -U__gnu_linux__ -D__vinix__ -O2 -g -pipe" \
             V="$VEXE"
           make clean
