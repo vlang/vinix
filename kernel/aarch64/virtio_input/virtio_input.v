@@ -176,6 +176,11 @@ __global (
 	vi_ptr_released  = u32(0)
 	vi_ptr_scroll    = int(0)
 	vi_ptr_scroll_x  = int(0)
+	// Relative motion is scaled by this percentage before it is integrated;
+	// zero is 100. The remainders keep what a slow speed has not yet moved.
+	vi_ptr_speed     = int(0)
+	vi_ptr_rem_x     = int(0)
+	vi_ptr_rem_y     = int(0)
 	vi_ptr_callback  = voidptr(0)
 	// Another input driver polled alongside these devices; see
 	// set_extra_poller().
@@ -364,16 +369,41 @@ fn process_abs(code u16, value u32) {
 	}
 }
 
+// set_relative_speed scales relative pointer motion by `percent` (100 is the
+// device's own counts); /dev/pointer has already bounded it. Absolute devices
+// keep following where they are.
+pub fn set_relative_speed(percent int) {
+	vi_ptr_speed = percent
+	vi_ptr_rem_x = 0
+	vi_ptr_rem_y = 0
+}
+
+// scale_relative applies the speed to one delta, carrying the fraction a
+// division drops into the next so slow motion is not lost.
+fn scale_relative(delta int, vertical bool) int {
+	if vi_ptr_speed <= 0 || vi_ptr_speed == 100 {
+		return delta
+	}
+	total := delta * vi_ptr_speed + if vertical { vi_ptr_rem_y } else { vi_ptr_rem_x }
+	moved := total / 100
+	if vertical {
+		vi_ptr_rem_y = total - moved * 100
+	} else {
+		vi_ptr_rem_x = total - moved * 100
+	}
+	return moved
+}
+
 fn process_rel(code u16, value u32) {
 	// Relative axes arrive as a signed 32-bit delta.
 	delta := int(i32(value))
 	match code {
 		rel_x {
-			vi_ptr_x = clamp_axis(vi_ptr_x + delta, vi_ptr_max_x)
+			vi_ptr_x = clamp_axis(vi_ptr_x + scale_relative(delta, false), vi_ptr_max_x)
 			notify_pointer_event()
 		}
 		rel_y {
-			vi_ptr_y = clamp_axis(vi_ptr_y + delta, vi_ptr_max_y)
+			vi_ptr_y = clamp_axis(vi_ptr_y + scale_relative(delta, true), vi_ptr_max_y)
 			notify_pointer_event()
 		}
 		rel_wheel {

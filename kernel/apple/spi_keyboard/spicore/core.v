@@ -224,6 +224,31 @@ pub fn tp_clamp(value i32, maximum i32) i32 {
 	}
 }
 
+// The pointer speed, as a percentage of the gains below. Zero, what the
+// global starts as, is 100: the speed the gains were chosen at.
+__global tp_speed_percent i32
+
+// tp_set_speed takes a percentage; /dev/pointer has already bounded it.
+@[export: 'vinix_spi_core_tp_set_speed']
+pub fn tp_set_speed(percent i32) {
+	unsafe {
+		tp_speed_percent = percent
+	}
+}
+
+// tp_gain scales a gain by the pointer speed. Every speed Settings offers
+// scales both gains exactly; anything else rounds down, never to nothing.
+@[export: 'vinix_spi_core_tp_gain']
+pub fn tp_gain(gain i32) i32 {
+	unsafe {
+		if tp_speed_percent <= 0 {
+			return gain
+		}
+		scaled := gain * tp_speed_percent / 100
+		return if scaled < 1 { 1 } else { scaled }
+	}
+}
+
 @[export: 'vinix_spi_core_tp_move']
 pub fn tp_move(t &Touchpad, dx i32, dy i32, gain i32) {
 	unsafe {
@@ -255,7 +280,7 @@ pub fn tp_report(t &Touchpad, r &u8, n uint, now u64) i32 {
 			t.present = 1
 			t.reports++
 			tp_buttons(t, u32(r[1]))
-			tp_move(t, tp_s8(r[2]), tp_s8(r[3]), 32)
+			tp_move(t, tp_s8(r[2]), tp_s8(r[3]), tp_gain(32))
 			t.report_at = now
 			return 1
 		}
@@ -297,7 +322,7 @@ pub fn tp_report(t &Touchpad, r &u8, n uint, now u64) i32 {
 				//             *Rebase on implausible jumps instead of moving across the screen.
 
 				if dx >= -2048 && dx <= 2048 && dy >= -2048 && dy <= 2048 {
-					tp_move(t, dx, dy, 8)
+					tp_move(t, dx, dy, tp_gain(8))
 				}
 			}
 			t.previous_x = x

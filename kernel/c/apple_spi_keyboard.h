@@ -32,4 +32,8 @@ uint64_t vinix_apple_spi_touchpad_reports(void);
  * consumes button edges; serialize with keyboard_poll using the V lock. */
 int vinix_apple_spi_touchpad_read(int32_t out[8]);
 
+/* Scale finger and boot-mouse motion by a percentage; 0 or 100 is the
+ * default speed. Takes effect on the next report. */
+void vinix_spi_core_tp_set_speed(int32_t percent);
+
 #endif

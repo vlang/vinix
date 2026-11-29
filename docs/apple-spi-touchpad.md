@@ -141,14 +141,17 @@ The pointer uses a virtual `65535 x 40959` coordinate range with a centered
 initial position. This is a **logical 16:10 cursor space**, not a measured
 sensor range. `TP_GAIN=8` scales each native coordinate delta; `TP_BOOT_GAIN=32`
 scales boot-mouse deltas. The desktop maps this space to its framebuffer.
-These defaults have not been calibrated on hardware.
+These defaults have not been calibrated on hardware. Settings > Mouse & trackpad
+scales both gains (50% to 400%) through `/dev/pointer`; see
+[desktop/SETTINGS.md](../desktop/SETTINGS.md#mouse--trackpad).
 
 The first single-contact report establishes a baseline without moving the
 cursor. A lift, multiple active contacts, a report gap of at least 100 ms,
 a malformed report, or a delta larger than 2048 sensor units rebases movement.
 This limits jumps where no documented stable contact ID is available. It is
 not a substitute for full multitouch tracking or palm rejection. Rebuild after
-changing the constants in `spicore/core.v` to tune speed/thresholds.
+changing the constants in `spicore/core.v` to tune the default speed or the
+thresholds.
 
 ## Reproducible tests
 

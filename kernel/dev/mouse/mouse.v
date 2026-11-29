@@ -126,6 +126,11 @@ pub mut:
 	pointer_released u32
 	// Wheel movement since /dev/pointer was last read.
 	pointer_scroll   int
+	// Relative motion is scaled by this percentage before it is integrated;
+	// zero is 100. The remainders keep what a slow speed has not yet moved.
+	pointer_speed    int
+	pointer_rem_x    int
+	pointer_rem_y    int
 	packet_bytes     int
 	five_buttons     bool
 }
@@ -169,8 +174,40 @@ fn (mut this Pointer) write(_handle voidptr, _buf voidptr, _loc u64, count u64) 
 	return i64(count)
 }
 
+// Pointer speed, the same requests as dev.pointerdev answers on AArch64: how
+// far relative motion moves the position, as a percentage of the device's
+// own counts. The argument is the percentage itself. A USB tablet, which
+// says where it is, is not changed.
+const pointer_set_speed = u64(0x56500001)
+const pointer_get_speed = u64(0x56500002)
+const pointer_speed_min = 25
+const pointer_speed_max = 400
+
 fn (mut this Pointer) ioctl(handle voidptr, request u64, argp voidptr) ?int {
-	return resource.default_ioctl(handle, request, argp)
+	match request {
+		pointer_set_speed {
+			percent := u64(argp)
+			if percent < u64(pointer_speed_min) || percent > u64(pointer_speed_max) {
+				errno.set(errno.einval)
+				return none
+			}
+			mouse_res.l.acquire()
+			mouse_res.pointer_speed = int(percent)
+			mouse_res.pointer_rem_x = 0
+			mouse_res.pointer_rem_y = 0
+			mouse_res.l.release()
+			return 0
+		}
+		pointer_get_speed {
+			mouse_res.l.acquire()
+			speed := mouse_res.pointer_speed
+			mouse_res.l.release()
+			return if speed == 0 { 100 } else { speed }
+		}
+		else {
+			return resource.default_ioctl(handle, request, argp)
+		}
+	}
 }
 
 fn (mut this Pointer) unref(_handle voidptr) ? {
@@ -259,6 +296,24 @@ __global (
 	ps2_mouse_restart u32
 )
 
+// scale_pointer_delta applies the pointer speed to one relative delta,
+// carrying the fraction a division drops into the next so slow motion is not
+// lost. The caller holds mouse_res.l.
+fn scale_pointer_delta(delta int, vertical bool) int {
+	speed := mouse_res.pointer_speed
+	if speed <= 0 || speed == 100 {
+		return delta
+	}
+	total := delta * speed + if vertical { mouse_res.pointer_rem_y } else { mouse_res.pointer_rem_x }
+	moved := total / 100
+	if vertical {
+		mouse_res.pointer_rem_y = total - moved * 100
+	} else {
+		mouse_res.pointer_rem_x = total - moved * 100
+	}
+	return moved
+}
+
 fn clamp_pointer_axis(value int, maximum int) int {
 	if value < 0 {
 		return 0
@@ -300,8 +355,10 @@ fn handler() {
 		// already have the left/right/middle layout used by PointerPacket.
 		delta_x := int(i32(current_packet.x_mov))
 		delta_y := int(i32(current_packet.y_mov))
-		mouse_res.pointer_x = clamp_pointer_axis(mouse_res.pointer_x + delta_x, mouse_res.pointer_max_x)
-		mouse_res.pointer_y = clamp_pointer_axis(mouse_res.pointer_y - delta_y, mouse_res.pointer_max_y)
+		mouse_res.pointer_x = clamp_pointer_axis(mouse_res.pointer_x + scale_pointer_delta(delta_x, false),
+			mouse_res.pointer_max_x)
+		mouse_res.pointer_y = clamp_pointer_axis(mouse_res.pointer_y - scale_pointer_delta(delta_y, true),
+			mouse_res.pointer_max_y)
 		buttons := report.buttons
 		mouse_res.pointer_pressed |= buttons & ~mouse_res.pointer_buttons
 		mouse_res.pointer_released |= mouse_res.pointer_buttons & ~buttons
@@ -482,8 +539,10 @@ pub fn usb_absolute(x int, y int) {
 // A USB mouse counts downwards as positive, as the screen does.
 pub fn usb_relative(dx int, dy int) {
 	mouse_res.l.acquire()
-	mouse_res.pointer_x = clamp_pointer_axis(mouse_res.pointer_x + dx, mouse_res.pointer_max_x)
-	mouse_res.pointer_y = clamp_pointer_axis(mouse_res.pointer_y + dy, mouse_res.pointer_max_y)
+	mouse_res.pointer_x = clamp_pointer_axis(mouse_res.pointer_x + scale_pointer_delta(dx, false),
+		mouse_res.pointer_max_x)
+	mouse_res.pointer_y = clamp_pointer_axis(mouse_res.pointer_y + scale_pointer_delta(dy, true),
+		mouse_res.pointer_max_y)
 	mouse_res.l.release()
 	pointer_moved()
 }

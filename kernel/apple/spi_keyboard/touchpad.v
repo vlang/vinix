@@ -64,3 +64,12 @@ fn replay_pointer(output &i32) bool {
 	}
 	return true
 }
+
+fn C.vinix_spi_core_tp_set_speed(percent i32)
+
+// set_speed scales how far the cursor moves for the same finger motion, as a
+// percentage of the default. The poller reads it without the lock: it is one
+// word, and a report that sees the old speed is no worse than an early one.
+pub fn set_speed(percent int) {
+	C.vinix_spi_core_tp_set_speed(i32(percent))
+}
