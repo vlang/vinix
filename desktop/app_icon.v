@@ -306,12 +306,12 @@ fn embedded_app_icon(name string) AppIcon {
 	return decode_qoi(bytes) or { AppIcon{} }
 }
 
-// The bundled icons, by the image path the desktop's elements name them with.
-// Their artwork is embedded, with /usr/share/vinix/icons/<name>.qoi overrides.
+// The bundled icons of other projects' applications, by the image path the
+// desktop's elements name them with. Their artwork is embedded, with
+// /usr/share/vinix/icons/<name>.qoi overrides. Vinix's own applications have
+// drawn tiles instead (app_tiles.v).
 const bundled_icon_paths = ['asset:firefox', 'asset:chromium', 'asset:blender', 'asset:minecraft',
-	'asset:doom', 'asset:steam', 'asset:terminal', 'asset:settings', 'asset:activity',
-	'asset:calculator', 'asset:disk_usage', 'asset:editor', 'asset:files', 'asset:clock',
-	'asset:calendar', 'asset:capture', 'asset:vlc', 'asset:vscodium', 'asset:zed', 'asset:neovim',
+	'asset:doom', 'asset:steam', 'asset:vlc', 'asset:vscodium', 'asset:zed', 'asset:neovim',
 	'asset:keepassxc', 'asset:discord', 'asset:telegram', 'asset:slack', 'asset:spotify', 'asset:obs',
 	'asset:ios', 'asset:voffice', 'asset:mpv', 'asset:libreoffice']
 
@@ -330,8 +330,10 @@ struct SizedIcon {
 	icon    AppIcon
 }
 
+// bundled_icon_path says whether the desktop draws an image from its own
+// artwork: bundled for other projects' applications, drawn for its own.
 fn bundled_icon_path(path string) bool {
-	return path.starts_with('asset:') && path in bundled_icon_paths
+	return (path.starts_with('asset:') && path in bundled_icon_paths) || app_tile_path(path)
 }
 
 // sized_bundled_icon returns the bundled icon at exactly width x height
@@ -345,6 +347,13 @@ fn (mut d Desktop) sized_bundled_icon(path string, width int, height int) &AppIc
 			}
 			return &d.sized_icons[i].icon
 		}
+	}
+	if tile := app_tile(path) {
+		// The Vinix applications' tiles are drawn at the size asked for.
+		return d.keep_sized_icon(SizedIcon{
+			path: path.clone()
+			icon: render_app_tile(tile, width, height)
+		})
 	}
 	name := path['asset:'.len..]
 	source := load_app_icon(name)
@@ -364,6 +373,12 @@ fn (mut d Desktop) sized_bundled_icon(path string, width int, height int) &AppIc
 		}
 		unsafe { source.pixels.free() }
 	}
+	return d.keep_sized_icon(entry)
+}
+
+// keep_sized_icon adds a scaled icon to those kept, forgetting the oldest
+// past the limit, and returns its pixels, or nil for missing artwork.
+fn (mut d Desktop) keep_sized_icon(entry SizedIcon) &AppIcon {
 	if d.sized_icons.len >= sized_icon_limit {
 		d.free_sized_icon(0)
 		d.sized_icons.delete(0)

@@ -27,7 +27,7 @@ fn open_android_calculator(mut _ Desktop) !NativeApp {
 	mut app := &NativeSurfaceApp{
 		surface_width: android_surface_width
 		surface_height: android_surface_height
-		icon: 'asset:calculator'
+		icon: 'app:calculator'
 		starting: .android_starting
 		exited: .android_exited
 	}

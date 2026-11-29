@@ -390,6 +390,9 @@ fn test_start_menu_search_and_redraw_release_temporary_allocations() {
 	render_and_release(mut desktop)
 	desktop.start_menu_key_input('term')
 	render_and_release(mut desktop)
+	// 'ter' also finds Color Meter, whose icon is drawn once and kept.
+	desktop.start_menu_key_input('\x7f')
+	render_and_release(mut desktop)
 	desktop.close_start_menu()
 
 	desktop.toggle_start_menu()

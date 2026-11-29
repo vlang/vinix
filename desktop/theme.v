@@ -289,7 +289,7 @@ const shortcut_height = 76
 const shortcut_top = 18
 const shortcut_left = 18
 const shortcut_gap = 6
-const shortcut_icon = 30
+const shortcut_icon = 36
 
 // ── Taskbar ────────────────────────────────────────────────────────
 // The default theme is compact; the other themes keep their original height.

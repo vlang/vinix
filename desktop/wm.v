@@ -2019,7 +2019,7 @@ fn (d &Desktop) taskbar_entry_elements(mut children []ui2.Element, entry Taskbar
 	if icon_only {
 		// An icon consumes the full button when it has no label, making an
 		// app identifiable at a glance without stealing room from the clock.
-		icon := if entry.icon == 'asset:calendar' {
+		icon := if entry.icon == 'app:calendar' {
 			'builtin:calendar_today'
 		} else {
 			entry.icon

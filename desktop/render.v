@@ -14,8 +14,10 @@
 // Two conventions extend ui2 for this backend:
 //
 //   - `image_path` of the form `builtin:<name>` draws a vector glyph the
-//     renderer carries itself. `asset:<name>` draws a bundled QOI image, and
-//     `xwd:` names a live off-screen Xvfb surface hosted inside a native window.
+//     renderer carries itself. `app:<name>` draws a Vinix application's tile
+//     (app_tiles.v), `asset:<name>` a bundled QOI image of another project's
+//     application, and `xwd:` names a live off-screen Xvfb surface hosted
+//     inside a native window.
 //   - a rounded view at the top level of the tree is a floating surface and is
 //     given a drop shadow.
 module main
@@ -1439,11 +1441,12 @@ fn (mut d Desktop) draw_button(el &ui2.Element, x int, y int, w int, h int) {
 	}
 }
 
-// The calendar task button uses the same sampled local date as the clock. Its
-// white page, red weekday and large day follow the macOS Calendar icon.
+// The calendar task button uses the same sampled local date as the clock: the
+// Calendar tile (app_tiles.v) with the weekday and the day on it in place of
+// its symbol.
 fn (mut d Desktop) draw_calendar_today_icon(x int, y int, w int, h int) {
 	if !d.taskbar_clock_sampled || d.taskbar_clock_seconds < 0 {
-		d.draw_builtin_glyph('builtin:calendar', x, y, w, h, 0xffffff)
+		d.draw_app_icon('app:calendar', x, y, w, h)
 		return
 	}
 	mut size := if w < h { w } else { h }
@@ -1451,12 +1454,11 @@ fn (mut d Desktop) draw_calendar_today_icon(x int, y int, w int, h int) {
 	if size <= 0 {
 		return
 	}
-	left := x + (w - size) / 2
-	top := y + (h - size) / 2
-	radius := size / 5
-	d.canvas.blend_round_rect(left, top + 1, size, size, radius, 0x283648, 70)
-	d.canvas.fill_round_rect(left, top, size, size, radius, 0xffffff)
-	d.canvas.stroke_round_rect(left, top, size, size, radius, 0xe6e6e6, 255)
+	d.draw_app_icon('app:calendar_face', x + (w - size) / 2, y + (h - size) / 2, size, size)
+	frame := app_tile_frame(f64(x + (w - size) / 2), f64(y + (h - size) / 2), f64(size))
+	left := int(frame.x)
+	top := int(frame.y)
+	size = int(frame.side)
 
 	civil := civil_from_epoch(d.taskbar_clock_seconds + d.tz_offset_seconds)
 	weekday := date_weekday_short(civil.weekday)
@@ -1468,8 +1470,8 @@ fn (mut d Desktop) draw_calendar_today_icon(x int, y int, w int, h int) {
 	day_face := d.face_for(ui2.TextStyle{
 		size: 18
 	})
-	d.canvas.draw_text_centered(weekday_face, left, top + 2, size, weekday, 0xf02f38)
-	d.canvas.draw_text_centered(day_face, left, top + 13, size, day, 0x222222)
+	d.canvas.draw_text_centered(weekday_face, left, top + 1, size, weekday, 0xffffff)
+	d.canvas.draw_text_centered(day_face, left, top + size * 3 / 8, size, day, 0xffffff)
 	unsafe { day.free() }
 }
 
@@ -1630,138 +1632,6 @@ fn (mut d Desktop) draw_builtin_glyph(path string, x int, y int, w int, h int, c
 		// Application and file icons. These are filled shapes rather than
 		// hairlines: they are read at a glance and at whatever size the
 		// element gives them, not aligned to the pixel grid like the chrome's.
-		'notes' {
-			body := w * 3 / 4
-			tall := h * 4 / 5
-			left := cx - body / 2
-			top := cy - tall / 2
-			d.canvas.fill_round_rect(left, top, body, tall, 3, 0xf2c65a)
-			d.canvas.fill_round_rect(left, top + tall / 4, body, tall * 3 / 4, 3, 0xfff2c7)
-			for row in 0 .. 3 {
-				d.canvas.fill_rect(left + body / 6, top + tall * (2 + row) / 6,
-					body * 2 / 3, if w > 24 { 2 } else { 1 }, 0xb59b5d)
-			}
-		}
-		'reminders' {
-			body := w * 3 / 4
-			tall := h * 4 / 5
-			left := cx - body / 2
-			top := cy - tall / 2
-			d.canvas.fill_round_rect(left, top, body, tall, 3, 0xe8eff8)
-			for row in 0 .. 3 {
-				y_row := top + tall * (1 + row * 2) / 6
-				d.canvas.fill_circle(left + body / 5, y_row, if w > 24 { 3 } else { 1 },
-					if row == 1 { u32(0xe39143) } else { u32(0x527fc5) })
-				d.canvas.fill_rect(left + body * 2 / 5, y_row, body / 2,
-					if w > 24 { 2 } else { 1 }, 0x788da7)
-			}
-		}
-		'grapher' {
-			body := w * 4 / 5
-			tall := h * 3 / 4
-			left := cx - body / 2
-			top := cy - tall / 2
-			d.canvas.fill_round_rect(left, top, body, tall, 3, 0x695da8)
-			d.canvas.draw_line(left + body / 5, top + tall / 6, left + body / 5,
-				top + tall * 5 / 6, 0xd4cef5, 1)
-			d.canvas.draw_line(left + body / 5, top + tall * 5 / 6,
-				left + body * 5 / 6, top + tall * 5 / 6, 0xd4cef5, 1)
-			d.canvas.draw_line(left + body / 4, top + tall * 2 / 3, cx,
-				top + tall / 3, 0xffd96a, if w > 24 { 2 } else { 1 })
-			d.canvas.draw_line(cx, top + tall / 3, left + body * 4 / 5,
-				top + tall / 2, 0xffd96a, if w > 24 { 2 } else { 1 })
-		}
-		'color_meter' {
-			body := w * 3 / 4
-			tall := h * 3 / 4
-			left := cx - body / 2
-			top := cy - tall / 2
-			d.canvas.fill_round_rect(left, top, body, tall, 3, 0xe7edf4)
-			d.canvas.fill_rect(left + body / 6, top + tall / 5, body / 3, tall * 3 / 5, 0xe76568)
-			d.canvas.fill_rect(cx, top + tall / 5, body / 3, tall * 3 / 5, 0x62a6df)
-			d.canvas.draw_line(left + body / 4, top + tall * 4 / 5,
-				left + body * 4 / 5, top + tall / 6, 0x343b4b, if w > 24 { 3 } else { 2 })
-		}
-		'archive' {
-			body := w * 3 / 5
-			tall := h * 3 / 4
-			left := cx - body / 2
-			top := cy - tall / 2
-			d.canvas.fill_round_rect(left, top, body, tall, 3, 0xc58b39)
-			zip_width := if w > 24 { 3 } else { 2 }
-			for row in 0 .. 5 {
-				d.canvas.fill_rect(cx - zip_width + (row % 2) * zip_width,
-					top + row * tall / 7, zip_width, if h > 24 { 3 } else { 1 }, 0xffe3a8)
-			}
-			d.canvas.stroke_round_rect(cx - zip_width, top + tall * 5 / 7,
-				zip_width * 2, tall / 6, 1, 0xffe3a8, 255)
-		}
-		'disk_utility' {
-			body := w * 4 / 5
-			tall := h * 2 / 3
-			left := cx - body / 2
-			top := cy - tall / 2
-			d.canvas.fill_round_rect(left, top, body, tall, 3, 0x708395)
-			d.canvas.fill_circle(cx, cy - tall / 8, tall / 3, 0xc8d7e3)
-			d.canvas.fill_circle(cx, cy - tall / 8, if w > 24 { 3 } else { 1 }, 0x52677a)
-			d.canvas.draw_line(cx, cy - tall / 8, left + body * 4 / 5,
-				top + tall * 4 / 5, 0x354c60, if w > 24 { 3 } else { 1 })
-			d.canvas.fill_circle(left + body * 4 / 5, top + tall * 4 / 5,
-				if w > 24 { 2 } else { 1 }, 0x7cf0ab)
-		}
-		'backup' {
-			body := w * 4 / 5
-			tall := h * 2 / 3
-			left := cx - body / 2
-			top := cy - tall / 2
-			d.canvas.fill_round_rect(left, top, body, tall, 3, 0x3c9b77)
-			radius := tall / 3
-			d.canvas.fill_circle(cx, cy, radius, 0xd7f5e6)
-			d.canvas.fill_circle(cx, cy, radius * 3 / 4, 0x3c9b77)
-			d.canvas.draw_line(cx, cy, cx, cy - radius / 2, 0xd7f5e6, if w > 24 { 2 } else { 1 })
-			d.canvas.draw_line(cx, cy, cx + radius / 2, cy, 0xd7f5e6, if w > 24 { 2 } else { 1 })
-			d.canvas.fill_rect(cx - radius - 1, cy, radius / 2 + 1, radius / 2 + 1, 0xd7f5e6)
-		}
-		'preview' {
-			body := w * 4 / 5
-			tall := h * 2 / 3
-			left := cx - body / 2
-			top := cy - tall / 2
-			d.canvas.fill_round_rect(left, top, body, tall, 3, 0x387fbd)
-			d.canvas.fill_circle(left + body * 3 / 4, top + tall / 3, if w > 24 { 3 } else { 1 }, 0xffd368)
-			d.canvas.draw_line(left + body / 8, top + tall * 4 / 5,
-				left + body * 2 / 5, top + tall * 2 / 5, 0xe6f3fb, if w > 24 { 3 } else { 1 })
-			d.canvas.draw_line(left + body * 2 / 5, top + tall * 2 / 5,
-				left + body * 4 / 5, top + tall * 4 / 5, 0xe6f3fb, if w > 24 { 3 } else { 1 })
-		}
-		'console' {
-			body := w * 4 / 5
-			tall := h * 2 / 3
-			left := cx - body / 2
-			top := cy - tall / 2
-			d.canvas.fill_round_rect(left, top, body, tall, 3, 0x23394f)
-			for row in 0 .. 3 {
-				d.canvas.fill_rect(left + body / 6, top + tall / 4 + row * tall / 5,
-					body * (if row == 2 { 1 } else { 2 }) / 3, if h > 24 { 2 } else { 1 }, 0x8be0b1)
-			}
-		}
-		'system_information' {
-			body := w * 3 / 5
-			tall := h * 3 / 5
-			left := cx - body / 2
-			top := cy - tall / 2
-			d.canvas.fill_round_rect(left, top, body, tall, 3, 0x56738f)
-			for pin in 1 .. 4 {
-				px := left + pin * body / 4
-				py := top + pin * tall / 4
-				d.canvas.draw_line(px, top - h / 10, px, top, 0xafc6da, 1)
-				d.canvas.draw_line(px, top + tall, px, top + tall + h / 10, 0xafc6da, 1)
-				d.canvas.draw_line(left - w / 10, py, left, py, 0xafc6da, 1)
-				d.canvas.draw_line(left + body, py, left + body + w / 10, py, 0xafc6da, 1)
-			}
-			d.canvas.fill_circle(cx, cy - tall / 5, if w > 24 { 2 } else { 1 }, 0xffffff)
-			d.canvas.fill_rect(cx - 1, cy, if w > 24 { 3 } else { 2 }, tall / 3, 0xffffff)
-		}
 		'folder' {
 			body := w * 4 / 5
 			tall := h * 5 / 8

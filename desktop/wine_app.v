@@ -323,13 +323,13 @@ fn open_obs(mut _ Desktop) !NativeApp {
 		return &HostedX11App{
 			surface_width: obs_surface_width
 			surface_height: obs_surface_height
-			icon: 'asset:capture'
+			icon: 'asset:obs'
 			failed: true
 			failure: .obs_missing
 		}
 	}
 	return open_hosted_x11_app('obs', '/usr/bin/run-obs', obs_surface_width,
-		obs_surface_height, 'asset:capture', .obs_starting, .obs_missing, .obs_exited)
+		obs_surface_height, 'asset:obs', .obs_starting, .obs_missing, .obs_exited)
 }
 
 // LibreOffice is a 900 MiB closure that an image can reasonably be built
@@ -402,7 +402,7 @@ fn open_steam(mut _ Desktop) !NativeApp {
 
 fn open_qemu_desktop(mut _ Desktop) !NativeApp {
 	return open_hosted_x11_app('qemu', '/usr/bin/vinix-qemu-desktop', qemu_surface_width,
-		qemu_surface_height, 'asset:terminal', .qemu_starting, .qemu_missing, .qemu_exited)
+		qemu_surface_height, 'app:terminal', .qemu_starting, .qemu_missing, .qemu_exited)
 }
 
 fn open_minecraft(mut _ Desktop) !NativeApp {
