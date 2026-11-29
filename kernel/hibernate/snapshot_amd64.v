@@ -106,6 +106,9 @@ __global (
 	hib_last_copy_ns  u64
 	// What the kernel that loaded the last image said.
 	hib_loader Handover
+	// What kind of image this kernel is writing. A boot-time kernel-session
+	// image sets it before prepare(); suspend to disk leaves it full.
+	hib_kind u64
 )
 
 fn fail(why string) bool {
@@ -117,6 +120,15 @@ fn fail(why string) bool {
 // Why the last prepare(), take_snapshot() or write_image() failed.
 pub fn failure() string {
 	return hib_failure
+}
+
+// Choose the kind of image prepare() and write_image() will produce. Call
+// before prepare(); release() restores the default so an ordinary suspend to
+// disk in the same boot is unaffected.
+pub fn set_kind(kind u64) {
+	if valid_kind(kind) {
+		hib_kind = kind
+	}
 }
 
 // The pages of the boot loader's and the kernel's own regions, which are
@@ -352,7 +364,7 @@ fn write_snapshot() bool {
 	if !write_empty_header(hib_sequence) {
 		return fail('the device named for the image cannot be written')
 	}
-	mut header := new_header(pages, hib_sequence + 1)
+	mut header := new_header_with_kind(pages, hib_sequence + 1, hib_kind)
 
 	// The frame numbers are in pages of their own already.
 	mut list_sum := image_magic
@@ -466,6 +478,7 @@ pub fn release() {
 	if fence.raised() {
 		fence.lower()
 	}
+	hib_kind = kind_full
 }
 
 // This kernel has just been entered from an image: read what the kernel

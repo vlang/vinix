@@ -141,6 +141,10 @@ fn kmain_thread() {
 		// had this one mounted them first, it would wake to disks that had
 		// moved on without it. See hibernate/resume_amd64.v.
 		hibernate.resume_at_boot()
+		// With the disks up and nothing mounted, an opt-in fast startup
+		// either enters a kernel-session image taken by an earlier boot or
+		// takes one now and goes on into a fresh userland.
+		syspower.fastboot_at_boot()
 		// Still here. If an image that could yet be gone back into is on a
 		// disk all the same -- on a device this boot was not told of, or
 		// one that could not be read or written -- the system's disk is not

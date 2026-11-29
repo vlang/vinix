@@ -226,13 +226,19 @@ pub fn new_header(pages u64, sequence u64) Header {
 	return header
 }
 
+// A header of a given kind, for the image writer, which takes the kind from
+// the kernel that is writing it.
+pub fn new_header_with_kind(pages u64, sequence u64, kind u64) Header {
+	mut header := new_header(pages, sequence)
+	header.kind = kind
+	return header
+}
+
 // An image of the kernel and its drivers, taken before userland starts.
 // The pages and their layout are those of a full image; only what entering
 // it means is different.
 pub fn new_kernel_session_header(pages u64, sequence u64) Header {
-	mut header := new_header(pages, sequence)
-	header.kind = kind_kernel_session
-	return header
+	return new_header_with_kind(pages, sequence, kind_kernel_session)
 }
 
 pub fn seal(mut header Header) {
