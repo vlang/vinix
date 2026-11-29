@@ -3,15 +3,17 @@
 // that can be found in the LICENSE file.
 
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The software renderer. Everything the desktop puts on screen goes through
-// these primitives: there is no GPU on the machines Vinix boots on yet, so the
-// compositor owns every pixel it draws.
+// The renderer. Everything the desktop puts on screen goes through these
+// primitives. Rectangles, image patches, glyphs and window surfaces are
+// recorded into gfx, Vinix's graphics API (canvas_gfx.v); rounded corners,
+// anti-aliased shapes and shadows are still worked out a pixel at a time.
 //
 // Colors are 0xRRGGBB. The canvas is a back buffer; a frame is composed in
 // full and then handed to Framebuffer.present, so a half-drawn window is never
 // visible.
 module main
 
+import gfx
 import math
 
 // Clip is what a drawing call is allowed to touch: a rectangle, plus an
@@ -286,11 +288,11 @@ fn (c &Canvas) logical_pixel(x int, y int) u32 {
 }
 
 fn (mut c Canvas) clear(color u32) {
-	for i := 0; i < c.stride * c.physical_height; i++ {
-		unsafe {
-			c.pixels[i] = color
-		}
-	}
+	mut commands := desktop_gfx()
+	// The whole backing store, the padding at the end of each row included.
+	whole := gfx.wrap(c.pixels, c.stride, c.physical_height, c.stride, .xrgb8888)
+	commands.fill(&whole, whole.bounds(), color)
+	desktop_gfx_run(mut commands)
 }
 
 // copy_logical_pixels expands a cached logical image onto the backing pixel
@@ -319,36 +321,20 @@ fn (mut c Canvas) copy_logical_patch(source []u32, x int, y int, w int, h int) {
 	if x1 <= x0 || y1 <= y0 {
 		return
 	}
+	mut commands := desktop_gfx()
+	target := c.texture()
+	image := gfx.wrap(source.data, w, h, w, .xrgb8888)
 	scale := c.scale
-	physical_x0 := x0 * scale
-	physical_x1 := if x1 * scale < c.physical_width { x1 * scale } else { c.physical_width }
-	if physical_x1 <= physical_x0 {
-		return
+	commands.set_scissor(gfx.Rect{x0 * scale, y0 * scale, (x1 - x0) * scale, (y1 - y0) * scale})
+	if scale == 1 {
+		commands.copy(&image, image.bounds(), &target, x, y)
+	} else {
+		// Each logical pixel becomes a scale x scale block of backing pixels.
+		commands.scale(&image, image.bounds(), &target, gfx.Rect{x * scale, y * scale, w * scale, h * scale},
+			.nearest)
 	}
-	for ly := y0; ly < y1; ly++ {
-		physical_y := ly * scale
-		if physical_y >= c.physical_height {
-			break
-		}
-		first := physical_y * c.stride
-		if scale == 1 {
-			unsafe {
-				vmemcpy(&c.pixels[first + physical_x0], &source[(ly - y) * w + x0 - x], (physical_x1 - physical_x0) * 4)
-			}
-			continue
-		}
-		// Expand one row, then copy it down for the rest of the logical row.
-		for px := physical_x0; px < physical_x1; px++ {
-			unsafe {
-				c.pixels[first + px] = source[(ly - y) * w + px / scale - x]
-			}
-		}
-		for offset := 1; offset < scale && physical_y + offset < c.physical_height; offset++ {
-			unsafe {
-				vmemcpy(&c.pixels[first + offset * c.stride + physical_x0], &c.pixels[first + physical_x0], (physical_x1 - physical_x0) * 4)
-			}
-		}
-	}
+	commands.clear_scissor()
+	desktop_gfx_run(mut commands)
 }
 
 // fill_logical_rows paints each logical row of the clip in its own colour,
@@ -364,19 +350,13 @@ fn (mut c Canvas) fill_logical_rows(colors []u32) {
 	if x1 <= x0 || y1 <= y0 {
 		return
 	}
-	physical_x0 := x0 * c.scale
-	physical_x1 := if x1 * c.scale < c.physical_width { x1 * c.scale } else { c.physical_width }
+	mut commands := desktop_gfx()
+	target := c.texture()
 	for ly := y0; ly < y1; ly++ {
-		color := colors[ly]
-		for py := ly * c.scale; py < (ly + 1) * c.scale && py < c.physical_height; py++ {
-			row := py * c.stride
-			for px := physical_x0; px < physical_x1; px++ {
-				unsafe {
-					c.pixels[row + px] = color
-				}
-			}
-		}
+		commands.fill(&target, gfx.Rect{x0 * c.scale, ly * c.scale, (x1 - x0) * c.scale, c.scale},
+			colors[ly])
 	}
+	desktop_gfx_run(mut commands)
 }
 
 fn (mut c Canvas) fill_rect(x int, y int, w int, h int, color u32) {
@@ -446,35 +426,14 @@ fn (mut c Canvas) blend_rect(x int, y int, w int, h int, color u32, alpha u32) {
 // fill_area blends a logical rectangle already known to lie inside the clip
 // and clear of any rounded mask, on the physical pixel grid.
 fn (mut c Canvas) fill_area(x0 int, y0 int, x1 int, y1 int, color u32, alpha u32) {
-	physical_x0 := x0 * c.scale
-	physical_y0 := y0 * c.scale
-	physical_x1 := if x1 * c.scale < c.physical_width { x1 * c.scale } else { c.physical_width }
-	physical_y1 := if y1 * c.scale < c.physical_height { y1 * c.scale } else { c.physical_height }
-	if physical_x1 <= physical_x0 {
+	if x1 <= x0 || y1 <= y0 {
 		return
 	}
-	// Through a local pointer: stored through `c.pixels`, each pixel could
-	// have changed the field it is stored through, and the loop could not be
-	// vectorised.
-	pixels := c.pixels
-	stride := c.stride
-	span := physical_x1 - physical_x0
-	for py := physical_y0; py < physical_y1; py++ {
-		row := unsafe { &pixels[py * stride + physical_x0] }
-		if alpha >= 255 {
-			for i := 0; i < span; i++ {
-				unsafe {
-					row[i] = color
-				}
-			}
-		} else {
-			for i := 0; i < span; i++ {
-				unsafe {
-					row[i] = blend(row[i], color, alpha)
-				}
-			}
-		}
-	}
+	mut commands := desktop_gfx()
+	target := c.texture()
+	commands.blend_fill(&target, gfx.Rect{x0 * c.scale, y0 * c.scale, (x1 - x0) * c.scale, (y1 - y0) * c.scale},
+		color, alpha)
+	desktop_gfx_run(mut commands)
 }
 
 // vertical_gradient paints the wallpaper. The interpolation is per scanline,

@@ -7,6 +7,8 @@
 @[has_globals]
 module main
 
+import gfx
+
 const xwd_image_prefix = 'xwd:'
 const office_xwd_image_prefix = 'xwd-office:'
 // Office 2013 draws its ribbon and start-page controls through transparent
@@ -385,25 +387,28 @@ fn (surface &XwdSurface) direct_pixel(x int, y int) u32 {
 // the canvas, and the rest keep the general blend.
 fn (mut canvas Canvas) blit_direct_surface(surface &XwdSurface, x int, y int, width int, height int) {
 	unscaled := width == surface.width && height == surface.height
+	// Runs of plain rows go to gfx as one copy or scale each: unscaled at any
+	// canvas scale, scaled on a 1x canvas. The rest blend a pixel at a time.
+	image := gfx.wrap(surface.pixels, surface.width, surface.height, surface.bytes_per_line / 4,
+		.xrgb8888)
+	use_gfx := surface.bytes_per_line % 4 == 0 && (unscaled || canvas.scale == 1)
+	mut run_start := 0
+	mut run_rows := 0
 	step_x := if width > 1 { (surface.width - 1) * 65536 / (width - 1) } else { 0 }
 	step_y := if height > 1 { (surface.height - 1) * 65536 / (height - 1) } else { 0 }
 	for destination_y := 0; destination_y < height; destination_y++ {
-		// The direct row path addresses backing pixels. At HiDPI the arguments
-		// are logical, so use blend_pixel to expand them onto the denser canvas.
-		plain := canvas.scale == 1 && canvas.clip_is_plain(x, y + destination_y, width, 1)
+		if use_gfx && canvas.clip_is_plain(x, y + destination_y, width, 1) {
+			if run_rows == 0 {
+				run_start = destination_y
+			}
+			run_rows++
+			continue
+		}
+		canvas.flush_surface_run(&image, x, y, width, height, unscaled, run_start, run_rows)
+		run_rows = 0
 		if unscaled {
-			source_row := destination_y * surface.bytes_per_line
-			if plain {
-				destination_row := (y + destination_y) * canvas.stride + x
-				for column := 0; column < width; column++ {
-					unsafe {
-						canvas.pixels[destination_row + column] = *(&u32(&surface.pixels[source_row + column * 4])) & 0x00ffffff
-					}
-				}
-			} else {
-				for column := 0; column < width; column++ {
-					canvas.blend_pixel(x + column, y + destination_y, surface.direct_pixel(column, destination_y), 255)
-				}
+			for column := 0; column < width; column++ {
+				canvas.blend_pixel(x + column, y + destination_y, surface.direct_pixel(column, destination_y), 255)
 			}
 			continue
 		}
@@ -416,7 +421,6 @@ fn (mut canvas Canvas) blit_direct_surface(surface &XwdSurface, x int, y int, wi
 		source_y := fixed_y >> 16
 		next_y := if source_y + 1 < surface.height { source_y + 1 } else { source_y }
 		fraction_y := u32(fixed_y & 0xffff) >> 8
-		destination_row := (y + destination_y) * canvas.stride + x
 		mut fixed_x := 0
 		for destination_x := 0; destination_x < width; destination_x++ {
 			if destination_x + 1 == width {
@@ -426,15 +430,20 @@ fn (mut canvas Canvas) blit_direct_surface(surface &XwdSurface, x int, y int, wi
 			next_x := if source_x + 1 < surface.width { source_x + 1 } else { source_x }
 			fraction_x := u32(fixed_x & 0xffff) >> 8
 			color := xwd_bilinear_color(surface.direct_pixel(source_x, source_y), surface.direct_pixel(next_x, source_y), surface.direct_pixel(source_x, next_y), surface.direct_pixel(next_x, next_y), fraction_x, fraction_y)
-			if plain {
-				unsafe {
-					canvas.pixels[destination_row + destination_x] = color
-				}
-			} else {
-				canvas.blend_pixel(x + destination_x, y + destination_y, color, 255)
-			}
+			canvas.blend_pixel(x + destination_x, y + destination_y, color, 255)
 			fixed_x += step_x
 		}
+	}
+	canvas.flush_surface_run(&image, x, y, width, height, unscaled, run_start, run_rows)
+}
+
+// flush_surface_run draws a run of plain rows of a surface window through gfx.
+fn (mut canvas Canvas) flush_surface_run(image &gfx.Texture, x int, y int, width int, height int,
+	unscaled bool, first int, count int) {
+	if unscaled {
+		canvas.copy_surface_rows(image, x, y, width, first, count)
+	} else {
+		canvas.bilinear_surface_rows(image, x, y, width, height, first, count)
 	}
 }
 

@@ -10,6 +10,7 @@ module main
 
 import desktop.sessioncore
 import desktop.fbdevabi
+import gfx
 
 const fbioget_vscreeninfo = u64(0x4600)
 const fbioget_fscreeninfo = u64(0x4602)
@@ -30,7 +31,6 @@ mut:
 	r_shift u32
 	g_shift u32
 	b_shift u32
-	gpu              GpuPresenter
 	graphics_claimed bool
 	identity sessioncore.Text
 	origin_x int
@@ -106,6 +106,22 @@ fn (fb &Framebuffer) pack_pixel(pixel u32) u32 {
 	return ((pixel >> 16) & 0xff) << fb.r_shift | ((pixel >> 8) & 0xff) << fb.g_shift | (pixel & 0xff) << fb.b_shift
 }
 
+// texture describes the mapped framebuffer to gfx. A 32-bit layout gfx has
+// no format for gets none, and is repacked a pixel at a time instead.
+fn (fb &Framebuffer) texture() ?gfx.Texture {
+	if fb.base == unsafe { nil } {
+		return none
+	}
+	format := if fb.direct {
+		gfx.Format.xrgb8888
+	} else if fb.r_shift == 0 && fb.g_shift == 8 && fb.b_shift == 16 {
+		gfx.Format.xbgr8888
+	} else {
+		return none
+	}
+	return gfx.wrap(fb.base, fb.width, fb.height, fb.stride, format)
+}
+
 fn (mut fb Framebuffer) claim_graphics() {
 	if !fb.graphics_claimed {
 		desktop_set_console_graphics(true)
@@ -118,31 +134,17 @@ fn (mut fb Framebuffer) claim_graphics() {
 // font masks to remain sharp while this final transfer stays scale-agnostic.
 fn (mut fb Framebuffer) present(canvas &Canvas, _ int) {
 	if fb.fd<0 { return }
-	if fb.extra_count>0 { fb.claim_graphics(); fb.present_viewport(canvas); for i in 0 .. fb.extra_count { fb.extra[i].present_viewport(canvas) }; return }
-	// On an M1 build this creates a surfaceless EGL context lazily and lets AGX
-	// composite the CPU canvas into the firmware framebuffer. The static
-	// desktop and any failed GPU initialization continue through this file's
-	// existing software paths.
-	if fb.direct && fb.gpu.present(canvas, fb.base, fb.width, fb.height, fb.stride) {
-		fb.graphics_claimed = true
-		return
-	}
 	fb.claim_graphics()
-	if fb.direct {
-		if canvas.stride == fb.stride {
-			unsafe {
-				vmemcpy(fb.base, canvas.pixels, fb.stride * fb.height * 4)
-			}
-			return
-		}
-		for y := 0; y < fb.height; y++ {
-			unsafe {
-				vmemcpy(&fb.base[y * fb.stride], &canvas.pixels[y * canvas.stride], fb.width * 4)
-			}
-		}
+	if fb.extra_count>0 { fb.present_viewport(canvas); for i in 0 .. fb.extra_count { fb.extra[i].present_viewport(canvas) }; return }
+	// One gfx copy into the scanout memory, converting the layout if the
+	// display wants red first.
+	if screen := fb.texture() {
+		mut commands := desktop_gfx()
+		frame := canvas.texture()
+		commands.copy(&frame, gfx.Rect{0, 0, fb.width, fb.height}, &screen, 0, 0)
+		desktop_gfx_run(mut commands)
 		return
 	}
-
 	for y := 0; y < fb.height; y++ {
 		src := y * canvas.stride
 		dst := y * fb.stride
@@ -153,9 +155,8 @@ fn (mut fb Framebuffer) present(canvas &Canvas, _ int) {
 	}
 }
 
-// present_damage transfers only a changed logical rectangle. The GPU presenter
-// owns a full-frame hardware path, so it remains preferable when active;
-// software fbdev output otherwise avoids copying untouched desktop pixels.
+// present_damage transfers only a changed logical rectangle, so untouched
+// desktop pixels are never copied.
 fn (mut fb Framebuffer) present_damage(canvas &Canvas, damage DamageRect) {
 	fb.present_damages(canvas, damage, DamageRect{})
 }
@@ -172,10 +173,6 @@ fn (mut fb Framebuffer) present_damages(canvas &Canvas, first DamageRect, second
 fn (mut fb Framebuffer) present_frame_damage(canvas &Canvas, damage FrameDamage) {
 	if fb.fd<0 { return }
 	if !damage.valid() {
-		return
-	}
-	if fb.extra_count == 0 && fb.direct && fb.gpu.present(canvas, fb.base, fb.width, fb.height, fb.stride) {
-		fb.graphics_claimed = true
 		return
 	}
 	fb.claim_graphics()
@@ -204,13 +201,12 @@ fn (mut fb Framebuffer) copy_damage(canvas &Canvas, damage DamageRect) {
 	if !area.valid {
 		return
 	}
-	if fb.direct {
-		for y := area.y; y < area.y + area.h; y++ {
-			unsafe {
-				vmemcpy(&fb.base[(y - fb.origin_y) * fb.stride + area.x - fb.origin_x],
-					&canvas.pixels[y * canvas.stride + area.x], area.w * 4)
-			}
-		}
+	if screen := fb.texture() {
+		mut commands := desktop_gfx()
+		frame := canvas.texture()
+		commands.copy(&frame, gfx.Rect{area.x, area.y, area.w, area.h}, &screen, area.x - fb.origin_x,
+			area.y - fb.origin_y)
+		desktop_gfx_run(mut commands)
 		return
 	}
 	for y := area.y; y < area.y + area.h; y++ {
@@ -226,7 +222,6 @@ fn (mut fb Framebuffer) copy_damage(canvas &Canvas, damage DamageRect) {
 fn (mut fb Framebuffer) close() {
 	for i in 0 .. fb.extra_count { fb.extra[i].close(); unsafe { free(fb.extra[i]) } }
 	fb.extra_count=0
-	fb.gpu.close()
 	if fb.base != unsafe { nil } {
 		desktop_munmap(fb.base, fb.size)
 		fb.base = unsafe { nil }

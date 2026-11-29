@@ -79,6 +79,16 @@ to both textures and the scissor while they are recorded.
 Other GPUs (Intel, AMD, VirtIO) fit the same shape: a backend allocates
 textures where its GPU can reach them and executes the same commands.
 
+## Who uses it
+
+The Vinix desktop. Its canvas (`desktop/canvas.v`, `desktop/canvas_gfx.v`)
+records rectangles, image patches, glyphs and client window surfaces into one
+gfx command buffer, and its framebuffer (`desktop/framebuffer.v`) presents
+frames and damage with gfx copies into a texture wrapping `/dev/fb0`,
+converting the layout when the display wants red first. The desktop renders the
+same pixels as before, which the screenshot gallery confirms
+(`desktop/tools/screenshot-gallery.sh --compare`).
+
 ## Testing and speed
 
 ```sh

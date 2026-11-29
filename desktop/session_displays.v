@@ -3,6 +3,7 @@ module main
 
 import desktop.sessioncore
 import desktop.fbdevabi
+import gfx
 
 fn open_desktop_outputs(primary_path string) !Framebuffer {
 	mut fb := open_framebuffer(primary_path) or {
@@ -89,6 +90,13 @@ fn (fb &Framebuffer) output_geometry_changed() bool {
 
 fn (fb &Framebuffer) present_viewport(canvas &Canvas) {
 	if fb.fd < 0 || fb.base == unsafe { nil } { return }
+	if screen := fb.texture() {
+		mut commands := desktop_gfx()
+		frame := canvas.texture()
+		commands.copy(&frame, gfx.Rect{fb.origin_x, fb.origin_y, fb.width, fb.height}, &screen, 0, 0)
+		desktop_gfx_run(mut commands)
+		return
+	}
 	for y in 0 .. fb.height {
 		if y + fb.origin_y >= canvas.physical_height { break }
 		if fb.direct {

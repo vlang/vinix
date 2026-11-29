@@ -15,6 +15,7 @@
 module main
 
 import encoding.base64
+import gfx
 
 // Glyph positions are relative to the top left of the line box, which is where
 // a run is placed, so drawing needs no baseline arithmetic.
@@ -267,6 +268,18 @@ fn (mut c Canvas) draw_text(face &FontFace, x int, y int, text string, color u32
 }
 
 fn (mut c Canvas) blit_glyph(pixels []u8, glyph Glyph, x int, y int, color u32) {
+	// A glyph clear of the clip's edges and rounded corners is one gfx mask;
+	// the rest take the clip's coverage a pixel at a time.
+	if glyph.offset >= 0 && glyph.offset + glyph.width * glyph.height <= pixels.len
+		&& c.physical_rect_is_plain(gfx.Rect{x, y, glyph.width, glyph.height}.intersect(gfx.Rect{0, 0, c.physical_width, c.physical_height})) {
+		mut commands := desktop_gfx()
+		target := c.texture()
+		coverage := gfx.wrap(unsafe { &pixels[glyph.offset] }, glyph.width, glyph.height,
+			glyph.width, .a8)
+		commands.mask(&coverage, coverage.bounds(), &target, x, y, color, 255)
+		desktop_gfx_run(mut commands)
+		return
+	}
 	for row := 0; row < glyph.height; row++ {
 		py := y + row
 		if py < 0 || py >= c.physical_height {

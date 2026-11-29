@@ -6,6 +6,8 @@
 // Native Vinix client surfaces consumed by the desktop compositor.
 module main
 
+import gfx
+
 fn C.vinix_surface_claim_reader(active_buffer &u32, reader_buffer &u32) u32
 
 fn C.vinix_surface_release_reader(reader_buffer &u32)
@@ -115,19 +117,33 @@ fn (mut canvas Canvas) draw_vinix_surface(path string, x int, y int, width int, 
 	defer {
 		surface.close()
 	}
-	if width == surface.width && height == surface.height {
-		for destination_y := 0; destination_y < height; destination_y++ {
+	unscaled := width == surface.width && height == surface.height
+	// Runs of rows clear of the clip's edges and corners go to gfx: unscaled
+	// at any canvas scale, scaled on a 1x canvas.
+	image := gfx.wrap(surface.pixels, surface.width, surface.height, surface.stride / 4,
+		.xrgb8888)
+	use_gfx := surface.stride % 4 == 0 && (unscaled || canvas.scale == 1)
+	mut run_start := 0
+	mut run_rows := 0
+	step_x := if width > 1 { (surface.width - 1) * 65536 / (width - 1) } else { 0 }
+	step_y := if height > 1 { (surface.height - 1) * 65536 / (height - 1) } else { 0 }
+	for destination_y := 0; destination_y < height; destination_y++ {
+		if use_gfx && canvas.clip_is_plain(x, y + destination_y, width, 1) {
+			if run_rows == 0 {
+				run_start = destination_y
+			}
+			run_rows++
+			continue
+		}
+		canvas.flush_surface_run(&image, x, y, width, height, unscaled, run_start, run_rows)
+		run_rows = 0
+		if unscaled {
 			for destination_x := 0; destination_x < width; destination_x++ {
 				canvas.blend_pixel(x + destination_x, y + destination_y,
 					surface.pixel(destination_x, destination_y), 255)
 			}
+			continue
 		}
-		return true
-	}
-
-	step_x := if width > 1 { (surface.width - 1) * 65536 / (width - 1) } else { 0 }
-	step_y := if height > 1 { (surface.height - 1) * 65536 / (height - 1) } else { 0 }
-	for destination_y := 0; destination_y < height; destination_y++ {
 		fixed_y := if destination_y + 1 == height {
 			(surface.height - 1) * 65536
 		} else {
@@ -151,6 +167,7 @@ fn (mut canvas Canvas) draw_vinix_surface(path string, x int, y int, width int, 
 			fixed_x += step_x
 		}
 	}
+	canvas.flush_surface_run(&image, x, y, width, height, unscaled, run_start, run_rows)
 	return true
 }
 

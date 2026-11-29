@@ -217,6 +217,7 @@ fn main() {
 	defer {
 		fb.close()
 	}
+	eprintln('vinix-desktop: drawing with gfx on ${desktop_gfx_name()}')
 
 	gpu_present_startup_stage(c'loading preferences')
 	mut preferences := desktop_load_preferences(desktop_home)
