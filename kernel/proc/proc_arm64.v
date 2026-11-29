@@ -253,6 +253,17 @@ pub fn (t &Thread) current_syscall() (i64, u64) {
 pub fn (t &Thread) syscall_args_text() string {
 	mut text := unsafe { &lib.Text(C.vinix_stack_alloc(sizeof(lib.Text))) }
 	unsafe { *text = lib.new_text(160) }
+	// Where the thread was in user space when it last entered the kernel: for
+	// one spinning there or faulting over and over, the instruction it is on.
+	text.add('pc=0x')
+	text.add_radix(t.gpr_state.pc, 16, 0)
+	text.add(' lr=0x')
+	text.add_radix(t.gpr_state.x30, 16, 0)
+	text.add(' sp=0x')
+	text.add_radix(t.gpr_state.sp, 16, 0)
+	text.add(' pstate=0x')
+	text.add_radix(t.gpr_state.pstate & 0xf, 16, 0)
+	text.add(' ')
 	text.add('x1=0x')
 	text.add_radix(t.syscall_x1, 16, 0)
 	text.add(' x2=0x')
