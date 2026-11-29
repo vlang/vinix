@@ -13,7 +13,7 @@ const original_revision = 'fb74d12ab3ac2510500fbd3393f3374864d23967'
 const hardware_only = ['kernel_read32', 'kernel_write32', 'kernel_now_us', 'kernel_delay_us',
 	'vinix_apple_spi_keyboard_init']
 const quiet = ['-Wno-unused-function', '-Wno-unused-parameter', '-Wno-unused-label',
-	'-Wno-unused-variable', '-fwrapv', '-fno-strict-aliasing']
+	'-Wno-unused-variable', '-Wno-int-to-pointer-cast', '-fwrapv', '-fno-strict-aliasing']
 
 struct Config {
 	root        string
@@ -217,7 +217,7 @@ fn (c Config) execute() ! {
 		common << ['-arch', if c.host_arch == 'arm64' { 'arm64' } else { 'x86_64' }]
 	}
 	common << ['-std=gnu11', '-O2', '-g', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined',
-		'-fno-omit-frame-pointer']
+		'-fno-omit-frame-pointer', '-include', c.path('tests/apple-spi-keyboard/v3_compat.h')]
 	for name in ['core', 'platform'] {
 		mut argv := common.clone()
 		argv << quiet
@@ -286,7 +286,10 @@ fn (c Config) execute() ! {
 	} else {
 		cc = [hosttest.env_default('CC_AMD64', '/opt/homebrew/Cellar/musl-cross/0.9.11/libexec/bin/x86_64-linux-musl-gcc')]
 	}
-	flags := join(['-std=gnu11', '-O2', '-g', '-Wall', '-Wextra', '-Werror'], quotes)
+	// V emits calls to v3_aligned_memdup before its own prelude definition in
+	// some host-tool builds; declare it early so strict C hosts accept them.
+	flags := join(['-std=gnu11', '-O2', '-g', '-Wall', '-Wextra', '-Werror',
+		'-include', c.root + '/tests/apple-spi-keyboard/v3_compat.h'], quotes)
 	mut imports := map[string]json2.Any{}
 	for name in ['core-native', 'fixture-native', 'reference-entry', 'platform-native'] {
 		mut extra := if name == 'core-native' {
