@@ -112,6 +112,23 @@ fn (a &ConsoleApp) severity_log_top(width int) int {
 fn (a &ConsoleApp) build_severity_controls(mut children []ui2.Element, width int) {
 	columns := console_severity_columns(width)
 	available := if width > 28 { width - 28 } else { 0 }
+	// On one row the levels are a segmented control (controls.v).
+	if columns == console_severity_actions.len {
+		mut chosen := -1
+		for index, filter in console_severity_filters {
+			if a.severity_filter == filter {
+				chosen = index
+			}
+		}
+		control_segment_groove(mut children, 14, 156, available, columns, chosen)
+		for index, action in console_severity_actions {
+			children << ui2.Element{
+				...control_segment(action, tr(action), 14, 156, available, columns, index, index == chosen)
+				tooltip: tr('console.severity.help')
+			}
+		}
+		return
+	}
 	button_width := if available >= (columns - 1) * 6 { (available - (columns - 1) * 6) / columns } else { 0 }
 	for index, action in console_severity_actions {
 		children << ui2.Element{

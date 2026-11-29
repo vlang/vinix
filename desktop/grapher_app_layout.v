@@ -71,16 +71,13 @@ fn grapher_compact_help(mut children []ui2.Element, key string, width int, y int
 }
 
 fn (app &GrapherApp) build_compact(width int, height int) ui2.Element {
-	mut children := frame_elements(32)
+	mut children := frame_elements(34)
 	children << ui2.label('', tr('app.grapher'), ui2.rect(12, 10, f64(width - 24), 26),
 		ui2.TextStyle{ size: 18, bold: true, color: body_heading })
-	column := (width - 56) / 5
+	control_segment_groove(mut children, 12, 44, width - 24, 5, int(app.compact_page))
 	for index, key in ['grapher.page.graph', 'grapher.page.document', 'grapher.page.csv',
 		'grapher.page.png', 'grapher.page.svg']! {
-		selected := int(app.compact_page) == index
-		children << ui2.button(key, tr(key), ui2.rect(f64(12 + index * (column + 8)), 44, f64(column), 28),
-			ui2.BoxStyle{ bg: if selected { app_accent } else { settings_choice_bg }, radius: 5 },
-			ui2.TextStyle{ size: 11, color: if selected { u32(0xffffff) } else { body_text }, align: .center })
+		children << control_segment(key, tr(key), 12, 44, width - 24, 5, index, int(app.compact_page) == index)
 	}
 	if app.compact_page == .graph {
 		children << ui2.label('', tr('grapher.equation_label'), ui2.rect(12, 82, 38, 28), ui2.TextStyle{ size: 12, color: body_text })

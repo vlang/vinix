@@ -803,7 +803,8 @@ fn test_reminders_sort_keyboard_focus_and_bounded_controls_do_not_overlap_rows()
 				if child.id.starts_with('reminders.sort.') {
 					assert child.frame.x >= previous_right && child.frame.width >= 80
 					assert child.frame.x + child.frame.width <= width - 14
-					assert child.frame.y == 84 && child.frame.y + child.frame.height <= 114
+					// Segments sit inside the sort control's groove, which starts at 84.
+					assert child.frame.y >= 84 && child.frame.y + child.frame.height <= 114
 					assert child.text == tr(child.id) && child.text != child.id
 					face := desktop.face_for(child.text_style)
 					assert face.text_width(child.text) <= int(child.frame.width) - 8

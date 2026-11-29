@@ -289,10 +289,16 @@ fn (mut app ColorMeterApp) build(size ui2.Rect) !ui2.Element {
 	children << console_field('color_meter.y', editor_bytes_text(app.y_input), 140, 98, 120, app.focus == 1)
 	children << ui2.label('', tr('color_meter.aperture'), ui2.rect(276, 78, f64(width - 288), 18),
 		ui2.TextStyle{ size: 11, color: body_muted })
+	mut aperture := -1
+	for index, value in color_meter_aperture_values {
+		if app.aperture == value {
+			aperture = index
+		}
+	}
+	control_segment_groove(mut children, 276, 98, 296, 4, aperture)
 	for index, action in color_meter_aperture_actions {
-		children << ui2.button(action, color_meter_aperture_texts[index], ui2.rect(f64(276 + index * 76), 98, 68, 28),
-			ui2.BoxStyle{ bg: if app.aperture == color_meter_aperture_values[index] { app_accent } else { settings_choice_bg }, radius: 4 },
-			ui2.TextStyle{ size: 11, align: .center, color: if app.aperture == color_meter_aperture_values[index] { app_on_accent } else { body_text } })
+		children << control_segment(action, color_meter_aperture_texts[index], 276, 98, 296, 4, index,
+			index == aperture)
 	}
 	children << console_button('color_meter.lock_x', 'color_meter.lock_x', 12, 136, 120, app.locked_x)
 	children << console_button('color_meter.lock_y', 'color_meter.lock_y', 140, 136, 120, app.locked_y)

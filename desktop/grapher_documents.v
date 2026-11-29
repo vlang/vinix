@@ -69,6 +69,7 @@ fn (mut app GrapherApp) graph_document_action(action string) bool {
 fn (app &GrapherApp) graph_document_buttons(mut children []ui2.Element, width int, y int) {
 	button_width := (width - 32) / 3
 	for i, pair in [['grapher.document.save', 'Save']!, ['grapher.document.recover', 'Recover draft']!, ['grapher.document.version', 'Previous version']!]! {
-		children << ui2.button(pair[0], pair[1], ui2.rect(f64(12 + i * (button_width + 4)), f64(y), f64(button_width), 24), ui2.BoxStyle{bg: body_panel}, ui2.TextStyle{color: body_text, size: 11})
+		children << control_button(pair[0], pair[1], ui2.rect(f64(12 + i * (button_width + 4)), f64(y), f64(button_width), 24),
+			.normal, true)
 	}
 }

@@ -32,6 +32,8 @@ fn (mut a NotesApp) document_action(action string) bool {
 }
 
 fn (a &NotesApp) document_buttons(mut children []ui2.Element, width int, height int) {
-	children << ui2.Element{...ui2.button('notes.recovery', 'Recover draft', ui2.rect(12, f64(height - 32), 140, 24), ui2.BoxStyle{bg: body_panel}, ui2.TextStyle{color: body_text, size: 11}), enabled: a.recovery_available && !a.dirty}
-	children << ui2.button('notes.versions', 'Previous saved version', ui2.rect(160, f64(height - 32), f64(if width > 400 { 190 } else { width - 172 }), 24), ui2.BoxStyle{bg: body_panel}, ui2.TextStyle{color: body_text, size: 11})
+	children << control_button('notes.recovery', 'Recover draft', ui2.rect(12, f64(height - 32), 140, 24), .normal,
+		a.recovery_available && !a.dirty)
+	children << control_button('notes.versions', 'Previous saved version', ui2.rect(160, f64(height - 32), f64(if width > 400 { 190 } else { width - 172 }), 24),
+		.normal, true)
 }

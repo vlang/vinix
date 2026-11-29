@@ -357,16 +357,15 @@ fn (mut app SystemInformationApp) build(size ui2.Rect) !ui2.Element {
 	app.clamp_scroll(app.tab)
 	mut children := frame_elements(96)
 	children << ui2.label('', tr('app.system_information'), ui2.rect(12, 12, 250, 28), ui2.TextStyle{size: 18, bold: true, color: body_heading})
-	children << ui2.button('system_information.refresh', tr('system_information.refresh'), ui2.rect(f64(width - 116), 12, 104, 28), ui2.BoxStyle{bg: settings_choice_bg, radius: 5}, ui2.TextStyle{size: 12, color: body_text, align: .center})
+	children << control_button('system_information.refresh', tr('system_information.refresh'), ui2.rect(f64(width - 116), 12, 104, 28), .normal, true)
 	children << ui2.label('system_information.search.label', tr('system_information.search.label'), ui2.rect(158, 54, 50, 28), ui2.TextStyle{size: 12, color: body_muted})
 	children << app.search_field(width)
-	children << ui2.button('system_information.search.clear', tr('system_information.search.clear'), ui2.rect(f64(width - 88), 54, 76, 28), ui2.BoxStyle{bg: settings_choice_bg, radius: 5}, ui2.TextStyle{size: 12, color: body_text, align: .center})
+	children << control_button('system_information.search.clear', tr('system_information.search.clear'), ui2.rect(f64(width - 88), 54, 76, 28), .normal, true)
 	for tab, key in system_information_tab_keys {
 		tab_y := if height < 300 { 50 + tab * 30 } else { 54 + tab * 36 }
 		tab_height := if height < 300 { 26 } else { 30 }
-		children << ui2.button(system_information_tab_actions[tab], tr(key), ui2.rect(12, f64(tab_y), 134, f64(tab_height)),
-			ui2.BoxStyle{bg: if app.tab == tab { app_accent } else { settings_choice_bg }, radius: 5},
-			ui2.TextStyle{size: 12, color: if app.tab == tab { u32(0xffffff) } else { body_text }, align: .center})
+		children << control_sidebar_row(system_information_tab_actions[tab], tr(key), ui2.rect(12, f64(tab_y),
+			134, f64(tab_height)), app.tab == tab)
 	}
 	section := &app.sections[app.tab]
 	for slot in 0 .. rows {
@@ -387,8 +386,8 @@ fn (mut app SystemInformationApp) build(size ui2.Rect) !ui2.Element {
 	}
 	page_width := if width < 500 { 56 } else { 80 }
 	count_x := 158 + page_width * 2 + 20
-	children << ui2.button('system_information.previous', tr('system_information.previous'), ui2.rect(158, f64(height - 112), f64(page_width), 26), ui2.BoxStyle{bg: settings_choice_bg, radius: 4}, ui2.TextStyle{size: 11, color: body_text, align: .center})
-	children << ui2.button('system_information.next', tr('system_information.next'), ui2.rect(f64(166 + page_width), f64(height - 112), f64(page_width), 26), ui2.BoxStyle{bg: settings_choice_bg, radius: 4}, ui2.TextStyle{size: 11, color: body_text, align: .center})
+	children << control_button('system_information.previous', tr('system_information.previous'), ui2.rect(158, f64(height - 112), f64(page_width), 26), .normal, true)
+	children << control_button('system_information.next', tr('system_information.next'), ui2.rect(f64(166 + page_width), f64(height - 112), f64(page_width), 26), .normal, true)
 	if app.search_len > 0 {
 		count_key := if width < 500 { 'system_information.search.count_short' } else { 'system_information.search.count' }
 		children << ui2.label(frame_owned_text_id, tr_count(count_key, i64(app.filtered_count(app.tab))), ui2.rect(f64(count_x), f64(height - 112), f64(width - count_x - 12), 26), ui2.TextStyle{size: 11, color: body_muted})
@@ -397,7 +396,7 @@ fn (mut app SystemInformationApp) build(size ui2.Rect) !ui2.Element {
 	}
 	children << ui2.label('', tr('system_information.destination'), ui2.rect(12, f64(height - 77), 220, 20), ui2.TextStyle{size: 11, color: body_muted})
 	children << disk_usage_path_field('system_information.path', disk_usage_buffer_text(app.report_path), 12, height - 55, width - 136, app.path_focus)
-	children << ui2.button('system_information.export', tr('system_information.export'), ui2.rect(f64(width - 116), f64(height - 55), 104, 28), ui2.BoxStyle{bg: settings_choice_bg, radius: 5}, ui2.TextStyle{size: 12, color: body_text, align: .center})
+	children << control_button('system_information.export', tr('system_information.export'), ui2.rect(f64(width - 116), f64(height - 55), 104, 28), .normal, true)
 	if app.report_status.len > 0 {
 		children << ui2.label('', tr(app.report_status), ui2.rect(12, f64(height - 24), f64(width - 24), 20), ui2.TextStyle{size: 11, color: body_muted})
 	}

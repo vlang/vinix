@@ -226,8 +226,9 @@ fn (mut a ClockApp) build(size ui2.Rect) !ui2.Element {
 		size:  13
 		align: .center
 	})
-	children << clock_control('clock.tab.stopwatch', tr('clock.stopwatch'), pad, 110, inner / 2 - 5, a.tab == 0)
-	children << clock_control('clock.tab.timer', tr('clock.timer'), width / 2 + 5, 110, inner / 2 - 5, a.tab == 1)
+	control_segment_groove(mut children, pad, 110, inner, 2, a.tab)
+	children << control_segment('clock.tab.stopwatch', tr('clock.stopwatch'), pad, 110, inner, 2, 0, a.tab == 0)
+	children << control_segment('clock.tab.timer', tr('clock.timer'), pad, 110, inner, 2, 1, a.tab == 1)
 	if a.tab == 1 {
 		a.append_timer(mut children, width)
 		return ui2.screen(app_surface, children)
@@ -253,28 +254,28 @@ fn (mut a ClockApp) build(size ui2.Rect) !ui2.Element {
 	buttons_width := 3 * button_width + 2 * button_gap
 	button_x := (width - buttons_width) / 2
 	button_y := stopwatch_top + 82
-	children << ui2.button(clock_action_toggle, if a.running {
+	toggle := control_button(clock_action_toggle, if a.running {
 		tr('clock.stop')
 	} else {
 		tr('clock.start')
-	}, ui2.rect(f64(button_x), f64(button_y), f64(button_width), 32), ui2.BoxStyle{
-		bg:     if a.running { clock_stop } else { app_accent }
-		radius: 7
-	}, ui2.TextStyle{
-		color: app_on_accent
-		size:  13
-		bold:  true
-		align: .center
-	})
-	children << ui2.button(clock_action_reset, tr('clock.reset'), ui2.rect(f64(button_x + button_width + button_gap), f64(button_y), f64(button_width), 32), ui2.BoxStyle{
-		bg:     clock_button
-		radius: 7
-	}, ui2.TextStyle{
-		color: body_text
-		size:  13
-		align: .center
-	})
-	children << clock_control(clock_action_lap, tr('clock.lap'), button_x + 2 * (button_width + button_gap), button_y, button_width, false)
+	}, ui2.rect(f64(button_x), f64(button_y), f64(button_width), 32), .primary, true)
+	// Stop is the primary action too, in red while the stopwatch runs.
+	children << if a.running {
+		ui2.Element{
+			...toggle
+			box: ui2.BoxStyle{
+				...toggle.box
+				bg:           clock_stop
+				border_color: clock_stop
+			}
+		}
+	} else {
+		toggle
+	}
+	children << control_button(clock_action_reset, tr('clock.reset'), ui2.rect(f64(button_x +
+		button_width + button_gap), f64(button_y), f64(button_width), 32), .normal, true)
+	children << control_button(clock_action_lap, tr('clock.lap'), ui2.rect(f64(button_x +
+		2 * (button_width + button_gap)), f64(button_y), f64(button_width), 32), .normal, true)
 	if a.lap_count > 0 {
 		children << ui2.label('', tr('clock.laps'), ui2.rect(f64(pad), f64(button_y + 38), f64(inner - 60), 20), ui2.TextStyle{ color: body_muted, size: 11 })
 		if a.lap_count > 3 {
@@ -432,10 +433,14 @@ fn (mut a ClockApp) add_lap_at(now u64) {
 }
 
 fn clock_control(action string, text string, x int, y int, width int, active bool) ui2.Element {
-	return ui2.button(action, text, ui2.rect(f64(x), f64(y), f64(width), 30), ui2.BoxStyle{
-		bg:     if active { app_accent } else { clock_button }
-		radius: 6
-	}, ui2.TextStyle{ color: if active { app_on_accent } else { body_text }, size: 12, align: .center })
+	frame := ui2.rect(f64(x), f64(y), f64(width), 30)
+	// The lap pager shows chevrons rather than < and >.
+	if text in ['<', '>'] {
+		return control_icon_button(action, tr(if text == '<' { 'dictionary.previous' } else { 'dictionary.next' }),
+			if text == '<' { 'builtin:toolbar_back' } else { 'builtin:toolbar_forward' }, text, frame,
+			true)
+	}
+	return control_button(action, text, frame, if active { .chosen } else { .normal }, true)
 }
 
 fn (mut a ClockApp) close_app() {

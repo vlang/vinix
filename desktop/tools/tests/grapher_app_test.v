@@ -788,7 +788,7 @@ fn test_grapher_layout_pages_bound_every_rectangle_in_all_languages_and_native_w
 					if compact {
 						button := grapher_layout_test_find(tree, key) or { panic('missing page') }
 						assert button.text == tr(key) && button.text != key
-						assert (button.box.bg == app_accent) == (key == action)
+						assert (button.accessibility_value.len > 0) == (key == action)
 					}
 				}
 				for index, id in grapher_field_actions {

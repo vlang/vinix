@@ -862,14 +862,7 @@ fn disk_usage_owned_label(text string, frame ui2.Rect, style ui2.TextStyle) ui2.
 }
 
 fn disk_usage_button(action string, title string, x int, y int, width int, enabled bool) ui2.Element {
-	return ui2.button(action, title, ui2.rect(f64(x), f64(y), f64(width), 24), ui2.BoxStyle{
-		bg:     if enabled { files_up } else { files_up_disabled }
-		radius: 6
-	}, ui2.TextStyle{
-		color: if enabled { app_on_accent } else { body_muted }
-		size:  13
-		align: .center
-	})
+	return control_button(action, title, ui2.rect(f64(x), f64(y), f64(width), 24), .normal, enabled)
 }
 
 fn disk_usage_metric(title string, value string, x int, y int, width int, accent u32) ui2.Element {
@@ -982,22 +975,10 @@ fn (a &DiskUsageApp) panel(title string, ranking &DiskUsageRanking, page int, ro
 	}, [])
 
 	if paging {
-		children << ui2.button(back, '-', ui2.rect(f64(width - 54), 8, 22, 18), ui2.BoxStyle{
-			bg:     files_up
-			radius: 5
-		}, ui2.TextStyle{
-			color: app_on_accent
-			size:  11
-			align: .center
-		})
-		children << ui2.button(next, '+', ui2.rect(f64(width - 28), 8, 22, 18), ui2.BoxStyle{
-			bg:     files_up
-			radius: 5
-		}, ui2.TextStyle{
-			color: app_on_accent
-			size:  11
-			align: .center
-		})
+		children << control_icon_button(back, tr('dictionary.previous'), 'builtin:toolbar_back', '-',
+			ui2.rect(f64(width - 54), 8, 22, 18), true)
+		children << control_icon_button(next, tr('dictionary.next'), 'builtin:toolbar_forward', '+',
+			ui2.rect(f64(width - 28), 8, 22, 18), true)
 	}
 
 	if ranking.entries.len == 0 {

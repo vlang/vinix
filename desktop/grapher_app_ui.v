@@ -6,8 +6,8 @@ import math
 import ui2
 
 fn grapher_button(action string, key string, x int, y int, width int) ui2.Element {
-	return ui2.button(action, tr(key), ui2.rect(f64(x), f64(y), f64(width), 28),
-		ui2.BoxStyle{ bg: settings_choice_bg, radius: 5 }, ui2.TextStyle{ size: 12, color: body_text, align: .center })
+	return control_button(action, tr(key), ui2.rect(f64(x), f64(y), f64(width), control_height),
+		.normal, true)
 }
 
 fn (app &GrapherApp) field(index int, x int, y int, width int) ui2.Element {

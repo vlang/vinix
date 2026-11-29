@@ -720,14 +720,7 @@ fn (mut a TextEditorApp) follow_cursor() {
 }
 
 fn editor_toolbar_button(id string, text string, x int, width int) ui2.Element {
-	return ui2.button(id, text, ui2.rect(f64(x), 9, f64(width), 26), ui2.BoxStyle{
-		bg: editor_button
-		radius: 5
-	}, ui2.TextStyle{
-		color: app_on_accent
-		size: 12
-		align: .center
-	})
+	return control_button(id, text, ui2.rect(f64(x), 9, f64(width), 26), .normal, true)
 }
 
 fn (mut a TextEditorApp) build(size ui2.Rect) !ui2.Element {

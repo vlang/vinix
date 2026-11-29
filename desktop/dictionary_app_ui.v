@@ -22,8 +22,10 @@ fn (mut app DictionaryApp) build(size ui2.Rect) !ui2.Element {
 	children << console_button('dictionary.load', 'dictionary.load', width - 82, 13, 68, false)
 	children << console_field('dictionary.query', editor_bytes_text(app.query), 14, 54, width - 244, app.focus == 1)
 	children << console_button('dictionary.lookup', 'dictionary.lookup', width - 222, 55, 96, false)
-	children << console_button('dictionary.back', 'dictionary.back', width - 118, 55, 48, false)
-	children << console_button('dictionary.forward', 'dictionary.forward', width - 62, 55, 48, false)
+	children << control_icon_button('dictionary.back', tr('files.toolbar.back'), 'builtin:toolbar_back',
+		tr('dictionary.back'), ui2.rect(f64(width - 118), 55, 48, control_height), true)
+	children << control_icon_button('dictionary.forward', tr('files.toolbar.forward'), 'builtin:toolbar_forward',
+		tr('dictionary.forward'), ui2.rect(f64(width - 62), 55, 48, control_height), true)
 	children << ui2.label('', tr('dictionary.matches'), ui2.rect(14, 94, 150, 24), ui2.TextStyle{color: body_muted, size: 12})
 	children << ui2.label('', app.count_text, ui2.rect(160, 94, 72, 24), ui2.TextStyle{color: body_muted, size: 12})
 	children << ui2.label('', app.source.word(app.selected), ui2.rect(248, 94, f64(width - 264), 24), ui2.TextStyle{color: body_text, size: 16, bold: true})

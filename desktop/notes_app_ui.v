@@ -476,7 +476,16 @@ fn notes_history_button(key string, x int, y int, width int, enabled bool) ui2.E
 }
 
 fn notes_small_close_button(key string, x int, y int, width int, active bool) ui2.Element {
-	return ui2.button(key, tr(key), ui2.rect(f64(x), f64(y), f64(width), 20),
-		ui2.BoxStyle{ bg: if active { app_accent } else { body_panel }, radius: 4 },
-		ui2.TextStyle{ color: if active { app_on_accent } else { body_text }, size: 9, align: .center })
+	button := control_button(key, tr(key), ui2.rect(f64(x), f64(y), f64(width), 20), if active {
+		.primary
+	} else {
+		.normal
+	}, true)
+	return ui2.Element{
+		...button
+		text_style: ui2.TextStyle{
+			...button.text_style
+			size: 9
+		}
+	}
 }

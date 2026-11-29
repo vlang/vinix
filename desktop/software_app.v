@@ -1356,8 +1356,8 @@ fn software_label_line_end(text string, start int, columns int) int {
 }
 
 fn software_button(id string, text string, x int, y int, width int) ui2.Element {
-	return ui2.button(id, text, ui2.rect(f64(x), f64(y), f64(width), 28),
-		ui2.BoxStyle{ bg: body_panel, radius: 4 }, ui2.TextStyle{ color: body_text, size: 12, align: .center })
+	return control_button(id, text, ui2.rect(f64(x), f64(y), f64(width), control_height), .normal,
+		true)
 }
 
 fn software_review_row(row pkgprotocol.ReviewPackage) SoftwareRow {
@@ -1446,9 +1446,11 @@ fn (mut a SoftwareApp) build(size ui2.Rect) !ui2.Element {
 		children << software_button('software.mirror', 'Export offline', width - 308, 8, 98)
 		children << software_button('software.deployment', 'Deployment', width - 202, 8, 96)
 		children << software_button('software.refresh', 'Refresh', width - 98, 8, 84)
-		children << software_button('software.catalog', 'Catalog', 14, 46, 90)
-		children << software_button('software.installed', 'Installed', 112, 46, 90)
-		children << software_button('software.updates', 'Updates', 210, 46, 90)
+		// The three views, as one segmented control.
+		control_segment_groove(mut children, 14, 46, 286, 3, a.filter)
+		children << control_segment('software.catalog', 'Catalog', 14, 46, 286, 3, 0, a.filter == 0)
+		children << control_segment('software.installed', 'Installed', 14, 46, 286, 3, 1, a.filter == 1)
+		children << control_segment('software.updates', 'Updates', 14, 46, 286, 3, 2, a.filter == 2)
 		children << software_button('software.reload', 'Reload', 308, 46, 90)
 		children << software_button('software.repositories', 'Repositories', 406, 46, 142)
 		if a.catalog_browsable() {

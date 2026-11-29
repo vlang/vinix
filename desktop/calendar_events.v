@@ -260,10 +260,14 @@ fn calendar_parse_time(text string) ?int {
 }
 
 fn calendar_event_button(action string, text string, x int, y int, width int, active bool) ui2.Element {
-	return ui2.button(action, text, ui2.rect(f64(x), f64(y), f64(width), 28), ui2.BoxStyle{
-		bg:     if active { app_accent } else { calendar_button }
-		radius: 5
-	}, ui2.TextStyle{ color: if active { app_on_accent } else { body_text }, size: 12, align: .center })
+	// The month and result pagers show chevrons rather than < and >.
+	if text in ['<', '>'] {
+		return control_icon_button(action, tr(if text == '<' { 'dictionary.previous' } else { 'dictionary.next' }),
+			if text == '<' { 'builtin:toolbar_back' } else { 'builtin:toolbar_forward' }, text,
+			ui2.rect(f64(x), f64(y), f64(width), control_height), true)
+	}
+	return control_button(action, text, ui2.rect(f64(x), f64(y), f64(width), control_height),
+		if active { .chosen } else { .normal }, true)
 }
 
 fn (mut a CalendarApp) append_agenda(mut children []ui2.Element, width int, top int) {

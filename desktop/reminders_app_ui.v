@@ -313,17 +313,19 @@ fn (mut app RemindersApp) build(size ui2.Rect) !ui2.Element {
 	if app.page_rows > reminders_limit { app.page_rows = reminders_limit }
 	app.clamp_scroll()
 	mut children := frame_elements(48 + app.page_rows)
+	// The filters, and the sort below, are segmented controls (controls.v).
+	control_segment_groove(mut children, 14, 10, 440, 4, int(app.filter))
 	for index, key in ['reminders.filter.all', 'reminders.filter.open', 'reminders.filter.completed', 'reminders.filter.overdue']! {
-		children << console_button(key, key, 14 + index * 112, 10, 104, int(app.filter) == index)
+		children << control_segment(key, tr(key), 14, 10, 440, 4, index, int(app.filter) == index)
 	}
 	if width > 488 { children << ui2.label('', app.count_text, ui2.rect(474, 10, f64(width - 488), 28), ui2.TextStyle{color: body_muted, size: 12}) }
 	children << ui2.label('', tr('reminders.search'), ui2.rect(14, 48, 120, 30), ui2.TextStyle{color: body_muted, size: 12})
 	children << console_field('reminders.search', editor_bytes_text(app.search_input), 142, 46, width - 156, app.focus == 2)
 	children << ui2.label('', tr('reminders.sort'), ui2.rect(14, 86, 92, 28), ui2.TextStyle{color: if app.focus == 4 { app_accent } else { body_muted }, size: 12})
-	sort_stride := (width - 128) / 4
+	control_segment_groove(mut children, 114, 84, width - 128, 4, int(app.sort))
 	for index, order in [RemindersSort.manual, RemindersSort.priority, RemindersSort.due, RemindersSort.title]! {
 		key := reminders_sort_key(order)
-		children << console_button(key, key, 114 + index * sort_stride, 84, sort_stride - 8, app.sort == order)
+		children << control_segment(key, tr(key), 114, 84, width - 128, 4, index, app.sort == order)
 	}
 	children << ui2.label('', tr('reminders.direction'), ui2.rect(14, 122, 92, 28), ui2.TextStyle{color: if app.focus == 5 { app_accent } else { body_muted }, size: 12})
 	children << console_button('reminders.direction.toggle', app.direction_key(), 114, 120, width - 128, app.focus == 5)

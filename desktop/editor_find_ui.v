@@ -4,17 +4,7 @@ module main
 import ui2
 
 fn editor_edit_button(action string, label string, x int, y int, width int, enabled bool) ui2.Element {
-	return ui2.Element{
-		...ui2.button(action, label, ui2.rect(f64(x), f64(y), f64(width), 26), ui2.BoxStyle{
-			bg:     if enabled { editor_button } else { body_panel }
-			radius: 5
-		}, ui2.TextStyle{
-			color: if enabled { app_on_accent } else { body_muted }
-			size:  12
-			align: .center
-		})
-		enabled: enabled
-	}
+	return control_button(action, label, ui2.rect(f64(x), f64(y), f64(width), 26), .normal, enabled)
 }
 
 fn (a &TextEditorApp) build_edit_toolbar(mut children []ui2.Element) {

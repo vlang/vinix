@@ -33,14 +33,13 @@ fn (mut app DiskUtilityApp) build(size ui2.Rect) !ui2.Element {
 	app.clamp_selection(app.tab)
 	mut children := frame_elements(80)
 	children << ui2.label('', tr('app.disk_utility'), ui2.rect(12, 12, 220, 28), ui2.TextStyle{size: 18, bold: true, color: body_heading})
-	children << ui2.button('disk_utility.refresh', tr('disk_utility.refresh'), ui2.rect(f64(width - 116), 12, 104, 28),
-		ui2.BoxStyle{bg: settings_choice_bg, radius: 5}, ui2.TextStyle{size: 12, color: body_text, align: .center})
+	children << control_button('disk_utility.refresh', tr('disk_utility.refresh'), ui2.rect(f64(width - 116), 12, 104, 28),
+		.normal, true)
 	children << ui2.label('', tr('disk_utility.read_only'), ui2.rect(12, 44, f64(width - 24), 20), ui2.TextStyle{size: 11, color: body_muted})
+	control_segment_groove(mut children, 12, 68, 252, 2, app.tab)
 	for tab in 0 .. 2 {
 		key := if tab == 0 { 'disk_utility.devices' } else { 'disk_utility.volumes' }
-		children << ui2.button(key, tr(key), ui2.rect(f64(12 + tab * 130), 68, 122, 28),
-			ui2.BoxStyle{bg: if app.tab == tab { app_accent } else { settings_choice_bg }, radius: 5},
-			ui2.TextStyle{size: 12, color: if app.tab == tab { u32(0xffffff) } else { body_text }, align: .center})
+		children << control_segment(key, tr(key), 12, 68, 252, 2, tab, app.tab == tab)
 	}
 	count := app.count(app.tab)
 	for slot in 0 .. rows {
@@ -49,11 +48,9 @@ fn (mut app DiskUtilityApp) build(size ui2.Rect) !ui2.Element {
 		raw := if app.tab == 0 { app.devices[index].path } else { app.mounts[index].target }
 		text := system_information_text(raw)
 		children << ui2.Element{
-			...ui2.button(frame_owned_text_id, text, ui2.rect(12, f64(104 + slot * 26), 254, 24),
-				ui2.BoxStyle{bg: if index == app.selected[app.tab] { app_accent } else { settings_choice_bg }, radius: 3},
-				ui2.TextStyle{size: 12, color: if index == app.selected[app.tab] { u32(0xffffff) } else { body_text }, align: .left})
+			...control_sidebar_row(frame_owned_text_id, text, ui2.rect(12, f64(104 + slot * 26), 254, 24),
+				index == app.selected[app.tab])
 			action_id: disk_utility_row_actions[slot]
-			native_style: false
 			tooltip: text
 		}
 	}
@@ -78,17 +75,17 @@ fn (mut app DiskUtilityApp) build(size ui2.Rect) !ui2.Element {
 		children << disk_utility_size_detail('disk_utility.used', mount.capacity[1], mount.capacity_valid, 284, 252, width - 296)
 		children << disk_utility_size_detail('disk_utility.available', mount.capacity[2], mount.capacity_valid, 284, 280, width - 296)
 	}
-	children << ui2.button('disk_utility.previous', tr('disk_utility.previous'), ui2.rect(12, f64(height - 104), 94, 26),
-		ui2.BoxStyle{bg: settings_choice_bg, radius: 4}, ui2.TextStyle{size: 11, color: body_text, align: .center})
-	children << ui2.button('disk_utility.next', tr('disk_utility.next'), ui2.rect(114, f64(height - 104), 94, 26),
-		ui2.BoxStyle{bg: settings_choice_bg, radius: 4}, ui2.TextStyle{size: 11, color: body_text, align: .center})
+	children << control_button('disk_utility.previous', tr('disk_utility.previous'), ui2.rect(12, f64(height - 104), 94, 26),
+		.normal, true)
+	children << control_button('disk_utility.next', tr('disk_utility.next'), ui2.rect(114, f64(height - 104), 94, 26),
+		.normal, true)
 	if app.limited {
 		children << ui2.label('', tr('disk_utility.limited'), ui2.rect(220, f64(height - 104), f64(width - 232), 26), ui2.TextStyle{size: 11, color: body_muted})
 	}
 	children << ui2.label('', tr('disk_utility.destination'), ui2.rect(12, f64(height - 74), 250, 18), ui2.TextStyle{size: 11, color: body_muted})
 	children << disk_usage_path_field('disk_utility.path', disk_usage_buffer_text(app.report_path), 12, height - 54, width - 136, app.path_focus)
-	children << ui2.button('disk_utility.export', tr('disk_utility.export'), ui2.rect(f64(width - 116), f64(height - 54), 104, 28),
-		ui2.BoxStyle{bg: settings_choice_bg, radius: 5}, ui2.TextStyle{size: 12, color: body_text, align: .center})
+	children << control_button('disk_utility.export', tr('disk_utility.export'), ui2.rect(f64(width - 116), f64(height - 54), 104, 28),
+		.normal, true)
 	if app.report_status.len > 0 {
 		children << ui2.label('', tr(app.report_status), ui2.rect(12, f64(height - 23), f64(width - 24), 20), ui2.TextStyle{size: 11, color: body_muted})
 	}

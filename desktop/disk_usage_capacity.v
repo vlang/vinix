@@ -39,15 +39,9 @@ fn disk_usage_read_capacity(path string) DiskUsageCapacity {
 fn (a &DiskUsageApp) view_buttons(mut children []ui2.Element, y int) {
 	for index, action in [disk_usage_action_inventory, disk_usage_action_capacity]! {
 		selected := a.capacity_view == (index == 1)
-		children << ui2.button(action, tr(action), ui2.rect(f64(disk_usage_pad + index * 114),
-			f64(y), if index == 0 { 108 } else { 156 }, 18), ui2.BoxStyle{
-			bg: if selected { app_accent } else { body_panel }
-			radius: 4
-		}, ui2.TextStyle{
-			color: if selected { app_on_accent } else { body_text }
-			size: 11
-			align: .center
-		})
+		children << control_button(action, tr(action), ui2.rect(f64(disk_usage_pad + index * 114),
+			f64(y), if index == 0 { 108 } else { 156 }, 18), if selected { .chosen } else { .normal },
+			true)
 	}
 }
 

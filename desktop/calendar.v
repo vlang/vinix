@@ -222,28 +222,15 @@ fn (mut a CalendarApp) build(size ui2.Rect) !ui2.Element {
 	inner := width - 2 * calendar_padding
 	mut children := frame_elements(100)
 
-	children << ui2.button(calendar_action_previous, '<', ui2.rect(f64(calendar_padding), 14, 34, 28), ui2.BoxStyle{
-		bg:     calendar_button
-		radius: 6
-	}, ui2.TextStyle{
-		color: body_text
-		size:  13
-		align: .center
-	})
+	children << calendar_event_button(calendar_action_previous, '<', calendar_padding, 14, 34, false)
 	children << ui2.label('', a.month_title, ui2.rect(f64(calendar_padding + 44), 10, f64(inner - 88), 36), ui2.TextStyle{
 		color: body_heading
 		size:  20
 		bold:  true
 		align: .center
 	})
-	children << ui2.button(calendar_action_next, '>', ui2.rect(f64(width - calendar_padding - 34), 14, 34, 28), ui2.BoxStyle{
-		bg:     calendar_button
-		radius: 6
-	}, ui2.TextStyle{
-		color: body_text
-		size:  13
-		align: .center
-	})
+	children << calendar_event_button(calendar_action_next, '>', width - calendar_padding - 34, 14,
+		34, false)
 	a.append_search_field(mut children, width)
 
 	cell_width := if inner > 7 { inner / 7 } else { 1 }
@@ -273,8 +260,9 @@ fn (mut a CalendarApp) build(size ui2.Rect) !ui2.Element {
 		selected := day == a.selected_day
 		today := a.year == a.today_year && a.month == a.today_month && day == a.today_day
 		children << ui2.clickable_view(calendar_day_actions[day - 1], ui2.rect(f64(x + 2), f64(y + 2), f64(cell_width - 4), f64(cell_height - 4)), ui2.BoxStyle{
+			// The chosen day in the primary buttons' blue (controls.v).
 			bg:          if selected {
-				app_accent
+				control_primary_face
 			} else if today {
 				calendar_today
 			} else {
@@ -305,14 +293,8 @@ fn (mut a CalendarApp) build(size ui2.Rect) !ui2.Element {
 		color: body_text
 		size:  12
 	})
-	children << ui2.button(calendar_action_today, tr('calendar.today'), ui2.rect(f64(width - calendar_padding - 72), f64(footer_y + 5), 72, 24), ui2.BoxStyle{
-		bg:     calendar_button
-		radius: 5
-	}, ui2.TextStyle{
-		color: body_text
-		size:  12
-		align: .center
-	})
+	children << control_button(calendar_action_today, tr('calendar.today'), ui2.rect(f64(width - calendar_padding - 72),
+		f64(footer_y + 5), 72, 24), .normal, true)
 
 	return ui2.screen(app_surface, children)
 }

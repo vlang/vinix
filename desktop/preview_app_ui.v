@@ -5,10 +5,8 @@ import ui2
 
 fn preview_button(action string, key string, x int, y int, width int, enabled bool) ui2.Element {
 	return ui2.Element{
-		...ui2.button(action, tr(key), ui2.rect(f64(x), f64(y), f64(width), 28),
-			ui2.BoxStyle{ bg: if enabled { body_panel } else { app_surface }, radius: 5 },
-			ui2.TextStyle{ color: if enabled { body_text } else { body_muted }, size: 12, align: .center })
-		enabled:             enabled
+		...control_button(action, tr(key), ui2.rect(f64(x), f64(y), f64(width), control_height),
+			.normal, enabled)
 		accessibility_label: tr(key)
 	}
 }
@@ -27,12 +25,10 @@ fn preview_path_field(action string, placeholder string, bytes []u8, x int, y in
 
 fn preview_tool_button(action string, key string, x int, width int, enabled bool,
 	selected bool) ui2.Element {
-	button := preview_button(action, key, x, 114, width, enabled)
-	if !enabled || !selected { return button }
 	return ui2.Element{
-		...button
-		box: ui2.BoxStyle{bg: catalina_control_accent, radius: 5}
-		text_style: ui2.TextStyle{color: app_on_accent, size: 12, align: .center}
+		...control_button(action, tr(key), ui2.rect(f64(x), 114, f64(width), control_height),
+			if selected { .chosen } else { .normal }, enabled)
+		accessibility_label: tr(key)
 	}
 }
 
@@ -71,8 +67,10 @@ fn (mut a PreviewApp) build(size ui2.Rect) !ui2.Element {
 		a.open_path, 80, 6, if width > 88 { width - 88 } else { 1 }, a.focus == .open_path, a.select_all)
 	children << preview_button(preview_action_fit, 'preview.fit', 8, 42, 50, loaded)
 	children << preview_button(preview_action_actual, 'preview.actual', 64, 42, 58, loaded)
-	children << preview_button(preview_action_zoom_out, 'preview.zoom.out', 128, 42, 34, loaded)
-	children << preview_button(preview_action_zoom_in, 'preview.zoom.in', 168, 42, 34, loaded)
+	children << control_icon_button(preview_action_zoom_out, tr('grapher.zoom_out'), 'builtin:toolbar_minus',
+			tr('preview.zoom.out'), ui2.rect(128, 42, 34, control_height), loaded)
+	children << control_icon_button(preview_action_zoom_in, tr('grapher.zoom_in'), 'builtin:toolbar_plus',
+			tr('preview.zoom.in'), ui2.rect(168, 42, 34, control_height), loaded)
 	children << preview_button(preview_action_rotate_left, 'preview.rotate.left', 208, 42, 90, loaded)
 	children << preview_button(preview_action_rotate_right, 'preview.rotate.right', 304, 42, 90, loaded)
 	children << preview_button(preview_action_export_png, 'preview.export.png', 400, 42, 112, loaded)
@@ -103,11 +101,13 @@ fn (mut a PreviewApp) build(size ui2.Rect) !ui2.Element {
 		a.resize_width.text(), 70, 150, a.focus == .resize_width, a.select_all)
 	children << preview_dimension_field(preview_action_resize_height, 'preview.resize.height.label',
 		a.resize_height.text(), 208, 150, a.focus == .resize_height, a.select_all)
-	lock_button := preview_button(preview_action_resize_lock, 'preview.resize.lock.label', 278, 150, 142, loaded)
-	children << if loaded && a.resize_locked { ui2.Element{...lock_button
-		box: ui2.BoxStyle{bg: catalina_control_accent, radius: 5}
-		text_style: ui2.TextStyle{color: app_on_accent, size: 12, align: .center}
-	} } else { lock_button }
+	// The aspect lock is a toggle, chosen while it holds the ratio.
+	children << ui2.Element{
+		...control_button(preview_action_resize_lock, tr('preview.resize.lock.label'), ui2.rect(278,
+			150, 142, control_height), if loaded && a.resize_locked { .chosen } else { .normal },
+			loaded)
+		accessibility_label: tr('preview.resize.lock.label')
+	}
 	children << preview_button(preview_action_resize, 'preview.resize.apply', 426, 150, 112, a.resize_valid())
 	children << ui2.label('', tr('preview.resize.limit'), ui2.rect(546, 150,
 		if width > 554 { f64(width - 554) } else { 1 }, 28), ui2.TextStyle{color: body_muted, size: 11})

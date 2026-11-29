@@ -410,10 +410,11 @@ fn console_paste_field(mut bytes []u8, text string, maximum int, select_all bool
 	}
 }
 
+// console_button is the shared push button (controls.v) that Console and the
+// utilities built after it use; an active one is a choice in force.
 fn console_button(id string, key string, x int, y int, width int, active bool) ui2.Element {
-	return ui2.button(id, tr(key), ui2.rect(f64(x), f64(y), f64(width), 28),
-		ui2.BoxStyle{ bg: if active { app_accent } else { body_panel }, radius: 5 },
-		ui2.TextStyle{ color: if active { app_on_accent } else { body_text }, size: 12, align: .center })
+	return control_button(id, tr(key), ui2.rect(f64(x), f64(y), f64(width), control_height),
+		if active { .chosen } else { .normal }, true)
 }
 
 fn console_field(id string, value string, x int, y int, width int, focused bool) ui2.Element {

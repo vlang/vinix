@@ -1184,7 +1184,7 @@ fn check_reminders_priority_client(home string, mut desktop Desktop) {
 	app.handle('reminders.priority.high') or { panic(err) }
 	chosen := app.build(ui2.rect(0, 0, 800, 616)) or { panic(err) }
 	control := integration_element_named(chosen, 'reminders.priority.high') or { panic('missing High priority') }
-	assert control.kind == .button && control.box.bg == app_accent
+	assert control.kind == .button && control.box.bg == control_chosen_face
 	assert control.text == tr('reminders.priority.high')
 	free_tree(chosen)
 	app.handle('reminders.save') or { panic(err) }

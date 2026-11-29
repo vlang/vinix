@@ -825,8 +825,8 @@ fn test_preview_selection_keyboard_resets_pan_mode_and_visible_crop_controls() {
 	tree = app.build(ui2.rect(0, 0, 800, 540))!
 	assert (preview_test_control(tree, preview_action_crop) or { panic('Missing Crop') }).enabled
 	assert (preview_test_control(tree, preview_action_clear_selection) or { panic('Missing Clear') }).enabled
-	assert (preview_test_control(tree, preview_action_select) or { panic('Missing Select') }).box.bg == catalina_control_accent
-	assert (preview_test_control(tree, preview_action_pan) or { panic('Missing Pan') }).box.bg == body_panel
+	assert (preview_test_control(tree, preview_action_select) or { panic('Missing Select') }).box.bg == control_chosen_face
+	assert (preview_test_control(tree, preview_action_pan) or { panic('Missing Pan') }).box.bg == control_face
 	free_tree(tree)
 	app.key_input('\r')
 	assert app.status_key == 'preview.status.cropped' && app.pixels_from_crop
@@ -1294,7 +1294,7 @@ fn test_preview_resize_fields_and_actions_stay_visible_at_supported_sizes_in_eve
 			assert (preview_test_control(tree, preview_action_resize_width) or { panic('Missing Width') }).text == '2'
 			assert (preview_test_control(tree, preview_action_resize_height) or { panic('Missing Height') }).text == '1'
 			assert (preview_test_control(tree, preview_action_resize) or { panic('Missing Resize') }).enabled
-			assert (preview_test_control(tree, preview_action_resize_lock) or { panic('Missing Aspect Lock') }).box.bg == catalina_control_accent
+			assert (preview_test_control(tree, preview_action_resize_lock) or { panic('Missing Aspect Lock') }).box.bg == control_chosen_face
 			free_tree(tree)
 		}
 	}

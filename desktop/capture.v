@@ -849,15 +849,37 @@ fn open_capture(mut desktop Desktop) !NativeApp {
 }
 
 fn capture_choice(id string, text string, x int, y int, width int, selected bool) ui2.Element {
-	return ui2.button(id, text, ui2.rect(f64(x), f64(y), f64(width), 30), ui2.BoxStyle{
-		bg:     if selected { app_accent } else { settings_choice_bg }
-		radius: 7
-	}, ui2.TextStyle{
-		color: if selected { app_on_accent } else { body_text }
-		size:  12
-		bold:  selected
-		align: .center
-	})
+	return control_button(id, text, ui2.rect(f64(x), f64(y), f64(width), 30), if selected {
+		.chosen
+	} else {
+		.normal
+	}, true)
+}
+
+// capture_action_button is the window's main action, red while it would stop
+// a recording or countdown.
+fn capture_action_button(action string, text string, y int, width int, active bool) ui2.Element {
+	button := control_button(action, text, ui2.rect(20, f64(y), f64(width - 40), 38), .primary, true)
+	if !active {
+		return button
+	}
+	return ui2.Element{
+		...button
+		box: ui2.BoxStyle{
+			...button.box
+			bg:           clock_stop
+			border_color: clock_stop
+		}
+	}
+}
+
+// capture_delay_chosen is the delay segment chosen: none, 3 s or 5 s.
+fn capture_delay_chosen(delay int) int {
+	return match delay {
+		3 { 1 }
+		5 { 2 }
+		else { 0 }
+	}
 }
 
 fn capture_owned_label(text string, frame ui2.Rect, style ui2.TextStyle) ui2.Element {
@@ -996,8 +1018,11 @@ fn (mut app CaptureApp) build(size ui2.Rect) !ui2.Element {
 	})
 
 	tab_width := (width - 40) / 2
-	children << capture_choice(capture_action_screenshot_tab, tr('capture.page.screenshot'), 20, 64, tab_width, app.page == .screenshot)
-	children << capture_choice(capture_action_video_tab, tr('capture.page.video'), 20 + tab_width, 64, tab_width, app.page == .video)
+	control_segment_groove(mut children, 20, 64, 2 * tab_width, 2, if app.page == .screenshot { 0 } else { 1 })
+	children << control_segment(capture_action_screenshot_tab, tr('capture.page.screenshot'), 20, 64,
+		2 * tab_width, 2, 0, app.page == .screenshot)
+	children << control_segment(capture_action_video_tab, tr('capture.page.video'), 20, 64, 2 * tab_width,
+		2, 1, app.page == .video)
 	children << ui2.view('', ui2.rect(20, 102, f64(width - 40), 1), ui2.BoxStyle{
 		bg: body_rule
 	}, [])
@@ -1030,10 +1055,14 @@ fn (mut app CaptureApp) build(size ui2.Rect) !ui2.Element {
 			size:  11
 			bold:  true
 		})
-		choice_width := (width - 56) / 3
-		children << capture_choice(capture_action_delay_0, tr('capture.delay.none'), 20, 175, choice_width, app.delay == 0)
-		children << capture_choice(capture_action_delay_3, tr('capture.delay.three_seconds'), 28 + choice_width, 175, choice_width, app.delay == 3)
-		children << capture_choice(capture_action_delay_5, tr('capture.delay.five_seconds'), 36 + 2 * choice_width, 175, choice_width, app.delay == 5)
+		delay := capture_delay_chosen(app.delay)
+		control_segment_groove(mut children, 20, 175, width - 40, 3, delay)
+		children << control_segment(capture_action_delay_0, tr('capture.delay.none'), 20, 175, width - 40,
+			3, 0, delay == 0)
+		children << control_segment(capture_action_delay_3, tr('capture.delay.three_seconds'), 20, 175,
+			width - 40, 3, 1, delay == 1)
+		children << control_segment(capture_action_delay_5, tr('capture.delay.five_seconds'), 20, 175,
+			width - 40, 3, 2, delay == 2)
 		children << capture_owned_label(tr_fill(if app.hide_cursor { 'capture.screenshot.facts.hidden' }
 			else { 'capture.screenshot.facts' }, capture_fact_separator), ui2.rect(20, 218, f64(width - 40), 18), ui2.TextStyle{
 			color: body_muted
@@ -1049,15 +1078,7 @@ fn (mut app CaptureApp) build(size ui2.Rect) !ui2.Element {
 			tr('capture.screenshot.take')
 		}
 		button_action := if active { capture_action_stop } else { capture_action_take_screenshot }
-		children << ui2.button(button_action, button_text, ui2.rect(20, 250, f64(width - 40), 38), ui2.BoxStyle{
-			bg:     if active { clock_stop } else { app_accent }
-			radius: 8
-		}, ui2.TextStyle{
-			color: app_on_accent
-			size:  13
-			bold:  true
-			align: .center
-		})
+		children << capture_action_button(button_action, button_text, 250, width, active)
 	} else {
 		children << ui2.label('', tr('capture.video.heading'), ui2.rect(20, 119, f64(width - if cursor_option { 228 } else { 40 }), 22), ui2.TextStyle{
 			color: body_heading
@@ -1069,9 +1090,11 @@ fn (mut app CaptureApp) build(size ui2.Rect) !ui2.Element {
 			size:  11
 			bold:  true
 		})
-		choice_width := (width - 48) / 2
-		children << capture_choice(capture_action_fps_5, tr('capture.video.compact'), 20, 175, choice_width, app.fps == 5)
-		children << capture_choice(capture_action_fps_10, tr('capture.video.smooth'), 28 + choice_width, 175, choice_width, app.fps == 10)
+		control_segment_groove(mut children, 20, 175, width - 40, 2, if app.fps == 5 { 0 } else { 1 })
+		children << control_segment(capture_action_fps_5, tr('capture.video.compact'), 20, 175, width - 40,
+			2, 0, app.fps == 5)
+		children << control_segment(capture_action_fps_10, tr('capture.video.smooth'), 20, 175, width - 40,
+			2, 1, app.fps == 10)
 		// Recording already honors the request's timer. Expose it on the Video
 		// page so its delay can be chosen without visiting Screenshot first.
 		children << ui2.label('', tr('capture.screenshot.delay'), ui2.rect(20, 220, 60, 18), ui2.TextStyle{
@@ -1079,10 +1102,14 @@ fn (mut app CaptureApp) build(size ui2.Rect) !ui2.Element {
 			size:  11
 			bold:  true
 		})
-		delay_width := (width - 116) / 3
-		children << capture_choice(capture_action_delay_0, tr('capture.delay.none'), 84, 214, delay_width, app.delay == 0)
-		children << capture_choice(capture_action_delay_3, tr('capture.delay.three_seconds'), 92 + delay_width, 214, delay_width, app.delay == 3)
-		children << capture_choice(capture_action_delay_5, tr('capture.delay.five_seconds'), 100 + delay_width * 2, 214, delay_width, app.delay == 5)
+		delay := capture_delay_chosen(app.delay)
+		control_segment_groove(mut children, 84, 214, width - 104, 3, delay)
+		children << control_segment(capture_action_delay_0, tr('capture.delay.none'), 84, 214, width - 104,
+			3, 0, delay == 0)
+		children << control_segment(capture_action_delay_3, tr('capture.delay.three_seconds'), 84, 214,
+			width - 104, 3, 1, delay == 1)
+		children << control_segment(capture_action_delay_5, tr('capture.delay.five_seconds'), 84, 214,
+			width - 104, 3, 2, delay == 2)
 		children << capture_owned_label(tr_fill(if app.hide_cursor { 'capture.video.facts.hidden' }
 			else { 'capture.video.facts' }, capture_fact_separator), ui2.rect(20, 246, f64(width - 40), 18), ui2.TextStyle{
 			color: body_muted
@@ -1098,15 +1125,7 @@ fn (mut app CaptureApp) build(size ui2.Rect) !ui2.Element {
 			tr('capture.video.start')
 		}
 		button_action := if active { capture_action_stop } else { capture_action_start_video }
-		children << ui2.button(button_action, button_text, ui2.rect(20, 272, f64(width - 40), 38), ui2.BoxStyle{
-			bg:     if active { clock_stop } else { app_accent }
-			radius: 8
-		}, ui2.TextStyle{
-			color: app_on_accent
-			size:  13
-			bold:  true
-			align: .center
-		})
+		children << capture_action_button(button_action, button_text, 272, width, active)
 	}
 
 	status_y := height - 76
