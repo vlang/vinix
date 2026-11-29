@@ -386,8 +386,8 @@ pub fn seccomp_attach(instructions []SockFilter, sync bool, sync_esrch bool) (u6
 	if filter == unsafe { nil } { return errno.err, errno.enomem }
 	mut published := false
 	defer { if !published { unsafe { free(filter) } } }
-	pid_lock.acquire()
-	defer { pid_lock.release() }
+	take_pid_lock()
+	defer { give_pid_lock() }
 	process.threads_lock.acquire()
 	defer { process.threads_lock.release() }
 	seccomp_lock.acquire()

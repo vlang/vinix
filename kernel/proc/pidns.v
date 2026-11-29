@@ -72,9 +72,9 @@ pub fn number_process(mut process Process, parent &Process) {
 	if !numbers_own(ns) {
 		return
 	}
-	pid_lock.acquire()
+	take_pid_lock()
 	defer {
-		pid_lock.release()
+		give_pid_lock()
 	}
 	process.numbered_in = ns
 	process.ns_pid = allocate_local_id(mut ns, process.pid)
@@ -89,9 +89,9 @@ pub fn number_process(mut process Process, parent &Process) {
 // Number a thread: the first is known by its process's number, any other gets
 // its own.
 pub fn number_thread(mut t Thread, main bool) {
-	pid_lock.acquire()
+	take_pid_lock()
 	defer {
-		pid_lock.release()
+		give_pid_lock()
 	}
 	number_thread_locked(mut t, main)
 }
@@ -201,9 +201,9 @@ pub fn pid_number_id(local int) int {
 		return 0
 	}
 	viewer := current_pid_namespace()
-	pid_lock.acquire()
+	take_pid_lock()
 	defer {
-		pid_lock.release()
+		give_pid_lock()
 	}
 	global := global_id_in(viewer, local)
 	if global > 0 && global < max_pid {
@@ -232,8 +232,8 @@ pub fn pid_number_id(local int) int {
 pub fn pid_owner_number(global int, kind int) int {
 	if global <= 0 || global >= max_pid { return 0 }
 	viewer := current_pid_namespace()
-	pid_lock.acquire()
-	defer { pid_lock.release() }
+	take_pid_lock()
+	defer { give_pid_lock() }
 	if kind == 0 {
 		t := threads_by_tid[global]
 		if t != unsafe { nil } { return tid_in(t, viewer) }
@@ -257,8 +257,8 @@ pub fn pid_owner_number(global int, kind int) int {
 // task's process identity stays registered through zombie lifetime.
 pub fn task_attached(pid int, tid int) bool {
 	if pid <= 0 || pid >= max_pid || tid <= 0 || tid >= max_pid { return false }
-	pid_lock.acquire()
-	defer { pid_lock.release() }
+	take_pid_lock()
+	defer { give_pid_lock() }
 	p := processes[pid]
 	if p == unsafe { nil } { return false }
 	if tid == pid { return true }
@@ -314,9 +314,9 @@ pub fn thread_in(viewer &Namespace, local int) &Thread {
 	if !numbers_own(viewer) {
 		return get_thread(local)
 	}
-	pid_lock.acquire()
+	take_pid_lock()
 	global := global_id_in(viewer, local)
-	pid_lock.release()
+	give_pid_lock()
 	t := get_thread(global)
 	if t == unsafe { nil } {
 		return t
@@ -413,9 +413,9 @@ pub fn kernel_id(local int) int {
 	if !numbers_own(viewer) || local <= 0 {
 		return local
 	}
-	pid_lock.acquire()
+	take_pid_lock()
 	defer {
-		pid_lock.release()
+		give_pid_lock()
 	}
 	global := global_id_in(viewer, local)
 	return if global > 0 { global } else { max_pid }
@@ -439,9 +439,9 @@ pub fn pid_seen_by_caller(global int) int {
 pub fn thread_numbers(tids []int, viewer &Namespace) []int {
 	// The caller frees it.
 	mut numbers := []int{len: tids.len} @[freed]
-	pid_lock.acquire()
+	take_pid_lock()
 	defer {
-		pid_lock.release()
+		give_pid_lock()
 	}
 	for i, tid in tids {
 		if tid <= 0 || tid >= max_pid {

@@ -41,8 +41,17 @@ fn main() {
 			return
 		}
 		println('\nvinix-desktop-watchdog: no desktop frame after ${round * 45} s; every thread and its system call:')
-		os.write_file('/proc/sysrq-trigger', 't') or {
+		// Each step is reported, so a dump that never comes still says where
+		// it stopped: opening /proc, or inside the kernel's dump.
+		mut trigger := os.open_file('/proc/sysrq-trigger', 'w') or {
+			println('vinix-desktop-watchdog: cannot open /proc/sysrq-trigger: ${err.msg()}')
+			continue
+		}
+		println('vinix-desktop-watchdog: asking the kernel for the dump')
+		trigger.write_string('t') or {
 			println('vinix-desktop-watchdog: cannot write /proc/sysrq-trigger: ${err.msg()}')
 		}
+		trigger.close()
+		println('vinix-desktop-watchdog: dump finished')
 	}
 }

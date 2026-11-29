@@ -10,8 +10,8 @@ import katomic
 // same order. Taking the list lock first and then allocating or binding a
 // tid deadlocked fork/exec against a concurrent /proc status reader.
 pub fn attach_thread(mut process Process, mut t Thread) ?int {
-	pid_lock.acquire()
-	defer { pid_lock.release() }
+	take_pid_lock()
+	defer { give_pid_lock() }
 	process.threads_lock.acquire()
 	defer { process.threads_lock.release() }
 
