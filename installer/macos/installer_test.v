@@ -4,6 +4,7 @@
 
 module main
 
+import os
 import ui2
 
 fn find_installer_element(element ui2.Element, id string) ?ui2.Element {
@@ -72,6 +73,12 @@ fn test_allocation_validation_rejects_small_and_non_numeric_values() {
 
 fn test_shell_quote_handles_spaces_and_apostrophes() {
 	assert shell_quote("/Volumes/Alex's Disk") == '\'/Volumes/Alex\'"\'"\'s Disk\''
+}
+
+fn test_bundle_keeps_light_appearance_for_the_fixed_light_ui() {
+	plist := os.read_file(os.join_path(os.dir(@FILE), 'Info.plist')) or { panic(err) }
+	assert plist.contains('<key>NSRequiresAquaSystemAppearance</key>')
+	assert plist.contains('<true/>')
 }
 
 fn test_download_progress_is_bounded_and_readable() {
