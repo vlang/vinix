@@ -158,22 +158,15 @@ if [ -n "$TRIANGLE_SOURCE" ]; then
 fi
 
 if [ "$DESKTOP" -eq 1 ]; then
+    # The desktop and its GPU check. Images no longer ship Firefox or X11:
+    # `pkg install` fetches them on demand, so they are not required here.
     for path in \
         usr/bin/vinix-desktop \
-        usr/bin/Xorg \
-        usr/bin/Xvfb \
-        usr/bin/startx \
-        usr/bin/run-firefox; do
+        usr/bin/gfx-agxcheck; do
         require_path "$path"
     done
-    if grep -Fqx "usr/bin/firefox-esr" "$MANIFEST" && \
-       grep -Fqx "usr/lib/firefox-esr/firefox-esr" "$MANIFEST"; then
-        :
-    elif grep -Fqx "usr/bin/firefox" "$MANIFEST" && \
-         grep -Fqx "usr/lib/firefox/firefox" "$MANIFEST"; then
-        :
-    else
-        echo "error: M1 GPU desktop image has no complete Firefox executable pair" >&2
+    if grep -Fqx "usr/bin/vinix-desktop-gpu" "$MANIFEST"; then
+        echo "error: M1 desktop image still carries the Mesa-linked vinix-desktop-gpu" >&2
         missing=1
     fi
 fi
@@ -208,5 +201,5 @@ if [ "$missing" -ne 0 ]; then
 fi
 
 kind="shell"
-[ "$DESKTOP" -eq 1 ] && kind="desktop + Firefox"
+[ "$DESKTOP" -eq 1 ] && kind="desktop"
 echo "M1 GPU image preflight: PASS ($kind, Mesa $MESA_VERSION Asahi)"

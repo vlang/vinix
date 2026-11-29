@@ -266,9 +266,16 @@ if [ "$ENABLE_APPLE_GPU" -eq 1 ]; then
     if [ "$GPU_PROBE_ONLY" -eq 1 ]; then
         echo "APPLE GPU: probe-only override selected; userspace acceleration is not required"
     else
+        # A checkout compares the image's triangle with its V source, which
+        # needs V. A deploy bundle (deploy-to-m1.sh) carries the C generated
+        # from that source instead, so the M1 needs no compiler.
+        triangle_source="$SCRIPT_DIR/gl-triangle/eglcore/core.v"
+        if [ ! -f "$triangle_source" ] && [ -f "$SCRIPT_DIR/gl-triangle/egl_triangle.c" ]; then
+            triangle_source="$SCRIPT_DIR/gl-triangle/egl_triangle.c"
+        fi
         gpu_check=("$SCRIPT_DIR/build-support/check-m1-gpu-image.sh" \
             --kernel "$KERNEL" \
-            --triangle-source "$SCRIPT_DIR/gl-triangle/eglcore/core.v")
+            --triangle-source "$triangle_source")
         if [ "$USE_DESKTOP_INITRAMFS" -eq 1 ]; then
             gpu_check+=(--desktop)
         fi

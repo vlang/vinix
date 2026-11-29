@@ -46,13 +46,24 @@ if "$checker" --triangle-source "$work/changed-core.v" "$work/v-gpu.tar" \
     exit 1
 fi
 
-for path in usr/bin/vinix-desktop usr/bin/Xorg usr/bin/Xvfb \
-    usr/bin/startx usr/bin/run-firefox usr/bin/firefox-esr \
-    usr/lib/firefox-esr/firefox-esr; do
-    : > "$root/$path"
-done
+# A desktop image needs the gfx desktop and its GPU check, not Firefox or X11,
+# which are installed on demand. The Mesa-linked desktop must be gone.
+: > "$root/usr/bin/vinix-desktop"
+tar --format=ustar -cf "$work/no-gfx-check.tar" -C "$root" .
+if "$checker" --desktop "$work/no-gfx-check.tar" >/dev/null 2>&1; then
+    echo "M1 image test: checker accepted a desktop image without gfx-agxcheck" >&2
+    exit 1
+fi
+: > "$root/usr/bin/gfx-agxcheck"
 tar --format=ustar -cf "$work/desktop.tar" -C "$root" .
-"$checker" --desktop "$work/desktop.tar"
+"$checker" --desktop "$work/desktop.tar" | grep -q '(desktop, Mesa'
+: > "$root/usr/bin/vinix-desktop-gpu"
+tar --format=ustar -cf "$work/stale-desktop.tar" -C "$root" .
+if "$checker" --desktop "$work/stale-desktop.tar" >/dev/null 2>&1; then
+    echo "M1 image test: checker accepted an image with vinix-desktop-gpu" >&2
+    exit 1
+fi
+rm "$root/usr/bin/vinix-desktop-gpu"
 
 printf '%s\n' 'stale source' > "$work/expected-triangle.c"
 if "$checker" --triangle-source "$work/expected-triangle.c" \
