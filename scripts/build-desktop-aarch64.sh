@@ -167,6 +167,12 @@ merge_staging_tree() {
     done < <(find "$overlay" -mindepth 1 -print0)
 
     cp -a "$overlay/." "$STAGING/"
+
+    # A layer built in a VM with umask 002 (the Asahi Mesa one is) brings
+    # group-writable directories, and cp -a keeps them. No image directory is
+    # writable by group or others except sticky ones such as /tmp, and the
+    # account staging below refuses to install under one.
+    find "$STAGING" -type d -perm +022 ! -perm -1000 -exec chmod go-w {} +
 }
 
 # Images leave the browser out unless --with-firefox asks for it: the first-run
