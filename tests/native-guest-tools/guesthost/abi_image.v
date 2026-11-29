@@ -72,7 +72,22 @@ pub fn set_arm_iso_cmdline(state string, cmdline string) ! {
 	os.rm(built) or {}
 	run(['xorriso', '-osirrox', 'on', '-indev', state + '/test.iso', '-extract', '/boot/limine.conf',
 		built])!
-	lines := os.read_file(built)!.split_into_lines().filter(!it.trim_space().starts_with('cmdline:'))
+	// Only the entry Limine boots, the first. The ISO's menu has grown entries
+	// for installing and for legacy disks; with all of them kept, the command
+	// line (and serial_common's test-init module) went on the last, and the
+	// first booted without them: a disk-root guest ran from its initramfs, and
+	// a guest with a test init found none and panicked.
+	mut lines := []string{}
+	mut entries := 0
+	for line in os.read_file(built)!.split_into_lines() {
+		trimmed := line.trim_space()
+		if trimmed.starts_with('/') {
+			entries++
+			if entries > 1 { break }
+		}
+		if trimmed.starts_with('cmdline:') { continue }
+		lines << line
+	}
 	if !lines.any(it.trim_space().starts_with('module_path:')) {
 		return error('test ISO Limine entry names no module')
 	}
