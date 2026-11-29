@@ -62,7 +62,9 @@ const app_extended_taskbar_visibility = u32(2)
 const app_extended_client_frame = u32(4)
 // Borderless native toolbar buttons and the builtin:toolbar_* line glyphs.
 const app_extended_toolbar_glyphs = u32(8)
-const app_extended = app_extended_luna | app_extended_taskbar_visibility | app_extended_client_frame | app_extended_toolbar_glyphs
+// The pointer speed, above the performance profile in the same field.
+const app_extended_pointer_speed = u32(16)
+const app_extended = app_extended_luna | app_extended_taskbar_visibility | app_extended_client_frame | app_extended_toolbar_glyphs | app_extended_pointer_speed
 const app_extended_option = '--app-extended='
 const app_extended_mark = [u8(`V`), `E`, `X`, `T`]!
 
@@ -301,6 +303,26 @@ fn wire_taskbar_valid(value int) bool {
 		&& (value & ~(wire_taskbar_mode_mask | wire_taskbar_overview | wire_taskbar_workspaces)) == 0
 }
 
+// The pointer speed travels above the performance profile, as the glass colour
+// does above the theme. The default speed is sent as nothing there, which is
+// also what a peer built before the speed says. A peer that does not know it
+// is told the default, so it gets the profile alone, all it accepts, and
+// app_state_from_peer keeps the speed its answer cannot carry.
+const wire_power_profile_mask = 0xff
+const wire_pointer_speed_shift = 8
+
+fn wire_power(settings Settings) int {
+	speed := if settings.pointer_speed == pointer_speed_default { 0 } else { settings.pointer_speed }
+	return int(settings.power_profile) | (speed << wire_pointer_speed_shift)
+}
+
+fn wire_power_valid(value int) bool {
+	profile := value & wire_power_profile_mask
+	speed := value >> wire_pointer_speed_shift
+	return value >= 0 && profile <= int(PowerProfile.power_saver)
+		&& (speed == 0 || pointer_speed_offered(speed))
+}
+
 fn wire_theme(settings Settings) int {
 	return int(settings.theme) | (settings.glass_color << wire_theme_glass_shift)
 }
@@ -324,8 +346,9 @@ fn app_theme_hidden(theme ThemeKind, peer_features u8, peer_extended u32) bool {
 fn app_state_for_peer(state AppWireState, peer_features u8, peer_extended u32) AppWireState {
 	glass := peer_features & app_feature_glass != 0
 	taskbar := peer_extended & app_extended_taskbar_visibility != 0
+	pointer := peer_extended & app_extended_pointer_speed != 0
 	hidden := app_theme_hidden(state.settings.theme, peer_features, peer_extended)
-	if glass && !hidden && taskbar {
+	if glass && !hidden && taskbar && pointer {
 		return state
 	}
 	return AppWireState{
@@ -336,6 +359,7 @@ fn app_state_for_peer(state AppWireState, peer_features u8, peer_extended u32) A
 			glass_color: if glass { state.settings.glass_color } else { 0 }
 			taskbar_show_overview: taskbar && state.settings.taskbar_show_overview
 			taskbar_show_workspaces: taskbar && state.settings.taskbar_show_workspaces
+			pointer_speed: if pointer { state.settings.pointer_speed } else { pointer_speed_default }
 		}
 	}
 }
@@ -345,8 +369,9 @@ fn app_state_for_peer(state AppWireState, peer_features u8, peer_extended u32) A
 fn app_state_from_peer(state AppWireState, peer_features u8, peer_extended u32, current Settings) AppWireState {
 	glass := peer_features & app_feature_glass != 0
 	taskbar := peer_extended & app_extended_taskbar_visibility != 0
+	pointer := peer_extended & app_extended_pointer_speed != 0
 	hidden := app_theme_hidden(current.theme, peer_features, peer_extended)
-	if glass && !hidden && taskbar {
+	if glass && !hidden && taskbar && pointer {
 		return state
 	}
 	return AppWireState{
@@ -361,6 +386,7 @@ fn app_state_from_peer(state AppWireState, peer_features u8, peer_extended u32, 
 			glass_color: if glass { state.settings.glass_color } else { current.glass_color }
 			taskbar_show_overview: if taskbar { state.settings.taskbar_show_overview } else { current.taskbar_show_overview }
 			taskbar_show_workspaces: if taskbar { state.settings.taskbar_show_workspaces } else { current.taskbar_show_workspaces }
+			pointer_speed: if pointer { state.settings.pointer_speed } else { current.pointer_speed }
 		}
 	}
 }
@@ -381,7 +407,7 @@ fn wire_put_state(mut out []u8, state AppWireState) {
 	wire_put_i32(mut out, state.settings.display_off_minutes)
 	wire_put_i32(mut out, state.settings.sleep_minutes)
 	wire_put_i32(mut out, int(state.settings.lid_action))
-	wire_put_i32(mut out, int(state.settings.power_profile))
+	wire_put_i32(mut out, wire_power(state.settings))
 	wire_put_i32(mut out, state.requested_scale)
 	wire_put_u32(mut out, state.capture_request.sequence)
 	wire_put_i32(mut out, int(state.capture_request.command))
@@ -445,8 +471,7 @@ fn wire_take_state_flags(mut reader WireReader, state_flags u8) !AppWireState {
 		|| language < 0 || language >= desktop_languages.len
 		|| !idle_timeouts_valid(display_off_minutes, sleep_minutes)
 		|| lid_action < int(LidAction.suspend) || lid_action > int(LidAction.ignore)
-		|| power_profile < int(PowerProfile.automatic)
-		|| power_profile > int(PowerProfile.power_saver)
+		|| !wire_power_valid(power_profile)
 		|| !desktop_scale_valid(requested_scale)
 		|| capture_command < int(CaptureCommand.none_)
 		|| capture_command > int(CaptureCommand.stop) || capture_delay < 0
@@ -477,7 +502,12 @@ fn wire_take_state_flags(mut reader WireReader, state_flags u8) !AppWireState {
 			display_off_minutes: display_off_minutes
 			sleep_minutes:       sleep_minutes
 			lid_action:          unsafe { LidAction(lid_action) }
-			power_profile:       unsafe { PowerProfile(power_profile) }
+			power_profile:       unsafe { PowerProfile(power_profile & wire_power_profile_mask) }
+			pointer_speed:       if power_profile >> wire_pointer_speed_shift == 0 {
+				pointer_speed_default
+			} else {
+				power_profile >> wire_pointer_speed_shift
+			}
 		}
 		requested_scale: requested_scale
 		capture_request: CaptureRequest{

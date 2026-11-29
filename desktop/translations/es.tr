@@ -4986,3 +4986,24 @@ La aplicación se cerró. Consulte su registro privado de inicio.
 -----
 wine.package.back
 Volver a Software
+-----
+settings.category.pointer
+Ratón y panel táctil
+-----
+settings.pointer.speed
+Velocidad del puntero
+-----
+settings.pointer.speed_note
+Cuánto se mueve el puntero con el mismo gesto. 100% es lo predeterminado.
+-----
+settings.pointer.tablet_note
+Solo paneles táctiles y ratones: en una máquina virtual el puntero sigue al anfitrión.
+-----
+settings.pointer.unavailable
+Este sistema no puede cambiar la velocidad del puntero.
+-----
+settings.pointer.failed
+No se pudo cambiar la velocidad del puntero.
+-----
+settings.pointer.restart
+Reinicie el escritorio para cambiar la velocidad del puntero.

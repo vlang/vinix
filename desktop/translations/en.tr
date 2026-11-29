@@ -4995,3 +4995,24 @@ The application has closed. See its private launch log for diagnostics.
 -----
 wine.package.back
 Back to Software
+-----
+settings.category.pointer
+Mouse & trackpad
+-----
+settings.pointer.speed
+Pointer speed
+-----
+settings.pointer.speed_note
+How far the pointer moves for the same motion. 100% is the default.
+-----
+settings.pointer.tablet_note
+Trackpads and mice only: in a virtual machine the pointer follows the host.
+-----
+settings.pointer.unavailable
+This system cannot change the pointer speed.
+-----
+settings.pointer.failed
+The pointer speed could not be changed.
+-----
+settings.pointer.restart
+Restart the desktop to change the pointer speed.

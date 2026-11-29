@@ -4985,3 +4985,24 @@ wine.package.exited
 -----
 wine.package.back
 返回软件中心
+-----
+settings.category.pointer
+鼠标和指针
+-----
+settings.pointer.speed
+指针速度
+-----
+settings.pointer.speed_note
+设置指针移动的速度。默认为 100%。
+-----
+settings.pointer.tablet_note
+仅对鼠标和笔记本电脑有效；在 VM 中指针由主机控制。
+-----
+settings.pointer.unavailable
+此系统无法更改指针速度。
+-----
+settings.pointer.failed
+无法更改指针速度。
+-----
+settings.pointer.restart
+重新启动桌面后即可更改指针速度。

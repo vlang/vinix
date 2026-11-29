@@ -66,6 +66,8 @@ fn (mut d Desktop) start_power_session() {
 	read_power_controls(mut controls)
 	d.idle.sleep_available = controls.sleep
 	apply_power_settings(&d.settings)
+	// The pointer speed is the other thing the kernel forgets.
+	apply_pointer_speed(&d.settings)
 }
 
 // idle_input notes a key or a pointer event, and wakes a display that was

@@ -4985,3 +4985,24 @@ L’application est fermée. Consultez son journal privé de lancement.
 -----
 wine.package.back
 Retour aux logiciels
+-----
+settings.category.pointer
+Souris et pavé tactile
+-----
+settings.pointer.speed
+Vitesse du pointeur
+-----
+settings.pointer.speed_note
+Distance parcourue par le pointeur pour un même geste. 100 % par défaut.
+-----
+settings.pointer.tablet_note
+Pavés tactiles et souris uniquement : dans une machine virtuelle, le pointeur suit l’hôte.
+-----
+settings.pointer.unavailable
+Ce système ne peut pas changer la vitesse du pointeur.
+-----
+settings.pointer.failed
+Impossible de changer la vitesse du pointeur.
+-----
+settings.pointer.restart
+Redémarrez le bureau pour changer la vitesse du pointeur.

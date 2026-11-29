@@ -22,7 +22,7 @@ fn test_power_preferences_defaults_round_trip_and_validate() {
 	assert defaults.lid_action == .suspend && defaults.power_profile == .automatic
 
 	record := desktop_encode_preferences(DesktopPreferences{})?
-	assert record.ends_with('display_off_after=never\nsleep_after=never\nlid_action=suspend\npower_profile=auto\n')
+	assert record.ends_with('display_off_after=never\nsleep_after=never\nlid_action=suspend\npower_profile=auto\npointer_speed=100\n')
 	p := DesktopPreferences{
 		settings: Settings{
 			display_off_minutes: 5
@@ -32,7 +32,7 @@ fn test_power_preferences_defaults_round_trip_and_validate() {
 		}
 	}
 	custom := desktop_encode_preferences(p)?
-	assert custom.ends_with('display_off_after=5\nsleep_after=30\nlid_action=ignore\npower_profile=power_saver\n')
+	assert custom.ends_with('display_off_after=5\nsleep_after=30\nlid_action=ignore\npower_profile=power_saver\npointer_speed=100\n')
 	assert desktop_parse_preferences(custom)? == p
 
 	// A snapshot from before these keys turns nothing off and asks nothing
@@ -175,7 +175,7 @@ fn test_power_preferences_are_saved_with_everything_else() {
 	}
 	record := os.read_file(desktop_preferences_path(home))!
 	assert record.contains('\ntheme=macos\n')
-	assert record.ends_with('display_off_after=2\nsleep_after=30\nlid_action=ignore\npower_profile=performance\n')
+	assert record.ends_with('display_off_after=2\nsleep_after=30\nlid_action=ignore\npower_profile=performance\npointer_speed=100\n')
 	// An unchanged frame writes nothing: the file is the one already there.
 	os.rm(desktop_preferences_path(home))!
 	assert p.save_changes(settings, desktop_current_scale(), home)

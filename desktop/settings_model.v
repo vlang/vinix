@@ -145,6 +145,26 @@ mut:
 	// here when it starts.
 	lid_action    LidAction
 	power_profile PowerProfile
+	// How far a trackpad or mouse moves the pointer, as a percentage of what
+	// the kernel's drivers do by themselves; one of pointer_speed_choices.
+	// The kernel holds it only while it runs, as it does the two above.
+	pointer_speed int = pointer_speed_default
+}
+
+// ── Pointer ────────────────────────────────────────────────────────
+
+// The speeds Settings offers. Each scales the Apple touchpad's gains exactly,
+// and the kernel accepts 25..400.
+const pointer_speed_choices = [50, 75, 100, 150, 200, 300, 400]!
+const pointer_speed_default = 100
+
+fn pointer_speed_offered(percent int) bool {
+	for choice in pointer_speed_choices {
+		if choice == percent {
+			return true
+		}
+	}
+	return false
 }
 
 // ── Power ──────────────────────────────────────────────────────────

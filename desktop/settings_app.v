@@ -42,17 +42,18 @@ enum SettingsCategory {
 	shortcuts
 	gestures
 	taskbar
+	pointer
 }
 
 // Category IDs remain stable when the sidebar gains a page: running desktops
 // also send these selectors to a newer Settings process.
 const settings_categories = [SettingsCategory.appearance, .date_time, .language, .theme, .wallpaper,
 	.wifi, .display, .battery, .power, .keyboard, .about, .sound, .bluetooth, .printers,
-	.users, .network, .privacy, .storage, .updates, .accessibility, .clock, .session, .shortcuts, .gestures, .taskbar]
+	.users, .network, .privacy, .storage, .updates, .accessibility, .clock, .session, .shortcuts, .gestures, .taskbar, .pointer]
 
 const settings_sidebar_categories = [SettingsCategory.appearance, .taskbar, .date_time, .language,
-	.theme, .wallpaper, .wifi, .display, .battery, .power, .keyboard, .about, .sound, .bluetooth,
-	.printers, .users, .network, .privacy, .storage, .updates, .accessibility, .clock, .session,
+	.theme, .wallpaper, .wifi, .display, .battery, .power, .keyboard, .pointer, .about, .sound,
+	.bluetooth, .printers, .users, .network, .privacy, .storage, .updates, .accessibility, .clock, .session,
 	.shortcuts, .gestures]
 
 fn (c SettingsCategory) title() string {
@@ -68,6 +69,7 @@ fn (c SettingsCategory) title() string {
 		.battery { tr('settings.category.battery') }
 		.power { tr('settings.category.power') }
 		.keyboard { tr('settings.category.keyboard') }
+		.pointer { tr('settings.category.pointer') }
 		.about { tr('settings.category.about') }
 		.sound { 'Sound' }
 		.bluetooth { 'Bluetooth' }
@@ -164,6 +166,12 @@ mut:
 	power_read         fn (mut PowerControls) = read_power_controls
 	power_set_lid      fn (LidAction) PowerResult = set_lid_action
 	power_set_profile  fn (PowerProfile) PowerResult = set_power_profile
+	// The kernel's pointer speed, read when the pane opens and after a change.
+	pointer_known  bool
+	pointer_failed bool
+	pointer_speed  int
+	pointer_read   fn () ?int = read_pointer_speed
+	pointer_set    fn (int) bool = set_pointer_speed
 	// Owned, cached labels. Replaced only when a readback changes, never per
 	// frame: the framebuffer renderer frees child arrays, not strings.
 	level_text     string
@@ -293,6 +301,7 @@ fn (a &SettingsApp) pane(width int, height int) []ui2.Element {
 		.theme { a.theme_pane(width) }
 		.wallpaper { a.wallpaper_pane(width) }
 		.keyboard { a.keyboard_pane(width) }
+		.pointer { a.pointer_pane(width) }
 		else { []ui2.Element{} }
 	}
 }
@@ -675,6 +684,9 @@ fn (mut a SettingsApp) handle(event_id string) ! {
 		return
 	}
 	if a.handle_keyboard(event_id) {
+		return
+	}
+	if a.handle_pointer(event_id) {
 		return
 	}
 	if event_id.starts_with(settings_action_side) {

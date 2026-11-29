@@ -56,13 +56,14 @@ cp "$root/desktop/tools/tests/keyboard_layout_test.v" "$work/ui/"
 cp "$root/desktop/tools/tests/switcher_test.v" "$work/ui/"
 cp "$root/desktop/tools/tests/power_session_test.v" "$work/ui/"
 cp "$root/desktop/tools/tests/settings_power_test.v" "$work/ui/"
+cp "$root/desktop/tools/tests/pointer_speed_test.v" "$work/ui/"
 cp "$root/desktop/tools/tests/memory_test.v" "$work/ui/"
 cp "$root/desktop/tools/tests/i18n_test.v" "$work/ui/"
 cp "$root/desktop/tools/tests/heap_tracker.h" "$work/ui/"
 # Both sets share fixture_app and element_named in one translation unit.
 sed '1,/^import ui2$/d' "$root/desktop/tools/tests/battery_test.v" >> "$work/ui/settings_test.v"
 printf "Module { name: 'settings_tests' }\n" > "$work/ui/v.mod"
-for name in settings settings_search switcher settings_persistence clock_settings keyboard_layout power_session settings_power i18n; do
+for name in settings settings_search switcher settings_persistence clock_settings keyboard_layout power_session settings_power pointer_speed i18n; do
     "$v" -nocache -gc none -manualfree -enable-globals -stats -d ui2_headless \
         -path "@vlib|@vmodules|$work/modules|$root|$root/third_party|$root/tools/accounts" "$work/ui/${name}_test.v"
 done

@@ -5,7 +5,7 @@
 All desktop preferences use **one file**, `/root/.vinix-desktop-settings`:
 window-button side, taskbar grouping and optional buttons, taskbar clock format,
 seconds, date and weekday, theme, system language, wallpaper colour and image, keyboard layouts,
-the idle timeouts, lid action and power profile, and scale. It is a versioned,
+the idle timeouts, lid action and power profile, pointer speed, and scale. It is a versioned,
 human-readable snapshot, for example:
 
 ```ini
@@ -30,6 +30,7 @@ display_off_after=never
 sleep_after=never
 lid_action=suspend
 power_profile=auto
+pointer_speed=100
 ```
 
 `scale` is `auto`, `1` (100%) or `2` (200%). The other choices are `right`/`left`,
@@ -50,7 +51,9 @@ with only `keyboard_layouts` types with the first listed. Both default to `us`.
 one of `1`, `2`, `5`, `10`, `15`, `30` and `60` minutes; when both are times
 the display's may not be the later. `lid_action` is `suspend` (the default) or
 `ignore`, and `power_profile` is `auto` (the default), `performance`,
-`balanced` or `power_saver`. See [Power](#power).
+`balanced` or `power_saver`. See [Power](#power). `pointer_speed` is one of
+`50`, `75`, `100` (the default), `150`, `200`, `300` and `400`; see
+[Mouse & trackpad](#mouse--trackpad).
 
 The compositor loads the snapshot before allocating its canvas or launching
 applications. After accepting Settings changes and applying any scale change,
@@ -213,6 +216,35 @@ without `iso_layout`, so on those keyboards the two keys' characters are
 swapped. And because Option and Alt are the same byte, Option chords that a
 layout gives a character no longer reach applications as Meta (Alt-q, for
 example, types `@` in German).
+
+## Mouse & trackpad
+
+**Pointer speed** is how far the pointer moves for the same motion of a
+trackpad or mouse: 50%, 75%, 100% (the default), 150%, 200%, 300% or 400%.
+The kernel applies it where relative motion is added up into the position
+`/dev/pointer` reports, so the pointer still reaches every edge of the screen
+at any speed: the Apple SPI touchpad (whose gains of 8 for a finger and 32 for
+its boot-mouse reports it scales), PS/2 and USB mice and touchpads on x86-64,
+and VirtIO and USB relative mice on AArch64. A slow speed keeps the fraction it
+has not yet moved, so slow motion is not lost. Absolute pointers are not
+changed: the tablet QEMU gives a virtual machine follows the host's own
+pointer, and the host's setting is the one that counts there.
+
+`/dev/pointer` takes two ioctls, on both architectures, whose argument is the
+value itself rather than a pointer to it: `0x56500001` sets the speed (25 to
+400 percent, anything else is `EINVAL`) and `0x56500002` returns it. The speed
+belongs to the machine, not to the descriptor. The kernel forgets it when it
+stops, so the desktop sets the saved speed again as it starts, where it
+differs. Settings sets it the moment a speed is chosen and shows and saves what
+the kernel then reports. A kernel without the ioctls has no speed to offer, and
+the pane says so; a desktop older than the Settings beside it cannot save the
+speed, and the pane asks for the desktop to be restarted. The speed travels in
+the application protocol above the performance profile, in the same field, so
+an older peer still reads its profile and its answers leave the speed alone.
+
+`pointer_client.v` asks the kernel, `settings_pointer.v` draws the pane, and
+`tools/tests/pointer_speed_test.v` checks the preference, the protocol field,
+the requests sent to `/dev/pointer` and the pane against a stand-in kernel.
 
 ## Wi-Fi
 

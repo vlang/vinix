@@ -4986,3 +4986,24 @@ wine.package.exited
 -----
 wine.package.back
 Назад к программам
+-----
+settings.category.pointer
+Мышь и трекпад
+-----
+settings.pointer.speed
+Скорость указателя
+-----
+settings.pointer.speed_note
+Насколько сдвигается указатель при том же движении. По умолчанию 100%.
+-----
+settings.pointer.tablet_note
+Только трекпады и мыши: в виртуальной машине указатель следует за хостом.
+-----
+settings.pointer.unavailable
+Эта система не может менять скорость указателя.
+-----
+settings.pointer.failed
+Не удалось изменить скорость указателя.
+-----
+settings.pointer.restart
+Перезапустите рабочий стол, чтобы менять скорость указателя.
