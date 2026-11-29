@@ -107,6 +107,7 @@ cat > "$tmp/modules/katomic/katomic.v" <<'VEOF'
 module katomic
 pub fn load[T](value &T) T { return unsafe { *value } }
 pub fn store[T](mut value T, new T) { unsafe { *value = new } }
+pub fn inc[T](mut value T) T { unsafe { *value = *value + 1 } return unsafe { *value } }
 VEOF
 cat > "$tmp/modules/klock/klock.v" <<'VEOF'
 module klock

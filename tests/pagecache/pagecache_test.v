@@ -716,3 +716,31 @@ fn test_read_through_failure_keeps_nothing() {
 	assert cache.resident == 1
 }
 
+fn reclaim_test_flush(_context voidptr) ? {}
+
+// reclaim_caches() answers in physical pages actually given back. With four
+// blocks to a page, a page goes back only with its last block: a dirty block
+// keeps its page, however many of the others are taken.
+fn test_reclaim_counts_pages_given_back() {
+	blocks := int(page_size / page_bytes)
+	mut d := device(16 * 4096)
+	mut cache := &Cache{capacity: 32}
+	assert register_cache(cache, voidptr(d), store, reclaim_test_flush)
+	before := memory.live_pmm
+	_ = read_bytes(mut cache, d, 0, 8 * 4096)
+	assert memory.live_pmm == before + 8 / blocks
+	write_bytes(mut cache, d, 10, [u8(7)])
+	assert reclaim_caches(1) == 1
+	assert memory.live_pmm == before + 8 / blocks - 1
+	if blocks > 1 {
+		// What is left is the dirty block's page: nothing more comes back.
+		assert reclaim_caches(1) == 0
+		assert memory.live_pmm == before + 1
+	} else {
+		assert reclaim_caches(1) == 1
+	}
+	registered_caches_len = 0
+	cache.release(voidptr(d), store) or { panic('release failed') }
+	assert memory.live_pmm == before
+	unsafe { free(cache) }
+}

@@ -139,17 +139,28 @@ fn clean_pages() u64 {
 	return clean / (page_size / page_bytes)
 }
 
+// Physical pages, which is what the PMM asks for and what this answers with:
+// the pages the caches' blocks actually gave back. Four 4 KiB blocks share a
+// page on arm64 (blocks.v), and a page goes back only with the last of them,
+// so blocks are taken a page's worth at a time until enough pages have gone,
+// for at most three passes: blocks of a page another holds dirty never free it,
+// and readers can take freed blocks back as fast as they go. Answering with
+// the blocks taken, divided by four, told the PMM it had pages it did not.
 fn reclaim_caches(wanted u64) u64 {
-	mut reclaimed := u64(0)
-	// PMM budgets are physical pages; cache pages are always 4 KiB. Four
-	// cached pages share a 16 KiB backing frame on arm64, so reclaiming only
-	// `wanted` cache entries there under-reclaims by a factor of four.
+	start := katomic.load(&data_pages_freed)
 	ratio := page_size / page_bytes
-	cache_budget := if wanted > u64(-1) / ratio { u64(-1) } else { wanted * ratio }
 	count := katomic.load(&registered_caches_len)
-	for i := 0; i < count && reclaimed < cache_budget; i++ {
-		mut cache := registered_caches[i]
-		reclaimed += cache.reclaim_clean(cache_budget - reclaimed)
+	for pass := 0; pass < 3 && katomic.load(&data_pages_freed) - start < wanted; pass++ {
+		missing := wanted - (katomic.load(&data_pages_freed) - start)
+		budget := if missing > u64(-1) / ratio { u64(-1) } else { missing * ratio }
+		mut taken := u64(0)
+		for i := 0; i < count && taken < budget; i++ {
+			mut cache := registered_caches[i]
+			taken += cache.reclaim_clean(budget - taken)
+		}
+		if taken == 0 {
+			break
+		}
 	}
-	return reclaimed / (page_size / page_bytes)
+	return katomic.load(&data_pages_freed) - start
 }

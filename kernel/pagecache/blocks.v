@@ -2,6 +2,7 @@
 module pagecache
 
 import klock
+import katomic
 import memory
 
 // Where a machine's page is larger than a cache block (16 KiB on arm64, four
@@ -26,6 +27,9 @@ mut:
 __global (
 	blocks_lock klock.Lock
 	free_blocks = &FreeBlock(unsafe { nil })
+	// Pages of cached data given back to the PMM, for the reclaimer to count
+	// what it freed rather than the blocks it took.
+	data_pages_freed = u64(0)
 )
 
 fn push_free_block(address u64) {
@@ -100,6 +104,7 @@ fn free_block(data &u8) {
 		}
 		blocks_lock.release()
 		memory.pmm_free(voidptr(page), 1)
+		katomic.inc(mut &data_pages_freed)
 		return
 	}
 	push_free_block(address)

@@ -4,6 +4,7 @@ module pagecache
 
 import block.fence
 import errno
+import katomic
 import klock
 import memory
 import proc
@@ -103,6 +104,7 @@ fn free_page(page &Page) {
 	if page.data != unsafe { nil } {
 		if page_size == page_bytes {
 			memory.pmm_free(voidptr(u64(page.data) - higher_half), 1)
+			katomic.inc(mut &data_pages_freed)
 		} else {
 			free_block(page.data)
 		}
