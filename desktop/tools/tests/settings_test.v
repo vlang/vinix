@@ -175,14 +175,14 @@ fn test_settings_scale_choices_and_stale_hits() {
 	mut scale_200 := element_named(root, settings_scale_200_action) or { panic('missing 200% scale') }
 	assert scale_100.text == '100%'
 	assert scale_200.text == '200%'
-	assert scale_100.box.bg == app_accent
-	assert scale_200.box.bg == files_up
+	assert scale_100.box.bg == control_chosen_face
+	assert scale_200.box.bg == control_face
 
 	app.handle(settings_scale_200_action) or { panic(err) }
 	assert desktop_requested_scale() == desktop_scale_200
 	root = app.build(ui2.rect(0, 0, 620, 376)) or { panic(err) }
 	scale_200 = element_named(root, settings_scale_200_action) or { panic('missing selected 200% scale') }
-	assert scale_200.box.bg == app_accent
+	assert scale_200.box.bg == control_chosen_face
 
 	battery_index := settings_categories.index(SettingsCategory.battery)
 	assert battery_index >= 0

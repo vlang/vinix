@@ -94,10 +94,10 @@ fn test_date_time_settings_controls_update_desktop_preferences() {
 	weekday_show := clock_test_element(root, '${settings_action_clock_weekday}0') or {
 		panic('missing show-weekday choice')
 	}
-	assert format_24.box.bg == app_accent
-	assert seconds_show.box.bg == app_accent
-	assert date_show.box.bg == app_accent
-	assert weekday_show.box.bg == app_accent
+	assert format_24.box.bg == control_chosen_face
+	assert seconds_show.box.bg == control_chosen_face
+	assert date_show.box.bg == control_chosen_face
+	assert weekday_show.box.bg == control_chosen_face
 
 	app.handle('${settings_action_clock_format}1') or { panic(err) }
 	app.handle('${settings_action_clock_seconds}1') or { panic(err) }
@@ -121,10 +121,10 @@ fn test_date_time_settings_controls_update_desktop_preferences() {
 	weekday_hide := clock_test_element(root, '${settings_action_clock_weekday}1') or {
 		panic('missing hide-weekday choice')
 	}
-	assert format_12.box.bg == app_accent
-	assert seconds_hide.box.bg == app_accent
-	assert date_hide.box.bg == app_accent
-	assert weekday_hide.box.bg == app_accent
+	assert format_12.box.bg == control_chosen_face
+	assert seconds_hide.box.bg == control_chosen_face
+	assert date_hide.box.bg == control_chosen_face
+	assert weekday_hide.box.bg == control_chosen_face
 }
 
 fn test_date_time_settings_actions_save_and_restore() {

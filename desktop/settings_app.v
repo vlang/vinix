@@ -346,25 +346,16 @@ fn settings_note(text string, y int, width int) ui2.Element {
 	})
 }
 
-// A choice carries radio state but asks for a native button bezel. The Vinix
-// renderer therefore keeps the existing flat control in the default theme and
-// uses a compact Catalina push-button face in the macOS theme.
+// settings_choice is one option of a setting: the shared push button
+// (controls.v), tinted with the accent while it is the one in force. It
+// carries radio state, which the macOS theme draws as a Catalina bezel.
 fn settings_choice(id string, label string, x int, y int, width int, selected bool) ui2.Element {
 	return ui2.Element{
-		kind:                .button
-		id:                  id
-		text:                label
-		frame:               ui2.rect(f64(x), f64(y), f64(width), 28)
-		box:                 ui2.BoxStyle{
-			bg:     if selected { app_accent } else { settings_choice_bg }
-			radius: 6
-		}
-		text_style:          ui2.TextStyle{
-			color: if selected { app_on_accent } else { body_text }
-			size:  12
-			align: .center
-		}
-		native_style:        true
+		...control_button(id, label, ui2.rect(f64(x), f64(y), f64(width), control_height), if selected {
+			.chosen
+		} else {
+			.normal
+		}, true)
 		checked:             selected
 		accessibility_role:  'radio'
 		accessibility_label: label
