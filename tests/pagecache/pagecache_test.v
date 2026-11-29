@@ -662,3 +662,57 @@ fn test_blocks_share_pages_and_give_them_back() {
 	assert free_blocks == unsafe { nil }
 	unsafe { held.free() }
 }
+
+fn read_through_bytes(mut cache Cache, d &Device, loc int, count int) []u8 {
+	mut out := []u8{len: count}
+	got := cache.read_through(voidptr(d), load, store, unsafe { voidptr(&out[0]) }, u64(loc),
+		u64(count), u64(d.bytes.len)) or { panic('unexpected read_through failure') }
+	assert got == count
+	return out
+}
+
+// read_through(): what the caller keeps is not kept again. Blocks the cache
+// does not hold are read from the device in runs and not put in it; one it
+// holds, written and not yet on the device, is read from the cache; a block
+// only partly asked for goes through the cache.
+fn test_read_through_keeps_no_copy_and_sees_unwritten_data() {
+	mut d := device(16 * 4096)
+	mut cache := Cache{capacity: 32}
+	defer { cache.release(voidptr(d), store) or { panic('release failed') } }
+	got := read_through_bytes(mut cache, d, 0, 8 * 4096)
+	assert got == d.bytes[..8 * 4096]
+	assert cache.resident == 0
+	assert d.reads == 1
+	// Changed in the cache, not on the device: read_through sees the change.
+	write_bytes(mut cache, d, 4096 + 10, [u8(1), 2, 3])
+	assert cache.dirty_pages == 1
+	before := d.reads
+	again := read_through_bytes(mut cache, d, 0, 4 * 4096)
+	assert again[4096 + 10..4096 + 13] == [u8(1), 2, 3]
+	assert again[..4096] == d.bytes[..4096]
+	assert again[2 * 4096..4 * 4096] == d.bytes[2 * 4096..4 * 4096]
+	// Block 0 alone, then the run of blocks 2 and 3 around the cached block 1.
+	assert d.reads == before + 2
+	assert cache.resident == 1
+	// A partial block is read through the cache as read() reads it.
+	partial := read_through_bytes(mut cache, d, 9 * 4096 + 100, 200)
+	assert partial == d.bytes[9 * 4096 + 100..9 * 4096 + 300]
+	assert cache.resident == 2
+}
+
+fn test_read_through_failure_keeps_nothing() {
+	mut d := device(8 * 4096)
+	mut cache := Cache{capacity: 8}
+	defer { cache.release(voidptr(d), store) or { panic('release failed') } }
+	// A device that fails the first run: nothing read, nothing kept beyond
+	// the block already cached.
+	_ = read_bytes(mut cache, d, 4096, 4096)
+	mut out := []u8{len: 4 * 4096}
+	d.fail_read = true
+	got := cache.read_through(voidptr(d), load, store, unsafe { voidptr(&out[0]) }, 0,
+		u64(out.len), u64(d.bytes.len)) or { -1 }
+	assert got == -1
+	d.fail_read = false
+	assert cache.resident == 1
+}
+

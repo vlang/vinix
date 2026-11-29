@@ -253,7 +253,7 @@ fn (mut this EXT2Resource) mmap(_handle voidptr, page u64, flags int) voidptr {
 		count = if page_size < file_size - offset { page_size } else { file_size - offset }
 	}
 	if count != 0 {
-		inode.read(mut this.filesystem, voidptr(u64(physical) + higher_half), offset,
+		inode.read_kept(mut this.filesystem, voidptr(u64(physical) + higher_half), offset,
 			count) or {
 			memory.pmm_free(physical, 1)
 			return unsafe { nil }
@@ -927,6 +927,16 @@ fn (inode &EXT2Inode) fast_symlink_target(block_size u64) ?string {
 }
 
 fn (mut inode EXT2Inode) read(mut filesystem EXT2Filesystem, buf voidptr, off u64, cnt u64) ?i64 {
+	return inode.read_impl(mut filesystem, buf, off, cnt, false)
+}
+
+// read() into memory the caller keeps the bytes in, a mapped file page: the
+// blocks the cache does not hold are not put in it. See Cache.read_through().
+fn (mut inode EXT2Inode) read_kept(mut filesystem EXT2Filesystem, buf voidptr, off u64, cnt u64) ?i64 {
+	return inode.read_impl(mut filesystem, buf, off, cnt, true)
+}
+
+fn (mut inode EXT2Inode) read_impl(mut filesystem EXT2Filesystem, buf voidptr, off u64, cnt u64, through bool) ?i64 {
 	file_size := inode.size()
 	if off >= file_size || cnt == 0 { return 0 }
 	count := if cnt < file_size - off { cnt } else { file_size - off }
@@ -947,7 +957,11 @@ fn (mut inode EXT2Inode) read(mut filesystem EXT2Filesystem, buf voidptr, off u6
 		if block == 0 {
 			unsafe { C.memset(voidptr(u64(buf) + headway), 0, amount) }
 		} else {
-			filesystem.raw_device_read(voidptr(u64(buf) + headway), u64(block) * filesystem.block_size + offset, amount)?
+			if through {
+				filesystem.raw_device_read_through(voidptr(u64(buf) + headway), u64(block) * filesystem.block_size + offset, amount)?
+			} else {
+				filesystem.raw_device_read(voidptr(u64(buf) + headway), u64(block) * filesystem.block_size + offset, amount)?
+			}
 		}
 		headway += amount
 	}

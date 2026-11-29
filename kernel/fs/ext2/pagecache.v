@@ -144,6 +144,22 @@ fn (mut filesystem EXT2Filesystem) raw_device_read(buf voidptr, loc u64, count u
 	return ret
 }
 
+// raw_device_read() of bytes the caller keeps; see Cache.read_through(). A
+// journal's view of the device is read as raw_device_read() has it.
+fn (mut filesystem EXT2Filesystem) raw_device_read_through(buf voidptr, loc u64, count u64) ?i64 {
+	if filesystem.journal != unsafe { nil } {
+		return filesystem.raw_device_read(buf, loc, count)
+	}
+	ret := filesystem.cache.read_through(voidptr(filesystem.backing_device), device_read, device_write, buf, loc, count, u64(filesystem.backing_device.resource.stat.size)) or {
+		return none
+	}
+	if ret != i64(count) {
+		errno.set(errno.eio)
+		return none
+	}
+	return ret
+}
+
 fn (mut filesystem EXT2Filesystem) raw_device_write(buf voidptr, loc u64, count u64) ?i64 {
 	// Refuse before touching the coherent cache. Letting a write merely fail
 	// at later writeback would leave unauthenticated data readable in RAM.

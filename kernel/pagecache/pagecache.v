@@ -400,6 +400,64 @@ fn (mut this Cache) get(context voidptr, load IO, store IO, index u64, fill bool
 	return page
 }
 
+// read() for bytes the caller keeps a copy of for as long as it needs them, as
+// a file page mapped into processes is kept: a block the cache holds is read
+// from it, so what has not reached the device yet is seen, and one it does not
+// hold is read from the device straight into `buf` and not kept. Keeping it
+// held every mapped file twice: 22 MB of the QEMU desktop's 25 MB of cache
+// after boot were the blocks of its mapped programs and libraries. A block
+// only partly covered goes through the cache as read() has it. The cache's
+// lock is held throughout, so no write can slip in between.
+pub fn (mut this Cache) read_through(context voidptr, load IO, store IO, buf voidptr, loc u64, count u64, size u64) ?i64 {
+	this.l.acquire()
+	defer { this.l.release() }
+	this.bind(context, size) or { return none }
+	if !valid_range(loc, count, size) {
+		errno.set(errno.einval)
+		return none
+	}
+	mut done := u64(0)
+	for done < count {
+		index := (loc + done) / page_bytes
+		offset := (loc + done) % page_bytes
+		mut amount := page_bytes - offset
+		if amount > count - done { amount = count - done }
+		mut resident := this.resident_page(index)
+		if resident == unsafe { nil } && offset == 0 && amount == page_bytes {
+			// A run of whole blocks the cache does not hold, read at once.
+			mut run := u64(1)
+			for run < max_run_pages && done + (run + 1) * page_bytes <= count
+				&& this.resident_page(index + run) == unsafe { nil } {
+				run++
+			}
+			bytes := run * page_bytes
+			ret := load(context, voidptr(u64(buf) + done), index * page_bytes, bytes) or {
+				if done != 0 { return i64(done) }
+				return none
+			}
+			if ret != i64(bytes) {
+				errno.set(errno.eio)
+				if done != 0 { return i64(done) }
+				return none
+			}
+			done += bytes
+			continue
+		}
+		if resident == unsafe { nil } {
+			resident = this.get(context, load, store, index, true) or {
+				if done != 0 { return i64(done) }
+				return none
+			}
+		} else {
+			this.unlink(mut resident)
+			this.link_recent(mut resident)
+		}
+		unsafe { C.memcpy(voidptr(u64(buf) + done), &resident.data[offset], amount) }
+		done += amount
+	}
+	return i64(done)
+}
+
 // These are exact backing-store transfers, not file reads: an out-of-bounds
 // range is rejected rather than clipped at EOF. On an I/O error after progress,
 // return the completed prefix, as a Resource read/write would.
