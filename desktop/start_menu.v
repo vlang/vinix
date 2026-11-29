@@ -237,27 +237,27 @@ fn (mut d Desktop) start_menu_element() ui2.Element {
 		d.start_menu_recent_pane(mut children, right_x, 76, right_width, height - 62 - 76 - d.start_menu_power_rise())
 	} else {
 		mut right_y := 76
-		children << d.start_menu_right_button(action_start_files, tr('app.files'), 'builtin:folder', right_x, right_y, right_width)
+		children << d.start_menu_right_button(action_start_files, tr('app.files'), 'builtin:toolbar_folder', right_x, right_y, right_width)
 		right_y += 37
-		children << d.start_menu_right_button(action_start_documents, tr('start.documents'), 'builtin:documents', right_x, right_y, right_width)
+		children << d.start_menu_right_button(action_start_documents, tr('start.documents'), 'builtin:toolbar_document', right_x, right_y, right_width)
 		right_y += 37
-		children << d.start_menu_right_button(action_start_recent, tr('start.recent_items'), 'builtin:clock', right_x, right_y, right_width)
+		children << d.start_menu_right_button(action_start_recent, tr('start.recent_items'), 'builtin:toolbar_clock', right_x, right_y, right_width)
 		right_y += 45
 		children << ui2.view('start.right.rule', ui2.rect(f64(right_x + 8), f64(right_y - 5), f64(right_width - 16), 1), ui2.BoxStyle{
 			bg: 0x6c86a5
 		}, [])
-		children << d.start_menu_right_button(action_start_settings, tr('app.settings'), 'builtin:settings', right_x, right_y, right_width)
+		children << d.start_menu_right_button(action_start_settings, tr('app.settings'), 'builtin:toolbar_gear', right_x, right_y, right_width)
 		right_y += 37
-		children << d.start_menu_right_button(action_start_system, tr('window.system'), 'builtin:window', right_x, right_y, right_width)
+		children << d.start_menu_right_button(action_start_system, tr('window.system'), 'builtin:toolbar_monitor', right_x, right_y, right_width)
 		right_y += 45
 		children << ui2.view('start.right.rule2', ui2.rect(f64(right_x + 8), f64(right_y - 5), f64(right_width - 16), 1), ui2.BoxStyle{
 			bg: 0x6c86a5
 		}, [])
-		children << d.start_menu_right_button(action_start_terminal, tr('app.terminal'), 'builtin:terminal', right_x, right_y, right_width)
+		children << d.start_menu_right_button(action_start_terminal, tr('app.terminal'), 'builtin:toolbar_terminal', right_x, right_y, right_width)
 		right_y += 37
-		children << d.start_menu_right_button(action_start_activity, tr('app.activity_monitor'), 'builtin:activity', right_x, right_y, right_width)
+		children << d.start_menu_right_button(action_start_activity, tr('app.activity_monitor'), 'builtin:toolbar_activity', right_x, right_y, right_width)
 		right_y += 37
-		children << d.start_menu_right_button(action_start_welcome, tr('start.help'), 'builtin:window', right_x, right_y, right_width)
+		children << d.start_menu_right_button(action_start_welcome, tr('start.help'), 'builtin:toolbar_help', right_x, right_y, right_width)
 	}
 
 	// The session buttons stack upward from the corner: Shut down where it has
@@ -285,17 +285,34 @@ fn (mut d Desktop) start_menu_element() ui2.Element {
 	}, children)
 }
 
-// One of the session buttons in the lower right corner.
+// One of the session buttons in the lower right corner: its line glyph and
+// name on a quiet tile that lightens under the pointer.
 fn (d &Desktop) start_menu_power_button(action string, title string, x int, y int, width int) ui2.Element {
-	return ui2.button(action, title, ui2.rect(f64(x), f64(y), f64(width), 34), ui2.BoxStyle{
-		bg: if d.hover == action { start_menu_power_hover } else { start_menu_power }
-		radius: 5
+	icon := match action {
+		action_start_shutdown { 'builtin:toolbar_power' }
+		action_start_restart { 'builtin:toolbar_restart' }
+		action_start_sleep { 'builtin:toolbar_moon' }
+		else { '' }
+	}
+	return ui2.button_with_image(action, title, icon, ui2.rect(f64(x), f64(y), f64(width), 34),
+		ui2.BoxStyle{
+		bg:     if d.hover == action { start_menu_power_hover } else { start_menu_power }
+		radius: 6
 	}, ui2.TextStyle{
 		color: start_menu_right_text
-		size: 12
-		bold: true
-		align: .center
+		size:  12
+		align: .left
 	})
+}
+
+// start_menu_plain_back is the Back label without the arrow the translations
+// put before it, which the Start menu draws as a glyph. It borrows the text.
+fn start_menu_plain_back(text string) string {
+	mut start := 0
+	for start < text.len && (text[start] == `<` || text[start] == ` `) {
+		start++
+	}
+	return if start < text.len { unsafe { tos(&text.str[start], text.len - start) } } else { text }
 }
 
 // How far the session buttons above Shut down reach into the column over
@@ -313,7 +330,11 @@ fn (mut d Desktop) start_menu_program_pane(x int, y int, width int, height int) 
 		d.start_menu_filtered_programs(mut children, 8, search_y - 5, width)
 	} else if d.start_menu_all_apps {
 		back_lit := d.hover == action_start_back
-		children << ui2.button(action_start_back, tr('start.back'), ui2.rect(7, 7, f64(width - 14), 30), ui2.BoxStyle{
+		children << ui2.button_with_image(action_start_back, if luna {
+			tr('start.back')
+		} else {
+			start_menu_plain_back(tr('start.back'))
+		}, if luna { '' } else { 'builtin:toolbar_back' }, ui2.rect(7, 7, f64(width - 14), 30), ui2.BoxStyle{
 			bg: if back_lit { d.start_menu_hover_color() } else { d.start_menu_pane_color() }
 			radius: if luna { 2 } else { 4 }
 		}, ui2.TextStyle{
@@ -361,14 +382,17 @@ fn (mut d Desktop) start_menu_program_pane(x int, y int, width int, height int) 
 		if luna {
 			d.luna_menu_all_programs(mut children, 7, all_y + 2, width - 14, 33)
 		} else {
-			children << ui2.button(action_start_all, tr('start.all_programs'), ui2.rect(7, f64(all_y + 2), f64(width - 14), 33), ui2.BoxStyle{
-				bg: if d.hover == action_start_all { start_menu_item_hover } else { start_menu_left }
+			// The arrow is a glyph before the name, as in Windows 7, rather
+			// than the > the translations end with.
+			children << ui2.button_with_image(action_start_all, luna_menu_plain(tr('start.all_programs')),
+				'builtin:toolbar_forward', ui2.rect(7, f64(all_y + 2), f64(width - 14), 33), ui2.BoxStyle{
+				bg:     if d.hover == action_start_all { start_menu_item_hover } else { start_menu_left }
 				radius: 4
 			}, ui2.TextStyle{
 				color: start_menu_text
-				size: 12
-				bold: true
-				align: .right
+				size:  12
+				bold:  true
+				align: .left
 			})
 		}
 	}
