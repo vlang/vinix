@@ -71,7 +71,7 @@ fn test_activity_kill_button_is_an_icon_at_the_top_left_and_disabled_without_sel
 	}
 	assert button.kind == .button
 	assert button.text == ''
-	assert button.image_path == 'builtin:close'
+	assert button.image_path == 'builtin:toolbar_close'
 	assert button.tooltip == tr('activity.kill')
 	assert button.accessibility_label == tr('activity.kill')
 	assert !button.enabled

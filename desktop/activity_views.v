@@ -22,11 +22,14 @@ fn (a &ActivityApp) build_view_tabs(mut children []ui2.Element, width int) {
 		}
 		return
 	}
+	// The views are one segmented control; none is chosen while the
+	// inspector covers them.
 	left := if width >= 640 { 360 } else { 270 }
-	button_width := (width - left - 8) / 5
+	span := width - left - activity_padding
+	chosen := if a.inspector_open { -1 } else { int(a.view) }
+	control_segment_groove(mut children, left, 35, span, keys.len, chosen)
 	for index, key in keys {
-		children << activity_toolbar_button(key, tr(key), left + index * button_width, 36,
-			button_width - 2, int(a.view) == index && !a.inspector_open)
+		children << control_segment(key, tr(key), left, 35, span, keys.len, index, index == chosen)
 	}
 }
 

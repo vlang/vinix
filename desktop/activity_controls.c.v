@@ -74,12 +74,8 @@ fn (mut c ActivityControls) sample(m &ActivityMonitor) {
 fn activity_control_button(action string, key string, x int, y int, width int, enabled bool) ui2.Element {
 	label := tr(key)
 	return ui2.Element{
-		...ui2.button(action, label, ui2.rect(f64(x), f64(y), f64(width), 25), ui2.BoxStyle{
-			bg: if enabled { files_up } else { files_up_disabled }
-			radius: 4
-		}, ui2.TextStyle{ color: if enabled { app_on_accent } else { body_muted }, size: 11, align: .center })
-		enabled: enabled
-		tooltip: label
+		...control_button(action, label, ui2.rect(f64(x), f64(y), f64(width), 25), .normal, enabled)
+		tooltip:             label
 		accessibility_label: label
 	}
 }

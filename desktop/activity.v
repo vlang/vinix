@@ -863,18 +863,8 @@ fn (mut a ActivityApp) build(size ui2.Rect) !ui2.Element {
 	can_kill := a.monitor.can_kill_selected()
 	if a.monitor.selected_pid == 0 { a.kill_failed = false }
 	label := tr('activity.kill')
-	children << ui2.Element{
-		...ui2.button_with_image(activity_action_kill, '', 'builtin:close',
-			ui2.rect(f64(activity_padding), 4, 28, 26), ui2.BoxStyle{
-				bg:     if can_kill { files_up } else { files_up_disabled }
-				radius: 4
-			}, ui2.TextStyle{
-				color: if can_kill { app_on_accent } else { body_muted }
-			})
-		enabled:             can_kill
-		tooltip:             label
-		accessibility_label: label
-	}
+	children << activity_icon_enabled(activity_toolbar_icon(activity_action_kill, label, 'builtin:close',
+		activity_padding, 4, 28, false), can_kill)
 
 	a.build_browse_toolbar(mut children, width)
 	a.build_view_tabs(mut children, width)
@@ -941,22 +931,12 @@ fn (mut a ActivityApp) build(size ui2.Rect) !ui2.Element {
 			button_size := 18
 			right := width - activity_padding - button_size
 			button_y := footer_y + (activity_footer_height - button_size) / 2
-			children << ui2.button(activity_action_scroll_up, '-', ui2.rect(f64(right - button_size - 4), f64(button_y), f64(button_size), f64(button_size)), ui2.BoxStyle{
-				bg:     files_up
-				radius: 4
-			}, ui2.TextStyle{
-				color: app_on_accent
-				size:  11
-				align: .center
-			})
-			children << ui2.button(activity_action_scroll_down, '+', ui2.rect(f64(right), f64(button_y), f64(button_size), f64(button_size)), ui2.BoxStyle{
-				bg:     files_up
-				radius: 4
-			}, ui2.TextStyle{
-				color: app_on_accent
-				size:  11
-				align: .center
-			})
+			children << control_icon_button(activity_action_scroll_up, tr('dictionary.previous'),
+				'builtin:toolbar_chevron_up', '-', ui2.rect(f64(right - button_size - 4), f64(button_y),
+				f64(button_size), f64(button_size)), true)
+			children << control_icon_button(activity_action_scroll_down, tr('dictionary.next'),
+				'builtin:toolbar_chevron_down', '+', ui2.rect(f64(right), f64(button_y), f64(button_size),
+				f64(button_size)), true)
 			summary_width -= 2 * button_size + 12
 		}
 		children << ui2.label('', if a.kill_failed {

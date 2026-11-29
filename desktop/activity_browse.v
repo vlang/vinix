@@ -310,23 +310,77 @@ fn activity_interval_text(interval i64) string {
 
 fn activity_toolbar_button(action string, label string, x int, y int, width int, selected bool) ui2.Element {
 	return ui2.Element{
-		...ui2.button(action, label, ui2.rect(f64(x), f64(y), f64(width), 26), ui2.BoxStyle{
-			bg:     if selected { files_sidebar_selected } else { app_surface }
-			radius: 4
-		}, ui2.TextStyle{ color: body_text, size: 11, align: .center })
+		...control_button(action, label, ui2.rect(f64(x), f64(y), f64(width), 26), if selected {
+			.chosen
+		} else {
+			.normal
+		}, true)
 		tooltip:             label
 		accessibility_label: label
 	}
 }
 
+// activity_toolbar_icon is a borderless icon button (controls.v), tinted
+// with the accent while what it shows is on. `image` names the glyph an
+// older compositor draws; the shared controls' line icon replaces it.
 fn activity_toolbar_icon(action string, label string, image string, x int, y int, width int, selected bool) ui2.Element {
-	return ui2.Element{
-		...ui2.button_with_image(action, '', image, ui2.rect(f64(x), f64(y), f64(width), 26),
-			ui2.BoxStyle{ bg: if selected { files_sidebar_selected } else { app_surface }, radius: 4 },
-			ui2.TextStyle{ color: body_text })
-		tooltip: label
-		accessibility_label: label
+	frame := ui2.rect(f64(x), f64(y), f64(width), 26)
+	if !controls_modern() {
+		return ui2.Element{
+			...ui2.button_with_image(action, '', image, frame, ui2.BoxStyle{
+				bg:     if selected { files_sidebar_selected } else { app_surface }
+				radius: 4
+			}, ui2.TextStyle{ color: body_text })
+			tooltip:             label
+			accessibility_label: label
+		}
 	}
+	glyph := match image {
+		'builtin:finder_search' { 'builtin:toolbar_search' }
+		'builtin:finder_list' { 'builtin:toolbar_list' }
+		'builtin:column_view' { 'builtin:toolbar_columns' }
+		'builtin:close' { 'builtin:toolbar_close' }
+		else { image }
+	}
+	button := control_icon_button(action, label, glyph, '', frame, true)
+	if !selected {
+		return button
+	}
+	return ui2.Element{
+		...button
+		box:          ui2.BoxStyle{
+			bg:     control_chosen_face
+			radius: 6
+		}
+		text_style:   ui2.TextStyle{
+			color: control_chosen_ink
+		}
+		native_style: false
+	}
+}
+
+// activity_icon_enabled greys out an icon button with nothing to act on.
+fn activity_icon_enabled(button ui2.Element, enabled bool) ui2.Element {
+	return ui2.Element{
+		...button
+		enabled:    enabled
+		text_style: ui2.TextStyle{
+			...button.text_style
+			color: if enabled {
+				button.text_style.color
+			} else if controls_modern() {
+				files_toolbar_glyph_disabled
+			} else {
+				body_muted
+			}
+		}
+	}
+}
+
+// activity_clear_icon is Clear History's glyph: a trash can, or the cross an
+// older compositor draws.
+fn activity_clear_icon() string {
+	return if controls_modern() { 'builtin:toolbar_trash' } else { 'builtin:close' }
 }
 
 fn (a &ActivityApp) build_search_field(mut children []ui2.Element, x int, y int, width int) {
@@ -344,17 +398,31 @@ fn (a &ActivityApp) build_search_field(mut children []ui2.Element, x int, y int,
 // Top row reserves x=10..38 for force-kill; x=44..164 is intentionally
 // available for additional icon controls. Search follows the right edge.
 fn (a &ActivityApp) build_browse_toolbar(mut children []ui2.Element, width int) {
+	inspect := if controls_modern() {
+		activity_toolbar_icon(activity_action_inspect, tr('activity.inspect'), 'builtin:toolbar_info',
+			44, 4, 28, a.inspector_open)
+	} else {
+		activity_toolbar_button(activity_action_inspect, 'i', 44, 4, 28, a.inspector_open)
+	}
 	children << ui2.Element{
-		...activity_toolbar_button(activity_action_inspect, 'i', 44, 4, 28, a.inspector_open)
-		enabled:             a.monitor.selected_pid > 0
+		...activity_icon_enabled(inspect, a.monitor.selected_pid > 0)
 		tooltip:             tr('activity.inspect')
 		accessibility_label: tr('activity.inspect')
 	}
 	if width < 480 {
 		pause_label := if a.monitor.paused { tr('activity.resume_refresh') } else { tr('activity.pause_refresh') }
 		children << ui2.Element{
-			...activity_toolbar_button(activity_action_pause, if a.monitor.paused { '>' } else { '||' }, 78, 4, 28, a.monitor.paused)
-			tooltip: pause_label
+			...if controls_modern() {
+				activity_toolbar_icon(activity_action_pause, pause_label, if a.monitor.paused {
+					'builtin:toolbar_play'
+				} else {
+					'builtin:toolbar_pause'
+				}, 78, 4, 28, a.monitor.paused)
+			} else {
+				activity_toolbar_button(activity_action_pause, if a.monitor.paused { '>' } else { '||' },
+					78, 4, 28, a.monitor.paused)
+			}
+			tooltip:             pause_label
 			accessibility_label: pause_label
 		}
 		children << activity_toolbar_button(activity_action_interval, activity_interval_text(a.monitor.interval_ms), 112, 4, 28, false)
@@ -362,7 +430,7 @@ fn (a &ActivityApp) build_browse_toolbar(mut children []ui2.Element, width int) 
 			a.search_focused || a.monitor.query.len > 0)
 		if width >= 246 {
 			children << activity_toolbar_icon(activity_action_export_list, tr('activity.list.export'), 'builtin:finder_list', 180, 4, 28, false)
-			children << activity_toolbar_icon(activity_action_clear_history, tr('activity.history.clear'), 'builtin:close', 214, 4, 28, false)
+			children << activity_toolbar_icon(activity_action_clear_history, tr('activity.history.clear'), activity_clear_icon(), 214, 4, 28, false)
 		}
 		if a.search_focused {
 			a.build_search_field(mut children, activity_padding, 36, width - 54)
@@ -379,7 +447,7 @@ fn (a &ActivityApp) build_browse_toolbar(mut children []ui2.Element, width int) 
 		return
 	}
 	children << activity_toolbar_icon(activity_action_export_list, tr('activity.list.export'), 'builtin:finder_list', 78, 4, 28, false)
-	children << activity_toolbar_icon(activity_action_clear_history, tr('activity.history.clear'), 'builtin:close', 112, 4, 28, false)
+	children << activity_toolbar_icon(activity_action_clear_history, tr('activity.history.clear'), activity_clear_icon(), 112, 4, 28, false)
 	children << activity_toolbar_button(activity_action_pause, if a.monitor.paused {
 		tr('activity.resume_refresh')
 	} else {
