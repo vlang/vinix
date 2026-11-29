@@ -1302,6 +1302,22 @@ if [ "$ASAHI_MESA_AVAILABLE" -eq 1 ] && [ "$WITH_ASAHI_GPU" -eq 1 ]; then
     "$SCRIPT_DIR/gl-triangle/stage" \
         "$STAGING/usr/share/examples/gl-triangle" --arch arm64
 fi
+# Init starts this beside the desktop: a desktop with no first frame after
+# 45 seconds gets the kernel's thread dump on the console, which is the only
+# way to see where it stopped on a machine with no serial port.
+echo "==> Building vinix-desktop-watchdog..."
+"$V" -os linux -arch arm64 -gc none -manualfree -d no_backtrace -d no_segfault_handler \
+    -o "$BUILD_DIR/desktop-watchdog.c" "$SCRIPT_DIR/build-support/init-aarch64/desktopwatch/main.v"
+mkdir -p "$STAGING/usr/libexec"
+"$LLVM_BIN/clang" --target=aarch64-linux-musl -static -nostdinc -nostdlib \
+    -isystem "$CC_SHIM" -isystem "$GCCLIB/include" -isystem "$SYSROOT/usr/include" \
+    -D_GNU_SOURCE -O2 -fno-stack-protector -w \
+    "$SYSROOT/usr/lib/crt1.o" "$SYSROOT/usr/lib/crti.o" "$GCCLIB/crtbeginT.o" \
+    "$BUILD_DIR/desktop-watchdog.c" \
+    -L"$SYSROOT/usr/lib" -L"$GCCLIB" -lgcc_eh -lc -lgcc -lm \
+    "$GCCLIB/crtend.o" "$SYSROOT/usr/lib/crtn.o" \
+    -fuse-ld=lld -B"$LLVM_BIN" -o "$STAGING/usr/libexec/vinix-desktop-watchdog"
+"$LLVM_BIN/llvm-strip" "$STAGING/usr/libexec/vinix-desktop-watchdog"
 if [ "$WITH_ASAHI_GPU" -eq 1 ]; then
     # gfx's own hardware check (gfx/tools/agxcheck.v): the Apple GPU backend
     # names the GPU, allocates GPU buffer objects, draws into them and compares

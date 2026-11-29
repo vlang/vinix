@@ -170,6 +170,8 @@ pub fn desktop_start() {
    init_print(c'\nVinix: starting Hyprland\n'); spawn_program(&hyprland[0],&&char(nil),true,&status,&vinit_environment[0],false)
    if requested_power != 0 { apply_power_request() }; init_print(c'init: Hyprland exited; starting the native recovery desktop\n')
   }
+  // A desktop with no first frame after 45 s gets a thread dump on the console.
+  start_helper(c'/usr/libexec/vinix-desktop-watchdog',false)
   for {
    // One desktop for every machine: it draws with gfx, so no GPU-specific
    // executable is chosen, and a stale vinix-desktop-gpu on a carried disk is ignored.
