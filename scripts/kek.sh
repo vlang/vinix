@@ -212,6 +212,18 @@ case "${1:-desktop}" in
         ;;
 esac
 
+# The speakers caused boot problems on the M1 Air (2026-11-29). Until that is
+# understood only the two sound modes turn them on.
+case "${1:-desktop}" in
+    desktop-sound|sound-diag) ;;
+    *)
+        if [[ " ${FLAGS[*]} " != *" --no-apple-speakers "* ]]; then
+            FLAGS+=(--no-apple-speakers)
+            MODE="$MODE, speakers off"
+        fi
+        ;;
+esac
+
 # The desktop's users and files live in /root: give it the Vinix disk.
 disk_uuid="$(vinix_disk_partuuid)"
 if [ -n "$disk_uuid" ] && [[ " ${FLAGS[*]} " == *" --desktop-initramfs "* ]]; then
