@@ -120,6 +120,9 @@ for argument in "$@"; do
             # Boot into the full userland image with desktop-init and
             # vinix-desktop overlaid by scripts/build-desktop-aarch64.sh.
             USE_DESKTOP_INITRAMFS=1
+            # A desktop that never draws gets the kernel's task dump on the
+            # console a minute after init starts: there is no serial port.
+            CMDLINE_EXTRA="$CMDLINE_EXTRA vinix.hang_dump=1"
             ;;
         --minimal-initramfs)
             # Boot with a few-KB initramfs instead of the 120 MB busybox one.

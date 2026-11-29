@@ -410,6 +410,9 @@ fn kmain_thread(qemu_platform bool, acpi_platform bool) {
 	sched.new_kernel_thread(voidptr(maintenance_thread), unsafe { nil }, true)
 	sched.new_kernel_thread(voidptr(writeback_thread), unsafe { nil }, true)
 	print('kmain_thread: writeback done\n')
+	if early_cmdline_contains('vinix.hang_dump=1') {
+		sched.new_kernel_thread(voidptr(hang_dump_thread), unsafe { nil }, true)
+	}
 
 	print('\n*** aarch64: Kernel initialisation complete ***\n')
 	print('*** Starting /sbin/init ***\n')
@@ -693,6 +696,29 @@ fn early_cmdline_value(prefix string) int {
 		return value
 	}
 	return -1
+}
+
+// vinix.hang_dump=1, set for M1 desktop deployments: if nothing has put the
+// console in graphics mode a minute after init starts, the kernel prints the
+// task dump itself, and again a minute later. The userland watchdog's dump
+// goes through /proc, which a wedged boot can block; this one needs nothing
+// but the console. Silent once the desktop draws.
+fn hang_dump_thread() {
+	for round := 1; round <= 2; round++ {
+		devcore.sleep_ms(60000)
+		if term.graphics_mode() {
+			break
+		}
+		if round == 1 {
+			print('\nkernel: no desktop frame 60 s after init started; task dump:\n')
+		} else {
+			print('\nkernel: no desktop frame 120 s after init started; task dump:\n')
+		}
+		proc.dump_tasks()
+	}
+	for {
+		devcore.sleep_ms(3600000)
+	}
 }
 
 // Scan the boot cmdline without building a V string: this runs before
