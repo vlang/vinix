@@ -1366,6 +1366,25 @@ keyboard:
 `input` speaks QMP to the virtio tablet, which takes absolute coordinates,
 so a click lands where it is aimed regardless of where the cursor was.
 
+## Screenshots without a VM
+
+`desktop/tools/screenshot-gallery.sh` builds the desktop for this host and
+renders the desktop, the Start menu and each native application to PNG files,
+at 200% on a 1280x800 desktop with a fixed clock. The apps run in-process
+against a fixture home and account (`-d vinix_gallery`), so nothing they save
+reaches the host user's files, and Activity Monitor is given a fixed process
+list. To review a design change, render a worktree of the old revision and
+the current one, then put them side by side:
+
+    git worktree add --detach /tmp/before <old-revision>
+    /tmp/before/desktop/tools/screenshot-gallery.sh ~/design/before
+    desktop/tools/screenshot-gallery.sh ~/design/after
+    desktop/tools/screenshot-gallery.sh --compare ~/design/before ~/design/after
+
+The last command writes `~/design/compare.html`. Names after the output
+directory (`desktop`, `start-menu`, `files`, `text-editor`...) render only
+those shots.
+
 First-run setup has its own boot. It types a new user into the registration
 screen through the compositor's standard input, chooses apps in the picker that
 follows, and checks that the Terminal the desktop then opens runs `pkg install`

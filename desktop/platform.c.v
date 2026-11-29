@@ -445,6 +445,17 @@ fn desktop_account_identity(uid u32, name string, home string, shell string) !De
 }
 
 fn desktop_session_identity() DesktopSessionIdentity {
+	$if vinix_gallery ? {
+		// desktop/tools/gallery renders the apps on a development host. Give
+		// them a fixture account, so what they save stays in its scratch home
+		// instead of the host user's.
+		return DesktopSessionIdentity{
+			uid:   u32(C.geteuid())
+			name:  'vinix'
+			home:  platform_os.getenv('VINIX_GALLERY_HOME')
+			shell: '/bin/sh'
+		}
+	}
 	uid := u32(C.geteuid())
 	account := C.getpwuid(uid)
 	if account == unsafe { nil } {
