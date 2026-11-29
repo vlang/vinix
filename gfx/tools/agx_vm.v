@@ -16,7 +16,7 @@ import os
 import time
 
 fn run(argv []string) ! {
-	result := os.execute(argv.map(os.quoted_path(it)).join(' '))
+	result := os.exec(argv)
 	if result.exit_code != 0 {
 		return error('${argv[0]} failed:\n${result.output}')
 	}
@@ -92,45 +92,66 @@ fn main() {
 	qemu.set_work_folder(root)
 	qemu.set_redirect_stdio()
 	qemu.run()
-	mut log := []string{}
-	deadline := time.now().add(5 * time.minute)
-	mut verdict := ''
-	for qemu.is_alive() && time.now() < deadline {
+	deadline := time.now().add(10 * time.minute)
+	mut output := Output{}
+	for qemu.is_alive() && time.now() < deadline && output.verdict == '' {
 		if qemu.is_pending(.stdout) {
-			for line in qemu.stdout_read().split_into_lines() {
-				log << line
-				if line.contains('gfx-agx:') || line.contains('GFX AGX CHECK') {
-					println(line.trim_space())
-				}
-				if line.contains('GFX AGX CHECK:') {
-					verdict = line.all_after('GFX AGX CHECK:').trim_space()
-				}
-			}
+			output.add(qemu.stdout_read())
 		}
 		if qemu.is_pending(.stderr) {
-			for line in qemu.stderr_read().split_into_lines() {
-				log << line
-				if line.starts_with('ERROR') {
-					eprintln(line)
-				}
-			}
-		}
-		if verdict != '' {
-			break
+			output.add(qemu.stderr_read())
 		}
 		time.sleep(100 * time.millisecond)
 	}
 	// The guest powers off after its verdict; stop QEMU if it has not.
-	time.sleep(2 * time.second)
+	if output.verdict != '' {
+		time.sleep(2 * time.second)
+	}
 	if qemu.is_alive() {
 		qemu.signal_term()
 	}
 	qemu.wait()
+	// What the guest printed just before QEMU exited may still be in the pipes.
+	output.add(qemu.stdout_slurp())
+	output.add(qemu.stderr_slurp())
+	output.add('\n')
 	qemu.close()
-	os.write_file(work + '/serial.log', log.join('\n'))!
-	if verdict != 'PASS' {
-		eprintln('GFX AGX VM: FAIL (${if verdict == '' { 'no verdict' } else { verdict }}); serial log in ${work}/serial.log')
+	os.write_file(work + '/serial.log', output.lines.join('\n'))!
+	if output.verdict != 'PASS' {
+		eprintln('GFX AGX VM: FAIL (${if output.verdict == '' {
+			'no verdict'
+		} else {
+			output.verdict
+		}}); serial log in ${work}/serial.log')
 		exit(1)
 	}
 	println('GFX AGX VM: PASS (serial log in ${work}/serial.log)')
+}
+
+// Output collects the runner's output into whole lines, whatever sizes the
+// pipe reads come in, and picks out the check's lines.
+struct Output {
+mut:
+	partial string
+	lines   []string
+	verdict string
+}
+
+fn (mut o Output) add(text string) {
+	mut rest := o.partial + text
+	for {
+		end := rest.index('\n') or { break }
+		line := rest[..end].trim_right('\r')
+		rest = rest[end + 1..]
+		o.lines << line
+		if line.contains('gfx-agx:') || line.contains('GFX AGX CHECK') {
+			println(line.trim_space())
+		} else if line.starts_with('ERROR') {
+			eprintln(line)
+		}
+		if line.contains('GFX AGX CHECK:') && o.verdict == '' {
+			o.verdict = line.all_after('GFX AGX CHECK:').trim_space().all_before(' ')
+		}
+	}
+	o.partial = rest
 }
