@@ -1668,8 +1668,7 @@ fn mmap_with_credit(_pagemap &memory.Pagemap, addr voidptr, _length u64, prot in
 	// a short-lived span which is never touched then needs neither data pages
 	// nor a separate shadow page-table hierarchy. Shared small mappings keep
 	// their existing eager policy, and MAP_POPULATE explicitly commits pages.
-	// ARM keeps small mappings eager: HVF cannot handle every LDP/STP data
-	// abort on an absent page, so changing that policy needs separate testing.
+	// So does arm64; see demand_private_anonymous().
 	// Large reservations and cgroup-accounted mappings were already sparse.
 	lazy_anonymous := flags & map_anonymous != 0 && flags & map_populate == 0
 		&& (length >= lazy_anonymous_threshold
@@ -1908,14 +1907,13 @@ fn mprotect_range(mut pagemap memory.Pagemap, addr voidptr, len u64, prot int,
 	}
 	pagemap.l.release()
 
-	// mmap() deliberately leaves PROT_NONE reservations without physical pages.
-	// ARM64 HVF cannot reliably resume every paired load/store page fault, so
-	// populate pages here, before an application can touch a newly accessible
-	// part of the reservation. A process in a cgroup is left to fault them in
-	// instead, as mmap() leaves it to (see there).
-	if prot != prot_none && !memory_accounted(proc.current_thread().process, &pagemap) {
-		populate_missing_pages(mut pagemap, u64(addr), prefix, prot, true)?
-	}
+	// mmap() leaves PROT_NONE reservations without physical pages, and making
+	// part of one accessible leaves its pages to be faulted in as they are
+	// touched, as they already were for a process in a cgroup. They were all
+	// filled here, for an HVF thought unable to resume a fault on a paired
+	// load or store (see demand_private_anonymous()): a runtime that reserves
+	// its heap PROT_NONE and opens it a slice at a time had every slice of it
+	// made resident at once.
 
 	pagemap.l.acquire()
 	defer {

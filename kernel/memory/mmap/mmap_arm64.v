@@ -148,7 +148,13 @@ fn sync_new_code_page(page voidptr) {
 	cpu.sync_instruction_cache(u64(page) + higher_half, page_size)
 }
 
-// Small private anonymous mappings may wait until their first access.
+// Small private anonymous mappings may wait until their first access. They
+// were filled at mmap(), every page whether used or not, for an HVF that was
+// thought to fail data aborts on LDP and STP: that is a stage-2 abort on
+// memory HVF does not back (MMIO), never a fault on a page the guest's own
+// tables leave unmapped, which the kernel takes. Large mappings, thread
+// stacks and the main stack were already filled on demand. Filling them
+// eagerly held 46 MB on the QEMU desktop after boot.
 fn demand_private_anonymous() bool {
-	return false
+	return true
 }
