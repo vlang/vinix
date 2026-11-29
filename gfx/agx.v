@@ -12,16 +12,13 @@
 // scale and mask come next and need the hardware to qualify them.
 module gfx
 
-#include <fcntl.h>
-#include <sys/ioctl.h>
-#include <sys/mman.h>
-#include <unistd.h>
+#include "@DIR/gfx_sys.h"
 
-fn C.open(path &char, flags i32, mode ...i32) i32
-fn C.close(fd i32) i32
-fn C.ioctl(fd i32, request u64, arg voidptr) i32
-fn C.mmap(address voidptr, length u64, protection i32, flags i32, fd i32, offset i64) voidptr
-fn C.munmap(address voidptr, length u64) i32
+fn C.gfx_sys_open(path &char) i32
+fn C.gfx_sys_close(fd i32) i32
+fn C.gfx_sys_ioctl(fd i32, request u64, argument voidptr) i32
+fn C.gfx_sys_map(fd i32, size u64, offset u64) voidptr
+fn C.gfx_sys_unmap(mapping voidptr, size u64) i32
 
 // Linux ioctl request words: direction (1 write, 2 read), size, 'd', number.
 fn drm_request(direction u32, size u64, number u32) u64 {
@@ -195,8 +192,9 @@ mut:
 }
 
 fn (mut a AgxDevice) request(direction u32, size u64, number u32, argument voidptr) ! {
-	if C.ioctl(a.fd, drm_request(direction, size, number), argument) != 0 {
-		return error('gfx: ${a.path}: ioctl 0x${number:02x} failed (${C.errno})')
+	result := C.gfx_sys_ioctl(a.fd, drm_request(direction, size, number), argument)
+	if result < 0 {
+		return error('gfx: ${a.path}: ioctl 0x${number:02x} failed (errno ${-result})')
 	}
 }
 
@@ -205,7 +203,7 @@ fn (mut a AgxDevice) request(direction u32, size u64, number u32, argument voidp
 fn open_agx() !AgxDevice {
 	for minor in 128 .. 136 {
 		path := '/dev/dri/renderD${minor}'
-		fd := C.open(&char(path.str), C.O_RDWR | C.O_CLOEXEC)
+		fd := C.gfx_sys_open(&char(path.str))
 		if fd < 0 {
 			continue
 		}
@@ -342,14 +340,13 @@ fn (mut a AgxDevice) allocate(bytes u64) !AgxMemory {
 		a.close_handle(handle)
 		return err
 	}
-	cpu := C.mmap(unsafe { nil }, u64(create.size), C.PROT_READ | C.PROT_WRITE, C.MAP_SHARED,
-		a.fd, i64(offset.offset))
-	if cpu == voidptr(-1) || cpu == unsafe { nil } {
+	cpu := C.gfx_sys_map(a.fd, create.size, offset.offset)
+	if cpu == unsafe { nil } {
 		a.close_handle(handle)
-		return error('gfx: ${a.path}: cannot map a GPU buffer (${C.errno})')
+		return error('gfx: ${a.path}: cannot map a GPU buffer')
 	}
 	address := a.reserve(create.size) or {
-		C.munmap(cpu, u64(create.size))
+		C.gfx_sys_unmap(cpu, u64(create.size))
 		a.close_handle(handle)
 		return err
 	}
@@ -363,7 +360,7 @@ fn (mut a AgxDevice) allocate(bytes u64) !AgxMemory {
 	}
 	a.request(ioc_write, sizeof(AsahiGemBind), asahi_gem_bind_number, &bind) or {
 		a.free << AgxRange{address, create.size}
-		C.munmap(cpu, u64(create.size))
+		C.gfx_sys_unmap(cpu, u64(create.size))
 		a.close_handle(handle)
 		return err
 	}
@@ -383,9 +380,9 @@ fn (mut a AgxDevice) release(memory AgxMemory) {
 		range: memory.bytes
 		addr:  memory.gpu_address
 	}
-	unbound := C.ioctl(a.fd, drm_request(ioc_write, sizeof(AsahiGemBind), asahi_gem_bind_number),
-		&unbind) == 0
-	C.munmap(memory.cpu, u64(memory.bytes))
+	unbound := C.gfx_sys_ioctl(a.fd, drm_request(ioc_write, sizeof(AsahiGemBind), asahi_gem_bind_number),
+		&unbind) >= 0
+	C.gfx_sys_unmap(memory.cpu, u64(memory.bytes))
 	a.close_handle(memory.handle)
 	// A range the kernel would not unbind stays out of use.
 	if unbound {
@@ -398,7 +395,7 @@ fn (mut a AgxDevice) close_handle(handle u32) {
 	mut close := DrmGemClose{
 		handle: handle
 	}
-	C.ioctl(a.fd, drm_request(ioc_write, sizeof(DrmGemClose), drm_gem_close_number), &close)
+	C.gfx_sys_ioctl(a.fd, drm_request(ioc_write, sizeof(DrmGemClose), drm_gem_close_number), &close)
 }
 
 fn (mut a AgxDevice) close() {
@@ -409,10 +406,10 @@ fn (mut a AgxDevice) close() {
 		mut destroy := AsahiVmDestroy{
 			vm_id: a.vm_id
 		}
-		C.ioctl(a.fd, drm_request(ioc_write, sizeof(AsahiVmDestroy), asahi_vm_destroy_number),
+		C.gfx_sys_ioctl(a.fd, drm_request(ioc_write, sizeof(AsahiVmDestroy), asahi_vm_destroy_number),
 			&destroy)
 		a.vm_id = 0
 	}
-	C.close(a.fd)
+	C.gfx_sys_close(a.fd)
 	a.fd = -1
 }
