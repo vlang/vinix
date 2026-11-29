@@ -599,10 +599,10 @@ obj/blob.c.o: GNUmakefile $(VFILES) $(V_CONFIG_STAMP)
 # back from the originals.
 	cp v.mod obj/vsrc/v.mod
 	$(V) $(VFLAGS) -o obj/blob.c obj/vsrc
-# V expands an empty struct literal to {E_STRUCT}, which is empty for clang;
-# a C function-pointer typedef then fails with "scalar initializer cannot be
-# empty". {0} is a valid initializer for both structs and scalar typedefs.
-	sed 's/call 0(/call *(/g;/Wimplicit-function-declaration/d;s/{E_STRUCT}/{0}/g' < obj/blob.c > obj/blob.c.tmp
+# V expands the empty C function-pointer typedef literal to
+# (udp_recv_fn){E_STRUCT}, which is empty for clang and fails as a scalar
+# initializer. Keep the other {E_STRUCT} uses intact: empty V structs need it.
+	sed 's/call 0(/call *(/g;/Wimplicit-function-declaration/d;s/(udp_recv_fn){E_STRUCT}/(udp_recv_fn){0}/g' < obj/blob.c > obj/blob.c.tmp
 	mv obj/blob.c.tmp obj/blob.c
 	$(CC) $(CFLAGS) $(CPPFLAGS) -DVINIX_V_RUNTIME -w -c obj/blob.c -o $@
 
