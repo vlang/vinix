@@ -43,7 +43,8 @@ pub fn pagemap_storage_bytes(capacity int) ?u64 {
 // Only unattached or locked page maps are passed here.
 pub fn account_pagemap(mut pagemap Pagemap, owner kbudget.Owner) ? {
 	if owner.slot == 0 || pagemap.kernel_charge.owner.slot != 0 { return }
-	bytes := table_page_count(pagemap.top_level, user_table_levels(), true) * page_size + pagemap_storage_bytes(pagemap.mmap_ranges.cap)?
+	tables := if pagemap.flat_active() { pagemap.flat_bytes() } else { table_page_count(pagemap.top_level, user_table_levels(), true) * page_size }
+	bytes := tables + pagemap_storage_bytes(pagemap.mmap_ranges.cap)?
 	pagemap.kernel_charge = kbudget.reserve(owner, .mapping, bytes) or {
 		errno.set(errno.enomem)
 		return none
@@ -74,6 +75,8 @@ fn release_table_page(mut pagemap Pagemap) {
 }
 
 pub fn ensure_table_root(mut pagemap Pagemap) ? {
+	// A flat shadow has no root; its array comes with its first page.
+	if pagemap.flat_active() { return }
 	if pagemap.top_level != unsafe { nil } { return }
 	if !reserve_table_page(mut pagemap) { return none }
 	root := pmm_alloc_fallible(1)
@@ -114,6 +117,10 @@ fn dispose_table(table &u64, levels int, root bool) {
 // The address space is detached and every data leaf has been unmapped. Walk
 // any empty tables left by a failed allocation, in addition to its root.
 pub fn free_pagemap_tables(mut pagemap Pagemap) {
+	if pagemap.flat_active() {
+		pagemap.flat_free()
+		return
+	}
 	dispose_table(pagemap.top_level, user_table_levels(), true)
 	pagemap.top_level = unsafe { nil }
 }

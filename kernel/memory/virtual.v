@@ -155,6 +155,11 @@ pub mut:
 	resident_bytes u64
 	peak_resident_bytes u64
 	top_level   &u64 = unsafe { nil }
+	// A small shadow map's entries in one array; see shadow_flat_arm64.v.
+	flat_shadow bool
+	flat_base   u64
+	flat_count  u64
+	flat_slots  u64
 	mmap_ranges []voidptr
 	// Search tree for mmap ranges; its nodes are owned by mmap_ranges.
 	mmap_root   voidptr

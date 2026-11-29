@@ -738,6 +738,7 @@ pub fn fork_pagemap(_old_pagemap &memory.Pagemap, owner kbudget.Owner) ?&memory.
 				policy_origin: range_policy_index(local_range, local_range.base)
 				length: local_range.length
 				shadow_pagemap: memory.Pagemap{
+			flat_shadow: true
 			kernel_owner: owner
 					top_level: unsafe { &u64(0) }
 				}
@@ -804,6 +805,7 @@ pub fn fork_pagemap(_old_pagemap &memory.Pagemap, owner kbudget.Owner) ?&memory.
 					file_data_length: global_range.file_data_length
 					locals: []&MmapRangeLocal{}
 					shadow_pagemap: memory.Pagemap{
+			flat_shadow: true
 			kernel_owner: owner
 						top_level: unsafe { &u64(0) }
 					}
@@ -1216,6 +1218,7 @@ pub fn map_range(mut pagemap memory.Pagemap, _virt_addr u64, phys_addr u64, _len
 		length: length
 		resource: unsafe { nil }
 		shadow_pagemap: memory.Pagemap{
+			flat_shadow: true
 			kernel_owner: range_local.kernel_charge.owner
 			top_level: unsafe { &u64(0) }
 		}
@@ -1272,6 +1275,7 @@ pub fn map_pages(mut pagemap memory.Pagemap, virt_addr u64, phys_pages []u64, pr
 		length: length
 		resource: unsafe { nil }
 		shadow_pagemap: memory.Pagemap{
+			flat_shadow: true
 			kernel_owner: range_local.kernel_charge.owner
 			top_level: unsafe { &u64(0) }
 		}
@@ -1538,6 +1542,7 @@ fn mmap_with_credit(_pagemap &memory.Pagemap, addr voidptr, _length u64, prot in
 		no_write: no_write
 		no_exec: no_exec
 		shadow_pagemap: memory.Pagemap{
+			flat_shadow: true
 			kernel_owner: range_local.kernel_charge.owner
 			top_level: unsafe { &u64(0) }
 		}

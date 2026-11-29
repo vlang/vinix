@@ -157,6 +157,10 @@ pub fn (pagemap &Pagemap) virt2pte(virt u64, allocate bool) ?&u64 {
 	if virt >= user_address_limit() {
 		return pagemap.kernel_virt2pte(virt, allocate)
 	}
+	if pagemap.flat_shadow {
+		mut flat := unsafe { pagemap }
+		return flat.flat_entry(virt, allocate)
+	}
 	// 16 KiB granule, 47-bit VA: L1[46:36] L2[35:25] L3[24:14].
 	l1_entry := (virt >> 36) & 0x7ff
 	l2_entry := (virt >> 25) & 0x7ff
@@ -220,6 +224,9 @@ pub fn (pagemap &Pagemap) user_page_phys(virt u64, write bool) ?u64 {
 // large, mostly untouched range -- a runtime's heap reservation -- costs little
 // to count. The caller holds the pagemap lock.
 pub fn (pagemap &Pagemap) resident_share(start u64, end u64) u64 {
+	if pagemap.flat_shadow {
+		return pagemap.flat_residency(start, end).share
+	}
 	mut total := u64(0)
 	mut virt := start & ~(page_size - 1)
 	for virt < end {
@@ -256,6 +263,9 @@ pub fn (pagemap &Pagemap) resident_share(start u64, end u64) u64 {
 // 8 TiB of PROT_NONE -- costs what it holds rather than its size. The caller
 // holds the pagemap lock.
 pub fn (pagemap &Pagemap) next_present(start u64, end u64) u64 {
+	if pagemap.flat_shadow {
+		return pagemap.flat_next_present(start, end)
+	}
 	mut virt := start & ~(page_size - 1)
 	for virt < end {
 		l1 := unsafe { &u64(u64(pagemap.top_level) + higher_half) }
@@ -286,6 +296,9 @@ pub fn (pagemap &Pagemap) next_present(start u64, end u64) u64 {
 // resident_share() with the shared pages told apart, for /proc/<pid>/smaps.
 // The caller holds the pagemap lock.
 pub fn (pagemap &Pagemap) residency(start u64, end u64) Residency {
+	if pagemap.flat_shadow {
+		return pagemap.flat_residency(start, end)
+	}
 	mut counted := Residency{}
 	mut virt := start & ~(page_size - 1)
 	for virt < end {
@@ -488,6 +501,15 @@ pub fn (mut pagemap Pagemap) unmap_page(virt u64) ? {
 // avoids recursively acquiring the non-recursive pagemap lock from munmap(),
 // which serializes a complete range before tearing it down.
 pub fn (mut pagemap Pagemap) unmap_page_unlocked(virt u64) ? {
+	if pagemap.flat_shadow {
+		mut flat_slot := pagemap.flat_entry(virt, false)?
+		flat_old := unsafe { *flat_slot }
+		unsafe {
+			*flat_slot = 0
+		}
+		pagemap.account_resident(virt, flat_old & arm64_pte_valid == arm64_pte_valid, false)
+		return
+	}
 	l1_entry := (virt >> 36) & 0x7ff
 	l2_entry := (virt >> 25) & 0x7ff
 	l3_entry := (virt >> 14) & 0x7ff
@@ -632,6 +654,18 @@ pub fn (mut pagemap Pagemap) map_page_unlocked(virt u64, phys u64, flags u64) ? 
 		new_pte := portable_to_arm64_pte(phys, flags, kernel_pte_address_mask)
 		active := cpu.read_ttbr1_el1() & pte_flags_mask == u64(pagemap.top_level) & pte_flags_mask
 		install_arm64_pte(mut entry, virt, new_pte, active)
+		return
+	}
+	if pagemap.flat_shadow {
+		// Never walked by the MMU: nothing to invalidate.
+		mut flat_slot := pagemap.flat_entry(virt, true)?
+		flat_old := unsafe { *flat_slot }
+		mut flat_pte := portable_to_arm64_pte(phys, flags, pte_flags_mask)
+		if flat_old & pte_flags_mask == phys && flat_old & arm64_file_tracked != 0 { flat_pte |= flat_old & arm64_file_dirty }
+		unsafe {
+			*flat_slot = flat_pte
+		}
+		pagemap.account_resident(virt, flat_old & arm64_pte_valid == arm64_pte_valid, true)
 		return
 	}
 	l1_entry := (virt >> 36) & 0x7ff
