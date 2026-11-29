@@ -1296,6 +1296,27 @@ if [ "$ASAHI_MESA_AVAILABLE" -eq 1 ] && [ "$WITH_ASAHI_GPU" -eq 1 ]; then
     "$SCRIPT_DIR/gl-triangle/stage" \
         "$STAGING/usr/share/examples/gl-triangle" --arch arm64
 fi
+if [ "$WITH_ASAHI_GPU" -eq 1 ]; then
+    # gfx's own hardware check (gfx/tools/agxcheck.v): the Apple GPU backend
+    # names the GPU, allocates GPU buffer objects, draws into them and compares
+    # every pixel with the CPU backend. Run `gfx-agxcheck` in a Terminal.
+    echo "==> Building gfx-agxcheck..."
+    "$V" -os linux -arch arm64 -gc none -manualfree -d no_backtrace -d no_segfault_handler \
+        -path "@vlib|@vmodules|$SCRIPT_DIR" -o "$BUILD_DIR/gfx-agxcheck.c" \
+        "$SCRIPT_DIR/gfx/tools/agxcheck.v"
+    mkdir -p "$STAGING/usr/bin"
+    "$LLVM_BIN/clang" --target=aarch64-linux-musl -static -nostdinc -nostdlib \
+        -isystem "$CC_SHIM" -isystem "$GCCLIB/include" -isystem "$SYSROOT/usr/include" \
+        -D_GNU_SOURCE -O2 -fno-stack-protector -w \
+        "$SYSROOT/usr/lib/crt1.o" "$SYSROOT/usr/lib/crti.o" "$GCCLIB/crtbeginT.o" \
+        "$BUILD_DIR/gfx-agxcheck.c" \
+        -L"$SYSROOT/usr/lib" -L"$GCCLIB" -lgcc_eh -lc -lgcc -lm \
+        "$GCCLIB/crtend.o" "$SYSROOT/usr/lib/crtn.o" \
+        -fuse-ld=lld -B"$LLVM_BIN" -o "$STAGING/usr/bin/gfx-agxcheck"
+    "$LLVM_BIN/llvm-strip" "$STAGING/usr/bin/gfx-agxcheck"
+else
+    rm -f "$STAGING/usr/bin/gfx-agxcheck"
+fi
 mkdir -p "$STAGING/sbin" "$STAGING/usr/bin" "$STAGING/usr/share/vinix" \
     "$STAGING/root" "$STAGING/dev" "$STAGING/proc" "$STAGING/sys" "$STAGING/tmp" \
     "$STAGING/run"
