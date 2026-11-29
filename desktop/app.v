@@ -91,7 +91,7 @@ const app_shortcut_actions = ['shortcut.0', 'shortcut.1', 'shortcut.2', 'shortcu
 const available_apps = [
 	AppFactory{
 		title: 'Files'
-		icon: 'app:files'
+		icon: 'asset:files'
 		width: 700
 		height: 400
 		process_name: 'vinix-files'
@@ -117,7 +117,7 @@ const available_apps = [
 	},
 	AppFactory{
 		title: 'Calculator'
-		icon: 'app:calculator'
+		icon: 'asset:calculator'
 		width: 340
 		height: 520
 		process_name: 'vinix-calculator'
@@ -127,7 +127,7 @@ const available_apps = [
 	},
 	AppFactory{
 		title: 'Terminal'
-		icon: 'app:terminal'
+		icon: 'asset:terminal'
 		width: 560
 		height: 340
 		process_name: 'vinix-terminal'
@@ -143,7 +143,7 @@ const available_apps = [
 	},
 	AppFactory{
 		title: 'Settings'
-		icon: 'app:settings'
+		icon: 'asset:settings'
 		width: 620
 		height: 410
 		process_name: 'vinix-settings'
@@ -154,7 +154,7 @@ const available_apps = [
 	},
 	AppFactory{
 		title: 'Activity Monitor'
-		icon: 'app:activity'
+		icon: 'asset:activity'
 		width: 900
 		height: 640
 		process_name: 'vinix-activity'
@@ -166,7 +166,7 @@ const available_apps = [
 	},
 	AppFactory{
 		title: 'Text Editor'
-		icon: 'app:editor'
+		icon: 'asset:editor'
 		width: 700
 		height: 500
 		process_name: 'vinix-editor'
@@ -179,7 +179,7 @@ const available_apps = [
 	},
 	AppFactory{
 		title: 'Calendar'
-		icon: 'app:calendar'
+		icon: 'asset:calendar'
 		width: 640
 		height: 500
 		process_name: 'vinix-calendar'
@@ -190,7 +190,7 @@ const available_apps = [
 	},
 	AppFactory{
 		title: 'Clock'
-		icon: 'app:clock'
+		icon: 'asset:clock'
 		width: 560
 		height: 410
 		process_name: 'vinix-clock'
@@ -257,7 +257,7 @@ const available_apps = [
 	},
 	AppFactory{
 		title: capture_app_title
-		icon: 'app:capture'
+		icon: 'asset:capture'
 		width: 560
 		height: 430
 		process_name: 'vinix-capture'
@@ -292,7 +292,7 @@ const available_apps = [
 	},
 	AppFactory{
 		title: 'Disk Usage'
-		icon: 'app:disk_usage'
+		icon: 'asset:disk_usage'
 		// Two ranking panels side by side, each wide enough for a name, a size
 		// and a path that is not cut in half.
 		width: 880
@@ -372,7 +372,7 @@ const available_apps = [
 	},
 	AppFactory{
 		title: 'Vinix in QEMU'
-		icon: 'app:terminal'
+		icon: 'asset:terminal'
 		width: qemu_window_width
 		height: qemu_window_height + default_title_height
 		process_name: 'vinix-qemu-window'
@@ -407,7 +407,7 @@ const available_apps = [
 	},
 	AppFactory{
 		title: 'Android Calculator'
-		icon: 'app:calculator'
+		icon: 'asset:calculator'
 		width: android_surface_width
 		height: android_surface_height + default_title_height
 		process_name: 'vinix-android-calculator'
@@ -446,7 +446,7 @@ const available_apps = [
 	},
 	AppFactory{
 		title: 'iOS Calculator'
-		icon: 'app:calculator'
+		icon: 'asset:calculator'
 		width: 390
 		height: 680 + default_title_height
 		process_name: 'vinix-ios-calculator'
@@ -467,7 +467,7 @@ const available_apps = [
 	},
 	AppFactory{
 		title: 'Preview'
-		icon: 'app:preview'
+		icon: 'asset:preview'
 		width: 800
 		height: 600
 		process_name: 'vinix-preview'
@@ -479,7 +479,7 @@ const available_apps = [
 	},
 	AppFactory{
 		title: 'Console'
-		icon: 'app:console'
+		icon: 'asset:console'
 		width: 800
 		height: 560
 		process_name: 'vinix-console'
@@ -490,7 +490,7 @@ const available_apps = [
 	},
 	AppFactory{
 		title: 'System Information'
-		icon: 'app:system_information'
+		icon: 'asset:system_information'
 		width: 780
 		height: 540
 		process_name: 'vinix-system-information'
@@ -502,7 +502,7 @@ const available_apps = [
 	},
 	AppFactory{
 		title: 'Archive Utility'
-		icon: 'app:archive'
+		icon: 'asset:archive'
 		width: 800
 		height: 680
 		process_name: 'vinix-archive'
@@ -513,7 +513,7 @@ const available_apps = [
 	},
 	AppFactory{
 		title: 'Disk Utility'
-		icon: 'app:disk_utility'
+		icon: 'asset:disk_utility'
 		width: 780
 		height: 584
 		process_name: 'vinix-disk-utility'
@@ -523,7 +523,7 @@ const available_apps = [
 	},
 	AppFactory{
 		title: 'Backup'
-		icon: 'app:backup'
+		icon: 'asset:backup'
 		width: 760
 		height: 560
 		process_name: 'vinix-backup'
@@ -534,7 +534,7 @@ const available_apps = [
 	},
 	AppFactory{
 		title: 'Notes'
-		icon: 'app:notes'
+		icon: 'asset:notes'
 		width: 820
 		height: 600
 		process_name: 'vinix-notes'
@@ -546,7 +546,7 @@ const available_apps = [
 	},
 	AppFactory{
 		title: 'Reminders'
-		icon: 'app:reminders'
+		icon: 'asset:reminders'
 		width: 800
 		height: 640
 		process_name: 'vinix-reminders'
@@ -557,7 +557,7 @@ const available_apps = [
 	},
 	AppFactory{
 		title: 'Grapher'
-		icon: 'app:grapher'
+		icon: 'asset:grapher'
 		width: 840
 		height: 660
 		process_name: 'vinix-grapher'
@@ -568,7 +568,7 @@ const available_apps = [
 	},
 	AppFactory{
 		title: 'Color Meter'
-		icon: 'app:color_meter'
+		icon: 'asset:color_meter'
 		width: 620
 		height: 540
 		process_name: 'vinix-color-meter'
@@ -580,7 +580,7 @@ const available_apps = [
 	},
 	AppFactory{
 		title: 'Dictionary'
-		icon: 'app:dictionary'
+		icon: 'asset:dictionary'
 		width: 860
 		height: 700
 		process_name: 'vinix-dictionary'
@@ -637,7 +637,7 @@ const available_apps = [
 	},
 	AppFactory{
 		title: 'Software'
-		icon: 'app:software'
+		icon: 'asset:software'
 		width: 900
 		height: 690
 		process_name: 'vinix-software'
@@ -689,7 +689,7 @@ const available_apps = [
 fn files_settings_factory() AppFactory {
 	return AppFactory{
 		title:           files_settings_window_title
-		icon:            'app:files'
+		icon:            'asset:files'
 		width:           540
 		height:          550
 		process_name:    files_settings_process_name

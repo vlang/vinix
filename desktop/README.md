@@ -276,18 +276,17 @@ pixel at a time.
 
 Two conventions extend ui2 for this backend, both documented at the top of
 `render.v`: an `image_path` of `builtin:<name>` draws a vector glyph the
-renderer carries itself, `app:<name>` one of Vinix's own applications' icons,
-and `asset:<name>` one of the bundled, official 512px QOI icons of other
-projects' applications; and a rounded view at the top level of the tree is a
-floating surface, so it gets a drop shadow and a hairline edge. The bundled
-icons' sources are recorded in [`assets/SOURCES.md`](assets/SOURCES.md).
+renderer carries itself, while `asset:<name>` draws one of the bundled 512px
+QOI app icons; and a rounded view at the top level of the tree is a floating
+surface, so it gets a drop shadow and a hairline edge. The icons' sources are
+recorded in [`assets/SOURCES.md`](assets/SOURCES.md).
 
-Vinix's own applications share one icon style (`app_tiles.v`): a rounded tile
-in a two-tone gradient of the application's colour, with a white symbol drawn
-on the same 16-unit grid as the toolbar glyphs, parts of it cut away so the
-tile shows through for detail. The tiles are drawn rather than stored, at the
-exact backing size each place asks for, and kept like scaled artwork; a new
-application adds an `AppTile` and names it `app:<name>`.
+Vinix's own applications' icons are objects in one style, after the supplied
+Terminal, Files, Calculator, Calendar and Text Editor artwork: flat shapes in
+the desktop's blue and white with green, cyan and orange accents, lit from
+above and resting on a soft shadow. Those without supplied artwork are drawn
+in that style by `tools/genicons.v` (`v run desktop/tools/genicons.v`), which
+writes them to `assets/` like the rest.
 
 ## Native ui2 applications
 

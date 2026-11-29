@@ -73,12 +73,35 @@ fn test_app_icons_keep_original_artwork_without_an_installed_directory() {
 		'spotify': u32(0x29cd33b9),
 		'obs': u32(0x4136086b),
 		'ios': u32(0xb8f5e17),
+		'activity':   u32(0xc09cf065)
 		'blender':    u32(0x84f0ad7f)
+		'calculator': u32(0x2957b9bb)
+		'calendar':   u32(0x4b179024)
+		'capture':    u32(0xa5cd69f1)
 		'chromium':   u32(0x5740f3cd)
+		'clock':      u32(0xa3686f3d)
+		'disk_usage': u32(0xacf8a62c)
 		'doom':       u32(0x69a723b6)
+		'editor':     u32(0x86dfb77a)
+		'files':      u32(0xbc4a6339)
 		'firefox':    u32(0x75b54b5e)
 		'minecraft':  u32(0xb77ccee8)
+		'settings':   u32(0x3d169df3)
 		'steam':      u32(0x2f793638)
+		'terminal':   u32(0x77f5f3db)
+		// Drawn by tools/genicons.v.
+		'preview': u32(0x314494db)
+		'console': u32(0x81b18eb9)
+		'system_information': u32(0xe4b3264f)
+		'archive': u32(0x188a5c3b)
+		'disk_utility': u32(0x4eba01ec)
+		'backup': u32(0xb5f023b6)
+		'notes': u32(0xb23127f5)
+		'reminders': u32(0x6b25c451)
+		'grapher': u32(0xfdd7da85)
+		'color_meter': u32(0x3075f54)
+		'dictionary': u32(0xe7bee545)
+		'software': u32(0xb4237f15)
 	}
 	assert expected.len == bundled_icon_paths.len
 	for path in bundled_icon_paths {
@@ -96,7 +119,7 @@ fn test_app_icons_keep_original_artwork_without_an_installed_directory() {
 
 fn test_app_icon_valid_installed_artwork_overrides_the_embedded_fallback() {
 	root := icon_test_directory('override')
-	path := os.join_path(root, 'firefox.qoi')
+	path := os.join_path(root, 'terminal.qoi')
 	bytes := icon_test_override()
 	defer {
 		os.rmdir_all(root) or {}
@@ -107,7 +130,7 @@ fn test_app_icon_valid_installed_artwork_overrides_the_embedded_fallback() {
 		}
 	}
 	icon_test_write(path, bytes)
-	icon := load_app_icon_from_dir('firefox', root)
+	icon := load_app_icon_from_dir('terminal', root)
 	defer { unsafe { icon.pixels.free() } }
 	assert icon.width == 2 && icon.height == 1
 	assert icon.pixels == [u32(0xff112233), 0x80445566]
@@ -115,7 +138,7 @@ fn test_app_icon_valid_installed_artwork_overrides_the_embedded_fallback() {
 
 fn test_app_icon_corrupt_installed_artwork_uses_the_original_embedded_pixels() {
 	root := icon_test_directory('corrupt')
-	path := os.join_path(root, 'firefox.qoi')
+	path := os.join_path(root, 'terminal.qoi')
 	defer {
 		os.rmdir_all(root) or {}
 		unsafe {
@@ -152,9 +175,9 @@ fn test_app_icon_corrupt_installed_artwork_uses_the_original_embedded_pixels() {
 		extra_opcode, // Complete image plus another opcode before the footer.
 	] {
 		icon_test_write(path, invalid)
-		icon := load_app_icon_from_dir('firefox', root)
+		icon := load_app_icon_from_dir('terminal', root)
 		assert icon.width == 512 && icon.height == 512
-		assert icon_test_hash(icon.pixels) == 0x75b54b5e
+		assert icon_test_hash(icon.pixels) == 0x77f5f3db
 		unsafe {
 			icon.pixels.free()
 			invalid.free()
@@ -185,7 +208,7 @@ fn test_app_icon_fallback_draws_visible_pixels_at_normal_and_hidpi_scales() {
 			}
 		}
 		d.canvas.clear(0x123456)
-		assert d.draw_app_icon('asset:firefox', 8, 8, 24, 24)
+		assert d.draw_app_icon('asset:terminal', 8, 8, 24, 24)
 		assert d.sized_icons.len == 1 && !d.sized_icons[0].missing
 		assert d.sized_icons[0].icon.width == 24 * scale
 		assert d.sized_icons[0].icon.height == 24 * scale
@@ -215,17 +238,17 @@ fn test_app_icon_sized_cache_reuses_artwork_and_recovers_after_invalidation() {
 			d.native_asset_icons.free()
 		}
 	}
-	first := d.sized_bundled_icon('asset:firefox', 24, 24)
+	first := d.sized_bundled_icon('asset:terminal', 24, 24)
 	assert !isnil(first) && first.pixels.len == 24 * 24
 	hash := icon_test_hash(first.pixels)
 	for _ in 0 .. 100 {
-		repeated := d.sized_bundled_icon('asset:firefox', 24, 24)
+		repeated := d.sized_bundled_icon('asset:terminal', 24, 24)
 		assert repeated == first
 		assert d.sized_icons.len == 1 && !d.sized_icons[0].missing
 	}
 	d.drop_sized_icons()
 	assert d.sized_icons.len == 0
-	reloaded := d.sized_bundled_icon('asset:firefox', 24, 24)
+	reloaded := d.sized_bundled_icon('asset:terminal', 24, 24)
 	assert !isnil(reloaded) && d.sized_icons.len == 1
 	assert icon_test_hash(reloaded.pixels) == hash
 }
@@ -240,13 +263,13 @@ fn test_app_icon_sized_cache_evicts_without_replacing_fallback_with_missing_artw
 		}
 	}
 	for width in 1 .. sized_icon_limit + 2 {
-		icon := d.sized_bundled_icon('asset:firefox', width, 16)
+		icon := d.sized_bundled_icon('asset:terminal', width, 16)
 		assert !isnil(icon) && icon.pixels.len == width * 16
 		assert d.sized_icons.len <= sized_icon_limit
 	}
 	assert d.sized_icons.len == sized_icon_limit
 	assert d.sized_icons[0].icon.width == 2
-	reloaded := d.sized_bundled_icon('asset:firefox', 1, 16)
+	reloaded := d.sized_bundled_icon('asset:terminal', 1, 16)
 	assert !isnil(reloaded) && reloaded.pixels.len == 16
 	assert d.sized_icons.len == sized_icon_limit && d.sized_icons[0].icon.width == 3
 	for entry in d.sized_icons {
@@ -254,8 +277,8 @@ fn test_app_icon_sized_cache_evicts_without_replacing_fallback_with_missing_artw
 	}
 }
 
-// Every Vinix application draws its own tile, each a different one.
-fn test_app_tiles_give_every_vinix_application_a_drawn_icon_of_its_own() {
+// Every Vinix application shows bundled artwork, and none borrows another's.
+fn test_every_vinix_application_has_artwork_of_its_own() {
 	titles := ['Files', 'Calculator', 'Terminal', 'Settings', 'Activity Monitor', 'Text Editor',
 		'Calendar', 'Clock', capture_app_title, 'Disk Usage', 'Preview', 'Console',
 		'System Information', 'Archive Utility', 'Disk Utility', 'Backup', 'Notes', 'Reminders',
@@ -269,62 +292,8 @@ fn test_app_tiles_give_every_vinix_application_a_drawn_icon_of_its_own() {
 				icon = factory.icon
 			}
 		}
-		assert icon.starts_with('app:'), title
 		assert bundled_icon_path(icon), title
 		assert icon !in seen, title
 		seen << icon
 	}
-	assert !bundled_icon_path('app:unknown-test-application')
-	assert !app_tile_path('asset:files')
-}
-
-// A tile is opaque in the middle with a white symbol on it, clear in its
-// corners, and drawn for the exact size asked for.
-fn test_app_tiles_draw_an_opaque_tile_with_a_white_symbol_at_every_size() {
-	for path in ['app:files', 'app:terminal', 'app:calendar', 'app:disk_usage', 'app:software',
-		'app:settings']! {
-		tile := app_tile(path) or { panic(path) }
-		for size in [16, 30, 72]! {
-			icon := render_app_tile(tile, size, size)
-			assert icon.width == size && icon.height == size && icon.pixels.len == size * size
-			assert icon.pixels[0] >> 24 == 0, path
-			assert icon.pixels[size - 1] >> 24 == 0, path
-			mut opaque := 0
-			mut white := 0
-			for pixel in icon.pixels {
-				if pixel >> 24 == 255 {
-					opaque++
-					if (pixel >> 16) & 0xff >= 0xe0 && (pixel >> 8) & 0xff >= 0xe0
-						&& pixel & 0xff >= 0xe0 {
-						white++
-					}
-				}
-			}
-			assert opaque > size * size / 2, path
-			assert white > size * size / 60, path
-			unsafe { icon.pixels.free() }
-		}
-	}
-	// The face behind the taskbar's date has no symbol of its own.
-	face := app_tile('app:calendar_face') or { panic('no calendar face') }
-	assert face.layers.len == 0
-}
-
-fn test_app_tiles_are_kept_once_per_size() {
-	mut d := Desktop{}
-	defer {
-		d.drop_sized_icons()
-		unsafe {
-			d.sized_icons.free()
-			d.native_asset_icons.free()
-		}
-	}
-	first := d.sized_bundled_icon('app:files', 24, 24)
-	assert !isnil(first) && first.pixels.len == 24 * 24
-	for _ in 0 .. 50 {
-		assert d.sized_bundled_icon('app:files', 24, 24) == first
-	}
-	larger := d.sized_bundled_icon('app:files', 48, 48)
-	assert !isnil(larger) && larger.pixels.len == 48 * 48
-	assert d.sized_icons.len == 2
 }

@@ -402,7 +402,7 @@ fn open_steam(mut _ Desktop) !NativeApp {
 
 fn open_qemu_desktop(mut _ Desktop) !NativeApp {
 	return open_hosted_x11_app('qemu', '/usr/bin/vinix-qemu-desktop', qemu_surface_width,
-		qemu_surface_height, 'app:terminal', .qemu_starting, .qemu_missing, .qemu_exited)
+		qemu_surface_height, 'asset:terminal', .qemu_starting, .qemu_missing, .qemu_exited)
 }
 
 fn open_minecraft(mut _ Desktop) !NativeApp {

@@ -306,14 +306,17 @@ fn embedded_app_icon(name string) AppIcon {
 	return decode_qoi(bytes) or { AppIcon{} }
 }
 
-// The bundled icons of other projects' applications, by the image path the
-// desktop's elements name them with. Their artwork is embedded, with
-// /usr/share/vinix/icons/<name>.qoi overrides. Vinix's own applications have
-// drawn tiles instead (app_tiles.v).
+// The bundled icons, by the image path the desktop's elements name them with.
+// Their artwork is embedded, with /usr/share/vinix/icons/<name>.qoi overrides.
 const bundled_icon_paths = ['asset:firefox', 'asset:chromium', 'asset:blender', 'asset:minecraft',
-	'asset:doom', 'asset:steam', 'asset:vlc', 'asset:vscodium', 'asset:zed', 'asset:neovim',
+	'asset:doom', 'asset:steam', 'asset:terminal', 'asset:settings', 'asset:activity',
+	'asset:calculator', 'asset:disk_usage', 'asset:editor', 'asset:files', 'asset:clock',
+	'asset:calendar', 'asset:capture', 'asset:vlc', 'asset:vscodium', 'asset:zed', 'asset:neovim',
 	'asset:keepassxc', 'asset:discord', 'asset:telegram', 'asset:slack', 'asset:spotify', 'asset:obs',
-	'asset:ios', 'asset:voffice', 'asset:mpv', 'asset:libreoffice']
+	'asset:ios', 'asset:voffice', 'asset:mpv', 'asset:libreoffice', 'asset:preview',
+	'asset:console', 'asset:system_information', 'asset:archive', 'asset:disk_utility',
+	'asset:backup', 'asset:notes', 'asset:reminders', 'asset:grapher', 'asset:color_meter',
+	'asset:dictionary', 'asset:software']
 
 // How many scaled icons are kept. The desktop draws each icon at a handful of
 // sizes; the limit only matters if something keeps asking for new ones.
@@ -330,10 +333,8 @@ struct SizedIcon {
 	icon    AppIcon
 }
 
-// bundled_icon_path says whether the desktop draws an image from its own
-// artwork: bundled for other projects' applications, drawn for its own.
 fn bundled_icon_path(path string) bool {
-	return (path.starts_with('asset:') && path in bundled_icon_paths) || app_tile_path(path)
+	return path.starts_with('asset:') && path in bundled_icon_paths
 }
 
 // sized_bundled_icon returns the bundled icon at exactly width x height
@@ -347,13 +348,6 @@ fn (mut d Desktop) sized_bundled_icon(path string, width int, height int) &AppIc
 			}
 			return &d.sized_icons[i].icon
 		}
-	}
-	if tile := app_tile(path) {
-		// The Vinix applications' tiles are drawn at the size asked for.
-		return d.keep_sized_icon(SizedIcon{
-			path: path.clone()
-			icon: render_app_tile(tile, width, height)
-		})
 	}
 	name := path['asset:'.len..]
 	source := load_app_icon(name)
@@ -373,12 +367,6 @@ fn (mut d Desktop) sized_bundled_icon(path string, width int, height int) &AppIc
 		}
 		unsafe { source.pixels.free() }
 	}
-	return d.keep_sized_icon(entry)
-}
-
-// keep_sized_icon adds a scaled icon to those kept, forgetting the oldest
-// past the limit, and returns its pixels, or nil for missing artwork.
-fn (mut d Desktop) keep_sized_icon(entry SizedIcon) &AppIcon {
 	if d.sized_icons.len >= sized_icon_limit {
 		d.free_sized_icon(0)
 		d.sized_icons.delete(0)

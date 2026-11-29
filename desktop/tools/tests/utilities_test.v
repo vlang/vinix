@@ -819,7 +819,7 @@ fn test_available_utility_applications_and_shortcut_layouts() {
 	assert app_matches(available_apps[45].title, 'nintendo 64')
 	assert !app_matches(available_apps[44].title, 'nintendo 64')
 	assert available_apps[0].process_name == 'vinix-files'
-	assert available_apps[0].icon == 'app:files'
+	assert available_apps[0].icon == 'asset:files'
 	assert available_apps[1].title == 'Firefox'
 	assert available_apps[1].exclusive_command == ''
 	assert available_apps[1].process_name == 'vinix-firefox'
@@ -828,19 +828,19 @@ fn test_available_utility_applications_and_shortcut_layouts() {
 	assert available_apps[1].height == firefox_window_height + default_title_height
 	assert available_apps[1].polling && available_apps[1].poll_interval_ms == 50
 	assert available_apps[1].keyboard && available_apps[1].pointer
-	assert available_apps[2].icon == 'app:calculator'
+	assert available_apps[2].icon == 'asset:calculator'
 	assert available_apps[2].keyboard
 	assert available_apps[3].process_name == 'vinix-terminal'
-	assert available_apps[3].icon == 'app:terminal'
+	assert available_apps[3].icon == 'asset:terminal'
 	assert available_apps[3].keyboard && available_apps[3].polling
-	assert available_apps[4].icon == 'app:settings'
+	assert available_apps[4].icon == 'asset:settings'
 	assert available_apps[5].title == 'Activity Monitor'
 	assert available_apps[5].process_name == 'vinix-activity'
-	assert available_apps[5].icon == 'app:activity'
-	assert available_apps[6].icon == 'app:editor'
-	assert available_apps[7].icon == 'app:calendar'
+	assert available_apps[5].icon == 'asset:activity'
+	assert available_apps[6].icon == 'asset:editor'
+	assert available_apps[7].icon == 'asset:calendar'
 	assert available_apps[7].keyboard
-	assert available_apps[8].icon == 'app:clock'
+	assert available_apps[8].icon == 'asset:clock'
 	assert available_apps[8].keyboard
 	assert available_apps[9].title == 'Minecraft'
 	assert available_apps[9].process_name == 'vinix-minecraft'
@@ -869,7 +869,7 @@ fn test_available_utility_applications_and_shortcut_layouts() {
 	assert available_apps[13].height == blender_window_height + default_title_height
 	assert available_apps[14].title == capture_app_title
 	assert available_apps[14].process_name == 'vinix-capture'
-	assert available_apps[14].icon == 'app:capture'
+	assert available_apps[14].icon == 'asset:capture'
 	assert available_apps[14].polling
 	assert available_apps[14].keyboard
 	assert available_apps[13].keyboard && available_apps[13].polling
@@ -886,7 +886,7 @@ fn test_available_utility_applications_and_shortcut_layouts() {
 	assert available_apps[16].polling && available_apps[16].poll_interval_ms == 50
 	assert available_apps[17].title == 'Disk Usage'
 	assert available_apps[17].process_name == 'vinix-disk-usage'
-	assert available_apps[17].icon == 'app:disk_usage'
+	assert available_apps[17].icon == 'asset:disk_usage'
 	assert available_apps[17].polling && available_apps[17].poll_interval_ms == 33
 	assert available_apps[17].keyboard && !available_apps[17].pointer
 	assert available_apps[18].title == 'VOffice Writer'
@@ -1318,7 +1318,7 @@ fn test_open_calendar_task_button_shows_local_today() {
 		}
 	}
 	id := desktop.spawn('Calendar', .welcome, 0, 0, 300, 200)
-	desktop.windows[0].icon = 'app:calendar'
+	desktop.windows[0].icon = 'asset:calendar'
 	desktop.update_taskbar_clock_at(0)
 	root := desktop.build_tree()
 	entry := utility_element_named(root, 'task.${id}') or { panic('missing Calendar task button') }

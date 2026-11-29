@@ -25,11 +25,6 @@ enum ToolbarStrokeKind {
 	// Part of a circle round (x0, y0) of radius r, w wide: from x1 degrees
 	// (counterclockwise from three o'clock) through y1 degrees more.
 	arc
-	// A filled rounded rectangle from (x0, y0) to (x1, y1), corner radius r.
-	box
-	// A filled slice of the disc round (x0, y0) of radius r: from x1 degrees
-	// through y1 degrees more, turning as an arc does.
-	sector
 }
 
 struct ToolbarStroke {
@@ -320,13 +315,6 @@ fn toolbar_glyph_distance(strokes []ToolbarStroke, x f64, y f64) f64 {
 			.arc {
 				toolbar_arc_distance(x, y, stroke) - stroke.w / 2
 			}
-			.box {
-				toolbar_round_box_distance(x, y, stroke.x0, stroke.y0, stroke.x1, stroke.y1,
-					stroke.r)
-			}
-			.sector {
-				toolbar_sector_distance(x, y, stroke)
-			}
 		}
 		if distance < nearest {
 			nearest = distance
@@ -395,26 +383,6 @@ fn toolbar_arc_distance(x f64, y f64, arc ToolbarStroke) f64 {
 	return math.min(math.sqrt(sx * sx + sy * sy), math.sqrt(ex * ex + ey * ey))
 }
 
-// toolbar_sector_distance is the signed distance to a filled slice of a disc:
-// the disc's edge or the nearer of the two radii that bound it.
-fn toolbar_sector_distance(x f64, y f64, sector ToolbarStroke) f64 {
-	dx := x - sector.x0
-	// Angles turn counterclockwise as drawn, with y growing downwards.
-	dy := sector.y0 - y
-	disc := math.sqrt(dx * dx + dy * dy) - sector.r
-	start := sector.x1 * math.pi / 180
-	end := (sector.x1 + sector.y1) * math.pi / 180
-	// Each radius bounds a half-plane: past the start, and short of the end.
-	after_start := dx * math.sin(start) - dy * math.cos(start)
-	before_end := dy * math.cos(end) - dx * math.sin(end)
-	wedge := if sector.y1 <= 180 {
-		math.max(after_start, before_end)
-	} else {
-		math.min(after_start, before_end)
-	}
-	return math.max(disc, wedge)
-}
-
 // Shorthands for the glyphs below, all on the 16-unit grid.
 fn glyph_line(x0 f64, y0 f64, x1 f64, y1 f64) ToolbarStroke {
 	return ToolbarStroke{
@@ -453,63 +421,6 @@ fn glyph_dot(cx f64, cy f64, r f64) ToolbarStroke {
 		x0:   cx
 		y0:   cy
 		r:    r
-	}
-}
-
-// glyph_stroke is a line w units wide.
-fn glyph_stroke(x0 f64, y0 f64, x1 f64, y1 f64, w f64) ToolbarStroke {
-	return ToolbarStroke{
-		kind: .segment
-		x0:   x0
-		y0:   y0
-		x1:   x1
-		y1:   y1
-		w:    w
-	}
-}
-
-// glyph_bend is an arc w units wide.
-fn glyph_bend(cx f64, cy f64, r f64, start f64, sweep f64, w f64) ToolbarStroke {
-	return ToolbarStroke{
-		kind: .arc
-		x0:   cx
-		y0:   cy
-		r:    r
-		x1:   start
-		y1:   sweep
-		w:    w
-	}
-}
-
-fn glyph_hoop(cx f64, cy f64, r f64, w f64) ToolbarStroke {
-	return ToolbarStroke{
-		kind: .ring
-		x0:   cx
-		y0:   cy
-		r:    r
-		w:    w
-	}
-}
-
-fn glyph_box(x0 f64, y0 f64, x1 f64, y1 f64, r f64) ToolbarStroke {
-	return ToolbarStroke{
-		kind: .box
-		x0:   x0
-		y0:   y0
-		x1:   x1
-		y1:   y1
-		r:    r
-	}
-}
-
-fn glyph_sector(cx f64, cy f64, r f64, start f64, sweep f64) ToolbarStroke {
-	return ToolbarStroke{
-		kind: .sector
-		x0:   cx
-		y0:   cy
-		r:    r
-		x1:   start
-		y1:   sweep
 	}
 }
 

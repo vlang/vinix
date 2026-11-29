@@ -14,10 +14,8 @@
 // Two conventions extend ui2 for this backend:
 //
 //   - `image_path` of the form `builtin:<name>` draws a vector glyph the
-//     renderer carries itself. `app:<name>` draws a Vinix application's tile
-//     (app_tiles.v), `asset:<name>` a bundled QOI image of another project's
-//     application, and `xwd:` names a live off-screen Xvfb surface hosted
-//     inside a native window.
+//     renderer carries itself. `asset:<name>` draws a bundled QOI image, and
+//     `xwd:` names a live off-screen Xvfb surface hosted inside a native window.
 //   - a rounded view at the top level of the tree is a floating surface and is
 //     given a drop shadow.
 module main
@@ -1441,12 +1439,11 @@ fn (mut d Desktop) draw_button(el &ui2.Element, x int, y int, w int, h int) {
 	}
 }
 
-// The calendar task button uses the same sampled local date as the clock: the
-// Calendar tile (app_tiles.v) with the weekday and the day on it in place of
-// its symbol.
+// The calendar task button uses the same sampled local date as the clock. Its
+// white page, red weekday and large day follow the macOS Calendar icon.
 fn (mut d Desktop) draw_calendar_today_icon(x int, y int, w int, h int) {
 	if !d.taskbar_clock_sampled || d.taskbar_clock_seconds < 0 {
-		d.draw_app_icon('app:calendar', x, y, w, h)
+		d.draw_builtin_glyph('builtin:calendar', x, y, w, h, 0xffffff)
 		return
 	}
 	mut size := if w < h { w } else { h }
@@ -1454,11 +1451,12 @@ fn (mut d Desktop) draw_calendar_today_icon(x int, y int, w int, h int) {
 	if size <= 0 {
 		return
 	}
-	d.draw_app_icon('app:calendar_face', x + (w - size) / 2, y + (h - size) / 2, size, size)
-	frame := app_tile_frame(f64(x + (w - size) / 2), f64(y + (h - size) / 2), f64(size))
-	left := int(frame.x)
-	top := int(frame.y)
-	size = int(frame.side)
+	left := x + (w - size) / 2
+	top := y + (h - size) / 2
+	radius := size / 5
+	d.canvas.blend_round_rect(left, top + 1, size, size, radius, 0x283648, 70)
+	d.canvas.fill_round_rect(left, top, size, size, radius, 0xffffff)
+	d.canvas.stroke_round_rect(left, top, size, size, radius, 0xe6e6e6, 255)
 
 	civil := civil_from_epoch(d.taskbar_clock_seconds + d.tz_offset_seconds)
 	weekday := date_weekday_short(civil.weekday)
@@ -1470,8 +1468,8 @@ fn (mut d Desktop) draw_calendar_today_icon(x int, y int, w int, h int) {
 	day_face := d.face_for(ui2.TextStyle{
 		size: 18
 	})
-	d.canvas.draw_text_centered(weekday_face, left, top + 1, size, weekday, 0xffffff)
-	d.canvas.draw_text_centered(day_face, left, top + size * 3 / 8, size, day, 0xffffff)
+	d.canvas.draw_text_centered(weekday_face, left, top + 2, size, weekday, 0xf02f38)
+	d.canvas.draw_text_centered(day_face, left, top + 13, size, day, 0x222222)
 	unsafe { day.free() }
 }
 
