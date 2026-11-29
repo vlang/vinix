@@ -76,6 +76,13 @@ to both textures and the scissor while they are recorded.
   operation is already defined to the bit, the kernels can be checked pixel
   for pixel against `cpu.v`.
 
+  What exists is checked against the kernel: `v run gfx/tools/agx_vm.v
+  --kernel-dir K` boots `gfx/tools/agxcheck.v` as PID 1 of a QEMU machine
+  with the fake G17 driver (`vinix.fake_g17=1`). It names the GPU, allocates
+  textures as buffer objects, draws into them, compares every pixel with the
+  CPU backend, frees them and sees the address space reused. The same
+  program runs unchanged on an M1 as `agxcheck`.
+
 Other GPUs (Intel, AMD, VirtIO) fit the same shape: a backend allocates
 textures where its GPU can reach them and executes the same commands.
 
@@ -95,6 +102,7 @@ same pixels as before, which the screenshot gallery confirms
 v -gc none test gfx/
 v -gc none -cc clang -cflags '-fsanitize=address,undefined' test gfx/
 v -prod -gc none -path '@vlib|@vmodules|.' run gfx/tools/bench.v
+v run gfx/tools/agx_vm.v --kernel-dir kernel   # AGX backend, fake G17 in QEMU
 ```
 
 The tests check each operation against the per-pixel loops the desktop drew
