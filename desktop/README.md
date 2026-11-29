@@ -7,10 +7,10 @@ A small desktop environment for Vinix, written in V and built on
 
 It maps `/dev/fb0`, reads the pointer from `/dev/pointer` and the keyboard from
 its controlling terminal, and composes every frame itself without a display
-server or toolkit underneath it. The normal binary is entirely software. An
-M1 image that contains the Asahi Mesa runtime also carries a GPU-enabled binary
-which uses AGX to present that canvas when `/dev/dri/renderD128`
-exists, with an automatic fallback to the static software binary.
+server or toolkit underneath it. It draws and presents through gfx, Vinix's
+own graphics API ([gfx/README.md](../gfx/README.md)): one static executable on
+every machine, with no Mesa, EGL or LLVM in it. gfx runs its command buffers
+on the CPU today; its Apple GPU backend is where AGX execution comes next.
 
 The app-by-app comparison with macOS, implemented utility improvements and
 the proposed missing utility applications are in [UTILITIES.md](UTILITIES.md).
@@ -245,10 +245,11 @@ typing any word with a q in it drop the user back to the console.
     power_client.v the kernel's power files in /sys: sleep, lid and profile
     platform.c.v   V POSIX bindings, terminal state, mmap, clocks and directories
     render.v       a ui2 backend that draws an element tree into a framebuffer
-    canvas.v       the software renderer: spans, rounded rects, clipping, blend
+    canvas.v       the renderer: spans, rounded rects, clipping, blend
+    canvas_gfx.v   the gfx device and command buffer the canvas draws through
     font.v         text, from the coverage atlases in font_data.v
-    framebuffer.v  /dev/fb0: geometry over ioctl, pixels over mmap
-    gpu_present.v / gpucore/core.v  optional M1 EGL/GLES presenter
+    framebuffer.v  /dev/fb0: geometry over ioctl, pixels over mmap, frames by gfx copy
+    gpu_present.v / gpucore/core.v  console mode switch and startup trace
     execinfocore/core.v  GCC-unwinder API for panic backtraces
     input.v        /dev/pointer, and the terminal in raw mode
     clock.v        CLOCK_REALTIME and the calendar arithmetic on top of it
@@ -269,8 +270,9 @@ the pointer come from one description and cannot drift apart.
 ui2's element tree is platform independent, which is what makes this possible:
 the target has no `gg` or Sokol, so `-d ui2_headless` compiles ui2's
 declarative core without its renderer, and this program supplies the renderer
-instead. The optional EGL path is a presenter around that renderer rather than
-a replacement for its element-tree rasterizer.
+instead. Its rectangles, image patches, glyphs and window surfaces are recorded
+into gfx command buffers; rounded corners and shadows are still computed a
+pixel at a time.
 
 Two conventions extend ui2 for this backend, both documented at the top of
 `render.v`: an `image_path` of `builtin:<name>` draws a vector glyph the
@@ -1283,9 +1285,8 @@ leaves the current session running. During that teardown its visible rows and
 scrollback are saved, so the replacement Terminal restores the command and
 build output before reporting the total build and relaunch time in seconds.
 
-On a `gpu+` QEMU boot, the same command reloads into the native TCC-built
-software presenter. The `gpu+` indicator returns on the next GPU boot, which
-starts the image's GPU-linked desktop again.
+A `gpu+` QEMU boot runs the same desktop executable as any other boot, so
+the reload there is the same too.
 
 The in-guest build uses V3 and native TCC without `-prod`. Compilation stops if
 V or TCC fails, without trying the V1 compiler or another C compiler.
@@ -1450,10 +1451,7 @@ kernel leaves as it was. A refused write raises a notice and changes nothing.
 The idle timer described in `SETTINGS.md` sleeps the same way.
 
 SIGHUP has a distinct meaning: `vinix-desktop-reload` uses it to ask PID 1 for
-an orderly compositor replacement. It never reaches `reboot(2)`. On a GPU
-system the reload marker deliberately keeps the newly built framebuffer binary
-selected for the rest of that boot instead of reverting to the immutable GPU
-variant on the next supervisor iteration.
+an orderly compositor replacement. It never reaches `reboot(2)`.
 
 ## Native V platform and device code
 

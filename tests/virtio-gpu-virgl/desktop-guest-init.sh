@@ -36,7 +36,7 @@ chmod 600 /root/.vinix-user
 rm -f /run/vinix-desktop-ready
 
 echo "VINIX_GPU_DESKTOP_VM_BEGIN"
-/usr/bin/vinix-desktop-gpu &
+/usr/bin/vinix-desktop &
 desktop_pid=$!
 
 i=0

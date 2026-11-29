@@ -84,9 +84,6 @@ fn spawn_program(arguments &&char, fallback &&char, own_group bool, status &i32,
 fn executable_available(path &char) bool {
  unsafe { fd := call(56,u64(i64(-100)),u64(path),0,0,0); if fd < 0 { return false }; call(57,u64(fd),0,0,0,0); return true }
 }
-fn gpu_available() bool {
- unsafe { fd := call(56,u64(i64(-100)),u64(c'/dev/dri/renderD128'),2,0,0); if fd < 0 { return false }; call(57,u64(fd),0,0,0,0); return true }
-}
 fn start_helper(path &char, audit bool) {
  unsafe {
   arguments := [&char(path), &char(nil)]!
@@ -153,7 +150,6 @@ fn prepare_environment() {
 pub fn desktop_start() {
  unsafe {
   desktop := [&char(c'/usr/sbin/vinix-session'),&char(c'graphical'),&char(c'--desktop'),&char(c'/usr/bin/vinix-desktop'),&char(nil)]!
-  gpu := [&char(c'/usr/sbin/vinix-session'),&char(c'graphical'),&char(c'--desktop'),&char(c'/usr/bin/vinix-desktop-gpu'),&char(c'--fallback-desktop'),&char(c'/usr/bin/vinix-desktop'),&char(nil)]!
   hyprland := [&char(c'/usr/bin/start-hyprland-vinix'),&char(nil)]!
   shell := [&char(c'/bin/zsh'),&char(c'-l'),&char(nil)]!
   mut status := i32(0)
@@ -175,12 +171,12 @@ pub fn desktop_start() {
    if requested_power != 0 { apply_power_request() }; init_print(c'init: Hyprland exited; starting the native recovery desktop\n')
   }
   for {
-   mut selected := &desktop[0]; mut fallback := &&char(nil)
+   // One desktop for every machine: it draws with gfx, so no GPU-specific
+   // executable is chosen, and a stale vinix-desktop-gpu on a carried disk is ignored.
    if requested_power != 0 { apply_power_request() }
-   if gpu_available() && executable_available(c'/usr/bin/vinix-desktop-gpu') && !executable_available(c'/run/vinix-desktop-development') { selected = &gpu[0]; fallback = &desktop[0]; init_print(c'\nVinix: starting the GPU-enabled desktop\n') }
-   else { init_print(c'\nVinix: starting the desktop\n') }
+   init_print(c'\nVinix: starting the desktop\n')
    status = 0
-   mut child := spawn_program(selected,fallback,true,&status,&vinit_environment[0],voidptr(selected) == voidptr(&gpu[0]))
+   mut child := spawn_program(&desktop[0],&&char(nil),true,&status,&vinit_environment[0],false)
    if requested_power != 0 { apply_power_request() }
    if requested_reload != 0 { requested_reload = 0; init_print(c'init: desktop reload requested; starting the new binary\n'); stop_desktop_group(child); requested_reload = 0; continue }
    if child < 0 || status == 127 << 8 {

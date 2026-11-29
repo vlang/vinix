@@ -47,14 +47,13 @@ mkdir -p /run
 : > /run/vinix-desktop-ready
 
 # Files and Terminal run the same multicall executable, so pidof, which also
-# matches /proc/<pid>/exe, reports them as vinix-desktop too. The GPU boot
-# starts its compositor from a different executable.
+# matches /proc/<pid>/exe, reports them as vinix-desktop too.
 desktop_pid() {
 	found=
-	for desktop_name in vinix-desktop vinix-desktop-gpu; do
+	for desktop_name in vinix-desktop; do
 		for pid in $(/bin/busybox pidof "$desktop_name" 2>/dev/null || true); do
 			case "$(cat "/proc/$pid/comm" 2>/dev/null)" in
-				vinix-desktop|vinix-desktop-g*) ;;
+				vinix-desktop) ;;
 				*) continue ;;
 			esac
 			case " $found " in
@@ -111,12 +110,6 @@ wait_for_ready_session() {
 	done
 	[ -n "$old_pid" ] || fail "initial desktop did not start"
 	echo "VINIX HOST DESKTOP BUILD TEST: initial desktop $old_pid"
-	if [ -e /dev/dri/renderD128 ] && [ -x /usr/bin/vinix-desktop-gpu ]; then
-		case "$(cat "/proc/$old_pid/comm" 2>/dev/null)" in
-			vinix-desktop-g*) ;;
-			*) fail "GPU VM did not start the GPU desktop" ;;
-		esac
-	fi
 
 	# The GPU case exercises the user command directly. The ordinary QEMU case
 	# also checks repeated manual syncs before invoking the build helper.

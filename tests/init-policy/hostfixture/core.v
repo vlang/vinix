@@ -171,10 +171,8 @@ pub fn syscall(nr u64, a0 u64, a1 u64, a2 u64, a3 u64, a4 u64) i64 {
    } else if mode == graphical {
     C.assert(C.strcmp(&r.path[0], c'/usr/sbin/vinix-session') == 0)
     C.assert(C.strcmp(arguments[1], c'graphical') == 0 && C.strcmp(arguments[2], c'--desktop') == 0)
-    if graphical_gpu && graphical_gpu_binary {
-     C.assert(C.strcmp(arguments[3], c'/usr/bin/vinix-desktop-gpu') == 0 && C.strcmp(arguments[4], c'--fallback-desktop') == 0)
-     C.assert(C.strcmp(arguments[5], c'/usr/bin/vinix-desktop') == 0 && arguments[6] == nil)
-    } else { C.assert(C.strcmp(arguments[3], c'/usr/bin/vinix-desktop') == 0 && arguments[4] == nil) }
+    // The one gfx desktop, even with a render node and a stale vinix-desktop-gpu.
+    C.assert(C.strcmp(arguments[3], c'/usr/bin/vinix-desktop') == 0 && arguments[4] == nil)
     C.assert(C.strcmp(environment[1], c'HOME=/root') == 0 && C.strcmp(environment[13], c'VINIX_SYSTEM_SESSION=1') == 0 && environment[14] == nil)
     C.longjmp(finished, 1)
    } else if mode == volumes {

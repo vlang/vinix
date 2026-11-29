@@ -580,6 +580,7 @@ DESKTOP_CACHE_ARGS=(
     --source "$V_REAL" --vlib "$(dirname "$V_REAL")/vlib"
     --source "$CC_SHIM"
     --source "$SCRIPT_DIR/desktop/execinfocore" --source "$SCRIPT_DIR/desktop/gpucore"
+    --source "$SCRIPT_DIR/gfx"
     --source "$SCRIPT_DIR/build-support/stage-v-runtime.v" --source "$BUILD_DIR/v-runtime"
     --source "$SCRIPT_DIR/build-support/compile-v-module"
     --metadata "$LLVM_BIN/clang" --metadata "$LLVM_BIN/llvm-strip"
@@ -594,28 +595,20 @@ DESKTOP_CACHE_ARGS=(
 if [ -n "$LLD_FOR_CACHE" ]; then
     DESKTOP_CACHE_ARGS+=(--metadata "$LLD_FOR_CACHE")
 fi
-GPU_CACHE_AVAILABLE=0
+# The Asahi Mesa runtime is for applications that use OpenGL. The desktop
+# itself draws and presents with gfx (gfx/README.md), so there is one static
+# desktop executable and it links no Mesa, EGL or LLVM.
+ASAHI_MESA_AVAILABLE=0
 if [ -f "$ASAHI_STAGING/usr/lib/libEGL.so" ] &&
    [ -f "$ASAHI_STAGING/usr/lib/libGLESv2.so" ] &&
-   [ -f "$ASAHI_STAGING/usr/include/EGL/egl.h" ] &&
-   [ -f "$GPU_SYSROOT/usr/lib/Scrt1.o" ]; then
-    GPU_CACHE_AVAILABLE=1
-    DESKTOP_CACHE_ARGS+=(
-        --value gpu-enabled --executable vinix-desktop-gpu
-        --source "$SCRIPT_DIR/desktop/gpucore"
-        --metadata "$ASAHI_STAGING/usr/lib" --metadata "$ASAHI_STAGING/usr/include"
-        --metadata "$GPU_SYSROOT/usr/lib" --metadata "$GPU_SYSROOT/usr/include"
-    )
-else
-    DESKTOP_CACHE_ARGS+=(--value gpu-unavailable)
+   [ -f "$ASAHI_STAGING/usr/include/EGL/egl.h" ]; then
+    ASAHI_MESA_AVAILABLE=1
 fi
+DESKTOP_CACHE_ARGS+=(--value gfx-presentation)
 DESKTOP_CACHE_HIT=0
 if "$SCRIPT_DIR/build-support/staging-cache" check "${DESKTOP_CACHE_ARGS[@]}"; then
     DESKTOP_CACHE_HIT=1
     cp -a "$DESKTOP_CACHE_DIR/vinix-desktop" "$BUILD_DIR/vinix-desktop"
-    if [ "$GPU_CACHE_AVAILABLE" -eq 1 ]; then
-        cp -a "$DESKTOP_CACHE_DIR/vinix-desktop-gpu" "$BUILD_DIR/vinix-desktop-gpu"
-    fi
     echo "==> Reusing cached AArch64 desktop executable"
 fi
 
@@ -654,68 +647,9 @@ if [ "$DESKTOP_CACHE_HIT" -eq 0 ]; then
     echo "    $BUILD_DIR/vinix-desktop ($(file_size "$BUILD_DIR/vinix-desktop") bytes)"
 fi
 
-# Mesa is a dynamic runtime, so keep the always-bootable static desktop and
-# build a second executable only when the exact Asahi userspace is available.
-# Both binaries use the same generated compositor. Separate V presenter modules
-# provide the software stubs and the optional EGL implementation. The UI is
-# still rasterized into its Canvas on the CPU; EGL/GLES moves scaling and
-# presentation to AGX before the unavoidable firmware-framebuffer readback.
-GPU_DESKTOP_BUILT=0
-if [ "$GPU_CACHE_AVAILABLE" -eq 1 ]; then
-    if [ "$DESKTOP_CACHE_HIT" -eq 1 ]; then
-        echo "==> Reusing cached GPU-enabled desktop executable"
-        GPU_DESKTOP_BUILT=1
-    else
-        "$SCRIPT_DIR/build-support/compile-v-module" \
-            "$SCRIPT_DIR/desktop/gpucore" "$BUILD_DIR/gpu-present.c" --arch arm64 \
-            -d gpu_presenter_enabled
-        echo "==> Compiling the GPU-enabled desktop for aarch64-linux-musl..."
-        # Keep the large generated compositor at a fixed address. Building it as
-        # PIE creates more than 8,000 relative relocations which musl has to write
-        # before main(), needlessly exercising thousands of VM faults on the
-        # native multi-core boot path. Mesa and EGL remain ordinary shared
-        # libraries; only the executable itself is non-PIE.
-        "$LLVM_BIN/clang" --target=aarch64-linux-musl \
-            --sysroot="$GPU_SYSROOT" --gcc-install-dir="$GCCLIB" -static-libgcc \
-            -isystem "$CC_SHIM" \
-            -I "$APP_SRC" -I "$BUILD_DIR/v-runtime" -I "$ASAHI_STAGING/usr/include" \
-            -D_GNU_SOURCE -O2 -fno-pie -no-pie -fno-stack-protector -w \
-            "$BUILD_DIR/desktop.c" "$BUILD_DIR/execinfo.c" \
-            "$BUILD_DIR/v-runtime/segfault_handler_nix.c" \
-            "$BUILD_DIR/v-runtime/execute_capture_nix.c" \
-            "$BUILD_DIR/v-runtime/fontstash_impl.c" \
-            "$BUILD_DIR/gpu-present.c" \
-            -L"$ASAHI_STAGING/usr/lib" \
-            -Wl,-rpath-link,"$ASAHI_STAGING/usr/lib" \
-            -Wl,-dynamic-linker,/lib/ld-musl-aarch64.so.1 \
-            -lEGL -lGLESv2 -ldl -lpthread -lgcc_eh -lm \
-            -fuse-ld=lld -B"$LLVM_BIN" \
-            -o "$BUILD_DIR/vinix-desktop-gpu"
-        "$LLVM_BIN/llvm-strip" "$BUILD_DIR/vinix-desktop-gpu"
-        GPU_DESKTOP_ELF_TYPE="$("$LLVM_BIN/llvm-readelf" -h \
-            "$BUILD_DIR/vinix-desktop-gpu" | awk '$1 == "Type:" { print $2; exit }')"
-        if [ "$GPU_DESKTOP_ELF_TYPE" != "EXEC" ]; then
-            echo "ERROR: GPU desktop must be a fixed-address ELF executable; got $GPU_DESKTOP_ELF_TYPE" >&2
-            exit 1
-        fi
-        echo "    $BUILD_DIR/vinix-desktop-gpu ($(file_size "$BUILD_DIR/vinix-desktop-gpu") bytes)"
-        GPU_DESKTOP_BUILT=1
-        if [ ! -f "$ASAHI_STAGING/usr/share/vinix/mesa-x11-egl" ] &&
-           [ ! -f "$ASAHI_STAGING/usr/share/vinix/asahi-x11-egl" ]; then
-            echo "    NOTE: this Mesa staging predates X11/GBM support; rebuild it for Firefox acceleration"
-        fi
-    fi
-else
-    echo "==> Asahi EGL staging not found; keeping the static software desktop only"
-fi
-
 if [ "$DESKTOP_CACHE_HIT" -eq 0 ]; then
     cp -a "$BUILD_DIR/vinix-desktop" "$DESKTOP_CACHE_DIR/vinix-desktop.tmp"
     mv -f "$DESKTOP_CACHE_DIR/vinix-desktop.tmp" "$DESKTOP_CACHE_DIR/vinix-desktop"
-    if [ "$GPU_DESKTOP_BUILT" -eq 1 ]; then
-        cp -a "$BUILD_DIR/vinix-desktop-gpu" "$DESKTOP_CACHE_DIR/vinix-desktop-gpu.tmp"
-        mv -f "$DESKTOP_CACHE_DIR/vinix-desktop-gpu.tmp" "$DESKTOP_CACHE_DIR/vinix-desktop-gpu"
-    fi
     "$SCRIPT_DIR/build-support/staging-cache" record "${DESKTOP_CACHE_ARGS[@]}"
 fi
 
@@ -1242,7 +1176,7 @@ if [ "$REUSE_STAGING" -eq 0 ]; then
     # context and gets EGL_BAD_MATCH, having rendered fine before. Selecting it
     # from the mere presence of the staging directory is what made that happen
     # silently, with no commit to point at.
-    if [ "$GPU_DESKTOP_BUILT" -eq 1 ] && [ "$WITH_ASAHI_GPU" -eq 1 ]; then
+    if [ "$ASAHI_MESA_AVAILABLE" -eq 1 ] && [ "$WITH_ASAHI_GPU" -eq 1 ]; then
         merge_staging_tree "$ASAHI_STAGING"
 
         # The X11 layer supplies a generic LLVM-backed Mesa closure for QEMU.
@@ -1351,7 +1285,7 @@ if [ "$COMPACT_INITRAMFS" -eq 0 ] && [ -x "$HYPRLAND_STAGING/usr/bin/start-hyprl
     install -m644 "$SCRIPT_DIR/build-support/hyprland/foot.ini" \
         "$STAGING/root/.config/foot/foot.ini"
 fi
-if [ "$GPU_DESKTOP_BUILT" -eq 1 ] && [ "$WITH_ASAHI_GPU" -eq 1 ]; then
+if [ "$ASAHI_MESA_AVAILABLE" -eq 1 ] && [ "$WITH_ASAHI_GPU" -eq 1 ]; then
     # The Mesa layer carries the compiled test and a convenience copy of its
     # source, but that layer can legitimately predate this checkout.  Keep the
     # source used by --rebuild beside the current smoke launcher so hardware
@@ -1726,12 +1660,9 @@ install -m755 "$BUILD_DIR/vinix-desktop" \
 # stale suite.
 rm -f "$STAGING/usr/bin/voffice-calc" "$STAGING/usr/bin/voffice-writer"
 rm -rf "$STAGING/usr/bin/assets" "$STAGING/usr/bin/translations"
-if [ "$GPU_DESKTOP_BUILT" -eq 1 ]; then
-    cp "$BUILD_DIR/vinix-desktop-gpu" "$STAGING/usr/bin/vinix-desktop-gpu"
-    chmod +x "$STAGING/usr/bin/vinix-desktop-gpu"
-else
-    rm -f "$STAGING/usr/bin/vinix-desktop-gpu"
-fi
+# The desktop used to have a second, Mesa-linked executable. A staging tree
+# reused from an older build may still carry it; init would prefer it.
+rm -f "$STAGING/usr/bin/vinix-desktop-gpu"
 cp "$BUILD_DIR/wifi-ctl" "$STAGING/usr/bin/wifi-ctl"
 chmod +x "$STAGING/sbin/init" "$STAGING/usr/bin/vinix-desktop" \
     "$STAGING/usr/bin/wifi-ctl"
@@ -1851,16 +1782,10 @@ fi
 # only this comparatively small mutable set; layer changes are already covered
 # by the generation manifest above.
 CONTENT_KEY_EXPECTED="$(mktemp "$BUILD_DIR/.initramfs-root.content-key.XXXXXX")"
-if [ "$GPU_DESKTOP_BUILT" -eq 1 ]; then
-    GPU_CONTENT_KEY_INPUT="$BUILD_DIR/vinix-desktop-gpu"
-else
-    GPU_CONTENT_KEY_INPUT="$BUILD_DIR/.vinix-desktop-gpu-not-built"
-fi
 CONTENT_KEY_INPUTS=(
     "$BUILD_DIR/services"
     "$BUILD_DIR/desktop-init"
     "$BUILD_DIR/vinix-desktop"
-    "$GPU_CONTENT_KEY_INPUT"
     "$BUILD_DIR/wifi-ctl"
     "$BUILD_DIR/wallpapers"
     "$SCRIPT_DIR/desktop"

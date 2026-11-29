@@ -46,7 +46,7 @@ if "$checker" --triangle-source "$work/changed-core.v" "$work/v-gpu.tar" \
     exit 1
 fi
 
-for path in usr/bin/vinix-desktop-gpu usr/bin/Xorg usr/bin/Xvfb \
+for path in usr/bin/vinix-desktop usr/bin/Xorg usr/bin/Xvfb \
     usr/bin/startx usr/bin/run-firefox usr/bin/firefox-esr \
     usr/lib/firefox-esr/firefox-esr; do
     : > "$root/$path"

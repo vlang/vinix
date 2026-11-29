@@ -159,7 +159,7 @@ fi
 
 if [ "$DESKTOP" -eq 1 ]; then
     for path in \
-        usr/bin/vinix-desktop-gpu \
+        usr/bin/vinix-desktop \
         usr/bin/Xorg \
         usr/bin/Xvfb \
         usr/bin/startx \

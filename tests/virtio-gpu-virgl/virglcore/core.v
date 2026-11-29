@@ -150,7 +150,7 @@ fn prepare(root string, desktop string, mut f Frame) !string {
  printed(printer, message('Host transport: ', qemu, '')!, false)!
  log('Path: Vinix VirtIO-GPU -> VirGL -> virglrenderer -> host Apple GPU', false)!
  log('Boundary: this does not emulate native AGX RTKit/UAT/firmware', false)!
- if truth(desktop)! { log('Workload: full vinix-desktop-gpu startup through its first frame', false)! }
+ if truth(desktop)! { log('Workload: full vinix-desktop startup through its first frame on a VirGL machine', false)! }
  return tuple_([o(qemu), o(source), o(guest), o(passed), o(failed), o(named_values(f)!)])!
 }
 fn command(root string, qemu string, source string, guest string, desktop string, scratch string, mut f Frame) !string {
