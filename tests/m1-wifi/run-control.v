@@ -11,7 +11,9 @@ fn C.fflush(voidptr) i32
 
 const original_revision = '09e70d945ca7d63ebc4969213994afab9e7e1dbe'
 const scenarios = ['status', 'on', 'off', 'networks', 'invalid', 'scan', 'join', 'join-timeout', 'stop', 'load', 'load-bad']
-const quiet = ['-Wno-unused-function', '-Wno-unused-parameter', '-Wno-unused-label', '-fwrapv', '-fno-strict-aliasing']
+// V emits pointer differences as casts through a 32-bit int in generated C;
+// the fixtures only compare nearby pointers, so that diagnostic is noise here.
+const quiet = ['-Wno-unused-function', '-Wno-unused-parameter', '-Wno-unused-label', '-Wno-pointer-to-int-cast', '-fwrapv', '-fno-strict-aliasing']
 
 struct Config {
 	root string
