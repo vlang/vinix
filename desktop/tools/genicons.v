@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // genicons draws the icons of the Vinix applications that have no supplied
-// artwork, in the style of the supplied ones (desktop/assets/SOURCES.md):
-// Terminal's dark window, Files' folder, the blue Calculator, Calendar and
-// Text Editor. Each is an object rather than a tile, flat and lit from above,
-// in the same blue and white with green, cyan and orange accents, and sits on
-// a soft shadow. They are written as lossless 512 x 512 QOI images to
-// desktop/assets, which every desktop build embeds (app_icon.v).
+// artwork, in the style of the supplied ones (desktop/assets/SOURCES.md),
+// Terminal's dark window and Files' folder above all. Each is an object rather
+// than a tile, lit from above, in the desktop's blue, white and steel with
+// green, cyan and orange accents, and sits on a soft shadow. They are written
+// as lossless 512 x 512 QOI images to desktop/assets, which every desktop build
+// embeds (app_icon.v).
 //
 //   v run desktop/tools/genicons.v [--png DIR] [NAME...]
 //
 // --png also writes each icon as a PNG for review. Each line printed names an
-// icon and the hash desktop/tools/tests/app_icon_test.v expects of it.
+// icon and the hash desktop/tools/tests/app_icon_test.v expects of it. Run it
+// as above: an optimised build rounds a few pixels differently.
 module main
 
 import math
@@ -18,26 +19,23 @@ import os
 import stbi
 
 const size = 512
-const names = ['preview', 'console', 'system_information', 'archive', 'disk_utility', 'backup',
-	'notes', 'reminders', 'grapher', 'color_meter', 'dictionary', 'software']
+const names = ['settings', 'editor', 'calculator', 'preview', 'console', 'system_information',
+	'archive', 'disk_utility', 'backup', 'notes', 'reminders', 'grapher', 'color_meter', 'dictionary',
+	'software']
 
 // The supplied artwork's colours.
 const blue = u32(0xff2f8bf7)
 const blue_deep = u32(0xff1667d8)
 const blue_light = u32(0xff62adff)
 const navy = u32(0xff1a2335)
-const navy_deep = u32(0xff0d1320)
-const navy_rim = u32(0xff2c3a55)
 const paper = u32(0xffffffff)
 const paper_shade = u32(0xffe6edf6)
-const key = u32(0xffe3e9f2)
 const line = u32(0xffc9d4e3)
 const green = u32(0xff3cc75b)
 const green_deep = u32(0xff23a645)
 const cyan = u32(0xff22c4e6)
 const orange = u32(0xffff9a1f)
 const orange_deep = u32(0xffff7a00)
-const red = u32(0xffff5a4e)
 const yellow = u32(0xffffd23f)
 const yellow_deep = u32(0xfff5b50d)
 const silver = u32(0xfff3f6fa)
@@ -70,6 +68,8 @@ struct Shape {
 	start f64
 	sweep f64
 	pts   []Pt
+	// Grown by soft all round, which rounds a polygon's corners.
+	soft f64
 	// Turned by turn degrees clockwise about (px, py).
 	turn f64
 	px   f64
@@ -148,6 +148,33 @@ fn (s Shape) turned(degrees f64, x f64, y f64) Shape {
 		px:   x
 		py:   y
 	}
+}
+
+fn (s Shape) softened(by f64) Shape {
+	return Shape{
+		...s
+		soft: by
+	}
+}
+
+// gear is a wheel of evenly spaced teeth, each narrowing from the root circle
+// to the tip circle. base and top are the teeth's half widths in degrees.
+fn gear(x f64, y f64, teeth int, root f64, tip f64, base f64, top f64) Shape {
+	mut pts := []Pt{}
+	step := 360.0 / teeth
+	for i in 0 .. teeth {
+		middle := i * step - 90
+		for corner in [Pt{-base, root}, Pt{-top, tip}, Pt{top, tip}, Pt{base, root}]! {
+			a := (middle + corner.x) * math.pi / 180
+			pts << Pt{x + corner.y * math.cos(a), y + corner.y * math.sin(a)}
+		}
+		// The root circle up to the next tooth.
+		for k in 1 .. 4 {
+			a := (middle + base + (step - 2 * base) * k / 4) * math.pi / 180
+			pts << Pt{x + root * math.cos(a), y + root * math.sin(a)}
+		}
+	}
+	return poly(pts)
 }
 
 fn (s Shape) clipped(clip Shape) Shape {
@@ -233,6 +260,7 @@ fn (s Shape) dist(px f64, py f64) f64 {
 			polygon_distance(s.pts, x, y)
 		}
 	}
+	d -= s.soft
 	for c in s.clip {
 		d = math.max(d, c.dist(px, py))
 	}
@@ -405,22 +433,138 @@ fn draw_preview(mut c Canvas) {
 	c.fill(circle(388, 540, 200).clipped(picture), down(green, green_deep, 340, 400))
 }
 
+// Console: a slate panel and three lines of its log, flat.
 fn draw_console(mut c Canvas) {
-	window := rrect(46, 60, 466, 452, 70)
-	c.drop(window, 10, 24, 0.4)
-	c.fill(window, down(navy_rim, 0xff1c2639, 60, 452))
-	inner := rrect(62, 76, 450, 436, 56)
-	c.fill(inner, down(navy, navy_deep, 76, 436))
-	dots := [green, cyan, orange, red]!
-	ends := [370.0, 320, 396, 300]!
+	c.fill(rrect(51, 85, 461, 427, 51), solid(0xff23394f))
+	c.fill(rrect(119, 171, 392, 205, 0), solid(0xff8be0b1))
+	c.fill(rrect(119, 239, 392, 273, 0), solid(0xff8be0b1))
+	c.fill(rrect(119, 307, 256, 341, 0), solid(0xff8be0b1))
+}
+
+// Settings: a machined steel gear with a glassy blue hub.
+fn draw_settings(mut c Canvas) {
+	wheel := gear(256, 256, 10, 164, 212, 11.2, 7.4).softened(9)
+	c.drop(wheel, 10, 24, 0.42)
+	c.fill(wheel, down(0xfff2f5f9, 0xff8695aa, 40, 472))
+	c.rim(wheel, 5, down(0xccffffff, 0x00ffffff, 40, 330))
+	// A groove turned into the face, dark above and lit below.
+	c.fill(circle(256, 256, 136), down(0xff6d7c92, 0xffb7c3d2, 120, 392))
+	c.fill(circle(256, 257, 127), down(0xffe3e9f1, 0xffa7b4c5, 129, 384))
+	// The hub, sunk in its bore.
+	c.fill(circle(256, 256, 92), down(0xff4c5a70, 0xff8c9bb0, 164, 348))
+	hub := circle(256, 256, 82)
+	c.fill(hub, down(0xff8cc4fb, blue_deep, 174, 338))
+	c.fill(circle(256, 122, 146).clipped(circle(256, 256, 78)), down(0x70ffffff, 0x10ffffff, 178, 268))
+}
+
+// Text Editor: a page with its corner turned down, and a pencil across it.
+fn draw_editor(mut c Canvas) {
+	page := poly([Pt{98, 50}, Pt{306, 50}, Pt{394, 138}, Pt{394, 462}, Pt{98, 462}]).softened(14)
+	c.drop(page, 10, 24, 0.42)
+	c.fill(page, down(paper, 0xffdfe8f3, 36, 476))
+	// A slate edge, so the page holds its shape on a white menu.
+	c.rim(page, 7, down(0x887f93ad, 0xcc7f93ad, 36, 476))
+	fold := poly([Pt{306, 50}, Pt{306, 138}, Pt{394, 138}]).softened(14)
+	c.drop(fold.clipped(page), 8, 18, 0.3)
+	c.fill(fold.clipped(page), Paint{ a: 0xffc3d1e3, b: 0xfff4f8fd, x0: 306, y0: 138, x1: 354, y1: 90 })
+	c.fill(capsule(140, 140, 252, 140, 24), solid(blue))
+	ends := [352.0, 330, 352, 300, 236]!
+	for i, end in ends {
+		y := 204.0 + i * 50
+		c.fill(capsule(138, y, end, y, 18), solid(0xffa9b8cc))
+	}
+	// The pencil, drawn lying along y = 320 and turned to lean across the page.
+	lean := fn (s Shape) Shape {
+		return s.turned(-48, 330, 320)
+	}
+	body := lean(rrect(214, 286, 458, 354, 2))
+	tip := lean(poly([Pt{214, 286}, Pt{132, 320}, Pt{214, 354}]))
+	end := lean(rrect(458, 286, 530, 354, 16))
+	for part in [body, tip, end]! {
+		c.drop(part, 12, 22, 0.38)
+	}
+	c.fill(tip, solid(0xfff3d3a4))
+	c.fill(lean(poly([Pt{214, 286}, Pt{132, 320}, Pt{214, 309}])), solid(0xfffde8c8))
+	c.fill(lean(poly([Pt{160, 308}, Pt{132, 320}, Pt{160, 332}])), solid(0xff2b3445))
+	c.fill(body, solid(orange))
+	c.fill(lean(rrect(214, 286, 458, 308, 0)), solid(0xffffbe5c))
+	c.fill(lean(rrect(214, 333, 458, 354, 0)), solid(0xffe67a06))
+	c.fill(end, solid(0xfff27d8a))
+	c.fill(lean(rrect(486, 290, 526, 308, 8)), solid(0x77ffffff))
+	c.fill(lean(rrect(448, 284, 486, 356, 3)), solid(0xffc9d3df))
+	c.fill(lean(rrect(448, 284, 486, 306, 3)), solid(0xfff2f5f9))
+	c.fill(lean(rrect(448, 334, 486, 356, 3)), solid(0xff97a5b8))
+}
+
+// seven draws a digit's lit segments, as a desk calculator shows it.
+fn seven(mut c Canvas, digit int, x f64, y f64, w f64, h f64, t f64, p Paint) {
+	lit := [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f]!
+	m := y + h / 2
+	g := t * 0.72
+	segments := [capsule(x + g, y, x + w - g, y, t), capsule(x + w, y + g, x + w, m - g, t),
+		capsule(x + w, m + g, x + w, y + h - g, t), capsule(x + g, y + h, x + w - g, y + h, t),
+		capsule(x, m + g, x, y + h - g, t), capsule(x, y + g, x, m - g, t),
+		capsule(x + g, m, x + w - g, m, t)]!
+	for i, segment in segments {
+		if lit[digit] & (1 << i) != 0 {
+			c.fill(segment, p)
+		}
+	}
+}
+
+// Calculator: a graphite desk calculator with a lit display.
+fn draw_calculator(mut c Canvas) {
+	body := rrect(88, 34, 424, 478, 46)
+	c.drop(body, 10, 24, 0.45)
+	c.fill(body, down(0xff75839a, 0xff2b3443, 34, 478))
+	c.fill(rrect(94, 40, 418, 472, 40), down(0xff56627a, 0xff262e3c, 40, 472))
+	c.rim(body, 4, down(0x99ffffff, 0x00ffffff, 34, 240))
+	c.fill(rrect(116, 62, 396, 170, 18), solid(0xff161c27))
+	screen := rrect(122, 68, 390, 164, 13)
+	c.fill(screen, down(0xffc4ead9, 0xffe6fbf0, 68, 164))
+	for i, digit in [1, 2, 8]! {
+		seven(mut c, digit, 206 + i * 62, 85, 42, 62, 10, solid(0xff1d3a35))
+	}
 	for row in 0 .. 4 {
-		y := 160.0 + row * 64
-		c.fill(circle(122, y, 17), solid(dots[row]))
-		c.fill(capsule(170, y, ends[row], y, 24), solid(if row == 2 {
-			0xffffcf8a
-		} else {
-			0xffcbd8ec
-		}))
+		for column in 0 .. 4 {
+			x := 116.0 + column * 72
+			y := 190.0 + row * 67
+			cap := rrect(x, y, x + 64, y + 57, 13)
+			c.fill(rrect(x, y + 5, x + 64, y + 62, 13), solid(0xff151b26))
+			face := if column == 3 {
+				down(0xffffb454, orange_deep, y, y + 57)
+			} else if row == 0 {
+				down(0xffb9c5d6, 0xff8d9cb2, y, y + 57)
+			} else {
+				down(paper, 0xffd0dae7, y, y + 57)
+			}
+			c.fill(cap, face)
+			c.rim(cap, 3, down(0x99ffffff, 0x00ffffff, y, y + 30))
+			if column == 3 {
+				mx := x + 32
+				my := y + 28
+				white := solid(paper)
+				match row {
+					0 {
+						c.fill(capsule(mx - 13, my, mx + 13, my, 7), white)
+						c.fill(circle(mx, my - 12, 4.5), white)
+						c.fill(circle(mx, my + 12, 4.5), white)
+					}
+					1 {
+						c.fill(capsule(mx - 10, my - 10, mx + 10, my + 10, 7), white)
+						c.fill(capsule(mx - 10, my + 10, mx + 10, my - 10, 7), white)
+					}
+					2 {
+						c.fill(capsule(mx - 13, my, mx + 13, my, 7), white)
+						c.fill(capsule(mx, my - 13, mx, my + 13, 7), white)
+					}
+					else {
+						c.fill(capsule(mx - 13, my - 7, mx + 13, my - 7, 7), white)
+						c.fill(capsule(mx - 13, my + 7, mx + 13, my + 7, 7), white)
+					}
+				}
+			}
+		}
 	}
 }
 
@@ -608,6 +752,7 @@ fn zoom(name string) f64 {
 		'preview', 'disk_utility', 'software' { 1.12 }
 		'system_information', 'grapher', 'reminders', 'archive', 'color_meter' { 1.08 }
 		'notes', 'dictionary' { 1.04 }
+		'calculator', 'editor' { 1.02 }
 		else { 1.0 }
 	}
 }
@@ -617,6 +762,9 @@ fn draw(name string) Canvas {
 		zoom: zoom(name)
 	}
 	match name {
+		'settings' { draw_settings(mut c) }
+		'editor' { draw_editor(mut c) }
+		'calculator' { draw_calculator(mut c) }
 		'preview' { draw_preview(mut c) }
 		'console' { draw_console(mut c) }
 		'system_information' { draw_system_information(mut c) }

@@ -282,9 +282,9 @@ surface, so it gets a drop shadow and a hairline edge. The icons' sources are
 recorded in [`assets/SOURCES.md`](assets/SOURCES.md).
 
 Vinix's own applications' icons are objects in one style, after the supplied
-Terminal, Files, Calculator, Calendar and Text Editor artwork: flat shapes in
-the desktop's blue and white with green, cyan and orange accents, lit from
-above and resting on a soft shadow. Those without supplied artwork are drawn
+Terminal and Files artwork: solid shapes in the desktop's blue, white and steel
+with green, cyan and orange accents, lit from above and resting on a soft
+shadow. Those without supplied artwork are drawn
 in that style by `tools/genicons.v` (`v run desktop/tools/genicons.v`), which
 writes them to `assets/` like the rest.
 
