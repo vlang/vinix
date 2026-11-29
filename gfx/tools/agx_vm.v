@@ -9,7 +9,9 @@
 //
 // The kernel directory needs bin/vinix (make -C kernel ARCH=aarch64). The
 // sysroot is the Alpine musl staging the desktop links against. Everything
-// the boot writes goes under --work, a new directory.
+// this runner writes goes under --work, a new directory. run-aarch64.sh does
+// not: a --guest-init boot writes the shared /tmp/vinix-initramfs.tar, so do
+// not run this beside another --guest-init boot.
 module main
 
 import os

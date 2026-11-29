@@ -550,6 +550,10 @@ fn scheduler_timer_handler(_gpr_state voidptr) {
 		proc.charge_cgroup_cpu(mut current_thread, now_ns)
 		proc.tick_cpu_time(mut current_thread, now_ns)
 		if unsafe { _gpr_state != nil } {
+			current_thread.tick_pc = gpr_state.pc
+			current_thread.tick_lr = gpr_state.x30
+			current_thread.tick_sp = gpr_state.sp
+			current_thread.tick_pstate = gpr_state.pstate
 			deliver_signal_on_tick(current_thread, gpr_state)
 		}
 	}

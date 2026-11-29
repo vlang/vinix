@@ -130,6 +130,13 @@ pub mut:
 	scheduled_at_ns u64
 	usage UsageCounters
 	cpu_time_ns     u64
+	// The context the last timer tick interrupted. gpr_state is written only when
+	// the thread leaves its CPU or takes a signal, so for a thread that keeps its
+	// CPU it is old; this is not.
+	tick_pc     u64
+	tick_lr     u64
+	tick_sp     u64
+	tick_pstate u64
 	cpu_user_ns     u64
 	cpu_system_ns   u64
 	cpu_in_kernel   bool
@@ -253,16 +260,27 @@ pub fn (t &Thread) current_syscall() (i64, u64) {
 pub fn (t &Thread) syscall_args_text() string {
 	mut text := unsafe { &lib.Text(C.vinix_stack_alloc(sizeof(lib.Text))) }
 	unsafe { *text = lib.new_text(160) }
-	// Where the thread was in user space when it last entered the kernel: for
-	// one spinning there or faulting over and over, the instruction it is on.
-	text.add('pc=0x')
+	// tick: what the last timer tick on its CPU interrupted, which is where a
+	// running thread is. saved: gpr_state, from when it last left its CPU or a
+	// signal was set up, which for a thread that keeps its CPU is old.
+	text.add('el=')
+	text.add_unsigned(cpu.read_currentel())
+	text.add(' tick_pc=0x')
+	text.add_radix(t.tick_pc, 16, 0)
+	text.add(' tick_lr=0x')
+	text.add_radix(t.tick_lr, 16, 0)
+	text.add(' tick_sp=0x')
+	text.add_radix(t.tick_sp, 16, 0)
+	text.add(' tick_pstate=0x')
+	text.add_radix(t.tick_pstate, 16, 0)
+	text.add(' saved_pc=0x')
 	text.add_radix(t.gpr_state.pc, 16, 0)
 	text.add(' lr=0x')
 	text.add_radix(t.gpr_state.x30, 16, 0)
 	text.add(' sp=0x')
 	text.add_radix(t.gpr_state.sp, 16, 0)
 	text.add(' pstate=0x')
-	text.add_radix(t.gpr_state.pstate & 0xf, 16, 0)
+	text.add_radix(t.gpr_state.pstate, 16, 0)
 	text.add(' ')
 	text.add('x1=0x')
 	text.add_radix(t.syscall_x1, 16, 0)
