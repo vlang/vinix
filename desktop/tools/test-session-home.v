@@ -13,7 +13,7 @@ fn main() {
 		if os.getenv('VINIX_SESSION_HOME_KEEP') != '1' { os.rmdir_all(work) or {} }
 	}
 	println('Session home check artifacts: ${work}')
-	workflowbuild.run('git', ['archive', 'HEAD', 'desktop', 'tools/accounts', 'tools/packages',
+	workflowbuild.run('git', ['archive', 'HEAD', 'desktop', 'gfx', 'tools/accounts', 'tools/packages',
 		'-o', '${work}/source.tar'])!
 	workflowbuild.run('tar', ['-xf', '${work}/source.tar', '-C', '${work}/source'])!
 	for name in ['platform.c.v', 'main.v', 'terminal.v', 'registration.v', 'registration_store.v'] {

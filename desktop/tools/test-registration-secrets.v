@@ -10,7 +10,7 @@ fn main() {
 	work := os.join_path(root, 'build', 'registration-secrets-${os.getpid()}')
 	os.mkdir_all('${work}/source')!
 	println('Registration secret check artifacts: ${work}')
-	workflowbuild.run('git', ['archive', 'HEAD', 'desktop', 'tools/accounts', 'tools/packages',
+	workflowbuild.run('git', ['archive', 'HEAD', 'desktop', 'gfx', 'tools/accounts', 'tools/packages',
 		'-o', '${work}/source.tar'])!
 	workflowbuild.run('tar', ['-xf', '${work}/source.tar', '-C', '${work}/source'])!
 	for name in ['input.v', 'keyboard_events.v', 'registration.v', 'registration_store.v'] {

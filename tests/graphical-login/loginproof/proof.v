@@ -129,7 +129,7 @@ fn desktop_inventory(paths map[string]string) !map[string]string {
 		'linker': required_path(paths, 'linker')!
 		'find-v': root + '/build-support/find-v.sh'
 	}
-	for name in ['desktop', 'tools/packages', 'tools/accounts', 'compat'] {
+	for name in ['desktop', 'gfx', 'tools/packages', 'tools/accounts', 'compat'] {
 		inventory(root + '/' + name, 'source/' + name + '/', false, mut expected)!
 	}
 	inventory(os.dir(ui_mod), 'source/ui2/', false, mut expected)!

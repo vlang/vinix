@@ -39,7 +39,7 @@ fn inputs(root string, ui string, sysroot string, compiler string, llvm string) 
 		'linker': os.find_abs_path_of_executable('ld.lld')!
 		'find-v': root + '/build-support/find-v.sh'
 	}
-	for name in ['desktop', 'tools/packages', 'tools/accounts', 'compat'] {
+	for name in ['desktop', 'gfx', 'tools/packages', 'tools/accounts', 'compat'] {
 		inventory(root + '/' + name, 'source/' + name + '/', mut paths)!
 	}
 	inventory(ui, 'source/ui2/', mut paths)!
@@ -97,7 +97,7 @@ fn build() ! {
 	for name, path in input_paths { input_hashes[name] = digest(path)! }
 	source := work + '/source'
 	os.mkdir_all(source + '/tools')!
-	for name in ['desktop', 'tools/packages', 'tools/accounts', 'compat'] {
+	for name in ['desktop', 'gfx', 'tools/packages', 'tools/accounts', 'compat'] {
 		workflowbuild.run('cp', ['-Rp', root + '/' + name, source + '/' + name])!
 	}
 	workflowbuild.run('cp', ['-Rp', ui, source + '/ui2'])!
