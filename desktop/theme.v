@@ -173,6 +173,20 @@ const files_segment_glyph = u32(0x6b7588)
 const files_segment_glyph_selected = u32(0x1f2a3c)
 // What a borderless toolbar button is tinted with under the pointer.
 const toolbar_button_tint = u32(0x1d2939)
+// The native apps' shared controls (controls.v): a white push button with a
+// hairline edge, the window's main action in a deeper accent, and a chosen
+// option tinted with the accent rather than filled with it.
+const control_face = u32(0xffffff)
+const control_edge = u32(0xc5ccd7)
+const control_ink = u32(0x30394a)
+const control_disabled_face = u32(0xf5f6f9)
+const control_disabled_edge = u32(0xe3e7ed)
+const control_disabled_ink = u32(0xa3acb9)
+const control_primary_face = u32(0x2f6fe4)
+const control_primary_edge = u32(0x285fc6)
+const control_chosen_face = u32(0xe8f0ff)
+const control_chosen_edge = u32(0xa5c1f3)
+const control_chosen_ink = u32(0x1f56c2)
 
 // Finder in Catalina 10.15.7, which Files becomes under the macOS theme. The
 // toolbar and sidebar come from docs/catalina-reference/installed-finder-window.png,

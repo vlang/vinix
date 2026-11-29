@@ -22,6 +22,9 @@ enum ToolbarStrokeKind {
 	// A gear round (x0, y0): a body of radius r, x1 teeth reaching y1 out,
 	// each w wide, and a hole in the middle.
 	gear
+	// Part of a circle round (x0, y0) of radius r, w wide: from x1 degrees
+	// (counterclockwise from three o'clock) through y1 degrees more.
+	arc
 }
 
 struct ToolbarStroke {
@@ -255,6 +258,10 @@ const toolbar_glyph_info = [
 // toolbar_glyph_side is the glyph's square: 16 pixels where the control has
 // room for it and a margin, smaller in a smaller one.
 fn toolbar_glyph_side(w int, h int) int {
+	// The square a button gives the icon beside its label is the glyph's own.
+	if w == h && w <= 20 {
+		return w
+	}
 	room := (if w < h { w } else { h }) - 4
 	return if room < 16 { room } else { 16 }
 }
@@ -305,6 +312,9 @@ fn toolbar_glyph_distance(strokes []ToolbarStroke, x f64, y f64) f64 {
 			.gear {
 				toolbar_gear_distance(x - stroke.x0, y - stroke.y0, stroke)
 			}
+			.arc {
+				toolbar_arc_distance(x, y, stroke) - stroke.w / 2
+			}
 		}
 		if distance < nearest {
 			nearest = distance
@@ -345,3 +355,174 @@ fn toolbar_gear_distance(x f64, y f64, gear ToolbarStroke) f64 {
 	hole := gear.r / 2.2 - radius
 	return if hole > solid { hole } else { solid }
 }
+
+// toolbar_arc_distance is the distance from (x, y) to an arc's centre line:
+// to the circle where the point's angle falls inside the arc, otherwise to
+// the nearer end.
+fn toolbar_arc_distance(x f64, y f64, arc ToolbarStroke) f64 {
+	dx := x - arc.x0
+	dy := y - arc.y0
+	radius := math.sqrt(dx * dx + dy * dy)
+	// Glyph y grows downwards; angles turn counterclockwise as drawn.
+	mut angle := math.atan2(-dy, dx) * 180 / math.pi - arc.x1
+	for angle < 0 {
+		angle += 360
+	}
+	for angle >= 360 {
+		angle -= 360
+	}
+	if angle <= arc.y1 {
+		return math.abs(radius - arc.r)
+	}
+	start := arc.x1 * math.pi / 180
+	end := (arc.x1 + arc.y1) * math.pi / 180
+	sx := arc.x0 + arc.r * math.cos(start) - x
+	sy := arc.y0 - arc.r * math.sin(start) - y
+	ex := arc.x0 + arc.r * math.cos(end) - x
+	ey := arc.y0 - arc.r * math.sin(end) - y
+	return math.min(math.sqrt(sx * sx + sy * sy), math.sqrt(ex * ex + ey * ey))
+}
+
+// Shorthands for the glyphs below, all on the 16-unit grid.
+fn glyph_line(x0 f64, y0 f64, x1 f64, y1 f64) ToolbarStroke {
+	return ToolbarStroke{
+		kind: .segment
+		x0:   x0
+		y0:   y0
+		x1:   x1
+		y1:   y1
+	}
+}
+
+fn glyph_arc(cx f64, cy f64, r f64, start f64, sweep f64) ToolbarStroke {
+	return ToolbarStroke{
+		kind: .arc
+		x0:   cx
+		y0:   cy
+		r:    r
+		x1:   start
+		y1:   sweep
+	}
+}
+
+fn glyph_ring(cx f64, cy f64, r f64) ToolbarStroke {
+	return ToolbarStroke{
+		kind: .ring
+		x0:   cx
+		y0:   cy
+		r:    r
+		w:    1.4
+	}
+}
+
+fn glyph_dot(cx f64, cy f64, r f64) ToolbarStroke {
+	return ToolbarStroke{
+		kind: .disc
+		x0:   cx
+		y0:   cy
+		r:    r
+	}
+}
+
+fn glyph_frame(x0 f64, y0 f64, x1 f64, y1 f64, r f64) ToolbarStroke {
+	return ToolbarStroke{
+		kind: .frame
+		x0:   x0
+		y0:   y0
+		x1:   x1
+		y1:   y1
+		r:    r
+	}
+}
+
+// The controls' glyphs (controls.v) and the Start menu's.
+const toolbar_glyph_plus = [glyph_line(8, 3.25, 8, 12.75), glyph_line(3.25, 8, 12.75, 8)]
+const toolbar_glyph_minus = [glyph_line(3.25, 8, 12.75, 8)]
+const toolbar_glyph_close = [glyph_line(4, 4, 12, 12), glyph_line(12, 4, 4, 12)]
+const toolbar_glyph_search = [glyph_ring(6.75, 6.75, 4.5), glyph_line(10.1, 10.1, 13.25, 13.25)]
+const toolbar_glyph_chevron_up = [glyph_line(3.25, 10.25, 8, 5.5), glyph_line(8, 5.5, 12.75, 10.25)]
+const toolbar_glyph_chevron_down = [glyph_line(3.25, 5.75, 8, 10.5), glyph_line(8, 10.5, 12.75, 5.75)]
+const toolbar_glyph_refresh = [glyph_arc(8, 8.25, 5, 100, 290), glyph_line(7.1, 3.3, 9.4, 1.6),
+	glyph_line(7.1, 3.3, 9.3, 5.2)]
+const toolbar_glyph_undo = [glyph_arc(9, 9.75, 4.25, 0, 180), glyph_line(13.25, 9.75, 13.25, 12.5),
+	glyph_line(4.75, 9.75, 2.5, 7.5), glyph_line(4.75, 9.75, 7, 7.5)]
+const toolbar_glyph_redo = [glyph_arc(7, 9.75, 4.25, 0, 180), glyph_line(2.75, 9.75, 2.75, 12.5),
+	glyph_line(11.25, 9.75, 9, 7.5), glyph_line(11.25, 9.75, 13.5, 7.5)]
+const toolbar_glyph_power = [glyph_arc(8, 8.75, 5.25, 125, 290), glyph_line(8, 2.25, 8, 7.5)]
+const toolbar_glyph_restart = [glyph_arc(8, 8.5, 5.25, 115, 300), glyph_line(5.8, 3.75, 8.4, 2.2),
+	glyph_line(5.8, 3.75, 7.3, 6.2)]
+const toolbar_glyph_folder = [glyph_frame(1.75, 4.75, 14.25, 13.25, 1.5), glyph_line(1.75, 5.5,
+	1.75, 3.25), glyph_line(1.75, 2.75, 6, 2.75), glyph_line(6, 2.75, 7.5, 4.75)]
+const toolbar_glyph_document = [glyph_frame(3.25, 1.75, 12.75, 14.25, 1.75), glyph_line(5.75, 6,
+	10.25, 6), glyph_line(5.75, 8.75, 10.25, 8.75), glyph_line(5.75, 11.5, 8.5, 11.5)]
+const toolbar_glyph_clock = [glyph_ring(8, 8, 6.25), glyph_line(8, 8, 8, 4.5), glyph_line(8, 8,
+	10.5, 9.75)]
+const toolbar_glyph_monitor = [glyph_frame(1.75, 2.75, 14.25, 11.25, 1.5), glyph_line(8, 11.25,
+	8, 13.5), glyph_line(5, 13.75, 11, 13.75)]
+const toolbar_glyph_terminal = [glyph_frame(1.75, 2.75, 14.25, 13.25, 2), glyph_line(4.75, 6,
+	7, 8), glyph_line(7, 8, 4.75, 10), glyph_line(8.75, 10.25, 11.25, 10.25)]
+const toolbar_glyph_activity = [glyph_line(1.75, 8.5, 4.75, 8.5), glyph_line(4.75, 8.5, 6.5, 3.75),
+	glyph_line(6.5, 3.75, 9.25, 12.5), glyph_line(9.25, 12.5, 11, 8.5), glyph_line(11, 8.5, 14.25,
+		8.5)]
+const toolbar_glyph_help = [glyph_ring(8, 8, 6.5), glyph_arc(8, 6.5, 2, 330, 210), glyph_line(9.75,
+	7.5, 8, 8.75), glyph_line(8, 8.75, 8, 9.5), glyph_dot(8, 11.6, 0.95)]
+const toolbar_glyph_play = [glyph_line(5.25, 3.5, 5.25, 12.5), glyph_line(5.25, 3.5, 12.5, 8),
+	glyph_line(12.5, 8, 5.25, 12.5)]
+const toolbar_glyph_pause = [glyph_line(5.75, 3.75, 5.75, 12.25), glyph_line(10.25, 3.75, 10.25,
+	12.25)]
+const toolbar_glyph_trash = [glyph_line(2.75, 4.25, 13.25, 4.25), glyph_line(6.25, 4, 6.75, 2.25),
+	glyph_line(6.75, 2.25, 9.25, 2.25), glyph_line(9.25, 2.25, 9.75, 4), glyph_frame(4.25, 4.25,
+		11.75, 14, 1.5), glyph_line(6.75, 7, 6.75, 11.25), glyph_line(9.25, 7, 9.25, 11.25)]
+const toolbar_glyph_stop = [ToolbarStroke{
+	kind: .frame
+	x0:   4
+	y0:   4
+	x1:   12
+	y1:   12
+	r:    1.5
+	w:    1.6
+}]
+
+// draw_named_toolbar_glyph draws builtin:toolbar_<name> and reports whether
+// the name is one of these glyphs.
+fn (mut c Canvas) draw_named_toolbar_glyph(name string, x int, y int, w int, h int, color u32) bool {
+	strokes := match name {
+		'toolbar_back' { toolbar_glyph_back }
+		'toolbar_forward' { toolbar_glyph_forward }
+		'toolbar_up' { toolbar_glyph_up }
+		'toolbar_list' { toolbar_glyph_list }
+		'toolbar_columns' { toolbar_glyph_columns }
+		'toolbar_panes' { toolbar_glyph_panes }
+		'toolbar_gear' { toolbar_glyph_gear }
+		'toolbar_info' { toolbar_glyph_info }
+		'toolbar_plus' { toolbar_glyph_plus }
+		'toolbar_minus' { toolbar_glyph_minus }
+		'toolbar_close' { toolbar_glyph_close }
+		'toolbar_search' { toolbar_glyph_search }
+		'toolbar_chevron_up' { toolbar_glyph_chevron_up }
+		'toolbar_chevron_down' { toolbar_glyph_chevron_down }
+		'toolbar_refresh' { toolbar_glyph_refresh }
+		'toolbar_undo' { toolbar_glyph_undo }
+		'toolbar_redo' { toolbar_glyph_redo }
+		'toolbar_power' { toolbar_glyph_power }
+		'toolbar_restart' { toolbar_glyph_restart }
+		'toolbar_folder' { toolbar_glyph_folder }
+		'toolbar_document' { toolbar_glyph_document }
+		'toolbar_clock' { toolbar_glyph_clock }
+		'toolbar_monitor' { toolbar_glyph_monitor }
+		'toolbar_terminal' { toolbar_glyph_terminal }
+		'toolbar_activity' { toolbar_glyph_activity }
+		'toolbar_help' { toolbar_glyph_help }
+		'toolbar_play' { toolbar_glyph_play }
+		'toolbar_pause' { toolbar_glyph_pause }
+		'toolbar_trash' { toolbar_glyph_trash }
+		'toolbar_stop' { toolbar_glyph_stop }
+		'toolbar_moon' { toolbar_glyph_moon }
+		else { return false }
+	}
+	c.draw_toolbar_glyph(strokes, x, y, w, h, color)
+	return true
+}
+
+// Sleep: a crescent, the inner edge an arc of a second circle.
+const toolbar_glyph_moon = [glyph_arc(8, 8, 5.75, 50, 260), glyph_arc(11.2, 5.2, 4.1, 150, 205)]

@@ -118,7 +118,8 @@ fn test_every_key_the_sources_use_is_defined() {
 const i18n_text_first = ['settings_heading', 'settings_note', 'heading', 'body_line', 'owned_body_line',
 	'muted_line', 'tray_flyout_heading']
 const i18n_text_second = ['ui2.label', 'ui2.button', 'ui2.button_with_image', 'settings_choice',
-	'settings_toggle', 'editor_toolbar_button']
+	'settings_toggle', 'editor_toolbar_button', 'control_button', 'control_segment',
+	'control_sidebar_row']
 // Names that read the same in every language.
 const i18n_untranslated_names = ['Vinix', 'Disk Usage', 'Mozilla Firefox']
 

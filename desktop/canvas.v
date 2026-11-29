@@ -605,7 +605,23 @@ fn round_rect_coverage(px int, py int, x int, y int, w int, h int, radius int) u
 // at HiDPI scale.
 fn (mut c Canvas) blend_native_round_ring(x int, y int, w int, h int, radius int, width int,
 	color u32, alpha u32) {
-	if w <= 0 || h <= 0 || width <= 0 || alpha == 0 || c.scale <= 0 {
+	if width <= 0 || c.scale <= 0 {
+		return
+	}
+	c.blend_round_ring_band(x, y, w, h, radius, width * c.scale, color, alpha)
+}
+
+// blend_hairline_round_ring outlines a logical rounded rectangle one backing
+// pixel wide, so a control's edge stays a hairline at 200%.
+fn (mut c Canvas) blend_hairline_round_ring(x int, y int, w int, h int, radius int, color u32) {
+	c.blend_round_ring_band(x, y, w, h, radius, 1, color, 255)
+}
+
+// blend_round_ring_band is blend_native_round_ring with the band given in
+// backing pixels.
+fn (mut c Canvas) blend_round_ring_band(x int, y int, w int, h int, radius int, band int,
+	color u32, alpha u32) {
+	if w <= 0 || h <= 0 || band <= 0 || alpha == 0 || c.scale <= 0 {
 		return
 	}
 	outer_x := x * c.scale
@@ -617,7 +633,6 @@ fn (mut c Canvas) blend_native_round_ring(x int, y int, w int, h int, radius int
 	if outer_radius > half {
 		outer_radius = half
 	}
-	band := width * c.scale
 	inner_x := outer_x + band
 	inner_y := outer_y + band
 	inner_w := outer_w - 2 * band

@@ -1342,16 +1342,23 @@ fn (mut d Desktop) draw_button(el &ui2.Element, x int, y int, w int, h int) {
 		// Catalina's traffic lights have a one-pixel role-coloured ring. BoxStyle
 		// carries it on the local title buttons; keep this renderer deliberately
 		// to the uniform border ui2 can express as one rounded outline.
-		if !(is_traffic_light && d.canvas.scale > 1) && is_title_button && el.box.border_left == 1 && el.box.border_top == 1 && el.box.border_right == 1
+		// Native-styled push buttons (controls.v) carry the same hairline edge.
+		if !(is_traffic_light && d.canvas.scale > 1) && (is_title_button || el.native_style) && el.box.border_left == 1 && el.box.border_top == 1 && el.box.border_right == 1
 			&& el.box.border_bottom == 1 {
-			d.canvas.stroke_round_rect(x, y, w, h, radius, control_box.border_color, 255)
+			if el.native_style && !is_title_button && d.canvas.scale > 1 {
+				d.canvas.blend_hairline_round_ring(x, y, w, h, radius, control_box.border_color)
+			} else {
+				d.canvas.stroke_round_rect(x, y, w, h, radius, control_box.border_color, 255)
+			}
 		}
 	}
-	// A borderless button that asks for native styling is a toolbar button: it
-	// has no face of its own. A soft tile shows under the pointer and darkens
-	// while the button is held; Catalina, like AppKit, shows only the latter.
-	if el.native_style && el.box.transparent && el.enabled && el.kind == .button
-		&& !d.walk.on_bar && !d.walk.on_menu {
+	// A button that asks for native styling gets the platform's interaction
+	// states: a soft tint under the pointer that darkens while it is held. A
+	// borderless one is a toolbar button with no face of its own. Catalina
+	// draws its own push buttons and, like AppKit, shows only the press.
+	if el.native_style && el.enabled && (el.kind == .button || el.kind == .toggle_button)
+		&& !d.walk.on_bar && !d.walk.on_menu
+		&& (el.box.transparent || d.settings.theme != .macos) {
 		action := if el.action_id.len > 0 { el.action_id } else { el.id }
 		pressed := d.buttons & button_left != 0
 		if action.len > 0 && d.hover == action && (pressed || d.settings.theme != .macos) {
@@ -1489,6 +1496,10 @@ fn (mut d Desktop) draw_builtin_glyph(path string, x int, y int, w int, h int, c
 	if name.starts_with('n64_') && d.draw_n64_controller_glyph(name, x, y, w, h, color) {
 		return
 	}
+	// The default theme's line icons: toolbar_glyphs.v.
+	if name.starts_with('toolbar_') && d.canvas.draw_named_toolbar_glyph(name, x, y, w, h, color) {
+		return
+	}
 	cx := x + w / 2
 	cy := y + h / 2
 	// The glyph box is a fixed fraction of the button so the three symbols
@@ -1605,31 +1616,6 @@ fn (mut d Desktop) draw_builtin_glyph(path string, x int, y int, w int, h int, c
 			d.canvas.stroke_round_rect(cx - 7, cy - 6, 14, 12, 2, color, 255)
 			d.canvas.fill_rect(cx - 3, cy - 5, 1, 10, color)
 			d.canvas.fill_rect(cx + 2, cy - 5, 1, 10, color)
-		}
-		// The default theme's toolbar icons: toolbar_glyphs.v.
-		'toolbar_back' {
-			d.canvas.draw_toolbar_glyph(toolbar_glyph_back, x, y, w, h, color)
-		}
-		'toolbar_forward' {
-			d.canvas.draw_toolbar_glyph(toolbar_glyph_forward, x, y, w, h, color)
-		}
-		'toolbar_up' {
-			d.canvas.draw_toolbar_glyph(toolbar_glyph_up, x, y, w, h, color)
-		}
-		'toolbar_list' {
-			d.canvas.draw_toolbar_glyph(toolbar_glyph_list, x, y, w, h, color)
-		}
-		'toolbar_columns' {
-			d.canvas.draw_toolbar_glyph(toolbar_glyph_columns, x, y, w, h, color)
-		}
-		'toolbar_panes' {
-			d.canvas.draw_toolbar_glyph(toolbar_glyph_panes, x, y, w, h, color)
-		}
-		'toolbar_gear' {
-			d.canvas.draw_toolbar_glyph(toolbar_glyph_gear, x, y, w, h, color)
-		}
-		'toolbar_info' {
-			d.canvas.draw_toolbar_glyph(toolbar_glyph_info, x, y, w, h, color)
 		}
 		'dual_pane' {
 			d.canvas.stroke_round_rect(cx - 8, cy - 6, 16, 12, 2, color, 255)

@@ -579,6 +579,17 @@ the Downloads folder.
 
 ## Desktop utilities
 
+The utilities share their controls with Files' toolbar (`controls.v`): push
+buttons have a white face and a hairline edge, with the window's main action in
+blue and a chosen option tinted rather than filled. One choice of several, such
+as Clock's Stopwatch and Timer or Activity Monitor's views, is a segmented
+control, and arrows, zoom and similar actions are borderless line icons from
+`toolbar_glyphs.v`. They ask for `native_style`, so the compositor adds hover
+and press states and the macOS theme draws them as AppKit bezels. An app
+published on its own to an older running desktop, one whose
+`--app-extended=` lacks the controls bit, keeps the filled buttons that
+desktop draws.
+
 The text editor reads and writes real files. Click the path in its toolbar to
 edit it, press Return or **Open** to load it, and click the document to send
 typing back to the page. The usual `Ctrl-N`, `Ctrl-O` and `Ctrl-S` shortcuts
