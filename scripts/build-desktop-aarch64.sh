@@ -567,9 +567,16 @@ APP_SRC="$BUILD_DIR/app-src"
     "$SCRIPT_DIR/desktop/execinfocore" "$BUILD_DIR/execinfo.c" --arch arm64 \
     --header "$BUILD_DIR/execinfo_compat.h"
 rm -f "$APP_SRC/gpu_present.h"
+# VINIX_DESKTOP_STARTUP_TRACE=1 has the desktop print each startup stage to its
+# console, for a machine where it starts and never draws.
+DESKTOP_STARTUP_TRACE="${VINIX_DESKTOP_STARTUP_TRACE:-0}"
+STARTUP_TRACE_FLAGS=""
+if [ "$DESKTOP_STARTUP_TRACE" = 1 ]; then
+    STARTUP_TRACE_FLAGS="-d desktop_startup_trace"
+fi
 "$SCRIPT_DIR/build-support/compile-v-module" \
     "$SCRIPT_DIR/desktop/gpucore" "$BUILD_DIR/gpu-present-soft.c" --arch arm64 \
-    --header "$APP_SRC/gpu_present.h"
+    --header "$APP_SRC/gpu_present.h" $STARTUP_TRACE_FLAGS
 "$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/stage-v-runtime.v" "$BUILD_DIR/v-runtime"
 
 # Keep the compositor executable outside build/, just like the standalone
@@ -610,7 +617,7 @@ if [ -f "$ASAHI_STAGING/usr/lib/libEGL.so" ] &&
    [ -f "$ASAHI_STAGING/usr/include/EGL/egl.h" ]; then
     ASAHI_MESA_AVAILABLE=1
 fi
-DESKTOP_CACHE_ARGS+=(--value gfx-presentation)
+DESKTOP_CACHE_ARGS+=(--value gfx-presentation --value "startup-trace=$DESKTOP_STARTUP_TRACE")
 DESKTOP_CACHE_HIT=0
 if "$SCRIPT_DIR/build-support/staging-cache" check "${DESKTOP_CACHE_ARGS[@]}"; then
     DESKTOP_CACHE_HIT=1
