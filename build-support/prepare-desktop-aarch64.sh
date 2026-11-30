@@ -66,7 +66,7 @@ if ! sysroot_ready; then
     require_default_staging "AArch64 sysroot" "$SYSROOT" "$USERLAND_BUILD_DIR/staging"
     NEED_USERLAND=1
 fi
-if ! archive_has ./usr/bin/vim; then
+if ! archive_has ./usr/bin/vim ./usr/bin/btop; then
     NEED_USERLAND=1
 fi
 NEED_NETWORK=0
@@ -117,7 +117,7 @@ build_userland() {
 if [ "$NEED_USERLAND" -eq 1 ]; then
     echo "==> Preparing the AArch64 base userland..."
     build_userland 1
-    if ! sysroot_ready || ! archive_has ./usr/bin/vim; then
+    if ! sysroot_ready || ! archive_has ./usr/bin/vim ./usr/bin/btop; then
         echo "ERROR: AArch64 userland builder did not publish a complete base and sysroot" >&2
         exit 1
     fi
@@ -140,8 +140,8 @@ if [ "$NEED_USERLAND" -eq 1 ] || [ "$NEED_NETWORK" -eq 1 ] ||
    ! archive_has ./usr/bin/Xorg ./usr/bin/Xvfb ./usr/bin/startx; then
     echo "==> Assembling the desktop base userland..."
     build_userland 0
-    if ! archive_has ./usr/bin/vim ./usr/bin/Xorg ./usr/bin/Xvfb ./usr/bin/startx; then
-        echo "ERROR: rebuilt userland lacks the required desktop X11 runtime" >&2
+    if ! archive_has ./usr/bin/vim ./usr/bin/btop ./usr/bin/Xorg ./usr/bin/Xvfb ./usr/bin/startx; then
+        echo "ERROR: rebuilt userland lacks required terminal tools or the desktop X11 runtime" >&2
         exit 1
     fi
 fi

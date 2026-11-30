@@ -154,8 +154,8 @@ if [ "$ALPINE_DEVTOOLS" = 1 ]; then
     rm -rf "$DEVTOOLS_STAGING"
     mkdir -p "$DEVTOOLS_STAGING"
     # The compact desktop extracts this archive instead of the complete base
-    # image, so keep its interactive editor in the archive as well.
-    stage_alpine_packages "$DEVTOOLS_STAGING" build-base vim
+    # image, so include Vim and btop with their runtime dependencies.
+    stage_alpine_packages "$DEVTOOLS_STAGING" build-base vim btop
     merge_staging_tree "$DEVTOOLS_STAGING"
     DEVTOOLS_ARCHIVE_TMP="$(mktemp "$BUILD_DIR/.alpine-devtools.tar.XXXXXX")"
     if ! COPYFILE_DISABLE=1 tar --format=ustar -cf "$DEVTOOLS_ARCHIVE_TMP" \
@@ -170,8 +170,8 @@ else
     rm -f "$DEVTOOLS_ARCHIVE"
 fi
 
-echo "==> Staging Zsh, Vim, and Oh My Zsh..."
-stage_alpine_packages "$STAGING" zsh vim
+echo "==> Staging Zsh, Vim, btop, and Oh My Zsh..."
+stage_alpine_packages "$STAGING" zsh vim btop
 "$SCRIPT_DIR/build-support/stage-oh-my-zsh.sh" "$STAGING" "$DOWNLOADS"
 
 # Vinix starts /sbin/init directly. Keep the base userland entirely Alpine:
@@ -187,6 +187,7 @@ cat > "$STAGING/etc/profile" << 'EOF'
 export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 export HOME=/root
 export TERM=linux
+export LANG=${LANG:-C.UTF-8}
 export PS1='vinix# '
 export LD_LIBRARY_PATH=/usr/lib:/usr/lib/xorg/modules
 export LIBGL_DRIVERS_PATH=/usr/lib/xorg/modules/dri:/usr/lib/dri
@@ -199,7 +200,8 @@ install -m644 "$SCRIPT_DIR/build-support/userland-demo/hello-aarch64.v" "$STAGIN
 
 if [ ! -x "$STAGING/bin/busybox" ] ||
    [ ! -e "$STAGING/lib/ld-musl-aarch64.so.1" ] ||
-   [ ! -x "$STAGING/usr/bin/vim" ]; then
+   [ ! -x "$STAGING/usr/bin/vim" ] ||
+   [ ! -x "$STAGING/usr/bin/btop" ]; then
     echo "ERROR: Alpine base userland is incomplete" >&2
     exit 1
 fi

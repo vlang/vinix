@@ -10,6 +10,7 @@ export HOME=/root
 export USER=root
 export LOGNAME=root
 export SHELL=/bin/zsh
+export LANG=${LANG:-C.UTF-8}
 export XDG_RUNTIME_DIR=/run/user/0
 export XDG_CONFIG_HOME=/root/.config
 export XDG_CACHE_HOME=/root/.cache

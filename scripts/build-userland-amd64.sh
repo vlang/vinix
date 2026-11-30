@@ -112,10 +112,10 @@ else
     : > "$BUILD_DIR/packages"
 fi
 
-echo "==> Staging Zsh, Vim, and Oh My Zsh..."
+echo "==> Staging Zsh, Vim, btop, and Oh My Zsh..."
 # libuuid is libSM's, which the X11 layer's clients link against; the arm64
 # userland gets it from its fuller package set.
-stage_alpine_packages zsh vim libuuid
+stage_alpine_packages zsh vim btop libuuid
 "$SCRIPT_DIR/build-support/stage-oh-my-zsh.sh" "$STAGING" "$DOWNLOADS"
 
 # Vinix starts /sbin/init itself. Use Alpine's unmodified /bin/busybox through
@@ -132,7 +132,8 @@ install -m644 "$SCRIPT_DIR/build-support/userland-demo/hello-amd64.v" "$STAGING/
 
 if [ ! -x "$STAGING/bin/busybox" ] ||
    [ ! -e "$STAGING/lib/ld-musl-x86_64.so.1" ] ||
-   [ ! -x "$STAGING/usr/bin/vim" ]; then
+   [ ! -x "$STAGING/usr/bin/vim" ] ||
+   [ ! -x "$STAGING/usr/bin/btop" ]; then
     echo "ERROR: Alpine base userland is incomplete" >&2
     exit 1
 fi

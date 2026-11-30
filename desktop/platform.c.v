@@ -601,7 +601,7 @@ fn desktop_spawn_shell(path string, command string, rows int, columns int, width
 	// A valid terminal type is required by terminal applications such as tmux.
 	// `linux` is available in ncurses-terminfo-base, including when tmux is
 	// installed through pkg, and the terminal parser accepts its ANSI output.
-	mut envp := [&char(path_entry.str), &char(home_entry.str), c'TERM=linux', &char(desktop_user_entry.str),
+	mut envp := [&char(path_entry.str), &char(home_entry.str), c'TERM=linux', c'LANG=C.UTF-8', &char(desktop_user_entry.str),
 		&char(desktop_logname_entry.str), &char(desktop_shell_entry.str), &char(desktop_runtime_entry.str), &char(desktop_config_entry.str), &char(desktop_cache_entry.str), &char(desktop_data_entry.str), &char(desktop_state_entry.str), c'LD_LIBRARY_PATH=/usr/lib:/usr/lib/xorg/modules',
 		c'LIBGL_DRIVERS_PATH=/usr/lib/xorg/modules/dri:/usr/lib/dri',
 		c'SSL_CA_CERT_FILE=/etc/ssl/certs/ca-certificates.crt']
@@ -657,7 +657,7 @@ fn desktop_spawn_shell(path string, command string, rows int, columns int, width
 fn desktop_spawn_terminal_command(argv []string, rows int, columns int, width int, height int) ?SpawnedShell {
 	path := 'PATH=' + desktop_command_path
 	home := 'HOME=' + desktop_home
-	mut environment := [path, home, 'TERM=linux', desktop_user_entry, desktop_logname_entry,
+	mut environment := [path, home, 'TERM=linux', 'LANG=C.UTF-8', desktop_user_entry, desktop_logname_entry,
 		desktop_shell_entry, desktop_runtime_entry, desktop_config_entry, desktop_cache_entry,
 		desktop_data_entry, desktop_state_entry]
 	defer { unsafe { path.free(); home.free(); (&array(&environment)).free() } }
