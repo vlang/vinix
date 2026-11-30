@@ -1,128 +1,20 @@
 // SPDX-License-Identifier: ISC
 // Copyright (c) 2026 Alexander Medvednikov
-// Fixed-storage WPA2 SHA-1/HMAC/PBKDF2 and RFC 3394 AES key unwrapping.
+// Fixed-storage WPA2 key derivation and RFC 3394 AES key unwrapping.
 // No allocator, strings, secret-bearing slices, or floating point operations.
 module ath10k
 
-struct Sha1 {
-mut:
-	state  [5]u32
-	block  [64]u8
-	used   u32
-	length u64
-}
+import wpapsk
 
-fn sha1_new() Sha1 {
-	return Sha1{ state: [u32(0x67452301), 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0]! }
-}
-
-fn rotate(n u32, bits int) u32 { return (n << bits) | (n >> (32 - bits)) }
-
-fn (mut s Sha1) compress() {
-	mut w := [80]u32{}
-	for i in 0 .. 16 {
-		j := i * 4
-		w[i] = u32(s.block[j]) << 24 | u32(s.block[j + 1]) << 16 | u32(s.block[j + 2]) << 8 | u32(s.block[j + 3])
-	}
-	for i in 16 .. 80 { w[i] = rotate(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1) }
-	mut a := s.state[0]
-	mut b := s.state[1]
-	mut c := s.state[2]
-	mut d := s.state[3]
-	mut e := s.state[4]
-	for i in 0 .. 80 {
-		f := if i < 20 {
-			(b & c) | (~b & d)
-		} else if i < 40 || i >= 60 {
-			b ^ c ^ d
-		} else {
-			(b & c) | (b & d) | (c & d)
-		}
-		k := if i < 20 {
-			u32(0x5a827999)
-		} else if i < 40 {
-			u32(0x6ed9eba1)
-		} else if i < 60 {
-			u32(0x8f1bbcdc)
-		} else {
-			u32(0xca62c1d6)
-		}
-		temporary := rotate(a, 5) + f + e + k + w[i]
-		e = d
-		d = c
-		c = rotate(b, 30)
-		b = a
-		a = temporary
-	}
-	s.state[0] += a
-	s.state[1] += b
-	s.state[2] += c
-	s.state[3] += d
-	s.state[4] += e
-}
-
-fn (mut s Sha1) byte(value u8) {
-	s.block[s.used] = value
-	s.used++
-	s.length++
-	if s.used == 64 {
-		s.compress()
-		s.used = 0
-	}
-}
-
-fn (mut s Sha1) update(data Blob) {
-	for i in u32(0) .. data.len { s.byte(unsafe { data.data[i] }) }
-}
-
-fn (mut s Sha1) finish() [20]u8 {
-	bits := s.length * 8
-	s.byte(0x80)
-	for s.used != 56 { s.byte(0) }
-	for shift := 56; shift >= 0; shift -= 8 { s.byte(u8(bits >> shift)) }
-	mut result := [20]u8{}
-	for i in 0 .. 20 { result[i] = u8(s.state[i / 4] >> ((3 - i % 4) * 8)) }
-	return result
-}
-
+// SHA-1, HMAC and the key of a passphrase are shared with the driver of Apple's N1.
 fn hmac_sha1(key Blob, data Blob) [20]u8 {
-	mut k := [64]u8{}
-	if key.len > 64 {
-		mut digest := sha1_new()
-		digest.update(key)
-		hash := digest.finish()
-		for i in 0 .. 20 { k[i] = hash[i] }
-	} else {
-		for i in u32(0) .. key.len { k[i] = unsafe { key.data[i] } }
-	}
-	mut inner := sha1_new()
-	for i in 0 .. 64 { inner.byte(k[i] ^ 0x36) }
-	inner.update(data)
-	inner_hash := inner.finish()
-	mut outer := unsafe { &Sha1(C.__builtin_alloca(sizeof(Sha1))) }
-	unsafe { *outer = sha1_new() }
-	for i in 0 .. 64 { outer.byte(k[i] ^ 0x5c) }
-	outer.update(Blob{ data: unsafe { &inner_hash[0] }, len: 20 })
-	return outer.finish()
+	return wpapsk.hmac_sha1(key.data, key.len, data.data, data.len)
 }
 
 pub fn derive_pmk(passphrase Blob, ssid Blob) ?[32]u8 {
-	if passphrase.len < 8 || passphrase.len > 63 || ssid.len == 0 || ssid.len > 32 { return none }
 	mut result := [32]u8{}
-	mut salt := [36]u8{}
-	for i in u32(0) .. ssid.len { salt[i] = unsafe { ssid.data[i] } }
-	for block in 1 .. 3 {
-		salt[ssid.len + 3] = u8(block)
-		mut value := hmac_sha1(passphrase, Blob{ data: unsafe { &salt[0] }, len: ssid.len + 4 })
-		mut combined := value
-		for _ in 1 .. 4096 {
-			value = hmac_sha1(passphrase, Blob{ data: unsafe { &value[0] }, len: 20 })
-			for i in 0 .. 20 { combined[i] ^= value[i] }
-		}
-		for i in 0 .. 20 {
-			position := (block - 1) * 20 + i
-			if position < 32 { result[position] = combined[i] }
-		}
+	if !wpapsk.derive_pmk(passphrase.data, passphrase.len, ssid.data, ssid.len, unsafe { &result[0] }) {
+		return none
 	}
 	return result
 }
