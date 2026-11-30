@@ -29,6 +29,29 @@ fn test_alt_f4_and_cmd_w_close_focused_windows_without_eating_ordinary_input() {
 	assert empty.windows.len == 0
 }
 
+fn test_physical_cmd_w_closes_only_the_focused_window_once_per_press() {
+	for command in [125, 126] {
+		mut desktop := windows_shortcut_fixture()
+		desktop.settings.keyboard_layout = .russian
+		mut keyboard := Keyboard{fd: -1, caps: true}
+		focused := desktop.focus
+		remaining := desktop.windows[0].id
+		desktop.pump_physical_key(mut keyboard, 17, 1)
+		desktop.pump_physical_key(mut keyboard, 17, 0)
+		assert desktop.focus == focused
+
+		desktop.pump_physical_key(mut keyboard, command, 1)
+		desktop.pump_physical_key(mut keyboard, 17, 1)
+		assert desktop.window_index(focused) == none
+		assert desktop.focus == remaining
+		desktop.pump_physical_key(mut keyboard, 17, 2)
+		desktop.pump_physical_key(mut keyboard, 17, 0)
+		assert desktop.focus == remaining
+		desktop.pump_physical_key(mut keyboard, 17, 1)
+		assert desktop.windows.len == 0
+	}
+}
+
 fn test_windows_global_chords_survive_every_console_split_in_the_parser_chain() {
 	for chord in [key_alt_f4, key_cmd_w] {
 		for split in 1 .. chord.len {
