@@ -60,6 +60,8 @@ __global (
 	dt_strings   voidptr
 	dt_struct    voidptr
 	dt_apple_adt bool
+	// What adt_chip_id() found, or 0 until it is asked.
+	dt_chip_id   u32
 )
 
 // Returns true if the device tree was successfully parsed.
@@ -322,8 +324,11 @@ pub fn adt_chip_id() u32 {
 	if !dt_apple_adt {
 		return 0
 	}
-	chosen := find_node('/chosen') or { return 0 }
-	return get_le_u32(chosen, 'chip-id') or { u32(0) }
+	if dt_chip_id == 0 {
+		chosen := find_node('/chosen') or { return 0 }
+		dt_chip_id = get_le_u32(chosen, 'chip-id') or { u32(0) }
+	}
+	return dt_chip_id
 }
 
 fn has_property(node &DTNode, name string) bool {
