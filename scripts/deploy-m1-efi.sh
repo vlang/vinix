@@ -43,7 +43,9 @@ for argument in "$@"; do
         --apple-wifi)
             # The BCM4378 probe and /dev/wlan0 are deliberately opt-in because
             # the driver takes over PCIe/DART state left by the bootloader.
-            CMDLINE_EXTRA="$CMDLINE_EXTRA vinix.apple_wifi=1"
+            # An access the M1 refuses arrives as an SError, some time after it.
+            # While this driver is being brought up it is reported, not fatal.
+            CMDLINE_EXTRA="$CMDLINE_EXTRA vinix.apple_wifi=1 vinix.serror=report"
             ;;
         --apple-ans)
             # ANS2 storage: discovery, namespace reads and validated GPT views.

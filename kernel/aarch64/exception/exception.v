@@ -36,6 +36,9 @@ __global (
 	// what happened on the M1 when the PMM bitmap was left unmapped.
 	fatal_line     [256]u8
 	fatal_line_len = int(0)
+	fatal_to_log   = false
+	// How many SErrors taken in the kernel are only reported (vinix.serror=report).
+	serrors_left   = int(0)
 	// The report is built in the static buffers above and printed a field at a
 	// time, so two CPUs faulting together would interleave into one unreadable
 	// line. Serialize the whole dump; a CPU that faulted can afford to wait for
@@ -49,6 +52,16 @@ fn fatal_put_str(s string) {
 			fatal_line[fatal_line_len] = s[i]
 			fatal_line_len++
 		}
+	}
+}
+
+// A fatal report goes straight to the screen. One the kernel lives on after goes
+// the way of every other line, into the boot log too.
+fn fatal_flush() {
+	if fatal_to_log {
+		print(unsafe { tos(&fatal_line[0], fatal_line_len) })
+	} else {
+		term.print(voidptr(&fatal_line[0]), u64(fatal_line_len))
 	}
 }
 
@@ -94,7 +107,54 @@ fn emit_fatal_line(ec u64, esr u64, far u64, gpr_state &cpulocal.GPRState) {
 	fatal_put_str(' el=0x')
 	fatal_put_hex(cpu.read_currentel())
 	fatal_put_str(' ***\n')
-	term.print(voidptr(&fatal_line[0]), u64(fatal_line_len))
+	fatal_flush()
+	emit_fatal_origin(gpr_state)
+}
+
+// Where the exception came from, which its pc does not tell of an SError: that one
+// arrives some time after the access at fault, and often only when a lock lets
+// interrupts in again. An Apple CPU recorded the address; and whoever called the
+// code that was interrupted may have made the access.
+fn emit_fatal_origin(gpr_state &cpulocal.GPRState) {
+	errors := cpu.apple_errors()
+	if errors.valid {
+		fatal_line_len = 0
+		fatal_put_str('*** cpu ')
+		fatal_put_hex(cpu.read_tpidr_el1())
+		fatal_put_str(if errors.performance { 'P' } else { 'E' })
+		fatal_put_str(' l2c status=0x')
+		fatal_put_hex(errors.l2c_status)
+		fatal_put_str(' address=0x')
+		fatal_put_hex(errors.l2c_address)
+		fatal_put_str(' info=0x')
+		fatal_put_hex(errors.l2c_info)
+		fatal_put_str(' lsu=0x')
+		fatal_put_hex(errors.lsu)
+		fatal_put_str(' fed=0x')
+		fatal_put_hex(errors.fed)
+		fatal_put_str(' mmu=0x')
+		fatal_put_hex(errors.mmu)
+		fatal_put_str(' ***\n')
+		fatal_flush()
+	}
+	// The kernel keeps frame pointers. Frames lie upwards on one stack; whatever
+	// does not is not followed.
+	mut frame := gpr_state.x29
+	mut low := gpr_state.sp
+	fatal_line_len = 0
+	fatal_put_str('*** called from')
+	for _ in 0 .. 10 {
+		if frame & 15 != 0 || frame < low || frame - low > 0x10000 || low < 0xffff000000000000 {
+			break
+		}
+		back := unsafe { *&u64(frame + 8) }
+		fatal_put_str(' 0x')
+		fatal_put_hex(back)
+		low = frame + 16
+		frame = unsafe { *&u64(frame) }
+	}
+	fatal_put_str(' ***\n')
+	fatal_flush()
 }
 
 pub fn initialise() {
@@ -182,6 +242,33 @@ fn from_userspace(gpr_state &cpulocal.GPRState) bool {
 	return gpr_state.pstate & 0xf == 0
 }
 
+// Report the next few SErrors the kernel takes rather than stop at the first, while
+// a driver is being brought up on an Apple machine: there the access at fault, long
+// past, is known by its address, and the code that was interrupted is whole. An
+// SError can only be taken with interrupts on, so this CPU holds no lock.
+pub fn tolerate_serrors(count int) {
+	serrors_left = count
+}
+
+fn survive_serror(ec u64, esr u64, far u64, gpr_state &cpulocal.GPRState) bool {
+	if serrors_left <= 0 {
+		return false
+	}
+	errors := cpu.apple_errors()
+	if !errors.valid {
+		return false
+	}
+	fatal_report_lock.acquire()
+	serrors_left--
+	fatal_to_log = true
+	emit_fatal_line(ec, esr, far, gpr_state)
+	print('*** carrying on (vinix.serror=report) ***\n')
+	fatal_to_log = false
+	fatal_report_lock.release()
+	cpu.clear_apple_errors(&errors)
+	return true
+}
+
 // Called from vectors.S for synchronous exceptions
 @[export: 'exception__sync_handler']
 pub fn sync_handler(esr u64, far u64, gpr_state &cpulocal.GPRState) {
@@ -200,6 +287,9 @@ pub fn sync_handler(esr u64, far u64, gpr_state &cpulocal.GPRState) {
 		}
 	}
 	ec := (esr >> 26) & 0x3f // Exception Class
+	if ec == 0x2f && !user_entry && survive_serror(ec, esr, far, gpr_state) {
+		return
+	}
 	if !user_entry && ec == 0x25 {
 		resume := memory.stack_guard_probe_fixup(gpr_state.pc, far)
 		if resume != 0 {

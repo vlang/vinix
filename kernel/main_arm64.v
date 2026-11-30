@@ -825,6 +825,9 @@ fn kmain() {
 	// Prove the signal channel itself works before trusting what it reports.
 	// A deliberate null store should reboot the machine; if it does not, PSCI
 	// reset is unavailable here and a quiet machine means nothing.
+	if early_cmdline_contains('vinix.serror=report') {
+		exception.tolerate_serrors(8)
+	}
 	if early_cmdline_contains('vinix.force_fault=1') {
 		fault_probe := unsafe { &u64(nil) }
 		unsafe {

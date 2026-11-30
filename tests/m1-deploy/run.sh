@@ -67,9 +67,9 @@ grep -Fxq 'timeout: 0' "$conf"
     "$esp" >"$work/wifi.log"
 [ "$(grep "^/" "$conf" | tr "\n" "|")" = "/Vinix|/Vinix without Wi-Fi|" ]
 grep -Fxq 'timeout: 5' "$conf"
-sed -n '/^\/Vinix$/,/^$/p' "$conf" | grep -Fq 'cmdline: vinix.apple_wifi=1 vinix.apple_speakers=0'
+sed -n '/^\/Vinix$/,/^$/p' "$conf" | grep -Fq 'cmdline: vinix.apple_wifi=1 vinix.serror=report vinix.apple_speakers=0'
 sed -n '/^\/Vinix without Wi-Fi$/,$p' "$conf" >"$work/plain-entry"
-grep -Fxq '    cmdline: vinix.apple_speakers=0 vinix.hang_dump=1' "$work/plain-entry"
+grep -Fxq '    cmdline: vinix.serror=report vinix.apple_speakers=0 vinix.hang_dump=1' "$work/plain-entry"
 grep -Fq 'kernel_path: boot():/boot/vinix' "$work/plain-entry"
 grep -Fq 'module_path: $boot():/boot/initramfs.tar' "$work/plain-entry"
 
