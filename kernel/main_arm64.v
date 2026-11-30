@@ -463,6 +463,34 @@ fn start_pci() {
 	e1000.initialise()
 }
 
+// What iBoot's tree says of the memory types of physical addresses: in /defaults,
+// "pmap-io-ranges", records of an address, a size, flags and four letters. The flags
+// 8 in the top four bits mark what takes posted writes, as m1n1 has it: the memory
+// of PCIe devices and, on the M5 though not on the M1, their configuration space.
+fn declare_adt_posted_ranges() {
+	defaults := devicetree.find_node('/defaults') or { return }
+	records := devicetree.get_property(defaults, 'pmap-io-ranges') or {
+		print('mmio: no pmap-io-ranges in the Apple device tree\n')
+		return
+	}
+	mut declared := 0
+	for offset := u32(0); offset + 24 <= records.len; offset += 24 {
+		record := unsafe { &u32(u64(records.data) + offset) }
+		flags := unsafe { record[4] }
+		if flags >> 28 != 8 {
+			continue
+		}
+		base := unsafe { u64(record[0]) | u64(record[1]) << 32 }
+		size := unsafe { u64(record[2]) | u64(record[3]) << 32 }
+		if !memory.declare_posted_range(base, size) {
+			C.kprintf(c'mmio: posted range 0x%llx+0x%llx left out\n', base, size)
+			continue
+		}
+		declared++
+	}
+	C.kprintf(c'mmio: %d ranges take posted writes\n', i32(declared))
+}
+
 // iBoot's tree names the controller by version under /arm-io and describes
 // an AICv2/v3's layout in vendor properties.
 fn find_adt_aic() ?(&devicetree.DTNode, u32) {
@@ -938,7 +966,9 @@ fn kmain() {
 		// own when the Apple loader started us.
 		apple_adt := devicetree.is_apple_adt()
 		mut aic_phys := u64(0)
-		if !apple_adt {
+		if apple_adt {
+			declare_adt_posted_ranges()
+		} else {
 			aic_phys = get_dt_base('apple,aic2', 0)
 			if aic_phys == 0 {
 				aic_phys = get_dt_base('apple,aic', 0)

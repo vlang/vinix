@@ -701,6 +701,42 @@ pub fn (mut pagemap Pagemap) map_page_unlocked(virt u64, phys u64, flags u64) ? 
 	pagemap.account_resident(virt, old & arm64_pte_valid == arm64_pte_valid, true)
 }
 
+// Where a machine said that devices take posted writes. Written while it boots on
+// one CPU, read whenever a device is mapped.
+const max_posted_ranges = 64
+
+struct PostedRange {
+	base u64
+	size u64
+}
+
+__global (
+	posted_ranges      [max_posted_ranges]PostedRange
+	posted_range_count int
+)
+
+// Returns false if the range is none, or there is no room for it.
+pub fn declare_posted_range(base u64, size u64) bool {
+	if size == 0 || base > u64(-1) - size || posted_range_count >= max_posted_ranges {
+		return false
+	}
+	posted_ranges[posted_range_count] = PostedRange{
+		base: base
+		size: size
+	}
+	posted_range_count++
+	return true
+}
+
+fn is_posted(page u64) bool {
+	for i in 0 .. posted_range_count {
+		if page >= posted_ranges[i].base && page - posted_ranges[i].base < posted_ranges[i].size {
+			return true
+		}
+	}
+	return false
+}
+
 fn remap_hhdm_span(phys u64, len u64, flags u64, failure string) u64 {
 	if len == 0 || phys > u64(-1) - len || phys + len > u64(-1) - (kernel_page_size - 1) {
 		panic('${failure}: invalid physical aperture')
@@ -708,7 +744,8 @@ fn remap_hhdm_span(phys u64, len u64, flags u64, failure string) u64 {
 	page_base := lib.align_down(phys, kernel_page_size)
 	page_top := lib.align_up(phys + len, kernel_page_size)
 	for pg := page_base; pg < page_top; pg += kernel_page_size {
-		kernel_pagemap.map_page(pg + higher_half, pg, pte_present | pte_noexec | pte_writable | flags) or { panic('${failure}: failed to map physical aperture') }
+		posted := if flags & pte_device != 0 && is_posted(pg) { pte_posted } else { u64(0) }
+		kernel_pagemap.map_page(pg + higher_half, pg, pte_present | pte_noexec | pte_writable | flags | posted) or { panic('${failure}: failed to map physical aperture') }
 	}
 	cpu.dsb_sy()
 	cpu.isb()
@@ -721,15 +758,17 @@ fn remap_hhdm_span(phys u64, len u64, flags u64, failure string) u64 {
 // already valid: vmm_init only pre-maps the first 4 GiB as Device memory, so
 // Apple register apertures (AIC/ASC/DART/PMGR, all far above 4 GiB) are either
 // unmapped or, if they happen to fall inside a RAM memmap entry, mapped Normal
-// cacheable — the wrong memory type for registers.
+// cacheable — the wrong memory type for registers. What lies in a range given to
+// declare_posted_range() is mapped Device-nGnRE instead.
 pub fn map_mmio(phys u64, len u64) u64 {
 	return remap_hhdm_span(phys, len, pte_device, 'map_mmio')
 }
 
 // The same for the memory of PCIe devices. Apple's fabric takes only posted
 // writes (Device-nGnRE) there, only non-posted ones (Device-nGnRnE) at the
-// registers of the SoC itself, and answers the other kind with an SError. The
-// device tree of macOS lists the former in /defaults, "pmap-io-ranges".
+// registers of the SoC itself, and answers the other kind with an SError. macOS's
+// own tree lists the former, and a machine started with it declares them all; this
+// is for one started with the tree of Linux, which does not list them.
 pub fn map_mmio_posted(phys u64, len u64) u64 {
 	return remap_hhdm_span(phys, len, pte_device | pte_posted, 'map_mmio_posted')
 }
