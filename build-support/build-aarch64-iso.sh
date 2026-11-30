@@ -70,10 +70,12 @@ MTOOLS_SKIP_CHECK=1 mcopy -o -i "$UEFI_CD" "$BOOTAA64" ::/EFI/BOOT/BOOTAA64.EFI
 mkdir -p "$ISO_ROOT/boot" "$ISO_ROOT/EFI/BOOT"
 install -m644 "$KERNEL" "$ISO_ROOT/boot/vinix"
 install -m644 "$INITRAMFS" "$ISO_ROOT/boot/initramfs.tar"
+"$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/fusecode/stage.v" \
+    aarch64 "$ISO_STAGING_DIR/fusecode" "$ISO_ROOT/boot/initramfs.tar"
 # Record the image identity in /.vinix-image-id. The legacy boot entry uses
 # it to tell whether an earlier whole-disk installation needs an update.
 mkdir -p "$IMAGE_ID_DIR"
-sha256_file "$INITRAMFS" | cut -c1-16 > "$IMAGE_ID_DIR/.vinix-image-id"
+sha256_file "$ISO_ROOT/boot/initramfs.tar" | cut -c1-16 > "$IMAGE_ID_DIR/.vinix-image-id"
 COPYFILE_DISABLE=1 tar --format=ustar -rf "$ISO_ROOT/boot/initramfs.tar" \
     -C "$IMAGE_ID_DIR" ./.vinix-image-id
 # Ship the image gzip-compressed, as Ubuntu, Debian and Arch ship their
