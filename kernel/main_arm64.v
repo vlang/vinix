@@ -162,7 +162,9 @@ fn parse_aic_guest_virtual_timer_irq() ?u32 {
 // The Apple architectural (virtual) timer is delivered as an FIQ, not an AIC
 // hardware IRQ event, so it must be serviced from the FIQ dispatch path and
 // gated on the timer's own ISTATUS rather than on an AIC IRQ number.
-fn aic_fiq_handler(gpr_state voidptr) {
+// Not named after the global it is registered in: in module main the compiler
+// takes a bare name that is also a __global for the global.
+fn apple_timer_fiq(gpr_state voidptr) {
 	sched.gpu_exec_fiq_trace(0, 0)
 	ctl := cpu.read_cntv_ctl_el0()
 	sched.gpu_exec_fiq_trace(1, ctl)
@@ -954,7 +956,7 @@ fn kmain() {
 				}
 				// Timer is FIQ-delivered on Apple Silicon: service it from the FIQ
 				// dispatch path instead of unmasking it as an AIC hardware IRQ.
-				aic.register_fiq_handler(aic_fiq_handler)
+				aic.register_fiq_handler(apple_timer_fiq)
 				use_aic = true
 				C.kprintf(c'aic: timer via FIQ (dt irq hint %llu)\n', u64(aic_timer_irq))
 				print('aic done\n')

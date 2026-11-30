@@ -366,7 +366,11 @@ pub fn register_ipi_handler(handler fn ()) {
 // Register a handler invoked at the top of every interrupt dispatch, before
 // AIC events are read. Used for FIQ-delivered sources such as the Apple
 // architectural timer, which never appear as AIC events.
+// With none, an FIQ is taken, left pending and taken again for ever.
 pub fn register_fiq_handler(handler fn (voidptr)) {
+	if handler == unsafe { nil } {
+		panic('aic: no FIQ handler to register')
+	}
 	aic_fiq_handler = handler
 }
 
