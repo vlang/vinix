@@ -1,5 +1,7 @@
 # M1 Air Wi-Fi
 
+The M5 has another chip and another driver: [Apple's N1](apple-n1.md).
+
 The experimental BCM4378 driver supports firmware loading, reversible radio
 on/off, asynchronous scans and WPA2 association. An authenticated link attaches
 to Vinix's IP stack, including DHCP. Physical firmware boot, scanning and

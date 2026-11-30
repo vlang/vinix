@@ -37,8 +37,8 @@ make -C kernel CC=clang ARCH=aarch64 LIMINE_MP=1 V=~/code/v/v -j8
 apple-boot/build-image              # -> apple-boot/build/vinix-apple.bin
 ```
 
-`build-image` takes `--kernel`, `--initramfs` (a ustar archive) and
-`--cmdline`. Without `--initramfs` the image carries the native V `reportcore` as
+`build-image` takes `--kernel`, `--initramfs` (a ustar archive), `--cmdline`
+and, for an image without `--initramfs`, `--n1-firmware`. Without `--initramfs` the image carries the native V `reportcore` as
 PID 1, which prints what the kernel found and stays up: the first boots on a
 new Mac have no keyboard to type at. It warns when the kernel binary is
 older than its sources.
@@ -157,8 +157,8 @@ is named ([SSD](../docs/apple-ans.md)).
 
 There is no keyboard or trackpad driver for the M5's MTP yet, and the GPU and
 display coprocessor are left alone (`vinix.apple_gpu` and `vinix.apple_dcp`
-stay off). There is no Wi-Fi: the M5 has no Broadcom chip like the M1's but
-Apple's N1, for which, and for the M5's PCIe, there is no driver.
+stay off). `vinix.apple_wifi=1` starts the Wi-Fi, Apple's N1, from a firmware
+file that `--n1-firmware` puts into the image ([Wi-Fi](../docs/apple-n1.md)).
 
 An M4 or M5 does not say where an SError came from: the registers that hold it
 are locked there, and the kernel does not touch them. With
