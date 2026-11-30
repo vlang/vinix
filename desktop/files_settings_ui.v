@@ -35,41 +35,6 @@ const files_settings_colors = [u32(0xff595e), 0xffa044, 0xffd84a, 0x59cc74, 0x48
 const files_picker_close = 'files.tags.close'
 const files_picker_toggle_prefix = 'files.tags.toggle.'
 
-fn files_settings_checkbox(id string, title string, checked bool, x int, y int, width int) ui2.Element {
-	mut contents := frame_elements(2)
-	mut mark := frame_elements(1)
-	if checked {
-		check := ui2.image('', 'builtin:check', ui2.rect(1, 0, 15, 16))
-		mark << ui2.Element{
-			...check
-			text_style: ui2.TextStyle{ color: app_on_accent }
-		}
-	}
-	contents << ui2.view('', ui2.rect(0, 4, 17, 17), ui2.BoxStyle{
-		bg:            if checked { app_accent } else { app_surface }
-		radius:        4
-		border_color:  if checked { app_accent } else { body_muted }
-		border_left:   1
-		border_right:  1
-		border_top:    1
-		border_bottom: 1
-	}, mark)
-	if width > 27 {
-		contents << ui2.label('', title, ui2.rect(27, 0, f64(width - 27), 26), ui2.TextStyle{
-			color: body_text
-			size:  13
-		})
-	}
-	return ui2.Element{
-		...ui2.clickable_view(id, ui2.rect(f64(x), f64(y), f64(width), 26), ui2.BoxStyle{
-			transparent: true
-		}, contents)
-		accessibility_role:  'checkbox'
-		accessibility_label: title
-		checked:             checked
-	}
-}
-
 fn (a &FilesContextApp) settings_window(size ui2.Rect) ui2.Element {
 	width := int(size.width)
 	height := int(size.height)
@@ -100,7 +65,7 @@ fn (a &FilesContextApp) settings_window(size ui2.Rect) ui2.Element {
 			size:  14
 			bold:  true
 		})
-		rows << files_settings_checkbox(files_settings_hidden, tr('files.settings.show_hidden'), a.files.settings.show_hidden,
+		rows << control_checkbox(files_settings_hidden, tr('files.settings.show_hidden'), a.files.settings.show_hidden,
 			22, 139, panel_width - 44)
 		rows << ui2.label('', tr('files.settings.show_hidden_note'),
 			ui2.rect(49, 169, f64(panel_width - 65), 38), ui2.TextStyle{
@@ -141,7 +106,7 @@ fn (a &FilesContextApp) settings_window(size ui2.Rect) ui2.Element {
 				}
 			}, row)
 			rows << ui2.Element{
-				...files_settings_checkbox('${files_settings_sidebar_prefix}${index}', '', tag.sidebar,
+				...control_checkbox('${files_settings_sidebar_prefix}${index}', '', tag.sidebar,
 					panel_width - 55, row_y, 26)
 				accessibility_label: tr_fill('files.settings.show_tag_in_sidebar', tag.display_name())
 			}
@@ -200,7 +165,7 @@ fn (a &FilesContextApp) settings_window(size ui2.Rect) ui2.Element {
 				radius: 10
 			}, [])
 		}
-		rows << files_settings_checkbox(files_settings_tint, tr('files.settings.tint_folders'), a.files.settings.tint_folders,
+		rows << control_checkbox(files_settings_tint, tr('files.settings.tint_folders'), a.files.settings.tint_folders,
 			20, panel_height - 31, panel_width - 40)
 	}
 	return ui2.screen(app_surface, rows)

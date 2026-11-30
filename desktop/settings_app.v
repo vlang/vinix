@@ -90,8 +90,8 @@ fn (c SettingsCategory) title() string {
 const settings_action_category = 'settings.category.'
 const settings_action_side = 'settings.side.'
 const settings_action_taskbar = 'settings.taskbar.'
-const settings_action_taskbar_overview = 'settings.overview.'
-const settings_action_taskbar_workspaces = 'settings.workspaces.'
+const settings_action_taskbar_overview = 'settings.overview'
+const settings_action_taskbar_workspaces = 'settings.workspaces'
 const settings_action_clock_format = 'settings.clock.format.'
 const settings_action_clock_seconds = 'settings.clock.seconds.'
 const settings_action_clock_date = 'settings.clock.date.'
@@ -384,7 +384,7 @@ fn (a &SettingsApp) taskbar_pane(width int) []ui2.Element {
 	settings := a.desktop.settings
 	inner := width - 2 * settings_padding
 	half := (inner - settings_row_gap) / 2
-	mut out := frame_elements(12)
+	mut out := frame_elements(7)
 	mut y := settings_padding
 
 	out << settings_heading(tr('settings.appearance.taskbar'), y, width)
@@ -402,15 +402,11 @@ fn (a &SettingsApp) taskbar_pane(width int) []ui2.Element {
 
 	if settings_taskbar_visibility_offered() {
 		y += 34
-		out << settings_heading(tr('settings.appearance.overview'), y, width)
-		y += 22
-		out << settings_choice('settings.overview.0', tr('settings.date_time.show'), settings_padding, y, half, settings.taskbar_show_overview)
-		out << settings_choice('settings.overview.1', tr('settings.date_time.hide'), settings_padding + half + settings_row_gap, y, half, !settings.taskbar_show_overview)
-		y += 28 + 16
-		out << settings_heading(tr('settings.appearance.workspaces'), y, width)
-		y += 22
-		out << settings_choice('settings.workspaces.0', tr('settings.date_time.show'), settings_padding, y, half, settings.taskbar_show_workspaces)
-		out << settings_choice('settings.workspaces.1', tr('settings.date_time.hide'), settings_padding + half + settings_row_gap, y, half, !settings.taskbar_show_workspaces)
+		out << control_checkbox(settings_action_taskbar_overview, tr('settings.appearance.overview'),
+			settings.taskbar_show_overview, settings_padding, y, inner)
+		y += control_height + settings_row_gap
+		out << control_checkbox(settings_action_taskbar_workspaces, tr('settings.appearance.workspaces'),
+			settings.taskbar_show_workspaces, settings_padding, y, inner)
 	}
 
 	return out
@@ -696,15 +692,15 @@ fn (mut a SettingsApp) handle(event_id string) ! {
 		}
 		return
 	}
-	if event_id.starts_with(settings_action_taskbar_overview) {
+	if event_id == settings_action_taskbar_overview {
 		if settings_taskbar_visibility_offered() {
-			a.desktop.settings.taskbar_show_overview = !event_id.ends_with('1')
+			a.desktop.settings.taskbar_show_overview = !a.desktop.settings.taskbar_show_overview
 		}
 		return
 	}
-	if event_id.starts_with(settings_action_taskbar_workspaces) {
+	if event_id == settings_action_taskbar_workspaces {
 		if settings_taskbar_visibility_offered() {
-			a.desktop.settings.taskbar_show_workspaces = !event_id.ends_with('1')
+			a.desktop.settings.taskbar_show_workspaces = !a.desktop.settings.taskbar_show_workspaces
 		}
 		return
 	}

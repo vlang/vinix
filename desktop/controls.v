@@ -29,6 +29,41 @@ fn controls_modern() bool {
 	return app_compositor_extended & app_extended_controls != 0
 }
 
+fn control_checkbox(id string, title string, checked bool, x int, y int, width int) ui2.Element {
+	mut contents := frame_elements(2)
+	mut mark := frame_elements(1)
+	if checked {
+		check := ui2.image('', 'builtin:check', ui2.rect(1, 0, 15, 16))
+		mark << ui2.Element{
+			...check
+			text_style: ui2.TextStyle{ color: app_on_accent }
+		}
+	}
+	contents << ui2.view('', ui2.rect(0, 4, 17, 17), ui2.BoxStyle{
+		bg:            if checked { app_accent } else { app_surface }
+		radius:        4
+		border_color:  if checked { app_accent } else { body_muted }
+		border_left:   1
+		border_right:  1
+		border_top:    1
+		border_bottom: 1
+	}, mark)
+	if width > 27 {
+		contents << ui2.label('', title, ui2.rect(27, 0, f64(width - 27), 26), ui2.TextStyle{
+			color: body_text
+			size:  13
+		})
+	}
+	return ui2.Element{
+		...ui2.clickable_view(id, ui2.rect(f64(x), f64(y), f64(width), 26), ui2.BoxStyle{
+			transparent: true
+		}, contents)
+		accessibility_role:  'checkbox'
+		accessibility_label: title
+		checked:             checked
+	}
+}
+
 // control_button is a push button.
 fn control_button(action string, text string, frame ui2.Rect, role ControlRole, enabled bool) ui2.Element {
 	if !controls_modern() {

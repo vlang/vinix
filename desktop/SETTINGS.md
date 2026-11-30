@@ -119,12 +119,11 @@ record.
 
 ## Taskbar controls
 
-The **Taskbar** category contains window grouping plus **Window Overview button**
-and **Workspace buttons**. The two optional controls each have a **Show** / **Hide**
-choice. Both default to hidden, including when an older preferences file omits
-the keys. Hiding them gives their space back to
-the window buttons. **Super+Ctrl+Up** still opens Window Overview, and
-**Super+1..4** still switches workspaces.
+The **Taskbar** category contains window grouping and two checkboxes,
+**Window Overview button** and **Workspace buttons**. Both default to unchecked,
+including when an older preferences file omits the keys. Hiding them gives
+their space back to the window buttons. **Super+Ctrl+Up** still opens Window
+Overview, and **Super+1..4** still switches workspaces.
 
 The choices use `taskbar_show_overview` and `taskbar_show_workspaces` in the
 saved snapshot, each `true` or `false`. They take effect immediately and

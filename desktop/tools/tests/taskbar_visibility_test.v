@@ -21,14 +21,14 @@ fn test_optional_taskbar_buttons_start_hidden_and_settings_restore_them_independ
 	for id in workspace_action_ids { assert visibility_element(defaults, id) == none }
 	free_tree(defaults)
 
-	app.handle('${settings_action_taskbar_overview}0')!
+	app.handle(settings_action_taskbar_overview)!
 	overview := desktop.build_tree()
 	assert visibility_element(overview, action_window_overview) != none
 	assert visibility_element(overview, workspace_action_ids[0]) == none
 	assert desktop.taskbar_layout(0).entries_left > initial.entries_left
 	free_tree(overview)
 
-	app.handle('${settings_action_taskbar_workspaces}0')!
+	app.handle(settings_action_taskbar_workspaces)!
 	both := desktop.build_tree()
 	assert visibility_element(both, action_window_overview) != none
 	for id in workspace_action_ids[..4] {
@@ -37,13 +37,13 @@ fn test_optional_taskbar_buttons_start_hidden_and_settings_restore_them_independ
 	assert desktop.taskbar_layout(0).entries_right < initial.entries_right
 	free_tree(both)
 
-	app.handle('${settings_action_taskbar_overview}1')!
+	app.handle(settings_action_taskbar_overview)!
 	pager := desktop.build_tree()
 	assert visibility_element(pager, action_window_overview) == none
 	assert visibility_element(pager, workspace_action_ids[0]) != none
 	assert desktop.taskbar_layout(0).entries_left == initial.entries_left
 	free_tree(pager)
-	app.handle('${settings_action_taskbar_workspaces}1')!
+	app.handle(settings_action_taskbar_workspaces)!
 	assert desktop.taskbar_layout(0) == initial
 	assert desktop.configure_workspaces(8)
 	hidden_pages := desktop.build_tree()
@@ -90,14 +90,14 @@ fn test_taskbar_visibility_survives_app_protocol_and_legacy_app_replies() {
 	assert !wire_taskbar_valid(1 << 10)
 }
 
-fn test_settings_offers_visibility_choices_only_when_the_compositor_supports_them() {
+fn test_settings_shows_visibility_checkboxes_only_when_the_compositor_supports_them() {
 	mut desktop := Desktop{}
 	mut app := SettingsApp{ desktop: &desktop }
 	defer { app_compositor_extended = app_extended }
 	appearance := app.build(ui2.rect(0, 0, 720, 400))!
 	assert visibility_element(appearance, 'settings.side.0') != none
 	assert visibility_element(appearance, 'settings.taskbar.0') == none
-	assert visibility_element(appearance, 'settings.overview.0') == none
+	assert visibility_element(appearance, settings_action_taskbar_overview) == none
 	category_action := settings_category_actions[settings_categories.index(SettingsCategory.taskbar)]
 	assert visibility_element(appearance, category_action) != none
 	assert settings_category_actions[settings_categories.index(SettingsCategory.keyboard)] == 'settings.category.9'
@@ -108,20 +108,32 @@ fn test_settings_offers_visibility_choices_only_when_the_compositor_supports_the
 	root := app.build(ui2.rect(0, 0, 720, 400))!
 	assert visibility_element(root, 'settings.taskbar.0') != none
 	assert visibility_element(root, 'settings.side.0') == none
-	for id in ['settings.overview.1', 'settings.workspaces.1'] {
-		choice := visibility_element(root, id) or { panic('missing visibility choice') }
-		assert choice.checked
-		assert choice.frame.y + choice.frame.height <= 400
+	for id in [settings_action_taskbar_overview, settings_action_taskbar_workspaces] {
+		checkbox := visibility_element(root, id) or { panic('missing visibility checkbox') }
+		assert checkbox.accessibility_role == 'checkbox'
+		assert checkbox.clickable
+		assert !checkbox.checked
+		assert checkbox.children[0].children.len == 0
+		assert checkbox.frame.y + checkbox.frame.height <= 400
 	}
 	free_tree(root)
+	app.handle(settings_action_taskbar_overview)!
+	updated := app.build(ui2.rect(0, 0, 720, 400))!
+	overview := visibility_element(updated, settings_action_taskbar_overview) or { panic('missing overview checkbox') }
+	workspaces := visibility_element(updated, settings_action_taskbar_workspaces) or { panic('missing workspaces checkbox') }
+	assert overview.checked
+	assert overview.children[0].children[0].image_path == 'builtin:check'
+	assert !workspaces.checked
+	free_tree(updated)
+
 	app_compositor_extended = app_extended_luna
 	legacy := app.build(ui2.rect(0, 0, 720, 400))!
-	assert visibility_element(legacy, 'settings.overview.0') == none
-	assert visibility_element(legacy, 'settings.workspaces.0') == none
+	assert visibility_element(legacy, settings_action_taskbar_overview) == none
+	assert visibility_element(legacy, settings_action_taskbar_workspaces) == none
 	free_tree(legacy)
-	app.handle('${settings_action_taskbar_overview}0')!
-	app.handle('${settings_action_taskbar_workspaces}0')!
-	assert !desktop.settings.taskbar_show_overview
+	app.handle(settings_action_taskbar_overview)!
+	app.handle(settings_action_taskbar_workspaces)!
+	assert desktop.settings.taskbar_show_overview
 	assert !desktop.settings.taskbar_show_workspaces
 }
 
