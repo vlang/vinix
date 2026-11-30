@@ -11,7 +11,8 @@
 // the battery and the charger for /sys/class/power_supply, the temperatures
 // and fans for /sys/class/thermal and /sys/class/hwmon. Everybody else reads
 // what that thread last published. Nothing is ever written to the SMC but
-// the charge limit, and that only when a program writes it.
+// the charge limit, only when a program writes it, and the pins other drivers'
+// devices are powered by.
 //
 // The mailbox words, the keys and what they mean are in core/, which has no
 // kernel in it and is tested on the build machine (tests/apple_smc/core).

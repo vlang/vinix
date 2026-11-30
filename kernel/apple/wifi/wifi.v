@@ -3,6 +3,7 @@
 @[has_globals]
 module wifi
 
+import apple.smc
 import apple.wifi.m1core
 
 import aarch64.pmgr
@@ -17,6 +18,7 @@ import katomic
 import klock
 import limine
 import memory
+import proc
 import resource
 import stat
 import socket.inet
@@ -79,6 +81,9 @@ __global (
 	wifi_res  = &WifiDevice(unsafe { nil })
 	wifi_seed [256]u8
 	wifi_network_attached = false
+	// The pin of the SMC that powers the chip, and what turns it on.
+	wifi_power_pin = u32(0)
+	wifi_power_on  = true
 )
 
 struct PowerDomain {
@@ -101,6 +106,7 @@ mut:
 	window   devicetree.DTReg
 	bus_base u64
 	sid      u32
+	powered  bool
 	cal      devicetree.DTProperty
 	mac      [6]u8
 	antenna  [16]u8
@@ -337,6 +343,7 @@ fn discover(mut p Plan) bool {
 		|| gpio[1] >= gpio_ranges[3] || u64(gpio_ranges[3]) > p.gpio.size / 4 {
 		return false
 	}
+	p.powered = find_power_pin(port)
 	p.gpio_pin = gpio[1]
 	p.gpio_low = gpio[2]
 	p.cal = devicetree.get_property(wifi, 'brcm,cal-blob') or { return false }
@@ -433,6 +440,35 @@ fn alloc_aligned(bytes u64) u64 {
 	return (u64(raw) + 0x3fff) & ~u64(0x3fff)
 }
 
+// The port's PWREN# pin, behind the SMC on every M1. Without it the chip has no
+// power unless the boot loader left it on, and the link never comes up.
+fn find_power_pin(port &devicetree.DTNode) bool {
+	cells := devicetree.get_u32_array(port, 'pwren-gpios') or { return false }
+	defer { unsafe { cells.free() }
+	 }
+	if cells.len != 3 || cells[1] > 255 || cells[2] > 1 {
+		return false
+	}
+	pins := devicetree.find_phandle(cells[0]) or { return false }
+	if pins.parent == unsafe { nil } || !compatible(pins.parent, 'apple,t8103-smc') {
+		return false
+	}
+	wifi_power_pin = cells[1]
+	wifi_power_on = cells[2] == 0
+	return true
+}
+
+fn power_chip() {
+	failure := smc.set_pin(wifi_power_pin, wifi_power_on)
+	if failure == 0 {
+		C.kprintf(c'wifi: chip powered through SMC pin %u\n', wifi_power_pin)
+	} else {
+		// The boot loader may have left it on: the probe says.
+		C.kprintf(c'wifi: cannot power the chip through SMC pin %u: error %lld\n', wifi_power_pin,
+			i64(failure))
+	}
+}
+
 fn setup(mut p Plan) i32 {
 	pool := alloc_aligned(0x400000)
 	tables := alloc_aligned(0x8000)
@@ -452,7 +488,7 @@ fn setup(mut p Plan) i32 {
 		phy: memory.map_mmio(p.phy.base, 0x4000)
 		dart: memory.map_mmio(p.dart.base, 0x4000)
 		gpio: memory.map_mmio(p.gpio.base, p.gpio.size) + u64(p.gpio_pin) * 4
-		window: memory.map_mmio(p.window.base, p.window.size)
+		window: memory.map_mmio_posted(p.window.base, p.window.size)
 		window_bus: p.bus_base
 		window_size: p.window.size
 		pool_cpu: pool + higher_half
@@ -467,6 +503,11 @@ fn setup(mut p Plan) i32 {
 		seed_len: 256
 		mac: p.mac
 		antenna: p.antenna
+	}
+	if p.powered {
+		m1core.set_power_hook(power_chip)
+	} else {
+		println('wifi: no SMC power pin in the device tree; taking the chip as it is')
 	}
 	return C.brcm_m1_prepare(&c)
 }
@@ -516,7 +557,9 @@ pub fn initialise() {
 	}
 	result := setup(mut p)
 	wifi_res = &WifiDevice{}
-	wifi_res.stat.mode = 0o600 | stat.ifchr
+	// A device of the seat: who is at the machine may open it, and only they.
+	// What they may do with it is in ioctl().
+	wifi_res.stat.mode = 0o666 | stat.ifchr
 	wifi_res.stat.blksize = 1514
 	wifi_res.stat.rdev = resource.create_dev_id()
 	wifi_res.status = file.pollout
@@ -596,6 +639,15 @@ fn error_code(value int) {
 	}
 }
 
+// Firmware, raw frames and stopping the chip are the system's.
+fn privileged() bool {
+	if proc.has_capability(proc.current_thread().process, proc.cap_net_admin) {
+		return true
+	}
+	errno.set(errno.eperm)
+	return false
+}
+
 struct WifiDevice {
 pub mut:
 	stat     stat.Stat
@@ -617,6 +669,9 @@ fn (mut d WifiDevice) grow(_ voidptr, _ u64) ? {
 fn (mut d WifiDevice) read(_ voidptr, output voidptr, _ u64, count u64) ?i64 {
 	if count == 0 {
 		return i64(0)
+	}
+	if !privileged() {
+		return none
 	}
 	mut data := [1514]u8{}
 	capacity := if count < 1514 { count } else { u64(1514) }
@@ -641,6 +696,9 @@ fn (mut d WifiDevice) write(_ voidptr, input voidptr, _ u64, count u64) ?i64 {
 		errno.set(errno.einval)
 		return none
 	}
+	if !privileged() {
+		return none
+	}
 	mut data := [1514]u8{}
 	unsafe { C.memcpy(voidptr(&data[0]), input, count) }
 	wifi_lock.acquire()
@@ -654,6 +712,11 @@ fn (mut d WifiDevice) write(_ voidptr, input voidptr, _ u64, count u64) ?i64 {
 }
 
 fn (mut d WifiDevice) ioctl(_ voidptr, request u64, arg voidptr) ?int {
+	// Status, joining a network, the radio, scanning and its results are
+	// anyone's who could open the device.
+	if request in [u64(0x5701), 0x5702, 0x5704]! && !privileged() {
+		return none
+	}
 	wifi_lock.acquire()
 	defer { wifi_lock.release() }
 	mut result := 0

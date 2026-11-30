@@ -60,6 +60,7 @@ fn C.puts(&char) i32
 fn C.fflush(voidptr) i32
 fn C.pause() i32
 fn C.vinix_m1_core_state() voidptr
+fn C.vinix_m1_core_set_power_hook(fn ())
 fn C.vinix_m1_core_dart_prepare() i32
 fn C.vinix_m1_core_bar_size(u32, &u64) i32
 fn C.vinix_m1_core_stop_dma(voidptr)
@@ -96,6 +97,10 @@ __global (
 	probe_bar2       u64
 	probe_size2      u64
 	timeout_register u64
+	reset_register   u64
+	released_at      u64
+	powered_at       u64
+	power_calls      u32
 	platform_seed    [256]u8
 )
 
@@ -173,6 +178,9 @@ pub fn mmio_write16(pointer voidptr, value u16) {
 @[export:'vinix_mmio_write32']
 pub fn mmio_write32(pointer voidptr, value u32) {
 	register_writes++
+	if reset_register != 0 && u64(pointer) == reset_register && value & 1 != 0 && released_at == 0 {
+		released_at = elapsed
+	}
 	reg_set(u64(pointer), value)
 }
 

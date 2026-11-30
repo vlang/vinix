@@ -556,6 +556,11 @@ pub fn m1_platform_start() i32 {
 	gpio := m1_r32(p.gpio) & ~(96 | 15)
 	gpio |= 2
 	m1_w32(p.gpio, gpio | u32((if p.gpio_active_low { 0 } else { 1 })))
+	// The chip is powered with PERST# held, before the clock is set up.
+
+	if uint(voidptr(m1_power_hook)) != 0 {
+		m1_power_hook()
+	}
 	m1_set(p.phy + u64(4), 1 << 15)
 	m1_set(p.phy, u32(1))
 	bw_m1_probe_stage = 2
@@ -574,7 +579,9 @@ pub fn m1_platform_start() i32 {
 	m1_w32(p.phy + u64(4), m1_r32(p.phy + u64(4)) & ~(1 << 15))
 	m1_set(p.phy, u32(1536))
 	m1_set(p.port + u64(2064), u32(1))
-	m1_delay(u32(100))
+	// PERST# stays low 100 us after the clock, and 100 ms after the power.
+
+	m1_delay(if uint(voidptr(m1_power_hook)) != 0 { u32(100000) } else { u32(100) })
 	m1_set(p.port + u64(2068), u32(1))
 	m1_w32(p.gpio, gpio | u32((if p.gpio_active_low { 1 } else { 0 })))
 	m1_delay(u32(100000))
@@ -703,6 +710,14 @@ pub fn m1_platform_start() i32 {
 }
 
 __global bw_m1_probe_stage u32
+
+// What powers the chip, nil where nothing has to.
+__global m1_power_hook fn ()
+
+@[export: 'vinix_m1_core_set_power_hook']
+pub fn set_power_hook(hook fn ()) {
+	m1_power_hook = hook
+}
 
 // Retained independently of the protocol state, including failures before
 // bw_init. Reading diagnostics never touches MMIO or a failed DMA stream.

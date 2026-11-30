@@ -115,3 +115,13 @@ fn test_temperatures_have_to_be_possible() {
 	assert !plausible_temperature(-273150)
 	assert !plausible_temperature(most)
 }
+
+fn test_pin_keys() {
+	mut text := [4]u8{}
+	key_text(gpio_key(13), &text[0])
+	assert text == [u8(`g`), `P`, `0`, `d`]!
+	assert gpio_key(0) == u32(0x67503030)
+	assert gpio_key(0x1a) == u32(0x67503161)
+	assert gpio_key(255) == u32(0x67506666)
+	assert gpio_output | 1 == u32(0x01000001)
+}

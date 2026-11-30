@@ -36,6 +36,10 @@ const arm64_pte_uxn = u64(1) << 54
 const arm64_pte_attr_normal = u64(0) << 2 // MAIR index 0 (Normal Write-Back Cacheable)
 const arm64_pte_attr_device = u64(1) << 2 // MAIR index 1 (Device-nGnRnE)
 const arm64_pte_attr_uncached = u64(2) << 2 // MAIR index 2 (Normal Non-Cacheable)
+const arm64_pte_attr_posted = u64(3) << 2 // MAIR index 3 (Device-nGnRE)
+
+// With pte_device: writes may be acknowledged before they reach the device.
+const pte_posted = u64(1) << 6
 const arm64_pte_table = u64(0b11)
 
 // Every boot CPU can veto XOM before userspace starts. Once disabled it is
@@ -55,7 +59,7 @@ fn portable_to_arm64_pte(phys u64, flags u64, address_mask u64) u64 {
 	mut attr := arm64_pte_attr_normal
 	mut sh := arm64_pte_sh_inner
 	if flags & pte_device != 0 {
-		attr = arm64_pte_attr_device
+		attr = if flags & pte_posted != 0 { arm64_pte_attr_posted } else { arm64_pte_attr_device }
 		sh = u64(0) // Device memory must not be shareable
 	} else if flags & pte_uncached != 0 {
 		attr = arm64_pte_attr_uncached
@@ -710,6 +714,14 @@ pub fn map_mmio(phys u64, len u64) u64 {
 	return remap_hhdm_span(phys, len, pte_device, 'map_mmio')
 }
 
+// The same for the memory of PCIe devices. Apple's fabric takes only posted
+// writes (Device-nGnRE) there, only non-posted ones (Device-nGnRnE) at the
+// registers of the SoC itself, and answers the other kind with an SError. The
+// device tree of macOS lists the former in /defaults, "pmap-io-ranges".
+pub fn map_mmio_posted(phys u64, len u64) u64 {
+	return remap_hhdm_span(phys, len, pte_device | pte_posted, 'map_mmio_posted')
+}
+
 // Host-visible VirtIO GPU memory is coherent with the host GPU. The direct
 // alias must match the Normal cacheable user mapping used by DRM mmap.
 pub fn map_shared_memory(phys u64, len u64) u64 {
@@ -949,10 +961,11 @@ pub fn vmm_activate_on_cpu() {
 	//   Index 0: Normal Write-Back Cacheable (0xFF)
 	//   Index 1: Device-nGnRnE (0x00)
 	//   Index 2: Normal Non-Cacheable (0x44)
+	//   Index 3: Device-nGnRE (0x04)
 	// Limine's live tables use index 1 for the framebuffer with a different
 	// attribute, so nothing may touch the framebuffer between this write and
 	// the new tables going live.
-	mair := u64(0xFF) | (u64(0x00) << 8) | (u64(0x44) << 16)
+	mair := u64(0xFF) | (u64(0x00) << 8) | (u64(0x44) << 16) | (u64(0x04) << 24)
 
 	// TCR_EL1 for 16 KiB user pages and 4 KiB kernel pages. Read physical
 	// address size from

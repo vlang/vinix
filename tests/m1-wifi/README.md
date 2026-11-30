@@ -170,9 +170,9 @@ The receive/transmit ABI is raw Ethernet through `/dev/wlan0`; readers must
 handle EAGAIN and preserve complete frames. It is not a socket/IP interface.
 The fixed-size status, radio, scan and network-list ioctl ABI is documented in
 `kernel/c/brcm_m1.h`; it exposes no kernel pointers or arbitrary register
-access. Device permissions are 0600. Vinix does not yet have a complete
-credential/capability model; the mode is not a substitute for enforcing a
-multi-user security boundary. Use a controlled, single-user bring-up image.
+access. The device belongs to the seat: who is signed in at the machine may open
+it, for status, the radio, scanning and joining. Firmware, raw frames and stop
+need `CAP_NET_ADMIN`.
 
 The desktop's **Settings > Wi-Fi** pane uses the same bounded ABI. It can turn
 the radio on or off, request a scan and list the strongest result for each

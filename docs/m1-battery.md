@@ -107,9 +107,10 @@ takes exactly those two values; anything else is `EINVAL` and is not sent.
 (Linux's driver takes any number and turns 95 and under into 80.) The file is
 root's to write.
 
-This is the only key the kernel ever writes, and only when a program writes
-that file. The thread that owns the mailbox writes the key, reads it back,
-and the write fails with `EIO` if the SMC refused it or reads otherwise
+This is the only key of the battery the kernel ever writes, and only when a
+program writes that file. (A driver may drive a pin of the SMC its device is
+powered by; the M1's Wi-Fi is the one that does.) The thread that owns the
+mailbox writes the key, reads it back, and the write fails with `EIO` if the SMC refused it or reads otherwise
 afterwards. Nothing is written when the driver starts: Linux clears the
 charge inhibit keys (`CHTE`, `CH0C`, `CH0I`, `CH0K`, `CH0B`) and switches
 the SMC's notifications on (`NTAP`) there, and this does neither.

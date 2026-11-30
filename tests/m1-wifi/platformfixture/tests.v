@@ -120,7 +120,44 @@ fn test_stop_revokes() {
 	}
 }
 
+// PERST# is held and the clock not asked for yet when the chip is powered.
+fn power_chip() {
+	C.assert(register_writes != 0 && reg_get(fixture_plan.gpio) & 1 == 0)
+	C.assert(reg_get(fixture_plan.phy + 4) & 0x8000 == 0 && reg_get(fixture_plan.phy) & 3 == 0)
+	powered_at = elapsed
+	power_calls++
+}
+
+fn bring_up() {
+	unsafe {
+		reset()
+		fixture_plan = plan()
+		reset_register = fixture_plan.gpio
+		released_at = 0
+		powered_at = 0
+		power_calls = 0
+		reg_set(fixture_plan.phy, 12)
+		reg_set(fixture_plan.port + 0x804, 1)
+		// The bridge is not there, so it ends before anything needs memory.
+		reg_set(fixture_plan.port + 0x208, 1)
+		C.assert(C.brcm_m1_prepare(&fixture_plan) == i32(C.BW_ENOTSUP))
+		reset_register = 0
+	}
+}
+
+// Newer than the fixture this one is compared with, so it reports with the group
+// it runs in.
+fn check_power() {
+	bring_up()
+	C.assert(power_calls == 0 && released_at >= 100 && released_at < 100000)
+	C.vinix_m1_core_set_power_hook(power_chip)
+	bring_up()
+	C.assert(power_calls == 1 && released_at - powered_at >= 100000)
+	C.vinix_m1_core_set_power_hook(unsafe { nil })
+}
+
 fn test_public_stop_after_flush_failure() {
+	check_power()
 	unsafe {
 		reset()
 		fixture_plan = plan()

@@ -351,12 +351,12 @@ fn create_devtmpfs_dir(parent &VFSNode, name string) &VFSNode {
 
 // Whether a device, by the name it is registered under, belongs to the
 // seat: what shows the screen, what reads the keyboard and the pointer,
-// what plays and records sound, and the kernel's console, which is both a
-// keyboard and something a person reads. Terminals of the pseudo kind are
+// what plays and records sound, the radio, and the kernel's console, which is
+// both a keyboard and something a person reads. Terminals of the pseudo kind are
 // not: they belong to whoever opened their master. `tty` is not either: it
 // is whatever terminal the caller already has.
 fn seat_device_name(name string) bool {
-	for whole in ['console', 'pointer', 'mouse', 'dsp', 'mixer', 'audio', 'display-hpd', 'apple-panel-bl']! {
+	for whole in ['console', 'pointer', 'mouse', 'dsp', 'mixer', 'audio', 'display-hpd', 'apple-panel-bl', 'wlan0']! {
 		if name == whole {
 			return true
 		}

@@ -42,10 +42,11 @@
 // is the power supply class's business, which waits for five seconds of
 // agreement before it acts.
 //
-// Writing. One key is ever written, CHWA, and only when a program writes
-// charge_control_end_threshold: 80 or 100, the two values that key has. The
-// request is handed to the thread, which writes, reads the key back and
-// reports whether it took.
+// Writing. Two kinds of key are ever written. CHWA, and only when a program
+// writes charge_control_end_threshold: 80 or 100, the two values that key has.
+// The request is handed to the thread, which writes, reads the key back and
+// reports whether it took. And a pin, gPxx, for a driver whose device the SMC
+// powers (set_pin): handed over the same way, and not read back.
 //
 // Sleep. The driver is on the device list (platform, `apple-smc`, driver
 // `macsmc`) so that it is told of a sleep: the thread then leaves the SMC
@@ -158,6 +159,12 @@ mut:
 	limit_state  u32
 	limit_wanted u64
 	limit_result i32
+	// The same for a pin.
+	pin_busy   u32
+	pin_state  u32
+	pin_number u32
+	pin_value  u32
+	pin_result i32
 
 	// What was registered, once.
 	has_battery bool
@@ -523,6 +530,16 @@ fn (mut class Class) round(state voidptr, capacity i32, flags u32, voltage i32, 
 			}
 			katomic.store(mut &class.limit_state, limit_done)
 		}
+		if failure == 0 && katomic.cas(mut &class.pin_state, limit_asked, limit_taken) {
+			mut bytes := [4]u8{}
+			for i in 0 .. 4 {
+				bytes[i] = u8(class.pin_value >> u32(8 * i))
+			}
+			class.pin_result = smccore.vinix_smc_write_key(state, smccore.gpio_key(class.pin_number),
+				4, &bytes[0])
+			failure = smccore.vinix_smc_failure(state)
+			katomic.store(mut &class.pin_state, limit_done)
+		}
 		if failure == 0 {
 			now := C.vinix_smc_counter()
 			if back {
@@ -688,6 +705,42 @@ fn battery_set_limit(context voidptr, percent u64) u64 {
 	result := class.limit_result
 	katomic.store(mut &class.limit_state, limit_idle)
 	katomic.store(mut &class.limit_busy, u32(0))
+	return limit_errno(result)
+}
+
+// Drive a pin of the SMC, for a driver whose device hangs on one: 0, or an errno.
+// May sleep. ENODEV where there is no SMC, or one this kernel may not write to.
+pub fn set_pin(pin u32, on bool) u64 {
+	mut class := smc_class
+	if class == unsafe { nil } || !class.enabled || pin >= smccore.gpio_pins {
+		return errno.enodev
+	}
+	if katomic.load(&class.ended) != 0 {
+		return errno.eio
+	}
+	if !katomic.cas(mut &class.pin_busy, u32(0), u32(1)) {
+		return errno.ebusy
+	}
+	class.pin_number = pin
+	class.pin_value = smccore.gpio_output | if on { u32(1) } else { u32(0) }
+	katomic.store(mut &class.pin_state, limit_asked)
+	mut waited := u64(0)
+	for katomic.load(&class.pin_state) != limit_done && waited < limit_wait_ms
+		&& katomic.load(&class.ended) == 0 {
+		devcore.sleep_ms(5)
+		waited += 5
+	}
+	// One not taken up is withdrawn. One taken up and not answered leaves the
+	// way closed, so that its answer is not taken for another's.
+	if katomic.load(&class.pin_state) != limit_done {
+		if katomic.cas(mut &class.pin_state, limit_asked, limit_idle) {
+			katomic.store(mut &class.pin_busy, u32(0))
+		}
+		return errno.eio
+	}
+	result := class.pin_result
+	katomic.store(mut &class.pin_state, limit_idle)
+	katomic.store(mut &class.pin_busy, u32(0))
 	return limit_errno(result)
 }
 

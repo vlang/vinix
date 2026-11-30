@@ -27,11 +27,34 @@ and init runs `wifi-ctl load /usr/share/vinix/wifi` before starting the desktop.
 The loader rechecks the bundle manifest against the detected chip and refuses a
 mismatch. Without a bundle, Settings reports that firmware still needs loading.
 
+Who is signed in at the machine may open `/dev/wlan0`, to see its state, switch the
+radio, scan and join a network. Loading firmware, raw frames and `stop` need
+`CAP_NET_ADMIN`.
+
 Once matching firmware has loaded, the desktop's **Settings > Wi-Fi** pane can
 turn the radio on or off, scan and list networks. Use `wifi-ctl join 'SSID'`
 to associate; it prompts for the passphrase with terminal echo disabled.
 `/dev/wlan0` remains the control/raw Ethernet ABI; applications use the IP stack
 after association.
+
+## What the M1 needs before the link comes up
+
+Until November 30, 2026 the driver could not have worked on the hardware, for two
+reasons found by comparing it with the machine:
+
+- **Power.** The port's `pwren-gpios` in the J313 device tree is pin 13 of the SMC.
+  Neither m1n1 1.4.21 nor its U-Boot drives it, so the chip had no power and the
+  link would not train. The kernel now writes the SMC key `gP0d` while PERST# is
+  held, and releases PERST# 100 ms later, in the order of Linux's `pcie-apple.c`
+  and with the command of its `gpio-macsmc.c`. That needs the SMC client, so
+  `vinix.apple_battery=0` and `vinix.apple_smc=legacy` leave the chip as it is.
+- **Memory type.** The chip's BARs were mapped Device-nGnRnE. macOS lists
+  `0x6c0000000`, 1 GiB, in `/defaults` `pmap-io-ranges` with the flag m1n1 maps
+  Device-nGnRE; the other kind ends in an SError. `map_mmio_posted` maps them so.
+  The configuration space, the port, the PHY and the DART are not in that list.
+
+A deployment with Wi-Fi adds a second boot entry, "Vinix without Wi-Fi", and shows
+the menu for five seconds. Neither change has run on an M1 yet.
 
 ## Capture the running Mac's firmware selection
 

@@ -13,6 +13,7 @@ struct bw_m1_state {
     uint64_t parts[4];
 };
 void *vinix_m1_core_state(void);
+void vinix_m1_core_set_power_hook(void (*hook)(void));
 int vinix_m1_core_dart_prepare(void);
 int vinix_m1_core_bar_size(unsigned, uint64_t *);
 void vinix_m1_core_stop_dma(void *);
