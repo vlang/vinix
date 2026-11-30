@@ -75,7 +75,8 @@ fn C.vinix_ext2_rename(context voidptr, old_parent u32, old_name &char, old_leng
 // Use of this source code is governed by a GPL v2 license
 // that can be found in the LICENSE file.
 // SPDX-License-Identifier: GPL-2.0-or-later
-// * *Base-M1 ANS2: bounded, polled NVMe transport with partition-scoped writes.
+// * *ANS2 of the base M1 and of the M5 Pro and Max: bounded, polled NVMe
+// *transport with partition-scoped writes.
 // *Register/protocol references: Linux drivers/nvme/host/apple.c (Asahi Linux
 // *Contributors), U-Boot drivers/nvme/nvme_apple.c (Mark Kettenis), and their
 // *RTKit/SART drivers. See docs/apple-ans.md for pinned reference blobs.
@@ -192,6 +193,50 @@ pub mut:
 	dirty_namespaces  u16
 	sart_pa           [16]u64
 	sart_bytes        [16]u32
+}
+
+// Where the NVMMU and the doorbells of the linear submission queues are, if not among
+// the other registers of NVMe: on the M5 they are a block of their own. 0 on the M1.
+//
+// Such a controller, which Apple has built since the M4, is started and used in the
+// same way but for these things (Linux drivers/nvme/host/apple.c, "apple,t6050-nvme-ans2",
+// and m1n1's src/nvme.c):
+//
+// - iBoot leaves its firmware running, up to the handshake that comes once. It is
+//   never reset: the reset is answered with an SError.
+// - The addresses of queues are written as two words, and those of the I/O queues to
+//   registers of their own, or the firmware crashes on the first command.
+// - Sizes of queues are all one less than the number of entries.
+// - The SART has its sizes apart from its flags.
+// - A write with FUA is not known to be durable. Every one is followed by a Flush,
+//   which only namespace 1 takes: the others are the firmware's.
+// - At the end the controller is shut down and the firmware left running.
+__global a_nvmmu_base u64
+
+@[export: 'a_set_nvmmu']
+pub fn a_set_nvmmu(base u64) {
+	a_nvmmu_base = base
+}
+
+fn a_split() bool {
+	return a_nvmmu_base != 0
+}
+
+// The block of the NVMMU and the linear queues.
+fn a_nvmmu(a &Ans) u64 {
+	return if a_split() { a_nvmmu_base } else { a.nvme }
+}
+
+// The address of a queue or of its TCBs.
+fn a_w64(a &Ans, base u64, off u32, value u64) {
+	unsafe {
+		if a_split() {
+			a_w32(a, base, off, u32(value))
+			a_w32(a, base, off + 4, u32(value >> 32))
+			return
+		}
+		a.ops.write64(voidptr(a.cookie), base + u64(off), value)
+	}
 }
 
 @[export: 'a_le16']
@@ -665,8 +710,24 @@ pub fn a_sart_allow(a &Ans, pa u64, bytes u32) i32 {
 			return a_fail(a, i32(ans_sart))
 		}
 		for i := u32(0); i < u32(16); i++ {
-			if (u32(a.sart_owned) & (1 << i)) || (a_r32(a, a.sart, i * u32(4)) >> 24) {
+			entry := a_r32(a, a.sart, i * u32(4))
+			if (u32(a.sart_owned) & (1 << i)) || (if a_split() { entry & 255 } else { entry >> 24 }) {
 				continue
+			}
+			if a_split() {
+				// SART version 4.
+				a_w32(a, a.sart, u32(0x60) + i * u32(4), u32(pa >> 12))
+				a_w32(a, a.sart, u32(0xc0) + i * u32(4), bytes >> 12)
+				a_w32(a, a.sart, i * u32(4), u32(255))
+				a.sart_owned |= i32(u16((1 << i)))
+				a.sart_pa[i] = pa
+				a.sart_bytes[i] = bytes
+				if a_r32(a, a.sart, i * u32(4)) & 255 != 255
+					|| a_r32(a, a.sart, u32(0x60) + i * u32(4)) != u32(pa >> 12)
+					|| a_r32(a, a.sart, u32(0xc0) + i * u32(4)) != bytes >> 12 {
+					return a_fail(a, i32(ans_sart))
+				}
+				return 0
 			}
 			config := u32(4278190080) | (bytes >> 12)
 			a_w32(a, a.sart, u32(64) + i * u32(4), u32((pa >> 12)))
@@ -801,6 +862,14 @@ pub fn a_pump(a &Ans) i32 {
 					if last {
 						a_pump_supported := [u32(1), u32(2), u32(4), u32(8)]!
 
+						// The debug endpoint too, where there is one: without it
+						// the firmware does not finish booting.
+						if a_split() && a.endpoints[0] & (1 << 3) != 0 {
+							rc = a_send(a, u32(0), (u64(5) << 52) | u64(3) << 32 | u64(2))
+							if rc {
+								return rc
+							}
+						}
 						for i := u32(0); u64(i) < 4; i++ {
 							id := a_pump_supported[i]
 							if a.endpoints[0] & (1 << id) {
@@ -811,8 +880,10 @@ pub fn a_pump(a &Ans) i32 {
 							}
 						}
 						a.mapped = u32(1)
-						rc = a_send(a, u32(0), (u64(11) << 52) | u64(32))
-						a.ap_requested = u32(!rc)
+						if !a_split() {
+							rc = a_send(a, u32(0), (u64(11) << 52) | u64(32))
+							a.ap_requested = u32(!rc)
+						}
 					}
 				}
 				u32(7) { // case comp body kind=BinaryOperator is_enum=false
@@ -856,6 +927,13 @@ pub fn a_boot_rtkit(a &Ans) i32 {
 		for i := u32(0); i < u32(1000000); i++ {
 			if a_pump(a) < 0 {
 				return -a.error
+			}
+			// The M5's is asked for this side's power only after its own is on.
+			if a_split() && a.mapped && !a.ap_requested && (a.iop_power & 255) == u32(32) {
+				if a_send(a, u32(0), (u64(11) << 52) | u64(32)) {
+					return -a.error
+				}
+				a.ap_requested = u32(1)
 			}
 			if a.mapped && a.ap_requested && (a.ap_power & 255) == u32(32) && (a.iop_power & 255) == u32(32) {
 				return 0
@@ -972,7 +1050,7 @@ pub fn a_authorize(a &Ans, q u32, c &u8) i32 {
 			}
 			return i32(i32(c[1]) == 0)
 		}
-		if !a.write_enabled || a.write_fault || a.stopping || i != a.write_ns || i32(c[1]) || a_le64(c + 16) || a_le64(c + 24) != a.physical + u64(131072) || u32(a_le16(c + 50)) != 16384 {
+		if !a.write_enabled || a.write_fault || a.stopping || i != a.write_ns || i32(c[1]) || a_le64(c + 16) || a_le64(c + 24) != a.physical + u64(131072) || u32(a_le16(c + 50)) != a_write_control() {
 			return 0
 		}
 		for j := u32(8); j < u32(16); j++ {
@@ -1055,11 +1133,15 @@ pub fn a_submit(a &Ans, qid u32, c &u8, result &u32) i32 {
 		a_put64(t + 32, a_le64(c + 32))
 		a_sync(a, sq + cid * stride, uint(stride), 0)
 		a_sync(a, tcb, uint(128), 0)
-		a_w32(a, a.nvme, if qid { 149776 } else { 149772 }, cid)
+		nvmmu := a_nvmmu(a)
+		a_w32(a, nvmmu, if qid { 149776 } else { 149772 }, cid)
+		// The M5's may wait for the drive's own work after a warm restart.
+		rounds := if a_split() { u32(3000000) } else { u32(500000) }
+		limit := if a_split() { u64(30000000) } else { u64(5000000) }
 		q := &a.queues[0] + qid
 		off := cq + q.head * u32(16)
 		deadline := a_begin(a)
-		for i := u32(0); i < u32(500000); i++ {
+		for i := u32(0); i < rounds; i++ {
 			if a_pump(a) < 0 {
 				return -a.error
 			}
@@ -1073,11 +1155,14 @@ pub fn a_submit(a &Ans, qid u32, c &u8, result &u32) i32 {
 			if (u32(status) & 1) == q.phase {
 				// Do not accept stale, wrong-queue or wrong-tag completions.
 
-				if u32(a_le16(e + 12)) != cid || u32(a_le16(e + 10)) != qid || u32(a_le16(e + 8)) >= (if qid {
+				// The M5's is not known to name the queue in them.
+
+				if u32(a_le16(e + 12)) != cid || (!a_split()
+					&& (u32(a_le16(e + 10)) != qid || u32(a_le16(e + 8)) >= (if qid {
 					64
 				} else {
 					u32(2)
-				}) {
+				}))) {
 					return a_fail(a, i32(ans_protocol))
 				}
 				res := a_le32(e)
@@ -1087,12 +1172,19 @@ pub fn a_submit(a &Ans, qid u32, c &u8, result &u32) i32 {
 					q.head = u32(0)
 					q.phase ^= u32(1)
 				}
-				a_w32(a, a.nvme, if qid { 4108 } else { 4100 }, q.head)
-				a_zero(voidptr(a.dma + tcb), uint(128))
-				a_sync(a, tcb, uint(128), 0)
-				a_w32(a, a.nvme, 164120, cid)
-				if a_r32(a, a.nvme, 164128) {
+				if !a_split() {
+					a_w32(a, a.nvme, if qid { 4108 } else { 4100 }, q.head)
+					a_zero(voidptr(a.dma + tcb), uint(128))
+					a_sync(a, tcb, uint(128), 0)
+				}
+				a_w32(a, nvmmu, 164120, cid)
+				if a_r32(a, nvmmu, 164128) {
 					return a_fail(a, i32(ans_protocol))
+				}
+				if a_split() {
+					a_w32(a, a.nvme, if qid { 4108 } else { 4100 }, q.head)
+					a_zero(voidptr(a.dma + tcb), uint(128))
+					a_sync(a, tcb, uint(128), 0)
 				}
 				if result {
 					*result = res
@@ -1101,7 +1193,7 @@ pub fn a_submit(a &Ans, qid u32, c &u8, result &u32) i32 {
 
 				return if u32(a.last_status) & 2047 { -ans_completion } else { 0 }
 			}
-			if a_expired(a, &deadline, u64(5000000)) {
+			if a_expired(a, &deadline, limit) {
 				break
 			}
 			a.ops.delay(voidptr(a.cookie), u32(10))
@@ -1110,6 +1202,12 @@ pub fn a_submit(a &Ans, qid u32, c &u8, result &u32) i32 {
 
 		return a_fail(a, i32(ans_timeout))
 	}
+}
+
+// The control field of a write: FUA, where it can be relied on. Either way a Flush
+// follows before the write is reported done.
+fn a_write_control() u32 {
+	return if a_split() { u32(0) } else { u32(16384) }
 }
 
 @[export: 'a_data_prps']
@@ -1356,8 +1454,7 @@ pub fn a_write_partition(a &Ans, index u32, part u32, buffer voidptr, offset u64
 			a_put32(&c[0] + 4, ns.id)
 			a_put64(&c[0] + 40, lba)
 			a_put16(&c[0] + 48, u16((sectors - u32(1))))
-			a_put16(&c[0] + 50, u16(16384))
-			// FUA
+			a_put16(&c[0] + 50, u16(a_write_control()))
 
 			a_data_prps(a, &c[0], transfer)
 			a_sync(a, 131072, uint(transfer), 0)
@@ -1428,6 +1525,10 @@ pub fn a_shutdown(a &Ans) i32 {
 		if rc {
 			return rc
 		}
+		// Of the M5's the queues are not deleted: that it is disabled ends them.
+		if a.ioq_active && a_split() {
+			a.ioq_active = u32(0)
+		}
 		if a.ioq_active {
 			c := [64]u8{}
 			a_put16(&c[0] + 40, u16(1))
@@ -1455,6 +1556,14 @@ pub fn a_shutdown(a &Ans) i32 {
 		a_w32(a, a.nvme, 20, cc & ~(1 | (3 << 14)))
 		if a_wait32(a, 28, u32(1), u32(0), u64(5000000)) {
 			return -a.error
+		}
+		// The M5's firmware crashes when told to stop at the end. It is left running
+		// with the buffers it was given until the machine restarts, as Linux has it.
+		if a_split() {
+			a.live = 0
+			a.stopped = u32(1)
+			a.stage = u32(11)
+			return 0
 		}
 		a.stage = u32(10)
 		if a_power_state(a, 1, u32(16)) || a_power_state(a, 0, u32(1)) {
@@ -1815,7 +1924,7 @@ pub fn a_start(a &Ans) i32 {
 		}
 		if !__c2v_condition_33 {
 			mut __c2v_condition_38 := false
-			__c2v_condition_38 = !a.reset
+			__c2v_condition_38 = u64(!a.reset) != u64(a_split())
 			__c2v_condition_33 = __c2v_condition_38
 		}
 		if !__c2v_condition_33 {
@@ -1825,7 +1934,7 @@ pub fn a_start(a &Ans) i32 {
 		}
 		if !__c2v_condition_33 {
 			mut __c2v_condition_40 := false
-			__c2v_condition_40 = (a.nvme | a.asc | a.mailbox | a.sart) & u64(7)
+			__c2v_condition_40 = (a.nvme | a.asc | a.mailbox | a.sart | a_nvmmu_base) & u64(7)
 			__c2v_condition_33 = __c2v_condition_40
 		}
 		if !__c2v_condition_33 {
@@ -1901,6 +2010,9 @@ pub fn a_start(a &Ans) i32 {
 		// Only the clean, stopped U-Boot/m1n1 handoff is supported. Never reset
 		//     *a running firmware instance whose DMA ownership belongs to someone else.
 
+		if a_split() {
+			return a_start_split(a)
+		}
 		if a_r32(a, a.asc, 68) & (1 << 4) {
 			return a_fail(a, i32(ans_handoff))
 		}
@@ -1956,12 +2068,76 @@ pub fn a_start(a &Ans) i32 {
 		if a_wait32(a, 28, u32(1), u32(1), u64(5000000)) {
 			return -a.error
 		}
+		return a_start_queues(a)
+	}
+}
+
+// What iBoot leaves: the firmware running and nothing said to it yet, and NVMe not
+// set up. Any other owner's queues are not taken over.
+fn a_start_split(a &Ans) i32 {
+	unsafe {
+		nvmmu := a_nvmmu(a)
+		if a_r32(a, a.asc, 68) & (1 << 4) == 0 || a_r32(a, a.nvme, 4624) != 0
+			|| a_r32(a, nvmmu, 164104) != 0 || a_r32(a, nvmmu, 164108) != 0 {
+			return a_fail(a, i32(ans_handoff))
+		}
+		a_zero(voidptr(a.dma), uint(393216))
+		a_sync(a, u32(0), uint(393216), 0)
+		a.stage = u32(2)
+		if a_boot_rtkit(a) {
+			return -a.error
+		}
+		a.stage = u32(3)
+		if a_wait32(a, 4864, u32(4294967295), u32(3732000341), u64(5000000)) {
+			return -a.error
+		}
+		cc := a_r32(a, a.nvme, 20)
+		if cc & 1 != 0 {
+			a_w32(a, a.nvme, 20, cc & ~u32(1))
+		}
+		if a_wait32(a, 28, u32(1), u32(0), u64(5000000)) {
+			return -a.error
+		}
+		cap := a.ops.read64(voidptr(a.cookie), a.nvme + u64(0))
+		// 64 slots and pages of 4 KiB.
+		if (cap & u64(65535)) < u64(63) || (cap >> 48) & u64(15) != 0 {
+			return a_fail(a, i32(ans_capability))
+		}
+		depth := u32(63) | (u32(63) << 16)
+		a_w32(a, a.nvme, 4624, depth)
+		if a_r32(a, a.nvme, 4624) != depth {
+			return a_fail(a, i32(ans_capability))
+		}
+		a_w32(a, nvmmu, 164096, u32(63))
+		a_w32(a, a.nvme, 36, u32(1) | (u32(1) << 16))
+		a_w64(a, a.nvme, 40, a.physical + u64(0))
+		a_w64(a, a.nvme, 48, a.physical + u64(16384))
+		a_w64(a, nvmmu, 164104, a.physical + u64(32768))
+		a_w64(a, nvmmu, 164112, a.physical + u64(81920))
+		a.queues[1].phase = u32(1)
+		a.queues[0].phase = u32(1)
+		a.stage = u32(4)
+		config := (u32(6) << 16) | (u32(4) << 20)
+		a_w32(a, a.nvme, 20, config)
+		a_w32(a, a.nvme, 20, config | u32(1))
+		// How long that may take it says itself, in half seconds.
+		ready := u64((cap >> 24) & u64(255)) * u64(500000)
+		if a_wait32(a, 28, u32(1), u32(1), if ready > u64(5000000) { ready } else { u64(5000000) }) {
+			return -a.error
+		}
+		return a_start_queues(a)
+	}
+}
+
+// The controller is ready: the I/O queue, the namespaces and what is on them.
+fn a_start_queues(a &Ans) i32 {
+	unsafe {
 		rc := a_identify(a, u32(0), u32(1))
 		if rc {
 			return a_fail(a, -rc)
 		}
 		id := a.dma + 131072
-		nn := a_le32(id + 516)
+		mut nn := a_le32(id + 516)
 		if !nn || u32(a_le16(id)) != 4203 {
 			return a_fail(a, i32(ans_capability))
 		}
@@ -1973,11 +2149,14 @@ pub fn a_start(a &Ans) i32 {
 		// All supported LBAs fit even the smallest MDTS (4 KiB).
 
 		c := [64]u8{}
-		c[0] = u8(9)
-		a_put32(&c[0] + 40, u32(7))
-		rc = a_submit(a, u32(0), &c[0], (voidptr(0)))
-		if rc {
-			return a_fail(a, -rc)
+		// The M5's has one I/O queue and is not asked for it.
+		if !a_split() {
+			c[0] = u8(9)
+			a_put32(&c[0] + 40, u32(7))
+			rc = a_submit(a, u32(0), &c[0], (voidptr(0)))
+			if rc {
+				return a_fail(a, -rc)
+			}
 		}
 		a_zero(voidptr(&c[0]), sizeof([64]u8))
 		c[0] = u8(5)
@@ -1999,6 +2178,11 @@ pub fn a_start(a &Ans) i32 {
 		rc = a_submit(a, u32(0), &c[0], (voidptr(0)))
 		if rc {
 			return a_fail(a, -rc)
+		}
+		if a_split() {
+			a_w64(a, a.nvme, 4616, a.physical + u64(65536))
+			a_w64(a, a.nvme, 4608, a.physical + u64(49152))
+			nn = u32(1)
 		}
 		a.ioq_active = u32(1)
 		a.stage = u32(5)
@@ -2224,7 +2408,7 @@ pub fn a_kernel_sync(cookie voidptr, buffer voidptr, n uint, cpu i32) {
 }
 
 @[export: 'vinix_ans_init']
-pub fn vinix_ans_init(nvme u64, asc u64, mailbox u64, sart u64, reset u64, dma voidptr, physical u64, bytes uint) i32 {
+pub fn vinix_ans_init(nvme u64, nvmmu u64, asc u64, mailbox u64, sart u64, reset u64, dma voidptr, physical u64, bytes uint) i32 {
 	unsafe {
 		if ans_controller.started || bytes < uint(4587520) || (uint(dma) == 0) || uint(dma) > u64(-1) - u64(4587520) {
 			return -ans_config
@@ -2253,6 +2437,7 @@ pub fn vinix_ans_init(nvme u64, asc u64, mailbox u64, sart u64, reset u64, dma v
 			sync:    a_kernel_sync
 		}
 
+		a_set_nvmmu(nvmmu)
 		ans_controller.nvme = nvme
 		ans_controller.asc = asc
 		ans_controller.mailbox = mailbox

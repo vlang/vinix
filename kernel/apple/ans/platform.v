@@ -15,6 +15,8 @@ struct Domain {
 struct Plan {
 mut:
 	nvme    devicetree.DTReg
+	// Apart from nvme on the M5, where there is no reset either.
+	nvmmu   devicetree.DTReg
 	asc     devicetree.DTReg
 	mailbox devicetree.DTReg
 	sart    devicetree.DTReg
@@ -257,7 +259,76 @@ fn discover(node &devicetree.DTNode, mut plan Plan) bool {
 	return true
 }
 
-fn initialise_hardware() bool {
+// The M5 Pro and Max, from iBoot's own tree: the ASC is the first of the registers of
+// /arm-io/ans, the NVMMU with the doorbells of the linear queues the fourth, NVMe the
+// tenth (m1n1 src/nvme.c, "nvme-secure-bar"). All of it has power already.
+fn discover_adt(mut plan Plan) bool {
+	if devicetree.adt_chip_id() != 0x6050 {
+		return refuse('no known SSD controller in this SoC')
+	}
+	node := devicetree.find_node('/arm-io/ans') or { return refuse('no /arm-io/ans') }
+	role := devicetree.get_string_prop(node, 'role') or { '' }
+	if role != 'ANS2' || !compatible(node, 'iop,ascwrap-v6') {
+		return refuse('/arm-io/ans is not the controller expected')
+	}
+	_ := devicetree.get_property(node, 'nvme-linear-sq') or {
+		return refuse('no linear submission queues')
+	}
+	bar := devicetree.get_property(node, 'nvme-secure-bar') or {
+		return refuse('no NVMMU apart from NVMe')
+	}
+	if bar.len != 0 || has(node, 'nvme-secure-reg-layout') {
+		return refuse('registers laid out as on no known SoC')
+	}
+	regs := devicetree.get_translated_reg_ranges(node) or { return refuse('no registers') }
+	defer { unsafe { regs.free() } }
+	if regs.len < 10 || !valid_region(regs[0], 0x8840) || !valid_region(regs[3], 0x28124)
+		|| !valid_region(regs[9], 0x1304) {
+		return refuse('registers are not the apertures expected')
+	}
+	plan.asc = devicetree.DTReg{
+		base: regs[0].base
+		size: 0x1000
+	}
+	plan.mailbox = devicetree.DTReg{
+		base: regs[0].base + 0x8000
+		size: 0x1000
+	}
+	plan.nvmmu = regs[3]
+	plan.nvme = regs[9]
+	// The SART is named by its phandle, a word as Apple writes it.
+	handle := devicetree.get_le_u32(node, 'iommu-parent') or { return refuse('no SART named') }
+	sart := devicetree.find_phandle(handle) or { return refuse('SART node missing') }
+	version := devicetree.get_le_u32(sart, 'sart-version') or { u32(0) }
+	if version != 4 || !compatible(sart, 'sart,coastguard') {
+		return refuse('SART is not of version 4')
+	}
+	ranges := devicetree.get_translated_reg_ranges(sart) or { return refuse('SART registers unusable') }
+	defer { unsafe { ranges.free() } }
+	if ranges.len == 0 || !valid_region(ranges[0], 0x100) {
+		return refuse('SART registers unusable')
+	}
+	plan.sart = ranges[0]
+	// Nothing on the way to memory moves an address; the SART and the NVMMU only
+	// refuse what they were not told of.
+	plan.dma_limit = ~u64(0)
+	apertures := [plan.nvme, plan.nvmmu, plan.asc, plan.mailbox, plan.sart]!
+	for i in 0 .. apertures.len {
+		for j in i + 1 .. apertures.len {
+			if overlap(apertures[i], apertures[j]) {
+				return refuse('device apertures overlap')
+			}
+		}
+	}
+	return true
+}
+
+fn has(node &devicetree.DTNode, name string) bool {
+	_ := devicetree.get_property(node, name) or { return false }
+	return true
+}
+
+fn discover_linux(mut plan Plan) bool {
 	root := devicetree.find_node('/') or { return false }
 	if !compatible(root, 'apple,t8103') {
 		println('ans: unsupported SoC (only base M1/t8103 is enabled)')
@@ -267,9 +338,14 @@ fn initialise_hardware() bool {
 		println('ans: no enabled M1 ANS2 node')
 		return false
 	}
+	return discover(node, mut plan)
+}
+
+fn initialise_hardware() bool {
 	mut plan := Plan{}
 	defer { unsafe { plan.power.free() } }
-	if !discover(node, mut plan) {
+	found := if devicetree.is_apple_adt() { discover_adt(mut plan) } else { discover_linux(mut plan) }
+	if !found {
 		println('ans: invalid or unsupported device-tree resources; not probing')
 		return false
 	}
@@ -278,8 +354,16 @@ fn initialise_hardware() bool {
 	asc := memory.map_mmio(plan.asc.base, plan.asc.size)
 	mailbox := memory.map_mmio(plan.mailbox.base, plan.mailbox.size)
 	sart := memory.map_mmio(plan.sart.base, plan.sart.size)
-	reset := memory.map_mmio(plan.reset.region.base, plan.reset.region.size)
-	if nvme == 0 || asc == 0 || mailbox == 0 || sart == 0 || reset == 0 { return false }
+	if nvme == 0 || asc == 0 || mailbox == 0 || sart == 0 { return false }
+	mut nvmmu := u64(0)
+	mut reset := u64(0)
+	if plan.nvmmu.size != 0 {
+		nvmmu = memory.map_mmio(plan.nvmmu.base, plan.nvmmu.size)
+	} else {
+		reset = memory.map_mmio(plan.reset.region.base, plan.reset.region.size)
+		if reset == 0 { return false }
+		reset += plan.reset.offset
+	}
 	// One bounded, fallible allocation. DMA is 16 KiB aligned.
 	bytes := u64(0x460000)
 	physical := u64(memory.pmm_alloc_aligned_fallible(bytes / memory.page_size,
@@ -299,7 +383,7 @@ fn initialise_hardware() bool {
 			return false
 		}
 	}
-	result := C.vinix_ans_init(nvme, asc, mailbox, sart, reset + plan.reset.offset,
+	result := C.vinix_ans_init(nvme, nvmmu, asc, mailbox, sart, reset,
 		voidptr(physical + memory.get_hhdm_offset()), physical, bytes)
 	if result != 0 {
 		report('initialization failed (DMA pinned)', result)

@@ -21,7 +21,8 @@
 #define VINIX_ANS_FALLBACK 8u
 #define VINIX_ANS_PERSIST 16u
 
-int vinix_ans_init(uint64_t nvme, uint64_t asc, uint64_t mailbox,
+/* The M1 has the NVMMU in the NVMe block, and a reset; the M5 has it apart, and none. */
+int vinix_ans_init(uint64_t nvme, uint64_t nvmmu, uint64_t asc, uint64_t mailbox,
     uint64_t sart, uint64_t reset, void *dma, uint64_t dma_phys, size_t dma_size);
 int vinix_ans_namespace_count(void);
 uint32_t vinix_ans_namespace_id(unsigned index);

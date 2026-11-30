@@ -222,6 +222,22 @@ fn (c Config) golden(kind string, state map[string]json2.Any) !map[string]json2.
 	}
 }
 
+// The M5's controller has no C original: what it is held to is the model alone.
+fn (c Config) m5() !string {
+	here := c.path('tests/apple-ans')
+	common := [hosttest.env_default('CC', 'clang'), '-std=gnu11', '-O2', '-g', '-Wall', '-Wextra',
+		'-Werror', '-fsanitize=address,undefined', '-fno-omit-frame-pointer']
+	quotes := ['-iquote', c.path('kernel/c'), '-iquote', here]
+	c.fixture(c.output('m5.c'), 'm5', [])!
+	c.inherited(join(common, quiet, quotes, ['-iquote', c.work, '-ffreestanding', '-fno-builtin',
+		'-c', c.output('m5.c'), '-o', c.output('m5.c.o')]))!
+	c.inherited(join(common, quotes, [c.output('m5.c.o'), c.output('core.c.o'),
+		c.output('platform.c.o'), '-o', c.output('m5-host')]))!
+	text := c.capture([c.output('m5-host')], '', true)!
+	fixturehost.write(c.output('m5.stdout'), text)!
+	return text
+}
+
 fn (c Config) finish(state map[string]json2.Any) !map[string]json2.Any {
 	mut receipt := state['receipt']!.as_map()
 	markers := state['markers']!.as_map()
@@ -335,6 +351,7 @@ fn run() ! {
 	c := Config{ root: r.root, work: r.work, build_only: r.build_only, caller_arch: r.caller_arch, arch: r.arch, kernel: r.kernel, guest: r.guest, env: applehost.environment(), fixture: r.options['--fixture'] }
 	mut state := c.prepare()!
 	for kind in ['ext2', 'ans'] { state = c.golden(kind, state)!; print(state['text'].str()) }
+	print(c.m5()!)
 	state = c.finish(state)!
 	println('PASS independent C/V ANS/classic-ext2 goldens, C ABI, ASan/UBSan and no implicit allocator imports')
 	if c.arch != '' { c.native(state)! }

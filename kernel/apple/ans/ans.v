@@ -31,7 +31,7 @@ fn C.vinix_ans_data_close() i32
 fn C.vinix_ans_shutdown() i32
 fn C.vinix_ans_root_ns() i32
 fn C.vinix_ans_root_part() i32
-fn C.vinix_ans_init(nvme u64, asc u64, mailbox u64, sart u64, reset u64, dma voidptr, physical u64, bytes u64) i32
+fn C.vinix_ans_init(nvme u64, nvmmu u64, asc u64, mailbox u64, sart u64, reset u64, dma voidptr, physical u64, bytes u64) i32
 fn C.vinix_ans_namespace_count() i32
 fn C.vinix_ans_namespace_id(index u32) u32
 fn C.vinix_ans_sector_size(index u32) u32

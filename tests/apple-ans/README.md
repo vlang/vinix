@@ -17,4 +17,8 @@ now depend on omitted `status.v`. ARM generation rejects `a_count_transfer` and
 original provider API uses the same native copy policy and has these same input
 limitations. They remain errors, with no passing ANS fixture or guest claim.
 
+`m5fixture` is a model of the SSD controller of an M5 Pro or Max, which the same
+core drives in another way ([SSD](../../docs/apple-ans.md)). It has no C original;
+the host run builds it under the same sanitizers and prints its groups last.
+
 See [runner qualification](../apple-protocols/runners.md).

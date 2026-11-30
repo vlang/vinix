@@ -8,7 +8,8 @@
 
 ## Status and scope
 
-This driver implements the base M1 (`apple,t8103`) ANS2 transport and read-only
+This driver implements the ANS2 transport of the base M1 (`apple,t8103`) and, not yet
+run on one, of the M5 Pro and Max, and read-only
 namespace/GPT block devices. It is not a generic PCI NVMe probe. It discovers
 NVMe, ASC, mailbox, SART, reset and power resources from the bootloader's Linux
 DeviceTree, starts the preloaded ANS firmware using RTKit, and submits commands
@@ -174,6 +175,38 @@ is no dedicated runtime mailbox thread or IRQ handler. Commands are polled.
 The V lock masks interrupts during the operation, so a hardware fault can delay
 the system until its timeout. This is a conservative bring-up implementation,
 not a low-latency, high-throughput block scheduler.
+
+### The M5 Pro and Max
+
+Where the kernel was started by iBoot itself (`apple-boot/`) and `/chosen` gives
+`chip-id` 0x6050, the same transport drives that controller. Its registers come from
+iBoot's tree: `/arm-io/ans` (`role` ANS2, `iop,ascwrap-v6`, `nvme-linear-sq`, an empty
+`nvme-secure-bar` and no `nvme-secure-reg-layout`), of whose `reg` the first is the ASC
+with the mailbox at 0x8000, the fourth the NVMMU with the doorbells of the linear
+queues, the tenth NVMe; and the SART that its `iommu-parent` names, of `sart-version` 4.
+What differs is what Linux's driver does for `apple,t6050-nvme-ans2` (Omarchy's
+`integration/aurora-7.3`, 830da4ecf29a) and m1n1 for a controller fresh from iBoot
+(the same branch, a72754eb92, `src/nvme.c`):
+
+- iBoot leaves the firmware running, before the one handshake. It is neither reset --
+  the reset is answered with an SError -- nor started. A controller somebody else has
+  already set up (`NVMMU_ASQ_BASE` or the queue sizes are not 0) is refused unwritten.
+- The debug endpoint is started too, and this side's power asked for after the
+  firmware's is on. Each answer may take about three seconds.
+- The addresses of queues and TCBs are written as two words. Those of the I/O queues
+  are written to 0x1200 and 0x1208 as well once Create SQ is through.
+- Queue sizes are all zero-based, entries 64 bytes (`IOSQES` 6). The linear queues are
+  on already; `LINEAR_SQ_CTRL` and the registers U-Boot writes on the M1 are left alone.
+- A SART entry has its flags at 0, its address at 0x60 and its size at 0xc0.
+- No Set Features. Only namespace 1 is looked at: the others are the firmware's, and a
+  Flush to one faults the controller.
+- FUA is not known to be durable there. A write goes without, and a Flush follows every
+  one before it is reported done. A command has 30 seconds.
+- At the end: Flush, shutdown notice, disabled. The queues are not deleted, and the
+  firmware is left running with its buffers, since it crashes when told to stop then.
+
+`tests/apple-ans/m5fixture` is a model of that controller that takes nothing else;
+`tests/apple-ans/run.sh` runs the same core against it. **It has not been run on an M5.**
 
 ### Partition and userspace interface
 
