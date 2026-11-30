@@ -723,12 +723,7 @@ fn (mut d Desktop) handle_tray_action(action string) {
 // Settings window that is already open.
 fn (mut d Desktop) open_settings_category(category SettingsCategory) {
 	settings_index := shortcut_app_index_named('vinix-settings')
-	mut window_id := d.taskbar_window_for_app(settings_index)
-	if window_id != 0 {
-		d.activate(window_id)
-	} else {
-		window_id = d.launch_index_window(settings_index)
-	}
+	window_id := d.launch_index_window(settings_index)
 	mut slot := -1
 	for index, candidate in settings_categories {
 		if candidate == category {

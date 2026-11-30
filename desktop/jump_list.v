@@ -432,22 +432,6 @@ fn (mut d Desktop) render_jump_list() {
 
 // ── Commands ───────────────────────────────────────────────────────
 
-// launch_index_window starts a program and returns its new window, or 0 when
-// nothing opened (an exclusive program, a failed start, a missing package).
-fn (mut d Desktop) launch_index_window(index int) int {
-	before := d.next_id
-	d.launch_index(index)
-	if d.next_id == before {
-		return 0
-	}
-	id := d.next_id - 1
-	window_index := d.window_index(id) or { return 0 }
-	if d.windows[window_index].app_index < 0 {
-		return 0
-	}
-	return id
-}
-
 // send_to_window delivers a compositor-originated action to the application
 // behind a window, exactly as a click inside it would be.
 fn (mut d Desktop) send_to_window(window_id int, event string) bool {

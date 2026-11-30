@@ -78,6 +78,8 @@ fn (mut d Desktop) restore_shell_session() bool {
 		mut id := 0
 		for index, factory in available_apps {
 			if factory.process_name != p.app.str() || factory.exclusive_command.len > 0 { continue }
+			// Sessions saved before an app became single-instance can have extra placements.
+			if factory.single_instance && d.taskbar_window_for_app(index) != 0 { break }
 			if p.failed {
 				id = d.spawn(factory.title, .app, p.frame.x, p.frame.y, p.frame.w, p.frame.h)
 				wi := d.window_index(id) or { continue }

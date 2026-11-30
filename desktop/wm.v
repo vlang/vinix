@@ -903,31 +903,39 @@ fn (mut d Desktop) window_contents(window_index int, body_width int, body_height
 	return root.box.bg, root.children
 }
 
-// launch starts a native app process or queues an external application for the main
-// loop to run after releasing the physical display and input devices.
-fn (mut d Desktop) launch(factory AppFactory) {
-	d.launch_with_timeout(factory, app_response_timeout_ms)
+// launch opens or activates an app window and returns its id. An external app
+// is queued for the main loop and returns 0, as does a failed launch.
+fn (mut d Desktop) launch(factory AppFactory) int {
+	return d.launch_with_timeout(factory, app_response_timeout_ms)
 }
 
 // launch_with_timeout keeps normal interactive launches responsive while
 // allowing the boot path to tolerate cold persistent storage.
-fn (mut d Desktop) launch_with_timeout(factory AppFactory, timeout_ms int) {
+fn (mut d Desktop) launch_with_timeout(factory AppFactory, timeout_ms int) int {
 	factory_index := shortcut_app_index_named(factory.process_name)
+	if factory.single_instance && factory_index >= 0 {
+		id := d.taskbar_window_for_app(factory_index)
+		if id != 0 {
+			d.activate(id)
+			d.record_recent_program_in(d.home, factory_index)
+			return id
+		}
+	}
 	if factory.exclusive_command != '' {
 		d.pending_external = factory.exclusive_command
 		d.pending_external_title = factory.title
 		d.pending_external_icon = factory.icon
 		d.record_recent_program_in(d.home, factory_index)
 		d.dirty = true
-		return
+		return 0
 	}
 	if (factory.open == unsafe { nil } && !factory.standalone) || factory.process_name == '' {
 		eprintln('vinix-desktop: ${factory.title} has no launcher')
-		return
+		return 0
 	}
 	if factory.install_package != '' && !native_app_installed(factory) {
 		d.show_app_not_installed(factory)
-		return
+		return 0
 	}
 	// The process and everything it starts can report taskbar progress
 	// through this file; see taskbar_status.v.
@@ -948,7 +956,7 @@ fn (mut d Desktop) launch_with_timeout(factory AppFactory, timeout_ms int) {
 			d.windows[index].icon = factory.icon
 			d.clamp_to_screen(index)
 		}
-		return
+		return 0
 	}
 	d.pending_status_path = ''
 	d.record_recent_program_in(d.home, factory_index)
@@ -967,7 +975,7 @@ fn (mut d Desktop) launch_with_timeout(factory AppFactory, timeout_ms int) {
 	x := if factory.launch_top_right { d.canvas.width - factory.width - 24 } else { 120 + step }
 	y := if factory.launch_top_right { 24 } else { 60 + step }
 	id := d.spawn(factory.title, .app, x, y, factory.width, factory.height)
-	index := d.window_index(id) or { return }
+	index := d.window_index(id) or { return 0 }
 	d.windows[index].app_index = d.apps.len - 1
 	d.windows[index].factory_index = factory_index
 	d.windows[index].status_path = status_path
@@ -978,6 +986,7 @@ fn (mut d Desktop) launch_with_timeout(factory AppFactory, timeout_ms int) {
 	}
 	d.clamp_to_screen(index)
 	eprintln('vinix-desktop: opened ${factory.title}')
+	return id
 }
 
 // external_finished restores the native desktop after an exclusive program.
@@ -1261,9 +1270,14 @@ fn (mut d Desktop) launch_titled_at_startup(title string) {
 }
 
 fn (mut d Desktop) launch_index(index int) {
+	d.launch_index_window(index)
+}
+
+fn (mut d Desktop) launch_index_window(index int) int {
 	if index >= 0 && index < available_apps.len {
-		d.launch(available_apps[index])
+		return d.launch(available_apps[index])
 	}
+	return 0
 }
 
 // forward_to_app hands an action the desktop does not recognise to the

@@ -41,6 +41,7 @@ struct AppFactory {
 	poll_interval_ms  u64
 	keyboard          bool
 	pointer           bool
+	single_instance   bool
 	launch_top_right  bool
 	hide_body_cursor  bool
 	// A standalone app implements the pipe protocol in its own executable; it
@@ -147,6 +148,7 @@ const available_apps = [
 		width: 696
 		height: 410
 		process_name: 'vinix-settings'
+		single_instance: true
 		keyboard: true
 		pointer: true
 		polling: true

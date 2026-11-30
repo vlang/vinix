@@ -325,6 +325,62 @@ fn test_recent_history_is_bounded_per_program_and_most_recent_first() {
 
 // ── Start menu ─────────────────────────────────────────────────────
 
+fn test_settings_launch_raises_the_existing_window_and_keeps_its_pane() {
+	home := taskbar_test_home('settings-launch')
+	defer { os.rmdir_all(home) or {} }
+	mut d := Desktop{home: home}
+	settings_index := shortcut_app_index_named('vinix-settings')
+	settings := taskbar_test_window(mut d, 'Settings', settings_index, 10, 10)
+	app := &SettingsApp{category: .theme}
+	d.apps << app
+	d.windows[0].app_index = 0
+	d.minimize(settings)
+	d.switch_workspace(1)
+	d.spawn('Welcome', .welcome, 20, 20, 300, 180)
+
+	d.handle_start_action(action_start_settings)
+	assert d.current_workspace == 0
+	assert d.focus == settings
+	assert d.windows.last().id == settings
+	assert !d.windows.last().minimized
+	assert d.windows.len == 2
+	assert d.apps.len == 1
+	assert app.category == .theme
+
+	d.run_jump_command(.settings_page, settings_index, '', int(SettingsCategory.wallpaper), [])
+	assert d.focus == settings
+	assert d.windows.len == 2
+	assert d.apps.len == 1
+	assert app.category == .wallpaper
+}
+
+fn test_session_restore_keeps_one_settings_window_from_older_sessions() {
+	home := taskbar_test_home('single-instance')
+	defer { os.rmdir_all(home) or {} }
+	settings_index := shortcut_app_index_named('vinix-settings')
+	files_index := shortcut_app_index_named('vinix-files')
+	mut saved := Desktop{home: home}
+	taskbar_test_window(mut saved, 'Settings', settings_index, 20, 20)
+	taskbar_test_window(mut saved, 'Files', files_index, 40, 40)
+	taskbar_test_window(mut saved, 'Files', files_index, 60, 60)
+	saved.switch_workspace(1)
+	taskbar_test_window(mut saved, 'Settings', settings_index, 80, 80)
+	for mut window in saved.windows {
+		window.recovery = true
+	}
+	saved.session.saving = true
+	saved.save_shell_session(true)
+
+	mut d := Desktop{home: home, canvas: Canvas{width: 1024, height: 768}}
+	assert d.restore_shell_session()
+	assert d.current_workspace == 1
+	assert d.windows.len == 3
+	assert d.windows[0].factory_index == settings_index
+	assert d.windows[0].workspace == 0 && d.windows[0].x == 20
+	assert d.windows[1].factory_index == files_index
+	assert d.windows[2].factory_index == files_index
+}
+
 fn test_start_menu_lists_pins_then_recent_programs() {
 	home := taskbar_test_home('start')
 	defer { os.rmdir_all(home) or {} }
