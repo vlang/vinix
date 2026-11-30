@@ -120,8 +120,8 @@ fn emit_fatal_line(ec u64, esr u64, far u64, gpr_state &cpulocal.GPRState) {
 
 // Where the exception came from, which its pc does not tell of an SError: that one
 // arrives some time after the access at fault, and often only when a lock lets
-// interrupts in again. An Apple CPU recorded the address; and whoever called the
-// code that was interrupted may have made the access.
+// interrupts in again. An Apple CPU up to the M3 recorded the address; and whoever
+// called the code that was interrupted may have made the access.
 fn emit_fatal_origin(gpr_state &cpulocal.GPRState) {
 	errors := cpu.apple_errors()
 	if errors.valid {
@@ -250,9 +250,10 @@ fn from_userspace(gpr_state &cpulocal.GPRState) bool {
 }
 
 // Report the next few SErrors the kernel takes rather than stop at the first, while
-// a driver is being brought up on an Apple machine: there the access at fault, long
-// past, is known by its address, and the code that was interrupted is whole. An
-// SError can only be taken with interrupts on, so this CPU holds no lock.
+// a driver is being brought up on an Apple machine: there the access at fault is
+// long past and, up to the M3, known by its address, and the code that was
+// interrupted is whole. An SError can only be taken with interrupts on, so this CPU
+// holds no lock.
 pub fn tolerate_serrors(count int) {
 	serrors_left = count
 	refused_reads_left = max_refused_reads
@@ -262,10 +263,12 @@ fn survive_serror(ec u64, esr u64, far u64, gpr_state &cpulocal.GPRState) bool {
 	if serrors_left <= 0 {
 		return false
 	}
-	errors := cpu.apple_errors()
-	if !errors.valid {
+	if !cpu.on_apple_hardware() {
 		return false
 	}
+	// Read before the report, which takes a while, so that what is cleared
+	// after it is what it was about.
+	errors := cpu.apple_errors()
 	fatal_report_lock.acquire()
 	serrors_left--
 	fatal_to_log = true
@@ -291,10 +294,10 @@ fn survive_refused_read(ec u64, esr u64, far u64, gpr_state &cpulocal.GPRState) 
 		&& pc != u64(voidptr(C.vinix_mmio_read32)) {
 		return false
 	}
-	errors := cpu.apple_errors()
-	if !errors.valid {
+	if !cpu.on_apple_hardware() {
 		return false
 	}
+	errors := cpu.apple_errors()
 	refused_reads_left--
 	// The first few are told of. A driver that asks on gets its answers.
 	if refused_reads_left >= max_refused_reads - 4 {

@@ -503,9 +503,24 @@ pub fn read_daif() u64 {
 	return ret
 }
 
+// On an Apple machine itself, rather than in a virtual machine on one: only there
+// does the kernel run at EL2.
+pub fn on_apple_hardware() bool {
+	return read_currentel() == 2 && (read_midr_el1() >> 24) & 0xff == 0x61
+}
+
+// The first CPU whose error registers iBoot leaves locked is the M4's, part 0x52;
+// the last whose it does not, the M3 Max's, 0x49. Locked, reading one is an
+// exception, and they are read where an exception is being reported.
+const first_locked_part = u64(0x50)
+
+fn apple_errors_locked() bool {
+	return (read_midr_el1() >> 4) & 0xfff >= first_locked_part
+}
+
 // What an Apple CPU knows of the access that ended in an SError or an external
-// abort. The kernel runs at EL2 only on the machine itself: a hypervisor does not
-// let these registers through.
+// abort. A hypervisor does not let these registers through, and the M4 and later
+// have them locked.
 pub struct AppleErrors {
 pub mut:
 	valid       bool
@@ -520,7 +535,7 @@ pub mut:
 
 pub fn apple_errors() AppleErrors {
 	mut errors := AppleErrors{}
-	if read_currentel() != 2 || (read_midr_el1() >> 24) & 0xff != 0x61 {
+	if !on_apple_hardware() || apple_errors_locked() {
 		return errors
 	}
 	mut mpidr := u64(0)
@@ -572,7 +587,7 @@ pub fn apple_errors() AppleErrors {
 // Acknowledge what was reported: the flags are cleared by writing them back.
 pub fn clear_apple_errors(errors &AppleErrors) {
 	status := errors.l2c_status
-	if status != 0 {
+	if errors.valid && status != 0 {
 		asm volatile aarch64 {
 			msr s3_3_c15_c8_0, status
 			isb
