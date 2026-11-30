@@ -13,6 +13,9 @@ import term
 import userland
 
 fn C.exception_vectors()
+fn C.vinix_mmio_read8(voidptr) u8
+fn C.vinix_mmio_read16(voidptr) u16
+fn C.vinix_mmio_read32(voidptr) u32
 fn C.sc_dump_ring()
 
 // Dedicated stacks for exceptions taken while a CPU runs on SP_EL0. When a
@@ -25,6 +28,8 @@ fn C.sc_dump_ring()
 pub const max_exception_stacks = 8
 
 const exception_stack_size = 32768
+
+const max_refused_reads = 4096
 
 __global (
 	exception_stacks [max_exception_stacks][exception_stack_size]u8
@@ -39,6 +44,8 @@ __global (
 	fatal_to_log   = false
 	// How many SErrors taken in the kernel are only reported (vinix.serror=report).
 	serrors_left   = int(0)
+	// And how many reads of device registers that were refused get all ones.
+	refused_reads_left = int(0)
 	// The report is built in the static buffers above and printed a field at a
 	// time, so two CPUs faulting together would interleave into one unreadable
 	// line. Serialize the whole dump; a CPU that faulted can afford to wait for
@@ -248,6 +255,7 @@ fn from_userspace(gpr_state &cpulocal.GPRState) bool {
 // SError can only be taken with interrupts on, so this CPU holds no lock.
 pub fn tolerate_serrors(count int) {
 	serrors_left = count
+	refused_reads_left = max_refused_reads
 }
 
 fn survive_serror(ec u64, esr u64, far u64, gpr_state &cpulocal.GPRState) bool {
@@ -266,6 +274,41 @@ fn survive_serror(ec u64, esr u64, far u64, gpr_state &cpulocal.GPRState) bool {
 	fatal_to_log = false
 	fatal_report_lock.release()
 	cpu.clear_apple_errors(&errors)
+	return true
+}
+
+// The read of a device register that the device or the fabric refused, which an Apple
+// CPU reports as an external abort or a parity error. It is one instruction at the
+// start of a function (kio.S), so it can be given the answer a bus gives for nobody
+// there, all ones, for the driver to make out.
+fn survive_refused_read(ec u64, esr u64, far u64, gpr_state &cpulocal.GPRState) bool {
+	status := esr & 0x3f
+	if (status != 0x10 && status != 0x18) || esr & 0x40 != 0 || refused_reads_left <= 0 {
+		return false
+	}
+	pc := gpr_state.pc
+	if pc != u64(voidptr(C.vinix_mmio_read8)) && pc != u64(voidptr(C.vinix_mmio_read16))
+		&& pc != u64(voidptr(C.vinix_mmio_read32)) {
+		return false
+	}
+	errors := cpu.apple_errors()
+	if !errors.valid {
+		return false
+	}
+	refused_reads_left--
+	// The first few are told of. A driver that asks on gets its answers.
+	if refused_reads_left >= max_refused_reads - 4 {
+		fatal_report_lock.acquire()
+		fatal_to_log = true
+		emit_fatal_line(ec, esr, far, gpr_state)
+		print('*** the read gets all ones (vinix.serror=report) ***\n')
+		fatal_to_log = false
+		fatal_report_lock.release()
+	}
+	cpu.clear_apple_errors(&errors)
+	mut state := unsafe { &cpulocal.GPRState(gpr_state) }
+	state.x0 = 0xffffffff
+	state.pc = pc + 4
 	return true
 }
 
@@ -288,6 +331,9 @@ pub fn sync_handler(esr u64, far u64, gpr_state &cpulocal.GPRState) {
 	}
 	ec := (esr >> 26) & 0x3f // Exception Class
 	if ec == 0x2f && !user_entry && survive_serror(ec, esr, far, gpr_state) {
+		return
+	}
+	if !user_entry && ec == 0x25 && survive_refused_read(ec, esr, far, gpr_state) {
 		return
 	}
 	if !user_entry && ec == 0x25 {
