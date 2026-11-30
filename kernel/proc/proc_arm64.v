@@ -350,9 +350,9 @@ pub fn get_thread(tid int) &Thread {
 		return unsafe { nil }
 	}
 
-	take_pid_lock()
+	pid_lock.acquire()
 	defer {
-		give_pid_lock()
+		pid_lock.release()
 	}
 
 	t := threads_by_tid[tid]

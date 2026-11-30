@@ -514,8 +514,8 @@ pub fn may_create_process(process &Process) bool {
 	if limit == rlim_infinity {
 		return true
 	}
-	take_pid_lock()
-	defer { give_pid_lock() }
+	pid_lock.acquire()
+	defer { pid_lock.release() }
 	mut count := u64(0)
 	for i := 1; i < max_pid; i++ {
 		candidate := processes[i]
@@ -633,9 +633,9 @@ fn find_free_id() ?int {
 }
 
 pub fn allocate_pid(process &Process) ?int {
-	take_pid_lock()
+	pid_lock.acquire()
 	defer {
-		give_pid_lock()
+		pid_lock.release()
 	}
 
 	i := find_free_id()?
@@ -660,9 +660,9 @@ pub fn tid_in_process(tid int, process &Process) bool {
 	if tid <= 0 || tid >= max_pid {
 		return false
 	}
-	take_pid_lock()
+	pid_lock.acquire()
 	defer {
-		give_pid_lock()
+		pid_lock.release()
 	}
 	t := threads_by_tid[tid]
 	return t != unsafe { nil } && voidptr(t.process) == voidptr(process)
@@ -673,9 +673,9 @@ pub fn free_pid(pid int) {
 		return
 	}
 
-	take_pid_lock()
+	pid_lock.acquire()
 	defer {
-		give_pid_lock()
+		pid_lock.release()
 	}
 
 	mut reaped := processes[pid]
@@ -750,9 +750,9 @@ pub fn unpin_process(p &Process) {
 	katomic.sync()
 	katomic.dec(mut &process.wait_pins)
 	// Do not touch the object after the final reference is released.
-	take_pid_lock()
+	pid_lock.acquire()
 	reap_waiting_processes(time.monotonic_ns())
-	give_pid_lock()
+	pid_lock.release()
 }
 
 // Quarantine overflow must never evict an object a waiter still owns. The
@@ -799,16 +799,16 @@ fn quarantine_reaped(p &Process) {
 // quarantine replaces its slot, the last pin takes responsibility for freeing.
 pub fn pin_process_at(pid int) &Process {
 	if pid <= 0 || pid >= max_pid { return unsafe { nil } }
-	take_pid_lock()
+	pid_lock.acquire()
 	mut process := processes[pid]
 	if process != unsafe { nil } { pin_process(process) }
-	give_pid_lock()
+	pid_lock.release()
 	return process
 }
 
 pub fn pin_next_group_member(pgid int, sid int, after int) &Process {
-	take_pid_lock()
-	defer { give_pid_lock() }
+	pid_lock.acquire()
+	defer { pid_lock.release() }
 	for pid := after + 1; pid < max_pid; pid++ {
 		mut process := processes[pid]
 		if process != unsafe { nil } && process.pgid == pgid
@@ -932,44 +932,12 @@ pub fn process_count() u16 {
 // its entry cleared and its memory freed. A reader therefore brackets its
 // whole walk with these rather than collecting pointers to look at later.
 
-@[noinline]
 pub fn lock_table() {
 	pid_lock.acquire()
-	note_pid_lock_holder(u64(C.__builtin_return_address(0)))
 }
 
 pub fn unlock_table() {
-	give_pid_lock()
-}
-
-fn C.__builtin_return_address(int) voidptr
-
-// Who holds pid_lock and the code that took it. A lock never released stops
-// every later taker, the task dump included; with this, the dump names the
-// holder instead of joining the queue. Written only by the holder.
-__global (
-	pid_lock_holder    = voidptr(unsafe { nil })
-	pid_lock_holder_pc = u64(0)
-)
-
-@[noinline]
-fn take_pid_lock() {
-	pid_lock.acquire()
-	note_pid_lock_holder(u64(C.__builtin_return_address(0)))
-}
-
-fn give_pid_lock() {
-	pid_lock_holder = unsafe { nil }
-	pid_lock_holder_pc = 0
 	pid_lock.release()
-}
-
-@[inline]
-fn note_pid_lock_holder(pc u64) {
-	// Interrupts are off while the lock is held, so the CPU's current thread
-	// is the holder for as long as it holds it.
-	pid_lock_holder = voidptr(current_thread())
-	pid_lock_holder_pc = pc
 }
 
 // process_at answers with the process holding `pid`, or nil. The caller must
@@ -982,9 +950,9 @@ pub fn process_at(pid int) &Process {
 }
 
 pub fn allocate_tid(thrd &Thread) ?int {
-	take_pid_lock()
+	pid_lock.acquire()
 	defer {
-		give_pid_lock()
+		pid_lock.release()
 	}
 	// Serialize publication with the teardown owner's exiting flag. A caller
 	// still holds threads_lock, so an owner arriving afterwards must observe
@@ -1012,9 +980,9 @@ pub fn bind_tid(tid int, thrd &Thread) bool {
 		return false
 	}
 
-	take_pid_lock()
+	pid_lock.acquire()
 	defer {
-		give_pid_lock()
+		pid_lock.release()
 	}
 	if thrd.process != unsafe { nil } && thrd.process.exiting { return false }
 
@@ -1047,9 +1015,9 @@ pub fn free_tid(tid int) {
 		return
 	}
 
-	take_pid_lock()
+	pid_lock.acquire()
 	defer {
-		give_pid_lock()
+		pid_lock.release()
 	}
 
 	release_thread_slot(tid)
@@ -1061,8 +1029,8 @@ pub fn thread_affinity(tid int) ?u64 {
 		errno.set(errno.esrch)
 		return none
 	}
-	take_pid_lock()
-	defer { give_pid_lock() }
+	pid_lock.acquire()
+	defer { pid_lock.release() }
 	t := threads_by_tid[tid]
 	if t == unsafe { nil } {
 		errno.set(errno.esrch)
@@ -1079,8 +1047,8 @@ pub fn set_thread_affinity(tid int, mask u64) bool {
 		errno.set(errno.esrch)
 		return false
 	}
-	take_pid_lock()
-	defer { give_pid_lock() }
+	pid_lock.acquire()
+	defer { pid_lock.release() }
 	mut t := threads_by_tid[tid]
 	if t == unsafe { nil } {
 		errno.set(errno.esrch)
@@ -1106,8 +1074,8 @@ pub fn thread_sched_params(tid int) ?SchedParams {
 		errno.set(errno.esrch)
 		return none
 	}
-	take_pid_lock()
-	defer { give_pid_lock() }
+	pid_lock.acquire()
+	defer { pid_lock.release() }
 	t := threads_by_tid[tid]
 	if t == unsafe { nil } {
 		errno.set(errno.esrch)
@@ -1132,8 +1100,8 @@ pub fn set_thread_sched_params_with_util(tid int, params SchedParams, change_uti
 		errno.set(errno.esrch)
 		return false
 	}
-	take_pid_lock()
-	defer { give_pid_lock() }
+	pid_lock.acquire()
+	defer { pid_lock.release() }
 	mut t := threads_by_tid[tid]
 	if t == unsafe { nil } {
 		errno.set(errno.esrch)
@@ -1162,8 +1130,8 @@ pub fn set_thread_sched_params_with_util(tid int, params SchedParams, change_uti
 // priority: a thread is only given a deadline the machine can still meet
 // alongside every deadline it has already agreed to.
 pub fn deadline_bandwidth_ppm(except_tid int) u64 {
-	take_pid_lock()
-	defer { give_pid_lock() }
+	pid_lock.acquire()
+	defer { pid_lock.release() }
 	mut total := u64(0)
 	for i := 1; i < max_pid; i++ {
 		t := threads_by_tid[i]
@@ -1557,10 +1525,8 @@ pub fn dump_tasks() {
 
 fn dump_threads() {
 	C.kprintf(c'sysrq: task dump\n')
-	// Waiting on a table lock that is never released would make the dump
-	// one more stuck thread. After about a second, report the holder: its
-	// thread, the system call it is in, and the kernel address that took the
-	// lock, which the kernel image's symbols name.
+	// Waiting on a table lock that is never released would make the dump one
+	// more stuck thread. It gives up after about a second and says so.
 	mut taken := false
 	for attempt := 0; attempt < 20000000; attempt++ {
 		if pid_lock.test_and_acquire() {
@@ -1569,19 +1535,10 @@ fn dump_threads() {
 		}
 	}
 	if !taken {
-		holder := unsafe { &Thread(pid_lock_holder) }
-		pc := pid_lock_holder_pc
-		if holder == unsafe { nil } {
-			C.kprintf(c'sysrq: process table lock held, taken at pc=0x%llx with no thread\n', pc)
-			return
-		}
-		nr, arg0 := holder.current_syscall()
-		C.kprintf(c'sysrq: process table lock held by tid=%lld syscall=%lld arg0=0x%llx, taken at pc=0x%llx\n',
-			i64(holder.tid), i64(nr), u64(arg0), pc)
+		C.kprintf(c'sysrq: the process table lock is still held; no thread list\n')
 		return
 	}
-	note_pid_lock_holder(u64(C.__builtin_return_address(0)))
-	defer { give_pid_lock() }
+	defer { unlock_table() }
 	for pid := 1; pid < max_pid; pid++ {
 		process := process_at(pid)
 		if process == unsafe { nil } {
@@ -1800,11 +1757,11 @@ pub fn process_status_text(pid int, tid int, viewer &Namespace) string {
 // Quotas include retired objects while their storage is still allocated.
 // Reap expired processes even when no later process exits to drive the queue.
 pub fn reap_processes() {
- take_pid_lock()
+ pid_lock.acquire()
  now := time.monotonic_ns()
  reap_waiting_processes(now)
  reap_quarantined_processes(now)
- give_pid_lock()
+ pid_lock.release()
 }
 fn reap_quarantined_processes(now u64) {
 	for i := 0; i < reaped_quarantine_len; i++ {

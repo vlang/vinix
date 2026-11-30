@@ -45,22 +45,22 @@ fn release_job_identity_locked(group int, sid int) {
 }
 
 pub fn retain_job_identity(group int, sid int) {
-	take_pid_lock()
+	pid_lock.acquire()
 	retain_job_identity_locked(group, sid)
-	give_pid_lock()
+	pid_lock.release()
 }
 
 pub fn release_job_identity(group int, sid int) {
-	take_pid_lock()
+	pid_lock.acquire()
 	release_job_identity_locked(group, sid)
-	give_pid_lock()
+	pid_lock.release()
 }
 
 pub fn replace_job_identity(old_group int, old_sid int, group int, sid int) {
-	take_pid_lock()
+	pid_lock.acquire()
 	retain_job_identity_locked(group, sid)
 	release_job_identity_locked(old_group, old_sid)
-	give_pid_lock()
+	pid_lock.release()
 }
 
 fn hold_orphan_group(mut change OrphanChange, group int) {
@@ -145,7 +145,7 @@ pub fn dispatch_job_orphan_change(mut change OrphanChange) {
 // can use this after dropping pid_lock; a descriptor never prepared is a no-op.
 pub fn discard_job_orphan_change(mut change OrphanChange) {
 	if !change.held { return }
-	take_pid_lock()
+	pid_lock.acquire()
 	for group := 1; group < max_pid; group++ {
 		bit := u64(1) << (group % 64)
 		if change.groups[group / 64] & bit != 0 {
@@ -155,5 +155,5 @@ pub fn discard_job_orphan_change(mut change OrphanChange) {
 	}
 	job_identity_holds[change.sid]--
 	change.held = false
-	give_pid_lock()
+	pid_lock.release()
 }

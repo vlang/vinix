@@ -4,8 +4,8 @@ module proc
 // Group/session identities are global kernel numbers. The table lock owns
 // every inspected Process; none of its pointers escapes this snapshot.
 pub fn job_group_orphaned(pgid int, sid int) bool {
-	take_pid_lock()
-	defer { give_pid_lock() }
+	pid_lock.acquire()
+	defer { pid_lock.release() }
 	return job_group_orphaned_locked(pgid, sid)
 }
 
