@@ -85,6 +85,32 @@ pub enum Backend as u8 {
 	mesa
 }
 
+// has_render_node reports that the machine has a GPU some driver could drive: a
+// DRM render node that is neither the plain framebuffer's nor a simulation.
+pub fn has_render_node() bool {
+	for minor in 128 .. 136 {
+		path := '/dev/dri/renderD${minor}'
+		fd := C.gfx_sys_open(&char(path.str))
+		unsafe { path.free() }
+		if fd < 0 {
+			continue
+		}
+		mut device := AgxDevice{
+			fd: fd
+		}
+		name := device.driver_name()
+		simulated := name == 'asahi' && device.read_params()
+			&& device.params.feat_compat & asahi_feat_vinix_fake_g17 != 0
+		real := name != '' && name != 'vinix-dumb' && !simulated
+		unsafe { name.free() }
+		device.close()
+		if real {
+			return true
+		}
+	}
+	return false
+}
+
 // DeviceInfo describes a device to the program that opened it.
 pub struct DeviceInfo {
 pub:
@@ -118,7 +144,8 @@ mut:
 
 // open returns the best device on this machine: the GPU where gfx can drive it
 // and it proves itself, and otherwise the CPU, so a program always gets one.
-// VINIX_GFX=cpu, agx or mesa asks for one backend.
+// VINIX_GFX=cpu, agx or mesa asks for one backend, and VINIX_GFX=record for a
+// device that records as for a GPU and executes on the CPU (recording_device).
 pub fn open() &Device {
 	match os.getenv('VINIX_GFX') {
 		'cpu' {
@@ -130,6 +157,9 @@ pub fn open() &Device {
 		'mesa' {
 			return open_backend(.mesa) or { new_cpu_device() }
 		}
+		'record' {
+			return recording_device()
+		}
 		else {}
 	}
 	mut device := open_backend(.agx) or { return new_cpu_device() }
@@ -138,14 +168,6 @@ pub fn open() &Device {
 		return new_cpu_device()
 	}
 	return device
-}
-
-// has_gpu reports that the machine has a GPU gfx could open by itself.
-pub fn has_gpu() bool {
-	mut agx := find_agx() or { return false }
-	executes := agx.read_params() && agx.can_execute()
-	agx.close()
-	return executes
 }
 
 // open_backend opens exactly the backend asked for.
@@ -179,6 +201,22 @@ pub fn open_backend(backend Backend) !&Device {
 				return err
 			}
 			return device
+		}
+	}
+}
+
+// recording_device is a GPU device without a GPU: everything is recorded,
+// staged and batched as for one, in ordinary memory, and the CPU executes it. A
+// program that draws through it shows whether it waits for the GPU where it
+// must, on any machine.
+pub fn recording_device() &Device {
+	return &Device{
+		info: DeviceInfo{
+			backend:        .cpu
+			name:           'CPU, recorded as for a GPU'
+			cores:          1
+			unified_memory: true
+			gpu_execution:  true
 		}
 	}
 }

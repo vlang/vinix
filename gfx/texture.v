@@ -91,7 +91,7 @@ pub fn (mut d Device) new_texture(width int, height int, format Format) !&Textur
 	row_bytes := (width * element + 63) & ~63
 	stride := row_bytes / element
 	bytes := u64(row_bytes) * u64(height)
-	if d.info.backend != .cpu {
+	if d.info.gpu_execution || d.info.backend != .cpu {
 		memory := d.allocate(bytes)!
 		d.textures++
 		return &Texture{

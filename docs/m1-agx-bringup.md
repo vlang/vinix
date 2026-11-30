@@ -345,6 +345,19 @@ The builds of November 29 and 30 before `f63c5ae0d` had hung before the desktop,
 with the GPU on or off: their timer FIQ had a NULL handler. With that commit the
 Air also reaches the desktop with the GPU off.
 
+### The gfx kernel on an M1's GPU (2026-11-30)
+
+gfx now executes on the G13 with a compute kernel it assembles itself
+(`gfx/agx_kernel.v`). The same machine code was run on the MacBookAir10,1's GPU
+under macOS 26.3.1, through a Metal binary archive
+(`gfx/agx_metal_test.v`): 120 random pictures, up to 1200x800 and 60 commands
+each, came out with every pixel as `gfx/cpu.v` defines it, and deliberately broken
+kernels did not. That checks the instructions. The pipeline words and the command
+stream gfx writes, and Vinix's compute path under them, have not run on hardware:
+they have been through the kernel's DRM driver with the fake G17 in QEMU
+(`gfx/tools/agx_vm.v`). `gfx-gpucheck` is the check to run on the M1; it and the
+desktop refuse the GPU and draw on the CPU if any of it is wrong.
+
 ## Acceptance sequence
 
 A `/dev/dri` node and an "initialized" log line are not evidence that the GPU
@@ -356,6 +369,8 @@ executed anything. In order:
    node appears.
 2. **Compute.** Submit one small compute job that writes a known pattern, wait
    on a firmware-backed fence, and read the result back from the CPU.
+   `gfx-gpucheck` does this with gfx's own kernel and `gfx-gpucheck-mesa`
+   with Mesa's compiler; each ends in `GFX GPU CHECK: PASS` or says what failed.
 3. **Render.** Render an offscreen clear and a triangle, then compare pixels.
    Do not make display-controller takeover a prerequisite: `kernel/main_arm64.v`
    has independent GPU and DCP switches, so keep the inherited framebuffer and

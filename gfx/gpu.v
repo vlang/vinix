@@ -88,7 +88,15 @@ fn (mut d Device) allocate(bytes u64) !GpuMemory {
 	match d.info.backend {
 		.agx { return d.agx.allocate(bytes, false) }
 		.mesa { return d.gl.allocate(bytes) }
-		.cpu { return error('gfx: the CPU device has no GPU memory') }
+		.cpu {
+			// A recording device: ordinary memory, at the address it has.
+			data := unsafe { malloc(int(bytes)) }
+			return GpuMemory{
+				cpu:     data
+				address: u64(data)
+				bytes:   bytes
+			}
+		}
 	}
 }
 
@@ -96,7 +104,7 @@ fn (mut d Device) release(memory GpuMemory) {
 	match d.info.backend {
 		.agx { d.agx.release(memory) }
 		.mesa { d.gl.release(memory) }
-		.cpu {}
+		.cpu { unsafe { free(memory.cpu) } }
 	}
 }
 
@@ -260,7 +268,7 @@ fn (mut cb CommandBuffer) push_gpu(dst &Texture, command Command) {
 
 fn (mut cb CommandBuffer) submit_gpu() {
 	mut device := cb.device
-	if device.gpu.lost || cb.pixels < gpu_min_pixels {
+	if device.gpu.lost || cb.pixels < gpu_min_pixels || device.info.backend == .cpu {
 		device.gpu.cpu_batches++
 		cb.execute_all()
 		return
@@ -372,5 +380,36 @@ fn (mut d Device) qualify() ! {
 	}
 	if failure != '' {
 		return error('gfx: ${d.info.name} failed its self-test: ${failure}')
+	}
+}
+
+// probe_submission takes one batch through the kernel driver -- queue, command
+// stream, fence, result -- on a device that is not trusted to execute, such as
+// the simulated Apple GPU. What the batch drew is not looked at.
+pub fn (mut d Device) probe_submission() ! {
+	if d.info.backend != .agx || d.info.gpu_execution {
+		return error('gfx: only an Apple GPU that does not execute is probed')
+	}
+	d.agx.start_queue()!
+	defer { d.agx.stop_queue() }
+	mut target := d.new_texture(64, 64, .xrgb8888)!
+	mut commands := d.new_command_buffer()
+	commands.fill(target, target.bounds(), 0x336699)
+	commands.target = surface_of(target)
+	commands.target_width = target.width
+	commands.target_height = target.height
+	mut problem := ''
+	for _ in 0 .. 3 {
+		commands.run_on_gpu() or { problem = err.msg() }
+	}
+	commands.count = 0
+	commands.free()
+	if d.gpu.program.bytes != 0 {
+		d.release(d.gpu.program)
+		d.gpu.program = GpuMemory{}
+	}
+	d.free_texture(mut target)
+	if problem != '' {
+		return error(problem)
 	}
 }

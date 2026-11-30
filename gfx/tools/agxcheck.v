@@ -83,6 +83,12 @@ fn run(mut check Check) ! {
 	println('gfx-agx: device ${info.name}, generation ${info.generation}, ${info.cores} cores, GPU execution ${info.gpu_execution}')
 	check.expect(info.backend == .agx && info.generation >= 13 && info.unified_memory, 'device identity')
 
+	// Where the GPU does not draw, the kernel's submission path still answers.
+	if !info.gpu_execution {
+		mut failed := ''
+		agx.probe_submission() or { failed = err.msg() }
+		check.expect(failed == '', 'batches go through the kernel and complete ${failed}')
+	}
 	mut cpu := gfx.open_backend(.cpu)!
 	w, h := 320, 200
 	mut target := agx.new_texture(w, h, .xrgb8888)!

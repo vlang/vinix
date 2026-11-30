@@ -10,8 +10,10 @@ It exists to keep graphics cheap. Before it, the GPU-enabled Vinix desktop
 linked Mesa's EGL and GLES: libEGL, libGLESv2, libgallium with the Asahi
 driver and, depending on the build, LLVM, tens of megabytes mapped into the
 desktop to upload a frame the CPU had already drawn, draw it as one textured
-quad and read it back. `gfx` is about 1,400 lines of V with no dependencies,
-needs no shader compiler, and adds a few kilobytes to a program.
+quad and read it back. `gfx` is about 3,000 lines of V with no dependencies and
+needs no shader compiler; its Apple GPU backend writes its own machine code and
+its own command streams. Mesa is there for the GPUs it does not drive, in
+programs that ask for it.
 
 ```v
 import gfx
@@ -29,9 +31,9 @@ commands.commit()!.wait()
 
 | gfx | Metal | Notes |
 | --- | --- | --- |
-| `gfx.open()` / `Device` | `MTLCreateSystemDefaultDevice` | `VINIX_GFX=cpu` or `agx` asks for a backend; anything that cannot open falls back to the CPU, so `open` always returns a device. `device.info` names it. |
+| `gfx.open()` / `Device` | `MTLCreateSystemDefaultDevice` | Anything that cannot open falls back to the CPU, so `open` always returns a device. `device.info` names it. |
 | `Texture` | `MTLTexture` (shared storage) | Always CPU-addressable: Apple GPUs and the CPU share memory. `device.new_texture` allocates; `gfx.wrap` describes the program's own memory (a mapped framebuffer, a window surface) without copying it. |
-| `CommandBuffer` | `MTLCommandBuffer` + encoder | Reusable. Recording never allocates; a full buffer (64 commands) is submitted and recording carries on. |
+| `CommandBuffer` | `MTLCommandBuffer` + encoder | Reusable. Recording never allocates on the CPU device, and on a GPU only scratch memory; a full buffer (64 commands, 4096 for a GPU) is submitted and recording carries on. |
 | `commit()` → `Fence` | `commit` + `waitUntilCompleted` | `commit` fails if a command was invalid; the valid ones still ran. |
 | `set_scissor` | `setScissorRect` | Limits the following commands. |
 
@@ -54,46 +56,74 @@ to both textures and the scissor while they are recorded.
 | `copy_opaque(...)` | As `copy`, clearing the unused byte, for X11 and client surfaces that leave garbage there. |
 | `scale(src, from, dst, to, filter)` / `scale_opaque` | `.nearest` at any ratio (2x HiDPI expansion has its own path), or `.bilinear` with 8-bit weights and pinned edges, the desktop's window-scaling filter. |
 | `mask(a8, from, dst, x, y, color, alpha)` | `color` mixed in through a coverage mask, such as a glyph atlas. |
+| `image(src, from, dst, x, y)` | Pixels of 0xAARRGGBB mixed in at their own alpha. |
 
 ## Backends
 
-- **CPU** (`backend == .cpu`): complete, and the default everywhere. Loops are
-  written for the C compiler to vectorise; nothing is allocated per command.
-- **AGX** (`VINIX_GFX=agx`, `backend == .agx`): Apple's GPUs from the M1 (G13)
-  to the M5 (G17), through the kernel's Asahi render node and nothing else. It
-  identifies the GPU (`info.name`, `generation`, `variant`, `cores`), makes one
-  GPU address space for the process, and allocates textures as GPU buffer
-  objects that are mapped for the CPU and bound into that address space at
-  `texture.gpu_address`. It uses the Asahi UAPI that both the native G13 driver
-  and the fake G17 backend implement (`kernel/drm/ioctl/ioctl.v`).
+- **CPU** (`backend == .cpu`): complete, and the definition of every pixel.
+  Loops are written for the C compiler to vectorise; nothing is allocated per
+  command.
+- **AGX** (`backend == .agx`): Apple's GPUs, through the kernel's Asahi render
+  node and nothing else: no Mesa, no EGL, no shader compiler. On the M1's G13 it
+  executes on the GPU. On the others (and the fake G17) it names the GPU and
+  allocates GPU memory, and the CPU executes over it; `info.gpu_execution` says
+  which. It uses the Asahi UAPI that both the native G13 driver and the fake G17
+  backend implement (`kernel/drm/ioctl/ioctl.v`).
+- **Mesa** (`backend == .mesa`): any GPU Mesa has a driver for, through OpenGL ES
+  3.1. It is compiled only with `-d gfx_mesa`, and only such a program links
+  libEGL and libGLESv2.
 
-  **Status:** commands still execute on the CPU, over that shared GPU memory;
-  `info.gpu_execution` is false. The GPU half needs compute kernels for the
-  five operations (AGX USC code and a CDM control stream per dispatch) and
-  qualification on a real M1, where the kernel's AGX firmware path has not yet
-  run. G17 additionally needs its firmware boot (see
-  `docs/m1-agx-bringup.md` and `docs/g17-fake-backend.md`). Because every
-  operation is already defined to the bit, the kernels can be checked pixel
-  for pixel against `cpu.v`.
+`gfx.open()` takes the Apple GPU where it executes and the CPU otherwise.
+`VINIX_GFX=cpu`, `agx` or `mesa` asks for one of them, and `VINIX_GFX=record` for
+a device that records and stages as for a GPU and executes on the CPU, which
+shows on any machine whether a program waits for the GPU where it must.
 
-  What exists is checked against the kernel: `v run gfx/tools/agx_vm.v
-  --kernel-dir K` boots `gfx/tools/agxcheck.v` as PID 1 of a QEMU machine
-  with the fake G17 driver (`vinix.fake_g17=1`). It names the GPU, allocates
-  textures as buffer objects, draws into them, compares every pixel with the
-  CPU backend, frees them and sees the address space reused. The same
-  program runs unchanged on an M1 as `agxcheck`.
+### How a GPU executes a batch
 
-Other GPUs (Intel, AMD, VirtIO) fit the same shape: a backend allocates
-textures where its GPU can reach them and executes the same commands.
+The destination is divided into 32x32 tiles, and each tile gets the list of the
+commands that touch it, in order (`tiles.v`). Commands a later opaque one hides
+in a tile are left out. One compute kernel runs one thread per pixel of every
+touched tile: it keeps the pixel in a register, applies the tile's commands to it
+one after the other, and stores it once. Blending is therefore ordered without
+barriers, and a pixel costs at most one load and one store however many commands
+touch it.
+
+- `agx_asm.v` is an assembler for the instructions the kernel needs, and
+  `agx_kernel.v` the kernel: a V function that calls it. The machine code is made
+  when the device is opened; there is no binary in the source.
+- `agx_submit.v` writes the pipeline words and the command stream, submits them
+  to a compute queue and waits on a sync object.
+- `mesa_d_gfx_mesa.v` is the same kernel as a GLSL compute shader. All its memory
+  is one buffer object that stays mapped, so nothing is uploaded or read back.
+
+Recording differs from the CPU in what it does with sources (`gpu.v`). A command
+may run after `commit` of many others, so a source in the program's own memory is
+copied into scratch memory while it is recorded, only the part that is read; a
+texture of the device is read where it is. `scratch` gives a program such memory
+to draw into itself. `flush` runs what has been recorded, for a program that is
+about to read or write the destination. A batch of fewer than 32768 pixels is
+drawn by the CPU, because waking the GPU takes longer than that.
+
+### When a GPU is trusted
+
+Opening a GPU device draws a test picture with every operation and compares it
+with the CPU's; a device that gets one pixel wrong, reports an error or does not
+answer in two seconds is refused, and `open` goes on to the CPU. A batch that
+fails later is drawn by the CPU, which keeps the device: `is_lost` says so.
 
 ## Who uses it
 
 The Vinix desktop. Its canvas (`desktop/canvas.v`, `desktop/canvas_gfx.v`)
 records rectangles, image patches, glyphs and client window surfaces into one
 gfx command buffer, and its framebuffer (`desktop/framebuffer.v`) presents
-frames and damage with gfx copies into a texture wrapping `/dev/fb0`,
-converting the layout when the display wants red first. The desktop renders the
-same pixels as before, which the screenshot gallery confirms
+frames and damage with gfx copies into a texture wrapping `/dev/fb0`, converting
+the layout when the display wants red first. With a GPU a frame's scene is
+recorded whole and drawn at its end; what the desktop works out pixel by pixel is
+collected into small images and recorded too. `desktop/renderer.v` chooses the
+device, as Settings' Graphics page asks.
+
+The pixels are the same whichever draws, which the screenshot gallery confirms:
+render it twice, the second time with `VINIX_GFX=record`, and compare
 (`desktop/tools/screenshot-gallery.sh --compare`).
 
 ## Testing and speed
@@ -102,12 +132,37 @@ same pixels as before, which the screenshot gallery confirms
 v -gc none test gfx/
 v -gc none -cc clang -cflags '-fsanitize=address,undefined' test gfx/
 v -prod -gc none -path '@vlib|@vmodules|.' run gfx/tools/bench.v
-v run gfx/tools/agx_vm.v --kernel-dir kernel   # AGX backend, fake G17 in QEMU
+v run gfx/tools/agx_vm.v --kernel-dir kernel    # AGX backend, fake G17 in QEMU
+v run gfx/tools/mesa_vm.v --kernel-dir kernel   # Mesa backend, llvmpipe in QEMU
+v -gc none -o agx_metal_test gfx/agx_metal_test.v   # then run it on an M1 in macOS
 ```
 
 The tests check each operation against the per-pixel loops the desktop drew
 with before, including clipping on every side, overlapping copies in all
 directions, every nearest ratio and the bilinear edge pinning.
+
+The Apple GPU kernel is checked three ways. `agx_kernel_test.v` decodes the
+instructions the assembler emitted and interprets them, for every pixel of random
+batches, against the CPU executor. `agx_metal_test.v` runs the same machine code
+on a real M1 under macOS, by replacing the code in a Metal binary archive, and
+compares its pictures with the CPU's. `gfx/tools/agx_vm.v` takes a batch through
+the kernel's DRM driver, whose fake G17 completes it without executing it. On an
+M1 running Vinix, `gfx-gpucheck` and `gfx-gpucheck-mesa` (gfx/tools/gpucheck.v)
+compare random pictures and time frames on the GPU with each backend. The Mesa
+shader is compared with the CPU in a Vinix guest, on Mesa's software driver.
+
+An M1's GPU takes this long over a 2560x1600 frame (2026-11-30, MacBook Air under
+macOS, GPU time alone):
+
+| Frame | ms |
+| --- | --- |
+| fill | 1.25 |
+| blend | 1.32 |
+| copy of 1280x800 | 0.41 |
+| scale 2x nearest | 1.58 |
+| scale bilinear | 1.68 |
+| wallpaper and six windows with translucent borders | 1.55 |
+| the same with 3000 glyphs | 2.65 |
 
 `gfx/tools/bench.v` on the CPU backend of an M5 Max (one core, a
 2048x1536 frame, the QEMU desktop's size at 2x, machine under load):
