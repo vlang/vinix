@@ -259,16 +259,10 @@ fn (mut d Desktop) pump_key_text(fd int, raw string, key int, modifiers int, val
 	mut shortcut_keys := keys
 	if key > 0 && modifiers & 14 != 0 && d.focused_kitty_window() && !d.start_menu_open {
 		info := physical_identity(key, .us)
-		mut encoded := KeyEncoding{}
-		if info.final == `u` && info.number > 0 {
-			encoded.byte(27)
-			encoded.byte(`[`)
-			encoded.decimal(info.number)
-			encoded.byte(`;`)
-			encoded.decimal((modifiers & 63) + 1)
-			encoded.byte(`u`)
+		encoded := if info.final == `u` && info.number > 0 {
+			csi_u_chord(info.number, modifiers & 63)
 		} else {
-			encoded = legacy_physical_key(key, modifiers, value)
+			legacy_physical_key(key, modifiers, value)
 		}
 		if encoded.length > 0 {
 			shortcut_keys = unsafe { tos(&encoded.bytes[0], encoded.length).clone() }
