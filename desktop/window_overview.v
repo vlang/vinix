@@ -142,36 +142,14 @@ fn (mut d Desktop) reconcile_window_overview() {
 }
 
 // Cancel a raw application's held gestures before a modal takes input.
-// The real device level stays intact until its later release, which the modal
-// consumes. Forwarding the cancellation uses the original captured window.
+// The real device buttons stay held until the user releases them.
 fn (mut d Desktop) cancel_window_overlay_app_pointer() {
 	if d.pointer_capture == 0 {
 		return
 	}
-	buttons := d.buttons
-	capture := d.pointer_capture
-	for slot in 0 .. 4 {
-		flag := match slot {
-			0 { button_left }
-			1 { button_right }
-			2 { button_middle }
-			else { button_back }
-		}
-		if buttons & flag == 0 {
-			continue
-		}
-		button := match slot {
-			0 { AppPointerButton.left }
-			1 { AppPointerButton.right }
-			2 { AppPointerButton.middle }
-			else { AppPointerButton.back }
-		}
-		d.buttons &= ~flag
-		d.pointer_capture = capture
+	for button in [AppPointerButton.left, .right, .middle, .back]! {
 		d.forward_pointer_to_window(d.pointer_x, d.pointer_y, .up, button, 0)
 	}
-	d.buttons = buttons
-	d.pointer_capture = 0
 }
 
 fn (mut d Desktop) open_window_overview() {

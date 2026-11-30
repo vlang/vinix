@@ -15,6 +15,69 @@ fn isolation_minimized(d &Desktop, id int) bool {
 	return d.windows[index].minimized
 }
 
+fn test_dragging_a_titlebar_cannot_select_text_in_the_window_behind_it() {
+	mut d := isolation_fixture()
+	terminal_id := d.spawn('Terminal', .app, 40, 40, 600, 350)
+	mut terminal := TerminalApp{ exited: true, visible_rows: 12 }
+	terminal.set_geometry(12, 60)
+	output := 'First row\r\nSecond row\r\nThird row\r\nFourth row'
+	terminal.ingest_output(unsafe { output.str.vbytes(output.len) })
+	d.apps << terminal
+	d.windows[0].app_index = 0
+	front := d.spawn('Welcome', .welcome, 160, 120, 550, 220)
+	x := 220
+	y := 120 + d.theme().title_height / 2
+	root := d.build_tree()
+	d.record_subtree_targets(&root, 0, 0, d.canvas.width, d.canvas.height)
+	assert d.hit_action(x, y) == d.windows.last().id_titlebar
+
+	d.buttons = button_left
+	d.on_pointer_down(x, y)
+	assert d.drag.window_id == front
+	d.on_pointer_move(245, y + 24)
+	d.buttons = 0
+	d.on_pointer_move(245, y + 24)
+	d.on_pointer_up(245, y + 24)
+	d.on_pointer_move(100, 95)
+	assert d.focus == front
+	assert d.pointer_capture == 0
+	app := d.apps[0]
+	if app is TerminalApp {
+		assert !app.selection_dragging
+		assert !app.has_selection()
+	} else {
+		panic('missing Terminal')
+	}
+	d.clear_hit_targets()
+	free_tree(root)
+
+	// A press outside Start dismisses it and begins a normal app drag. The
+	// Terminal keeps the drag when it crosses into the other window.
+	d.start_menu_open = true
+	menu_root := d.build_tree()
+	d.record_subtree_targets(&menu_root, 0, 0, d.canvas.width, d.canvas.height)
+	press_y := 40 + d.theme().title_height + 12
+	assert d.hit_action(520, press_y) == d.windows[0].id_body
+	d.buttons = button_left
+	d.on_pointer_down(520, press_y)
+	assert !d.start_menu_open
+	assert d.pointer_capture == terminal_id
+	d.on_pointer_move(680, 160)
+	d.buttons = 0
+	d.on_pointer_up(680, 160)
+	assert d.pointer_capture == 0
+	mut selected_app := d.apps[0]
+	if mut selected_app is TerminalApp {
+		assert !selected_app.selection_dragging
+		assert selected_app.has_selection()
+		selected_app.close_app()
+	} else {
+		panic('missing Terminal')
+	}
+	d.clear_hit_targets()
+	free_tree(menu_root)
+}
+
 fn test_shake_requires_deliberate_reversals_and_fires_once_per_drag() {
 	mut shake := new_window_shake(300, 100, 1000)
 	assert !shake.sample(350, 100, 1100)

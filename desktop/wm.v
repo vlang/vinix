@@ -97,6 +97,8 @@ mut:
 	buttons         u32
 	pointer_present bool
 	pointer_capture int
+	// Buttons the captured app received a press for.
+	pointer_capture_buttons u32
 	shortcut_order  []int
 	pinned_apps     []int
 	shortcut_press  ShortcutPress
@@ -1308,48 +1310,79 @@ fn (mut d Desktop) forward_pointer_to_app(x int, y int, phase AppPointerPhase, b
 	return d.forward_pointer_to_window(x, y, phase, button, scroll) >= 0
 }
 
-// forward_pointer_to_window delivers a pointer event to the application under
-// it and returns the index of that application's window, or -1 when no
-// application took it.
+fn app_pointer_button_mask(button AppPointerButton) u32 {
+	return match button {
+		.left { button_left }
+		.right { button_right }
+		.middle { button_middle }
+		.back { button_back }
+		.no_button { u32(0) }
+	}
+}
+
+// forward_pointer_to_window routes to the captured window or the topmost
+// visible window under the pointer. It returns -1 if no application took it.
 fn (mut d Desktop) forward_pointer_to_window(x int, y int, phase AppPointerPhase, button AppPointerButton, scroll int) int {
+	capture := d.pointer_capture
+	flag := app_pointer_button_mask(button)
 	mut selected := -1
-	if d.pointer_capture != 0 {
-		selected = d.window_index(d.pointer_capture) or { -1 }
+	if phase == .up {
+		if capture == 0 || d.pointer_capture_buttons & flag == 0 {
+			return -1
+		}
+		// Several buttons can be released in one device packet. Each release
+		// still belongs to the same window, even when the current level is zero.
+		d.pointer_capture_buttons &= ~flag
+		if d.pointer_capture_buttons == 0 {
+			d.pointer_capture = 0
+		}
+	}
+	if capture != 0 {
+		selected = d.window_index(capture) or { -1 }
 	} else {
+		// A press owned by the desktop or ignored by an app cannot turn into
+		// an app drag when the pointer reaches another window.
+		if phase == .move && d.buttons != 0 {
+			return -1
+		}
 		for i := d.windows.len - 1; i >= 0; i-- {
 			window := &d.windows[i]
-			border := d.window_border(window)
-			body_top := window.y + d.window_title_height(window)
 			if window.workspace == d.current_workspace && !window.minimized
-				&& window.app_index >= 0 && x >= window.x + border
-				&& x < window.x + window.width - border && y >= body_top
-				&& y < window.y + window.height - border {
+				&& x >= window.x && x < window.x + window.width
+				&& y >= window.y && y < window.y + window.height {
 				selected = i
 				break
 			}
 		}
 	}
-	if selected < 0 || selected >= d.windows.len {
-		if phase == .up {
-			d.pointer_capture = 0
-		}
+	if selected < 0 {
 		return -1
 	}
 	window := &d.windows[selected]
 	if window.app_index < 0 || window.app_index >= d.apps.len {
 		return -1
 	}
+	border := d.window_border(window)
+	title_height := d.window_title_height(window)
+	body_width := window.width - 2 * border
+	body_height := window.height - title_height - border
+	mut local_x := x - window.x - border
+	mut local_y := y - window.y - title_height
+	if capture == 0 && (local_x < 0 || local_y < 0 || local_x >= body_width || local_y >= body_height) {
+		return -1
+	}
+	if phase == .down {
+		action, world := d.hit_action_world(x, y)
+		if world == .desktop && action != window.id_body && desktop_owns(action) {
+			return -1
+		}
+	}
 	mut app := d.apps[window.app_index]
 	if mut app is PointerApp {
-		if !app.pointer_input_enabled() {
+		if !app.pointer_input_enabled() || body_width <= 0 || body_height <= 0 {
 			return -1
 		}
 		window_id := window.id
-		border := d.window_border(window)
-		body_width := window.width - 2 * border
-		body_height := window.height - d.window_title_height(window) - border
-		mut local_x := x - window.x - border
-		mut local_y := y - window.y - d.window_title_height(window)
 		if local_x < 0 {
 			local_x = 0
 		}
@@ -1365,14 +1398,12 @@ fn (mut d Desktop) forward_pointer_to_window(x int, y int, phase AppPointerPhase
 		app.pointer_event(phase, button, scroll, local_x, local_y, body_width, body_height)
 		if phase == .down {
 			d.pointer_capture = window_id
+			d.pointer_capture_buttons = if capture == 0 { flag } else { d.pointer_capture_buttons | flag }
 			// A foreign surface has no ui2 action id to focus through the
 			// ordinary click path. Treat its content like any other window:
 			// clicking it raises the native frame and gives its keyboard bridge
 			// focus for shortcuts and typing.
 			d.raise(window_id)
-		} else if phase == .up
-			&& d.buttons & (button_left | button_right | button_middle | button_back) == 0 {
-			d.pointer_capture = 0
 		}
 		return selected
 	}
@@ -2616,8 +2647,8 @@ fn (mut d Desktop) on_pointer_down(x int, y int) {
 	}
 
 	if d.start_menu_open {
-		d.start_menu_pointer = true
 		if world == .desktop && action.starts_with('start.') {
+			d.start_menu_pointer = true
 			d.handle_start_action(action)
 			return
 		}

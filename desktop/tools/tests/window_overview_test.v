@@ -6,6 +6,7 @@ import ui2
 struct OverviewPointerTestApp {
 mut:
 	presses          int
+	moves            int
 	releases         int
 	released_buttons u32
 }
@@ -23,6 +24,8 @@ fn (mut app OverviewPointerTestApp) pointer_input_enabled() bool {
 fn (mut app OverviewPointerTestApp) pointer_event(phase AppPointerPhase, button AppPointerButton, _ int, _ int, _ int, _ int, _ int) {
 	if phase == .down {
 		app.presses++
+	} else if phase == .move {
+		app.moves++
 	} else if phase == .up {
 		app.releases++
 		app.released_buttons |= match button {
@@ -37,6 +40,47 @@ fn (mut app OverviewPointerTestApp) pointer_event(phase AppPointerPhase, button 
 
 fn overview_fixture() Desktop {
 	return Desktop{ canvas: Canvas{ width: 1024, height: 768 }, settings: Settings{ taskbar_show_overview: true } }
+}
+
+fn test_pointer_motion_and_releases_stay_with_the_press_window() {
+	mut desktop := overview_fixture()
+	desktop.apps << OverviewPointerTestApp{}
+	desktop.apps << OverviewPointerTestApp{}
+	origin := desktop.spawn('Origin', .app, 40, 80, 340, 250)
+	desktop.windows[0].app_index = 0
+	desktop.spawn('Destination', .app, 500, 80, 340, 250)
+	desktop.windows[1].app_index = 1
+
+	desktop.buttons = button_left
+	desktop.on_pointer_down(430, 160) // in the gap between the windows
+	desktop.on_pointer_move(550, 160)
+	desktop.buttons = 0
+	desktop.on_pointer_up(550, 160)
+
+	desktop.buttons = button_left | button_middle
+	desktop.on_pointer_down(100, 160)
+	desktop.on_app_pointer_button(100, 160, .down, .middle)
+	desktop.on_pointer_move(600, 160)
+	desktop.buttons = 0 // both release edges arrive in the same device packet
+	desktop.on_pointer_up(600, 160)
+	assert desktop.pointer_capture == origin
+	desktop.on_app_pointer_button(600, 160, .up, .middle)
+	assert desktop.pointer_capture == 0
+	desktop.on_pointer_move(610, 160)
+
+	source := desktop.apps[0]
+	destination := desktop.apps[1]
+	if source is OverviewPointerTestApp && destination is OverviewPointerTestApp {
+		assert source.presses == 2
+		assert source.moves == 1
+		assert source.releases == 2
+		assert source.released_buttons == button_left | button_middle
+		assert destination.presses == 0
+		assert destination.moves == 1 // ordinary hover after release
+		assert destination.releases == 0
+	} else {
+		panic('missing pointer fixtures')
+	}
 }
 
 fn test_keyboard_opened_modals_cancel_held_app_buttons_and_consume_real_releases() {
