@@ -29,7 +29,7 @@ const tab_size = 160
 const tabs = ['appearance', 'taskbar', 'date_time', 'language', 'theme', 'wallpaper', 'wifi', 'display',
 	'battery', 'power', 'keyboard', 'pointer', 'about', 'sound', 'bluetooth', 'printers', 'users',
 	'network', 'privacy', 'storage', 'updates', 'accessibility', 'clock', 'session', 'shortcuts',
-	'gestures']
+	'gestures', 'graphics']
 const tab_prefix = 'settings_'
 
 // The supplied artwork's colours.
@@ -913,6 +913,24 @@ fn tab_display(mut c Canvas) {
 	c.fill(poly([Pt{60, 60}, Pt{330, 60}, Pt{170, 360}, Pt{60, 360}]).clipped(screen), solid(0x30ffffff))
 }
 
+// Graphics: a processor with a triangle on its lid.
+fn tab_graphics(mut c Canvas) {
+	for i in 0 .. 4 {
+		at := 148.0 + i * 72
+		c.drop(capsule(at, 34, at, 478, 28), 8, 16, 0.2)
+		c.fill(capsule(at, 34, at, 478, 28), down(0xfff3d38a, 0xffb98a2c, 20, 492))
+		c.fill(capsule(34, at, 478, at, 28), down(0xfff3d38a, 0xffb98a2c, at - 14, at + 14))
+	}
+	package := rrect(70, 70, 442, 442, 52)
+	c.object(package, down(0xff5b6880, 0xff222b3a, 70, 442))
+	lid := rrect(112, 112, 400, 400, 30)
+	c.fill(lid, down(0xff2a3446, 0xff3d4a61, 112, 400))
+	triangle := poly([Pt{256, 170}, Pt{344, 326}, Pt{168, 326}]).softened(16)
+	c.fill(triangle, down(0xff8ff0ff, blue, 154, 342))
+	c.fill(poly([Pt{256, 170}, Pt{344, 326}, Pt{256, 326}]).softened(16).clipped(rrect(256, 100, 420,
+		400, 0)), solid(0x40ff7ad9))
+}
+
 // Battery: charged most of the way.
 fn tab_battery(mut c Canvas) {
 	c.object(rrect(420, 202, 492, 310, 28), down(0xff8f9db2, 0xff56647b, 202, 310))
@@ -1204,6 +1222,7 @@ fn draw_tab(mut c Canvas, name string) {
 		'wallpaper' { tab_wallpaper(mut c) }
 		'wifi' { tab_wifi(mut c) }
 		'display' { tab_display(mut c) }
+		'graphics' { tab_graphics(mut c) }
 		'battery' { tab_battery(mut c) }
 		'power' { tab_power(mut c) }
 		'keyboard' { tab_keyboard(mut c) }
