@@ -183,6 +183,25 @@ fn test_receive_ring_full() {
 	t.free()
 }
 
+// A descriptor the device has not read yet is not written over, which it would be in a
+// ring that is full.
+fn test_the_device_is_behind_with_its_descriptors() {
+	mut t := up()
+	frame := rig.frame(t.chip.mac, other, 60, 1)
+	assert t.chip.deliver(frame, 0, false)
+	behind := t.chip.index(3, 12) + 1
+	t.chip.set_index(1, 12, behind % 2048)
+	assert t.radio.poll() == 1
+	assert t.read() == []
+	assert t.chip.index(3, 12) == behind - 1
+	t.chip.set_index(1, 12, t.chip.ring(12).cursor)
+	assert t.read() == frame
+	assert t.read() == []
+	assert t.chip.buffers() == 2047 && t.chip.distinct()
+	assert t.good()
+	t.free()
+}
+
 fn test_the_device_is_told_of_the_buffers() {
 	mut t := up()
 	for i in 0 .. 100 {

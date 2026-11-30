@@ -49,6 +49,30 @@ fn test_no_six_without_he() {
 	t.free()
 }
 
+// The capabilities end where the answer does, whatever the one before it left.
+fn test_capabilities_that_are_cut_off() {
+	for size in [4, 5, 10, 29, 30, 31] {
+		mut t := rig.new()
+		mut whole := t.chip.capability.clone()
+		// What the list of channels leaves: an element of HE, and channel 5 of 6 GHz.
+		mut element := [u8(255), 0, 27, 0, 255, 25, 35]
+		element << []u8{len: 24, init: 1}
+		t.chip.channels = [u8(20)]
+		t.chip.channels << [u8(0), 0, 0] // the place of the element's own header
+		t.chip.channels << element[4..]
+		for t.chip.channels.len < 1 + 4 * 19 {
+			t.chip.channels << 0
+		}
+		t.chip.channels << [u8(5), 2, 0, 0]
+		whole = element[..size].clone()
+		t.chip.capability = whole
+		assert t.boot() == 0
+		t.chip.strict = false
+		assert t.radio.scan() == if size < 31 { -6 } else { 0 }
+		t.free()
+	}
+}
+
 fn test_without_a_list_the_lower_bands_are_listened_to() {
 	mut t := rig.new()
 	t.chip.refuse[19] = 334
@@ -194,9 +218,45 @@ fn test_the_strongest_are_kept() {
 	assert t.good()
 	assert t.status(208) == 96 && t.status(168) == 32
 	assert t.networks().len == 32
-	// Of the 130, the 34 weakest are not among the 96. Each is heard at least twice, so
-	// that none is there by its place in time.
-	assert t.networks().all(it.rssi > -97)
+	// The strongest of all of them, in this order.
+	mut strengths := t.chip.aps.map(it.rssi)
+	strengths.sort(a > b)
+	assert t.networks().map(it.rssi) == strengths[..32]
+	t.free()
+}
+
+// One that is weaker than all of a full list does not take the place of one that is not.
+fn test_the_weakest_is_not_kept() {
+	mut t := rig.booted()
+	for i in 0 .. 96 {
+		mut ap := chip.wpa2(if i == 50 { 'Rare' } else { 'Many' }, 'password', u8(i), 0, 1)
+		ap.rssi = if i == 50 { -50 } else { -40 }
+		t.chip.aps << ap
+	}
+	mut weak := chip.wpa2('Weak', 'password', 100, 0, 11)
+	weak.rssi = -90
+	t.chip.aps << weak
+	assert t.radio.scan() == 0
+	assert t.wait_scan(20000000)
+	assert t.networks().map(it.ssid) == ['Many', 'Rare']
+	assert t.good()
+	t.free()
+	// But a stronger one takes the place of the weakest.
+	t = rig.booted()
+	for i in 0 .. 97 {
+		mut ap := chip.wpa2(if i == 50 {
+			'Rare'
+		} else if i == 96 {
+			'Strong'
+		} else {
+			'Many'
+		}, 'password', u8(i), 0, if i == 96 { 11 } else { 1 })
+		ap.rssi = if i == 50 { -50 } else { -40 }
+		t.chip.aps << ap
+	}
+	assert t.radio.scan() == 0
+	assert t.wait_scan(20000000)
+	assert t.networks().map(it.ssid) == ['Many', 'Strong']
 	t.free()
 }
 
@@ -376,12 +436,39 @@ fn test_beacons_that_are_not() {
 	t.free()
 }
 
+// What the event before this one left in the driver's copy is not taken for its own.
+fn test_elements_that_are_cut_off() {
+	mut t := rig.booted()
+	assert t.radio.scan() == 0
+	mut whole := chip.wpa2('a name that should not be seen', 'password', 1, 0, 6)
+	whole.extra = [u8(48), 20]
+	whole.extra << chip.rsn([2], 0)
+	long := chip.beacon(whole, 0x80, true)
+	for size in 0 .. 30 {
+		t.chip.packet(0, 4, 0x80000070, 0, 0, long)
+		mut cut := long[..0x60 + 36].clone()
+		cut[0x60 + 21] = u8(100 + size)
+		cut << [u8(3), 1, 6]
+		cut << [u8(0), 30]
+		cut << []u8{len: size, init: `x`}
+		t.chip.packet(0, 4, 0x80000070, 0, 0, cut)
+	}
+	t.run(20000)
+	assert t.networks().len == 31
+	assert t.networks().filter(it.ssid == '').len == 30
+	t.free()
+}
+
 fn test_a_beacon_outside_a_scan_adds_nothing() {
 	mut t := rig.booted()
-	ap := chip.wpa2('Net', 'password', 1, 0, 6)
-	t.chip.packet(0, 4, 0x80000070, 0, 0, chip.beacon(ap, 0x80, true))
+	mut ap := chip.wpa2('Net', 'password', 1, 0, 6)
+	mut other := ap
+	other.ssid = '\xff'.repeat(32)
+	before := t.status_bytes()
+	t.chip.packet(0, 4, 0x80000070, 0, 0, chip.beacon(other, 0x80, true))
 	t.run(10000)
 	assert t.networks().len == 0
+	assert t.status_bytes() == before
 	t.chip.aps << ap
 	assert t.radio.scan() == 0
 	assert t.wait_scan(20000000)

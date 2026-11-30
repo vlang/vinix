@@ -166,6 +166,7 @@ mut:
 	bss_count     u32
 	// Of them, as networks() has it: status() is asked for often.
 	networks_shown u32
+	bss_shown      [96]bool
 	recount        bool
 
 	// The join.
@@ -417,40 +418,49 @@ fn (mut r Radio) count_networks() {
 	r.recount = false
 	r.networks_shown = 0
 	for i in u32(0) .. r.bss_count {
-		if r.networks_shown < network_max && r.shown(i) {
+		r.bss_shown[i] = r.shown(i)
+		if r.bss_shown[i] && r.networks_shown < network_max {
 			r.networks_shown++
 		}
 	}
 }
 
-// The networks heard, 1552 bytes: see kernel/c/brcm_m1.h.
+// The networks heard, the strongest first, 1552 bytes: see kernel/c/brcm_m1.h.
 pub fn (r &Radio) networks(out &u8) i32 {
 	if out == unsafe { nil } {
 		return err_invalid
 	}
 	unsafe { C.memset(voidptr(out), 0, networks_size) }
 	put32(out, 0, 1)
+	put32(out, 4, r.networks_shown)
 	put32(out, 8, if r.scanning { u32(1) } else { u32(0) })
 	put32(out, 12, u32(r.scan_error))
-	mut count := u32(0)
-	for i in u32(0) .. r.bss_count {
-		if count == network_max {
+	mut last := bss_max
+	for count in u32(0) .. r.networks_shown {
+		// The next one after the last: weaker, or as strong and later in the list.
+		mut best := bss_max
+		for i in u32(0) .. r.bss_count {
+			if !r.bss_shown[i] || (last < bss_max && (r.bss[i].rssi > r.bss[last].rssi
+				|| (r.bss[i].rssi == r.bss[last].rssi && i <= last))) {
+				continue
+			}
+			if best == bss_max || r.bss[i].rssi > r.bss[best].rssi {
+				best = i
+			}
+		}
+		if best == bss_max {
 			break
 		}
-		if !r.shown(i) {
-			continue
-		}
+		last = best
 		unsafe {
 			at := 16 + count * 48
-			out[at] = u8(r.bss[i].ssid_size)
-			out[at + 1] = if r.bss[i].secure { u8(1) } else { u8(0) }
-			put16(out, at + 2, r.bss[i].channel)
-			put16(out, at + 4, u16(i16(r.bss[i].rssi)))
-			C.memcpy(voidptr(out + at + 8), voidptr(&r.bss[i].bssid[0]), 6)
-			C.memcpy(voidptr(out + at + 16), voidptr(&r.bss[i].ssid[0]), r.bss[i].ssid_size)
+			out[at] = u8(r.bss[best].ssid_size)
+			out[at + 1] = if r.bss[best].secure { u8(1) } else { u8(0) }
+			put16(out, at + 2, r.bss[best].channel)
+			put16(out, at + 4, u16(i16(r.bss[best].rssi)))
+			C.memcpy(voidptr(out + at + 8), voidptr(&r.bss[best].bssid[0]), 6)
+			C.memcpy(voidptr(out + at + 16), voidptr(&r.bss[best].ssid[0]), r.bss[best].ssid_size)
 		}
-		count++
 	}
-	put32(out, 4, count)
 	return 0
 }
