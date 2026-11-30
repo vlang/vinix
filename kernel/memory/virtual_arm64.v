@@ -378,7 +378,19 @@ fn arm64_take_asid() u16 {
 	return 0
 }
 
+// An empty table of TTBR0's geometry, which is what TTBR0 holds where there is no
+// process: in kernel threads, and on a CPU with nothing to run. The kernel's own
+// table will not do. It has 4 KiB tables of 512 entries, which TTBR0 takes for
+// 16 KiB ones of 2048, so whatever lies after them becomes translations: low
+// addresses reached RAM, and an Apple CPU, which follows tables speculatively,
+// read what it took for one at a physical address with nothing behind it and
+// raised an SError.
+__global arm64_no_user_root u64
+
 pub fn (pagemap &Pagemap) tagged_root() u64 {
+	if voidptr(pagemap) == voidptr(&kernel_pagemap) {
+		return arm64_no_user_root
+	}
 	return u64(pagemap.top_level) | (u64(pagemap.tlb_tag) << 48)
 }
 
@@ -791,7 +803,8 @@ fn low_page_is_memory(entries &&limine.LimineMemmapEntry, first u64, count u64, 
 
 pub fn vmm_init() {
 	kernel_pagemap.top_level = pmm_alloc(1)
-	if kernel_pagemap.top_level == 0 {
+	arm64_no_user_root = u64(pmm_alloc(1))
+	if kernel_pagemap.top_level == 0 || arm64_no_user_root == 0 {
 		panic('vmm_init() allocation failure')
 	}
 
@@ -1000,5 +1013,5 @@ pub fn vmm_activate_on_cpu() {
 	// The individual register helpers issue ISB after each write, which would
 	// interpret one table under the other granule. Publish the complete regime
 	// before a single context-synchronization barrier.
-	switch_granule(mair, u64(kernel_pagemap.top_level), tcr)
+	switch_granule(mair, arm64_no_user_root, u64(kernel_pagemap.top_level), tcr)
 }
