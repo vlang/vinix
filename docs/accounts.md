@@ -17,6 +17,7 @@ that boot a kernel are in [`tests/accounts`](../tests/accounts/README.md).
 | `vinix-account` | root | The administrator's tool: accounts every system has, add, remove, lock, password, administrator on/off. No authentication of its own. |
 | `vinix-authd` | root | The authentication service: the one reader of `/etc/shadow` and the one way from an account to something done as root. |
 | `vinix-auth` | anyone | Asks the service from a terminal or a script. |
+| `sudo` | anyone | Asks the service to run a command as root for an authenticated administrator. |
 | `vinix-session` | root | Turns a root process into a person's: `run USER COMMAND`, a login prompt on the console, and the session manager. |
 | `vinix-system` | root | The privileged halves of what a desktop does for the person at it: power off, restart, sleep, host name. |
 
@@ -97,10 +98,11 @@ not exist costs a guesser the same time as one that does.
 
 `vinix-authd` listens on `/run/vinix/auth.sock`, which anyone may connect
 to. The kernel says who is on the other end (`SO_PEERCRED`); the request
-cannot. One connection is one request and one reply, handled in a process of
-its own that exits afterwards. A request has ten seconds to arrive and 150
-to finish; at most 16 are in progress at once and four from one user, and
-what is over that is refused, not queued.
+cannot. A worker process handles each connection. The request must arrive
+within ten seconds. Authentication and fixed actions have a 150-second budget.
+An authenticated `sudo` command can run until it exits or the client
+disconnects. The service accepts up to 16 concurrent requests, with up to four
+per user.
 
 | Request | Who may | Answer |
 | --- | --- | --- |
@@ -109,6 +111,7 @@ what is over that is refused, not queued.
 | `change password` | Their own account, with the old password; root without | Done, or why the new password will not do. |
 | `describe` | anyone | What an action is, and whether this caller could run it and would need a password. |
 | `run` | See below | The action's exit status and the first 32 KiB of what it printed. |
+| `sudo` | An administrator with their own password, or root | Streams the command's input and output and returns its exit status. |
 
 ### Actions
 
@@ -165,6 +168,29 @@ file.
 Every decision is a line in `/var/log/vinix/auth.log` (mode 0600): the
 time, the caller's pid and uid, what was asked, and what came of it. No
 password is ever written there.
+
+### Running a command with sudo
+
+Use `sudo command [argument ...]` to run a command as root. `sudo` prompts
+on the controlling terminal with echo disabled. It checks the administrator's
+own account password on every invocation and shares the login throttle. Root
+can use `sudo` without a password while the system authentication service is
+running.
+
+- `sudo -S command` reads one password line from standard input and leaves
+  the remaining input for the command.
+- `sudo -n command` fails when a password is required.
+- `sudo -u root -- command` selects root explicitly and ends option parsing.
+
+The command inherits the working directory and standard input, output, and
+error streams. Bare names are resolved using
+`/usr/sbin:/usr/bin:/sbin:/bin`. The service sets a root environment with
+`HOME=/root` and `SUDO_USER`, `SUDO_UID`, and `SUDO_GID` for the caller. It
+also passes a validated `TERM` when present. The command runs in its own
+process session. Programs that require a controlling terminal for job control
+cannot use that facility through `sudo`. The log records the command name and
+outcome. The CLI supports the root target and uses `wheel` membership as its
+authorization policy.
 
 ## Sessions
 
@@ -344,8 +370,7 @@ Five things it found were open and are closed:
   machine can open the display and the pointer. Keeping an application
   from capturing the screen or the keyboard is confinement's job, not the
   seat's.
-- **No `sudo`, `su`, `login` or PAM.** Programs that expect them find
-  nothing; ports that need to elevate have to be taught the service.
+- **No `su`, `login` or PAM.** Use `vinix-session console` for a console login.
 - **The login password and the credential store's are changed separately**
   ([`tools/keyring`](../tools/keyring/README.md#what-it-does-not-do)).
 - **No per-user limits** beyond what a session inherits, no login records

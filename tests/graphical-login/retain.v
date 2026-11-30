@@ -91,7 +91,7 @@ fn retain() ! {
 		}
 	}
 	for required in ['compiler', 'qemu', 'firmware', 'guest-c-compiler', 'base-passwd', 'base-group',
-		'vinix-account', 'vinix-auth', 'vinix-authd', 'vinix-session', 'vinix-system', 'tool/cp', 'tool/tar'] {
+		'vinix-account', 'vinix-auth', 'vinix-authd', 'vinix-session', 'vinix-system', 'sudo', 'tool/cp', 'tool/tar'] {
 		if required !in inputs { return error('missing required input digest: ' + required) }
 	}
 	for required in if arch == 'aarch64' {
@@ -110,6 +110,7 @@ fn retain() ! {
 		expected := accounts + '/usr/' + (if name == 'auth' { 'bin' } else { 'sbin' }) + '/' + key
 		if paths[key] != expected { return error('account executable path differs: ' + name) }
 	}
+	if paths['sudo'] != accounts + '/usr/bin/sudo' { return error('account executable path differs: sudo') }
 	loginproof.desktop(desktop, sha256.hexhash($embed_file('build.v').to_string()))!
 	loginproof.accounts(account_proof, accounts, arch, sha256.hexhash($embed_file('../../tools/accounts/stage.v').to_string()))!
 	if loginproof.strings(account_proof + '/receipt/inputs.json')!['compiler-v'] != inputs['compiler'] {

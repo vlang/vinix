@@ -54,6 +54,22 @@ fn transact_checked(socket_path string, mut request authproto.Frame, root_peer b
 
 fn transact_bounded(socket_path string, mut request authproto.Frame, root_peer bool, seconds i64) !authproto.Frame {
 	defer { request.wipe() }
+	fd := connect_service(socket_path, root_peer, seconds)!
+	defer { C.close(fd) }
+	authproto.write_frame(fd, request)!
+	return authproto.read_frame(fd) or {
+		discard_frame_error(err)
+		return error('the authentication service is busy or refused the request')
+	}
+}
+
+// sudo keeps its verified connection open for the stream handoff and receipt.
+// The caller owns the returned descriptor.
+pub fn connect_root(socket_path string) !int {
+	return connect_service(socket_path, true, 150)
+}
+
+fn connect_service(socket_path string, root_peer bool, seconds i64) !int {
 	if socket_path.len >= 100 {
 		return error('socket path too long')
 	}
@@ -61,7 +77,8 @@ fn transact_bounded(socket_path string, mut request authproto.Frame, root_peer b
 	if fd < 0 {
 		return error('cannot create a socket')
 	}
-	defer { C.close(fd) }
+	mut connected := false
+	defer { if !connected { C.close(fd) } }
 	if root_peer {
 		// The service allows 150 seconds for a real password KDF. Connecting
 		// and sending are short local operations; a stalled peer cannot hold
@@ -80,11 +97,8 @@ fn transact_bounded(socket_path string, mut request authproto.Frame, root_peer b
 		return error('the authentication service is not running')
 	}
 	if root_peer { require_root_peer(fd)! }
-	authproto.write_frame(fd, request)!
-	return authproto.read_frame(fd) or {
-		discard_frame_error(err)
-		return error('the authentication service is busy or refused the request')
-	}
+	connected = true
+	return fd
 }
 
 // Keep the interface as a value parameter. Calling its mutable free method on

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (c) 2026 Alexander Medvednikov
 //
-// What goes over the authentication service's socket. One request, one
-// reply, then the connection is closed. Both are a frame:
+// Frames on the authentication service's socket. Each connection carries
+// one request. sudo receives an acceptance and a completion frame around
+// the standard-stream handoff. Other requests receive a single reply.
 //
 //	u32 magic      "VAUT"
 //	u16 version
@@ -28,6 +29,7 @@ pub const op_verify = u16(2) // user, password
 pub const op_change_password = u16(3) // user, old password, new password
 pub const op_describe = u16(4) // action
 pub const op_run = u16(5) // action, password, input, arguments...
+pub const op_sudo = u16(6) // password, working directory, TERM, chunks of NUL-separated argv
 
 // One-way message on the graphical supervisor's private setup channel.
 pub const op_registration = u16(68) // password

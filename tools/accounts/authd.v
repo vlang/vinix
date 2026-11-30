@@ -6,10 +6,9 @@
 // something done as root: there are no set-user-id programs on Vinix.
 //
 // It listens on a Unix socket anyone may connect to. The kernel says who is
-// on the other end; the request cannot. Each connection is one request and
-// one reply, handled in a process of its own that exits afterwards, so a
-// request can neither leave anything behind in the service nor take it
-// down, and a request that never finishes is ended by an alarm.
+// on the other end; the request cannot. Each connection is handled in a
+// worker process. An alarm bounds unauthenticated work and fixed actions.
+// sudo also hands over standard streams and reports command completion.
 //
 //	vinix-authd                          serve on /run/vinix/auth.sock
 //	vinix-authd --root DIR --foreground  serve DIR/run/vinix/auth.sock from
@@ -130,6 +129,10 @@ fn serve(env authcore.Env, connection int, peer authcore.Peer) {
 	mut request := authproto.read_frame(connection) or { return }
 	defer { request.close() }
 	C.alarm(request_seconds)
+	if request.code == authproto.op_sudo {
+		authcore.serve_sudo(env, connection, peer, mut request)
+		return
+	}
 	mut response := authcore.handle(env, peer, mut request)
 	defer { response.close() }
 	authproto.write_frame(connection, response) or {}

@@ -117,7 +117,7 @@ fn stage() ! {
 		input_paths = build_input_paths(repository, v, compiler)!
 		for name, path in input_paths { input_hashes[name] = file_digest(path)! }
 	}
-	mut programs := ['authd', 'account', 'system', 'auth']
+	mut programs := ['authd', 'account', 'system', 'auth', 'sudo']
 	if include_session { programs << 'session' }
 	// V's Linux process pipes live in an external runtime object. Manual C
 	// links must include it, just as the compiler's normal linker does.
@@ -146,18 +146,20 @@ fn stage() ! {
 			} {
 			return error('compiler produced a wrong-architecture account executable')
 		}
-		installer.put(binary, 'usr/' + if program == 'auth' { 'bin' } else { 'sbin' } + '/vinix-' + program, 0o755)!
+		name := if program == 'sudo' { 'sudo' } else { 'vinix-' + program }
+		destination := if program in ['auth', 'sudo'] { 'usr/bin/' } else { 'usr/sbin/' }
+		installer.put(binary, destination + name, 0o755)!
 		if evidence != '' {
 			proof.put(source, program + '/' + program + '.c', 0o644)!
-			proof.put(binary, program + '/vinix-' + program, 0o755)!
+			proof.put(binary, program + '/' + name, 0o755)!
 			argv := work + '/argv.json'
 			os.write_file(argv, json2.encode({
 				'v': [v, ...v_argv]
 				'c': [compiler, ...c_argv]
 			}))!
 			proof.put(argv, program + '/argv.json', 0o644)!
-			for name in [program + '.c', 'vinix-' + program, 'argv.json'] {
-				outputs[program + '/' + name] = file_digest(evidence + '/' + program + '/' + name)!
+			for file in [program + '.c', name, 'argv.json'] {
+				outputs[program + '/' + file] = file_digest(evidence + '/' + program + '/' + file)!
 			}
 		}
 	}

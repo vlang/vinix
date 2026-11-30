@@ -222,14 +222,15 @@ pub fn accounts(directory string, staging string, architecture string, expected_
 	if inputs['stage-source'] != expected_stage { return error('account stager differs from embedded source') }
 	outputs := strings(directory + '/receipt/outputs.json')!
 	mut expected_outputs := []string{}
-	for name in ['account', 'auth', 'authd', 'system', 'session'] {
-		for file in [name + '.c', 'vinix-' + name, 'argv.json'] {
+	for name in ['account', 'auth', 'authd', 'system', 'session', 'sudo'] {
+		binary := if name == 'sudo' { 'sudo' } else { 'vinix-' + name }
+		for file in [name + '.c', binary, 'argv.json'] {
 			key := name + '/' + file
 			expected_outputs << key
 			if key !in outputs { return error('missing account output digest: ' + key) }
 		}
-		installed := staging + '/usr/' + (if name == 'auth' { 'bin' } else { 'sbin' }) + '/vinix-' + name
-		if digest(installed)! != outputs[name + '/vinix-' + name] { return error('installed account executable differs: ' + name) }
+		installed := staging + '/usr/' + (if name in ['auth', 'sudo'] { 'bin' } else { 'sbin' }) + '/' + binary
+		if digest(installed)! != outputs[name + '/' + binary] { return error('installed account executable differs: ' + name) }
 		argv := json2.decode[map[string][]string](os.read_file(directory + '/' + name + '/argv.json')!)!
 		if argv['v'].len == 0 || argv['c'].len == 0 || argv['v'][0] != paths['compiler-v']
 			|| argv['c'][0] != paths['compiler-c'] {

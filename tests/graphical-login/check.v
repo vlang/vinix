@@ -224,6 +224,7 @@ fn check() ! {
 		inputs[name] = accounts + '/usr/sbin/' + name
 	}
 	inputs['vinix-auth'] = accounts + '/usr/bin/vinix-auth'
+	inputs['sudo'] = accounts + '/usr/bin/sudo'
 	for module_name in ['hwhost', 'plainiso'] {
 		for name in os.ls(root + '/tests/hardware-platform/' + module_name)! {
 			if name.ends_with('.v') && !name.ends_with('_test.v') {

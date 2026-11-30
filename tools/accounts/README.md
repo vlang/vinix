@@ -14,6 +14,7 @@ rules; this page is where things are.
 | `actions/` | The action files that ship, installed in `/usr/share/vinix/actions`. |
 | `authd.v` | `vinix-authd` |
 | `auth.v` | `vinix-auth` |
+| `sudo.v`, `sudocore/` | `sudo` and the authenticated command handoff. |
 | `account.v` | `vinix-account` |
 | `session.v` | `vinix-session` |
 | `system.v` | `vinix-system` |
@@ -22,7 +23,7 @@ rules; this page is where things are.
 
     tools/accounts/build aarch64|x86_64 ROOT
 
-builds the five programs statically for a Vinix machine and lays them and
+builds the six programs statically for a Vinix machine and lays them and
 the action files out under `ROOT` as they are installed.
 
 The command is a thin launcher for `build.v`, which invokes the V staging tool.

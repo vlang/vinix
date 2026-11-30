@@ -91,7 +91,7 @@ $V -prod -cc clang -nocache \
   -o build/login-retain tests/graphical-login/retain.v
 ```
 
-Stage the actual five account executables with the `-prod` account staging tool,
+Stage the six account executables with the `-prod` account staging tool,
 `--include-session --evidence /empty/owned0700/proof`, retaining its literal
 `--cc-argv`. Then run:
 

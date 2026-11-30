@@ -52,6 +52,12 @@ fn main() {
 	if os.args.len > 1 && os.args[1] == 'probe' {
 		exit(run_probe(os.args[2..]))
 	}
+	if os.args.len > 1 && os.args[1] == 'sudo-probe' {
+		exit(sudo_probe())
+	}
+	if os.args.len > 1 && os.args[1] == 'sudo-wire-denial' {
+		exit(sudo_wire_denial())
+	}
 	if os.args.len > 1 && os.args[1] == '-l' {
 		// Started as someone's login shell.
 		exit(run_probe(['ids']))
@@ -101,6 +107,7 @@ fn main() {
 			scenario_package_policy_recovery(mut t)
 		}
 		'elevation' { scenario_elevation(mut t) }
+		'sudo' { scenario_sudo(mut t) }
 		'unprivileged' { scenario_unprivileged(mut t) }
 		'seat' { scenario_seat(mut t) }
 		'sessions' { scenario_sessions(mut t) }

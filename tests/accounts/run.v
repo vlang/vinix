@@ -28,6 +28,7 @@ const programs = [
 	hwhost.Program{
 		source: 'tools/accounts/session.v'
 		path:   'usr/sbin/vinix-session'
+		flags:  ['-enable-globals']
 	},
 	hwhost.Program{
 		source: 'tools/accounts/system.v'
@@ -36,6 +37,11 @@ const programs = [
 	hwhost.Program{
 		source: 'tools/accounts/auth.v'
 		path:   'usr/bin/vinix-auth'
+	},
+	hwhost.Program{
+		source: 'tools/accounts/sudo.v'
+		path:   'usr/bin/sudo'
+		flags:  ['-enable-globals', '-manualfree']
 	},
 	hwhost.Program{
 		source: 'tools/security-events/events.v'
@@ -115,6 +121,7 @@ scrypt_ln = 10
 	suite := hwhost.Suite{
 		name:        'accounts'
 		guest:       'tests/accounts/guest'
+		guest_flags: ['-enable-globals']
 		module_paths: ['.', 'tools/accounts', 'tools/security-events', 'tools/keyring']
 		programs:    programs
 		files:       files
@@ -123,6 +130,7 @@ scrypt_ln = 10
 			scenario('accounts', 'the account database, homes nobody else can read, and sessions that are not root'),
 			scenario('packages', 'signed application installation and an isolated account handoff from the root package frontend'),
 			scenario('elevation', 'the authentication service: passwords, throttling, actions and who may run them'),
+			scenario('sudo', 'administrator command execution, stream handoff and denial'),
 			hwhost.Scenario{
 				...scenario('unprivileged', 'what an ordinary account is refused by the kernel')
 				// A disk, for the account to be refused: reading it would
