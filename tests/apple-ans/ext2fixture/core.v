@@ -38,6 +38,7 @@ fn C.vinix_ext2_begin_write(voidptr) i32
 fn C.vinix_ext2_close_clean(voidptr) i32
 fn C.vinix_ext2_create(voidptr,u32,&char,usize,u32,&u32) i32
 fn C.vinix_ext2_truncate(voidptr,u32,u64) i32
+fn C.vinix_ext2_set_attributes(voidptr,u32,u32,u32,u32,u32,u32,u32) i32
 fn C.vinix_ext2_link(voidptr,u32,&char,usize,u32) i32
 fn C.vinix_ext2_rename(voidptr,u32,&char,usize,u32,&char,usize,i32) i32
 fn C.vinix_ext2_symlink(voidptr,u32,&char,usize,&char,usize,&u32) i32
@@ -144,7 +145,26 @@ fn t_mutation() { unsafe {
   if C.vinix_ext2_open(&im.fs,sizeof(im.fs),C.ext2_fixture_read,&im,im.bytes)==0 { mut bytes:=[128]u8{}; mut fields:=[10]u64{}; C.vinix_ext2_stat(&im.fs,12,&fields[0]); C.vinix_ext2_read(&im.fs,12,&bytes[0],random32()%4096,sizeof(bytes)) }
  }; destroy(&im)
 } }
+// Newer than the fixture this one is compared with, so it reports with the group it belongs to.
+fn t_rw_attributes() { unsafe {
+ for bs:=u32(1024); bs<=4096; bs*=2 { mut im:=C.image{}; setup_rw(&im,bs); mut dir:=u32(0); mut file:=u32(0); mut link:=u32(0); mut fields:=[10]u64{}
+  C.assert(C.vinix_ext2_set_attributes(&im.fs,2,0o755,0,0,0,0,0)==i32(C.E2_ROFS)); C.assert(C.vinix_ext2_begin_write(&im.fs)==0)
+  C.assert(C.vinix_ext2_create(&im.fs,2,c'Downloads',9,u32(C.E2_DIRECTORY),&dir)==0); C.assert(C.vinix_ext2_create(&im.fs,dir,c'a',1,u32(C.E2_REGULAR),&file)==0); C.assert(C.vinix_ext2_symlink(&im.fs,dir,c'l',1,c'a',1,&link)==0)
+  C.assert(C.vinix_ext2_write(&im.fs,file,c'kept',0,4)==4); C.assert(C.vinix_ext2_set_attributes(&im.fs,dir,0o2750,1000,1001,11,12,13)==0)
+  // Owners have 32 bits, in two places.
+  C.assert(C.vinix_ext2_set_attributes(&im.fs,file,0o4755,0x12345,0x6789a,0xfffffffe,0xffffffff,21)==0); C.assert(C.vinix_ext2_set_attributes(&im.fs,link,0o777,1000,1000,31,32,33)==0)
+  C.assert(C.vinix_ext2_set_attributes(&im.fs,file,0o10644,0,0,0,0,0)==-22); C.assert(C.vinix_ext2_set_attributes(&im.fs,file,u32(C.E2_REGULAR)|0o644,0,0,0,0,0)==-22); C.assert(C.vinix_ext2_set_attributes(&im.fs,0,0o644,0,0,0,0,0)<0); C.assert(C.vinix_ext2_set_attributes(&im.fs,file+3,0o644,0,0,0,0,0)<0)
+  // What an inode already has is not written again.
+  im.fail_write=1; C.assert(C.vinix_ext2_set_attributes(&im.fs,dir,0o2750,1000,1001,11,12,13)==0); im.fail_write=0
+  // A write keeps them.
+  C.assert(C.vinix_ext2_write(&im.fs,file,c'!',4,1)==1); C.assert(C.vinix_ext2_close_clean(&im.fs)==0); C.assert(C.vinix_ext2_open(&im.fs,sizeof(im.fs),C.ext2_fixture_read,&im,im.bytes)==0)
+  C.assert(C.vinix_ext2_stat(&im.fs,dir,&fields[0])==0 && fields[1]==(u64(C.E2_DIRECTORY)|0o2750) && fields[2]==1000 && fields[3]==1001 && fields[6]==11 && fields[7]==12 && fields[8]==13)
+  C.assert(C.vinix_ext2_stat(&im.fs,file,&fields[0])==0 && fields[0]==5 && fields[1]==(u64(C.E2_REGULAR)|0o4755) && fields[2]==0x12345 && fields[3]==0x6789a && fields[4]==1 && fields[6]==0xfffffffe && fields[7]==0xffffffff && fields[8]==21)
+  C.assert(C.vinix_ext2_stat(&im.fs,link,&fields[0])==0 && fields[1]==(u64(0o120000)|0o777) && fields[2]==1000); mut text:=[8]char{}; C.assert(C.vinix_ext2_read(&im.fs,file,&text[0],0,sizeof(text))==5 && C.memcmp(&text[0],c'kept!',5)==0); C.assert(C.vinix_ext2_read(&im.fs,link,&text[0],0,sizeof(text))==1 && text[0]==97); destroy(&im)
+ }
+} }
 fn t_rw_persistence() { unsafe {
+ t_rw_attributes()
  for bs:=u32(1024); bs<=4096; bs*=2 { mut im:=C.image{}; setup_rw(&im,bs); mut number:=u32(0); mut name:=[256]char{}
   C.assert(C.vinix_ext2_begin_write(&im.fs)==0); C.assert(C.e2_u16(im.data+1024+58)==2); C.assert(C.vinix_ext2_create(&im.fs,2,c'notes.txt',9,u32(C.E2_REGULAR)|0o644,&number)==0); C.assert(C.vinix_ext2_write(&im.fs,number,c'saved on ssd',0,12)==12)
   C.assert(C.vinix_ext2_close_clean(&im.fs)==0); C.assert(C.e2_u16(im.data+1024+58)==1); C.assert(C.vinix_ext2_open_rw(&im.fs,sizeof(im.fs),C.ext2_fixture_read,C.ext2_fixture_write,&im,im.bytes)==0)

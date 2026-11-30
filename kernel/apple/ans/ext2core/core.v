@@ -651,6 +651,42 @@ pub fn e2_inode_put(fs &E2_fs, ino u32, in_ &E2_inode) i32 {
 	}
 }
 
+// Set an inode's permission bits, owner and times; its type stays. Nothing is written
+// if the inode already has them.
+@[export: 'vinix_ext2_set_attributes']
+pub fn vinix_ext2_set_attributes(context voidptr, ino u32, mode u32, uid u32, gid u32, atime u32, mtime u32, ctime u32) i32 {
+	unsafe {
+		fs := &E2_fs(context)
+		if (uint(fs) == 0) || !fs.active {
+			return -30
+		}
+		if mode & ~u32(4095) {
+			return -22
+		}
+		in_ := &E2_inode(C.vinix_stack_alloc(sizeof(E2_inode)))
+		*in_ = E2_inode{}
+		rc := e2_inode_get(fs, ino, in_)
+		if rc {
+			return rc
+		}
+		if in_.flags & (16 | 32) {
+			return -95
+		}
+		wanted := (in_.mode & 61440) | mode
+		if in_.mode == wanted && in_.uid == uid && in_.gid == gid && in_.times[0] == atime
+			&& in_.times[1] == mtime && in_.times[2] == ctime {
+			return 0
+		}
+		in_.mode = wanted
+		in_.uid = uid
+		in_.gid = gid
+		in_.times[0] = atime
+		in_.times[1] = mtime
+		in_.times[2] = ctime
+		return e2_inode_put(fs, ino, in_)
+	}
+}
+
 @[export: 'e2_super_count']
 pub fn e2_super_count(fs &E2_fs, offset u32, delta i32) i32 {
 	unsafe {

@@ -115,11 +115,20 @@ Writable mounts accept clean revision-0/1 ext2 with 1/2/4 KiB blocks, FILETYPE,
 sparse-super/large-file read compatibility and optional extended attributes.
 They support regular-file create/read/write/truncate, sparse holes, directories,
 short inline symlinks, hard links, same-directory rename and unlink/rmdir.
-Cross-directory directory rename, indexed directories, files beyond direct plus
-single-indirect addressing, unlinking an open file, persistent chmod/chown/time
-updates and replacing a directory by rename are not supported. Operations whose
-on-disk semantics are implemented return explicit errors instead of becoming
-RAM-only namespace changes.
+Permission bits, owners and times (in whole seconds) are stored, and the names of
+one file share them. Cross-directory directory rename, indexed directories, files
+beyond direct plus single-indirect addressing, unlinking an open file and replacing
+a directory by rename are not supported. Operations whose on-disk semantics are
+implemented return explicit errors instead of becoming RAM-only namespace changes.
+Reading a file does not change its access time. The last name of a file can stay
+busy for some seconds after another of its names was removed.
+
+Kernels before November 30, 2026 stored no permission bits, owner or times: what
+they made is on the disk as root's, with mode 000 and dated 1970. After a restart its
+user could not open it, and within a session a file became so with its first write.
+A later kernel gives such files and directories mode 600 and 700 when it mounts the
+volume, and `vinix-account init` gives what is in a home back to its user at every
+boot, which stores both. Execute permission was not recorded and is not restored.
 
 The superblock is marked dirty immediately before VFS publication and clean
 only during Vinix's orderly PID-1 reboot/poweroff path. After a reset, crash or

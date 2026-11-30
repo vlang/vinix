@@ -55,6 +55,8 @@ int vinix_ans_data_stat(uint32_t inode, uint64_t fields[10]);
 int64_t vinix_ans_data_read(uint32_t inode, void *, uint64_t offset, size_t count);
 int64_t vinix_ans_data_write(uint32_t inode, void *, uint64_t offset, size_t count);
 int vinix_ans_data_truncate(uint32_t inode, uint64_t size);
+int vinix_ans_data_set_attributes(uint32_t inode, uint32_t mode, uint32_t uid,
+    uint32_t gid, uint32_t atime, uint32_t mtime, uint32_t ctime);
 int vinix_ans_data_next(uint32_t directory, uint64_t *offset, uint32_t *inode,
     char *name, size_t capacity);
 int vinix_ans_data_create(uint32_t parent, char *, size_t, uint32_t mode, uint32_t *inode);

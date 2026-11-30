@@ -29,6 +29,9 @@ int64_t vinix_ext2_read(void *context, uint32_t inode, void *buffer,
 int64_t vinix_ext2_write(void *context, uint32_t inode, VINIX_EXT2_CONST void *buffer,
     uint64_t offset, size_t count);
 int vinix_ext2_truncate(void *context, uint32_t inode, uint64_t size);
+/* Permission bits (07777), owner and times in seconds. */
+int vinix_ext2_set_attributes(void *context, uint32_t inode, uint32_t mode,
+    uint32_t uid, uint32_t gid, uint32_t atime, uint32_t mtime, uint32_t ctime);
 /* Returns 1 for an entry, 0 for EOF, negative errno on failure. Offset is a
  * directory byte cursor. Name capacity must be at least 256. */
 int vinix_ext2_next(void *context, uint32_t directory, uint64_t *offset,

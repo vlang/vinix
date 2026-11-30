@@ -52,6 +52,8 @@ fn C.vinix_ext2_write(context voidptr, inode u32, buffer voidptr, offset u64, co
 
 fn C.vinix_ext2_truncate(context voidptr, inode u32, size u64) i32
 
+fn C.vinix_ext2_set_attributes(context voidptr, inode u32, mode u32, uid u32, gid u32, atime u32, mtime u32, ctime u32) i32
+
 // Returns 1 for an entry, 0 for EOF, negative errno on failure. Offset is a
 // *directory byte cursor. Name capacity must be at least 256.
 
@@ -2519,6 +2521,17 @@ pub fn vinix_ans_data_truncate(ino u32, size u64) i32 {
 	unsafe {
 		return if ans_controller.live {
 			C.vinix_ext2_truncate(voidptr(&a_data_context.bytes[0]), ino, size)
+		} else {
+			-ans_stopped
+		}
+	}
+}
+
+@[export: 'vinix_ans_data_set_attributes']
+pub fn vinix_ans_data_set_attributes(ino u32, mode u32, uid u32, gid u32, atime u32, mtime u32, ctime u32) i32 {
+	unsafe {
+		return if ans_controller.live {
+			C.vinix_ext2_set_attributes(voidptr(&a_data_context.bytes[0]), ino, mode, uid, gid, atime, mtime, ctime)
 		} else {
 			-ans_stopped
 		}
