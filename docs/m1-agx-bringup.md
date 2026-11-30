@@ -332,7 +332,8 @@ builds show the frame in a window of its own (`gl-triangle/showframe`).
 
 `cb6968408` was booted next with the SSD driver on as well, its ext2 volume mounted
 read-write at `/root` (`vinix.apple_ans=1 vinix.persist=`). It reached the desktop,
-and the triangle stayed in a window of its own. The report of `gpucheck` was not
+and the triangle stayed in a window of its own. The account registered there was
+on the disk after a restart and could sign in. The report of `gpucheck` was not
 saved: run by the registered user, it could not write to `/root`.
 
 The results were read off the screen and reported by the person at the
