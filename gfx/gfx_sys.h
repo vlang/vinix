@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <time.h>
 #include <unistd.h>
 
 static inline int gfx_sys_open(const char *path) {
@@ -26,6 +27,13 @@ static inline int gfx_sys_ioctl(int fd, uint64_t request, void *argument) {
 		result = ioctl(fd, (unsigned long)request, argument);
 	} while (result == -1 && (errno == EINTR || errno == EAGAIN));
 	return result == -1 ? -errno : result;
+}
+
+/* CLOCK_MONOTONIC in nanoseconds, what DRM wait deadlines are given in. */
+static inline int64_t gfx_sys_now(void) {
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (int64_t)now.tv_sec * 1000000000 + now.tv_nsec;
 }
 
 static inline void *gfx_sys_map(int fd, uint64_t size, uint64_t offset) {

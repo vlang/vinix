@@ -405,13 +405,13 @@ fn test_agx_address_space_reuses_freed_ranges() {
 		next_address: 0x100000
 		heap_end:     0x200000
 	}
-	first := a.reserve(0x8000)!
-	second := a.reserve(0x4000)!
+	first := a.reserve(0x8000, false)!
+	second := a.reserve(0x4000, false)!
 	assert first == 0x100000
 	assert second == 0x108000
 	a.free << AgxRange{first, 0x8000}
-	assert a.reserve(0x8000)! == first
-	assert a.reserve(0x100000) or { u64(1) } == 1
+	assert a.reserve(0x8000, false)! == first
+	assert a.reserve(0x100000, false) or { u64(1) } == 1
 }
 
 fn test_open_falls_back_to_the_cpu() {

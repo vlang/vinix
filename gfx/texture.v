@@ -2,8 +2,6 @@
 // Copyright (c) 2026 Alexander Medvednikov
 module gfx
 
-import os
-
 // Where a texture's memory came from, and so who frees it.
 pub enum Storage as u8 {
 	// The program's own memory, such as a mapped framebuffer or a window
@@ -50,6 +48,20 @@ pub fn wrap(data voidptr, width int, height int, stride int, format Format) Text
 	}
 }
 
+// view describes a rectangle of device memory the program keeps itself, such
+// as the pixels of a texture it made: wrap, for memory the GPU reaches too.
+pub fn view(data voidptr, gpu_address u64, width int, height int, stride int, format Format) Texture {
+	return Texture{
+		width:       width
+		height:      height
+		stride:      stride
+		format:      format
+		storage:     .external
+		data:        data
+		gpu_address: gpu_address
+	}
+}
+
 // bounds is the whole texture as a rectangle.
 pub fn (t &Texture) bounds() Rect {
 	return Rect{0, 0, t.width, t.height}
@@ -79,8 +91,8 @@ pub fn (mut d Device) new_texture(width int, height int, format Format) !&Textur
 	row_bytes := (width * element + 63) & ~63
 	stride := row_bytes / element
 	bytes := u64(row_bytes) * u64(height)
-	if d.info.backend == .agx {
-		memory := d.agx.allocate(bytes)!
+	if d.info.backend != .cpu {
+		memory := d.allocate(bytes)!
 		d.textures++
 		return &Texture{
 			width:       width
@@ -89,7 +101,7 @@ pub fn (mut d Device) new_texture(width int, height int, format Format) !&Textur
 			format:      format
 			storage:     .gpu
 			data:        memory.cpu
-			gpu_address: memory.gpu_address
+			gpu_address: memory.address
 			handle:      memory.handle
 			bytes:       memory.bytes
 		}
@@ -121,11 +133,11 @@ pub fn (mut d Device) free_texture(mut t Texture) {
 			unsafe { free(t.data) }
 		}
 		.gpu {
-			d.agx.release(AgxMemory{
-				handle:      t.handle
-				cpu:         t.data
-				gpu_address: t.gpu_address
-				bytes:       t.bytes
+			d.release(GpuMemory{
+				handle:  t.handle
+				cpu:     t.data
+				address: t.gpu_address
+				bytes:   t.bytes
 			})
 		}
 	}
@@ -136,6 +148,3 @@ pub fn (mut d Device) free_texture(mut t Texture) {
 	}
 }
 
-fn getenv_backend() string {
-	return os.getenv('VINIX_GFX')
-}

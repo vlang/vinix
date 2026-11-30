@@ -74,6 +74,7 @@ fn execute(c &Command) {
 		.copy { execute_copy(c) }
 		.scale { execute_scale(c) }
 		.mask { execute_mask(c) }
+		.image { execute_image(c) }
 	}
 }
 
@@ -375,6 +376,28 @@ fn execute_mask(c &Command) {
 					continue
 				}
 			}
+			unsafe {
+				to[x] = blend(to[x], color, a)
+			}
+		}
+	}
+}
+
+// An image's pixels carry their own coverage. Red and blue are exchanged with
+// the coverage left in place.
+fn execute_image(c &Command) {
+	swap := c.src.format != c.dst.format
+	w := c.clip.w
+	for row in 0 .. c.clip.h {
+		to := row32(c.dst, c.clip.x, c.clip.y + row)
+		from := row32(c.src, c.source.x, c.source.y + row)
+		for x := 0; x < w; x++ {
+			pixel := unsafe { from[x] }
+			a := pixel >> 24
+			if a == 0 {
+				continue
+			}
+			color := if swap { swap_red_blue(pixel) } else { pixel & 0x00ffffff }
 			unsafe {
 				to[x] = blend(to[x], color, a)
 			}

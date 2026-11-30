@@ -9,6 +9,7 @@ enum Op as u8 {
 	copy
 	scale
 	mask
+	image
 }
 
 // The command clears the unused byte of every pixel it writes.
@@ -22,13 +23,16 @@ struct Surface {
 	data   voidptr
 	stride int
 	format Format
+	// The same memory as the GPU sees it, or zero where it does not.
+	gpu_address u64
 }
 
 fn surface_of(t &Texture) Surface {
 	return Surface{
-		data:   t.data
-		stride: t.stride
-		format: t.format
+		data:        t.data
+		stride:      t.stride
+		format:      t.format
+		gpu_address: t.gpu_address
 	}
 }
 
@@ -50,8 +54,10 @@ mut:
 	source Rect
 }
 
-// How many commands a buffer holds before it submits what it has.
+// How many commands a buffer holds before it submits what it has: a few where
+// the CPU executes them, a whole frame's worth where a GPU does.
 pub const command_capacity = 64
+pub const gpu_command_capacity = 4096
 
 // CommandBuffer records drawing for its device. Recording never allocates:
 // a full buffer is submitted and recording carries on. Rectangles are clipped
@@ -62,9 +68,16 @@ pub const command_capacity = 64
 @[heap]
 pub struct CommandBuffer {
 mut:
-	device    &Device = unsafe { nil }
-	commands  [command_capacity]Command
-	count     int
+	device   &Device  = unsafe { nil }
+	commands &Command = unsafe { nil }
+	capacity int
+	count    int
+	// Only with a GPU: the one texture the recorded commands draw into, and
+	// how many pixels they write.
+	target        Surface
+	target_width  int
+	target_height int
+	pixels        i64
 	scissor   Rect
 	scissored bool
 	invalid   int
@@ -77,14 +90,20 @@ pub mut:
 // new_command_buffer makes a reusable command buffer. It is empty again after
 // each commit.
 pub fn (mut d Device) new_command_buffer() &CommandBuffer {
+	capacity := if d.info.gpu_execution { gpu_command_capacity } else { command_capacity }
 	return &CommandBuffer{
-		device: d
+		device:   d
+		capacity: capacity
+		commands: unsafe { &Command(malloc(capacity * int(sizeof(Command)))) }
 	}
 }
 
 // free releases the buffer itself. Commit it first: recorded work is dropped.
 pub fn (mut cb CommandBuffer) free() {
-	unsafe { free(cb) }
+	unsafe {
+		free(cb.commands)
+		free(cb)
+	}
 }
 
 // set_scissor limits the following commands to r, in destination pixels.
@@ -115,11 +134,17 @@ fn (cb &CommandBuffer) destination_bounds(t &Texture) Rect {
 }
 
 @[inline]
-fn (mut cb CommandBuffer) push(command Command) {
-	if cb.count == command_capacity {
+fn (mut cb CommandBuffer) push(dst &Texture, command Command) {
+	if cb.device.info.gpu_execution {
+		cb.push_gpu(dst, command)
+		return
+	}
+	if cb.count == cb.capacity {
 		cb.submit()
 	}
-	cb.commands[cb.count] = command
+	unsafe {
+		cb.commands[cb.count] = command
+	}
 	cb.count++
 	cb.recorded++
 }
@@ -134,7 +159,7 @@ pub fn (mut cb CommandBuffer) fill(dst &Texture, r Rect, color u32) {
 	if clip.is_empty() {
 		return
 	}
-	cb.push(Command{
+	cb.push(dst, Command{
 		op:    .fill
 		color: color
 		dst:   surface_of(dst)
@@ -160,7 +185,7 @@ pub fn (mut cb CommandBuffer) blend_fill(dst &Texture, r Rect, color u32, alpha 
 	if clip.is_empty() {
 		return
 	}
-	cb.push(Command{
+	cb.push(dst, Command{
 		op:    .blend
 		alpha: u8(alpha)
 		color: color
@@ -201,7 +226,7 @@ fn (mut cb CommandBuffer) copy_with(src &Texture, from Rect, dst &Texture, x int
 	if clip.is_empty() {
 		return
 	}
-	cb.push(Command{
+	cb.push(dst, Command{
 		op:     .copy
 		flags:  flags
 		dst:    surface_of(dst)
@@ -239,7 +264,7 @@ fn (mut cb CommandBuffer) scale_with(src &Texture, from Rect, dst &Texture, to R
 	if clip.is_empty() {
 		return
 	}
-	cb.push(Command{
+	cb.push(dst, Command{
 		op:     .scale
 		filter: filter
 		flags:  flags
@@ -279,7 +304,7 @@ pub fn (mut cb CommandBuffer) mask(mask &Texture, from Rect, dst &Texture, x int
 	if clip.is_empty() {
 		return
 	}
-	cb.push(Command{
+	cb.push(dst, Command{
 		op:     .mask
 		alpha:  u8(if alpha > 255 { u32(255) } else { alpha })
 		color:  color
@@ -290,26 +315,60 @@ pub fn (mut cb CommandBuffer) mask(mask &Texture, from Rect, dst &Texture, x int
 	})
 }
 
-// submit hands the recorded commands to the backend.
+// image mixes `from` in src over dst with its top-left corner at (x, y). Each
+// source pixel is 0xAARRGGBB in the source's format: its alpha is the coverage
+// its color is mixed in at. 255 replaces the pixel and 0 leaves it alone.
+pub fn (mut cb CommandBuffer) image(src &Texture, from Rect, dst &Texture, x int, y int) {
+	if !src.is_valid() || !dst.is_valid() || src.format == .a8 || dst.format == .a8 {
+		cb.reject('image needs 32-bit textures')
+		return
+	}
+	clip, source := cb.aligned(src, from, dst, x, y)
+	if clip.is_empty() {
+		return
+	}
+	cb.push(dst, Command{
+		op:     .image
+		dst:    surface_of(dst)
+		src:    surface_of(src)
+		clip:   clip
+		source: source
+	})
+}
+
+// submit hands the recorded commands to the backend and waits for them.
 fn (mut cb CommandBuffer) submit() {
 	if cb.count == 0 {
 		return
 	}
 	mut device := cb.device
 	device.submitted++
-	// The AGX backend runs its commands on the CPU over GPU-visible memory
-	// until the GPU kernels for these operations are qualified on hardware.
-	for i in 0 .. cb.count {
-		execute(&cb.commands[i])
+	if device.info.gpu_execution {
+		cb.submit_gpu()
+	} else {
+		for i in 0 .. cb.count {
+			execute(unsafe { &cb.commands[i] })
+		}
 	}
 	device.completed = device.submitted
 	cb.count = 0
+	cb.pixels = 0
+}
+
+// flush executes what has been recorded and waits for it, so that the program
+// may read or write the destination itself. Unlike commit it keeps scratch
+// textures and the scissor.
+pub fn (mut cb CommandBuffer) flush() {
+	cb.submit()
 }
 
 // commit submits everything recorded and returns the fence of that work. It
-// fails if any command was invalid; the valid ones still run.
+// fails if any command was invalid; the valid ones still run. Scratch textures
+// are no longer valid afterwards.
 pub fn (mut cb CommandBuffer) commit() !Fence {
 	cb.submit()
+	mut device := cb.device
+	device.reset_scratch()
 	fence := Fence{
 		device: cb.device
 		value:  cb.device.submitted

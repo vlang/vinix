@@ -7,9 +7,9 @@
 // out textures as GPU buffer objects that are mapped for the CPU and bound
 // into that address space, so the CPU and the GPU see the same pixels.
 //
-// Commands still execute on the CPU over that shared memory
-// (DeviceInfo.gpu_execution is false): the GPU kernels for fill, blend, copy,
-// scale and mask come next and need the hardware to qualify them.
+// On the GPUs its kernel is written for -- the M1's G13 -- batches execute on
+// the GPU (agx_submit.v), once the device has proven itself. On any other the
+// CPU executes them over the shared memory.
 module gfx
 
 #include "@DIR/gfx_sys.h"
@@ -164,18 +164,14 @@ mut:
 	addr       u64
 }
 
+// The unmapped bottom of the address space, and the shader window above it.
+const agx_unmapped_bottom = u64(1) << 36
+const agx_shader_window = u64(1) << 32
+
 // A free stretch of the GPU address space.
 struct AgxRange {
 	address u64
 	size    u64
-}
-
-// AgxMemory is one buffer object, as the CPU and the GPU see it.
-struct AgxMemory {
-	handle      u32
-	cpu         voidptr
-	gpu_address u64
-	bytes       u64
 }
 
 struct AgxDevice {
@@ -189,6 +185,11 @@ mut:
 	heap_end     u64
 	free         []AgxRange
 	buffers      int
+	// Shader code and its state live in a 4 GiB window of their own, named by
+	// 32-bit offsets from its start.
+	shader_base u64
+	next_shader u64
+	queue       AgxQueue
 }
 
 fn (mut a AgxDevice) request(direction u32, size u64, number u32, argument voidptr) ! {
@@ -201,26 +202,48 @@ fn (mut a AgxDevice) request(direction u32, size u64, number u32, argument voidp
 // open_agx finds an Asahi render node and makes this process's address
 // space on it.
 fn open_agx() !AgxDevice {
+	mut device := find_agx() or { return error('gfx: no Apple GPU render node') }
+	device.start() or {
+		device.close()
+		return err
+	}
+	return device
+}
+
+fn find_agx() ?AgxDevice {
 	for minor in 128 .. 136 {
 		path := '/dev/dri/renderD${minor}'
 		fd := C.gfx_sys_open(&char(path.str))
 		if fd < 0 {
+			unsafe { path.free() }
 			continue
 		}
 		mut device := AgxDevice{
 			fd:   fd
 			path: path
 		}
-		if device.driver_name() == 'asahi' {
-			device.start() or {
-				device.close()
-				return err
-			}
+		name := device.driver_name()
+		asahi := name == 'asahi'
+		unsafe { name.free() }
+		if asahi {
 			return device
 		}
 		device.close()
+		unsafe { path.free() }
 	}
-	return error('gfx: no Apple GPU render node')
+	return none
+}
+
+fn (mut a AgxDevice) read_params() bool {
+	mut get := AsahiGetParams{
+		pointer: u64(voidptr(&a.params))
+		size:    sizeof(AsahiParamsGlobal)
+	}
+	a.request(ioc_write | ioc_read, sizeof(AsahiGetParams), asahi_get_params_number, &get) or {
+		unsafe { err.free() }
+		return false
+	}
+	return true
 }
 
 fn (mut a AgxDevice) driver_name() string {
@@ -237,11 +260,9 @@ fn (mut a AgxDevice) driver_name() string {
 }
 
 fn (mut a AgxDevice) start() ! {
-	mut get := AsahiGetParams{
-		pointer: u64(voidptr(&a.params))
-		size:    sizeof(AsahiParamsGlobal)
+	if !a.read_params() {
+		return error('gfx: ${a.path}: cannot read the GPU\'s parameters')
 	}
-	a.request(ioc_write | ioc_read, sizeof(AsahiGetParams), asahi_get_params_number, &get)!
 	page := if a.params.vm_page_size == 0 { u64(0x4000) } else { u64(a.params.vm_page_size) }
 	reservation := if a.params.vm_kernel_min_size > agx_kernel_reservation {
 		a.params.vm_kernel_min_size
@@ -261,13 +282,31 @@ fn (mut a AgxDevice) start() ! {
 	a.request(ioc_write | ioc_read, sizeof(AsahiVmCreate), asahi_vm_create_number, &create)!
 	a.vm_id = create.vm_id
 	a.page_size = page
-	a.next_address = (a.params.vm_user_start + page - 1) & ~(page - 1)
-	// The shader (USC) window lives at the bottom of the user range; textures
-	// go above it so a future shader heap can claim it whole.
-	if a.params.vm_usc_end > a.next_address && a.params.vm_usc_end <= kernel_start {
-		a.next_address = (a.params.vm_usc_end + page - 1) & ~(page - 1)
+	// The shader window is where the kernel says, or the first 4 GiB boundary
+	// above the bottom 64 GiB, which Mesa leaves unmapped too: an index added to
+	// a null buffer address then faults instead of reading something.
+	a.shader_base = a.params.vm_usc_start
+	if a.shader_base == 0 {
+		low := if a.params.vm_user_start > agx_unmapped_bottom {
+			a.params.vm_user_start
+		} else {
+			agx_unmapped_bottom
+		}
+		a.shader_base = (low + agx_shader_window - 1) & ~(agx_shader_window - 1)
 	}
+	if a.shader_base + agx_shader_window >= kernel_start {
+		return error('gfx: ${a.path}: no room for shaders in the GPU address range')
+	}
+	a.next_shader = a.shader_base
+	a.next_address = a.shader_base + agx_shader_window
 	a.heap_end = kernel_start
+}
+
+// can_execute reports a GPU gfx's kernel is written for and tested on: the
+// single-cluster G13 of the M1. The simulated one executes nothing.
+fn (a &AgxDevice) can_execute() bool {
+	return a.params.gpu_generation == 13 && a.params.num_clusters_total <= 1
+		&& a.params.feat_compat & asahi_feat_vinix_fake_g17 == 0
 }
 
 fn (a &AgxDevice) info() DeviceInfo {
@@ -284,7 +323,7 @@ fn (a &AgxDevice) info() DeviceInfo {
 		variant:        variant
 		cores:          int(a.params.num_cores_total_active)
 		unified_memory: true
-		gpu_execution:  false
+		gpu_execution:  a.can_execute()
 	}
 }
 
@@ -308,7 +347,15 @@ pub fn agx_name(generation int, variant u8) string {
 
 // reserve takes `size` bytes of GPU address space: an exact freed range
 // first, then fresh space.
-fn (mut a AgxDevice) reserve(size u64) !u64 {
+fn (mut a AgxDevice) reserve(size u64, shader bool) !u64 {
+	if shader {
+		if a.next_shader + size > a.shader_base + agx_shader_window {
+			return error('gfx: shader address space exhausted')
+		}
+		address := a.next_shader
+		a.next_shader += size
+		return address
+	}
 	for i, range in a.free {
 		if range.size == size {
 			a.free.delete(i)
@@ -323,11 +370,18 @@ fn (mut a AgxDevice) reserve(size u64) !u64 {
 	return address
 }
 
-fn (mut a AgxDevice) allocate(bytes u64) !AgxMemory {
+// allocate makes a buffer object, maps it for the CPU and binds it for the
+// GPU: in the shader window, uncached for the CPU, when it holds code and the
+// commands that run it; cached anywhere else otherwise.
+fn (mut a AgxDevice) allocate(bytes u64, shader bool) !GpuMemory {
 	size := (bytes + a.page_size - 1) & ~(a.page_size - 1)
 	mut create := AsahiGemCreate{
 		size:  size
-		flags: asahi_gem_writeback | asahi_gem_vm_private
+		flags: if shader {
+			asahi_gem_vm_private
+		} else {
+			asahi_gem_writeback | asahi_gem_vm_private
+		}
 		vm_id: a.vm_id
 	}
 	a.request(ioc_write | ioc_read, sizeof(AsahiGemCreate), asahi_gem_create_number, &create)!
@@ -345,7 +399,7 @@ fn (mut a AgxDevice) allocate(bytes u64) !AgxMemory {
 		a.close_handle(handle)
 		return error('gfx: ${a.path}: cannot map a GPU buffer')
 	}
-	address := a.reserve(create.size) or {
+	address := a.reserve(create.size, shader) or {
 		C.gfx_sys_unmap(cpu, u64(create.size))
 		a.close_handle(handle)
 		return err
@@ -359,34 +413,37 @@ fn (mut a AgxDevice) allocate(bytes u64) !AgxMemory {
 		addr:   address
 	}
 	a.request(ioc_write, sizeof(AsahiGemBind), asahi_gem_bind_number, &bind) or {
-		a.free << AgxRange{address, create.size}
+		if !shader {
+			a.free << AgxRange{address, create.size}
+		}
 		C.gfx_sys_unmap(cpu, u64(create.size))
 		a.close_handle(handle)
 		return err
 	}
 	a.buffers++
-	return AgxMemory{
-		handle:      handle
-		cpu:         cpu
-		gpu_address: address
-		bytes:       create.size
+	return GpuMemory{
+		handle:  handle
+		cpu:     cpu
+		address: address
+		bytes:   create.size
 	}
 }
 
-fn (mut a AgxDevice) release(memory AgxMemory) {
+fn (mut a AgxDevice) release(memory GpuMemory) {
 	mut unbind := AsahiGemBind{
 		op:    asahi_bind_op_unbind
 		vm_id: a.vm_id
 		range: memory.bytes
-		addr:  memory.gpu_address
+		addr:  memory.address
 	}
 	unbound := C.gfx_sys_ioctl(a.fd, drm_request(ioc_write, sizeof(AsahiGemBind), asahi_gem_bind_number),
 		&unbind) >= 0
 	C.gfx_sys_unmap(memory.cpu, u64(memory.bytes))
 	a.close_handle(memory.handle)
-	// A range the kernel would not unbind stays out of use.
-	if unbound {
-		a.free << AgxRange{memory.gpu_address, memory.bytes}
+	// A range the kernel would not unbind stays out of use, and so does the
+	// shader window's, of which there is far more than is ever used.
+	if unbound && memory.address >= a.shader_base + agx_shader_window {
+		a.free << AgxRange{memory.address, memory.bytes}
 	}
 	a.buffers--
 }
@@ -402,6 +459,7 @@ fn (mut a AgxDevice) close() {
 	if a.fd < 0 {
 		return
 	}
+	a.stop_queue()
 	if a.vm_id != 0 && a.buffers == 0 {
 		mut destroy := AsahiVmDestroy{
 			vm_id: a.vm_id

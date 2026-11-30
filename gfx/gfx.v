@@ -20,6 +20,8 @@
 // buffer gives the same pixels on every backend. See README.md.
 module gfx
 
+import os
+
 // Format is how a texture's elements are laid out in memory.
 pub enum Format as u8 {
 	// 32-bit little-endian 0xXXRRGGBB: blue, green, red and an unused byte.
@@ -78,6 +80,9 @@ pub enum Backend as u8 {
 	cpu
 	// An Apple GPU (AGX, M1 to M5) through Vinix's Asahi DRM render node.
 	agx
+	// Any GPU Mesa has a driver for, through OpenGL ES. Only in programs built
+	// with `-d gfx_mesa`, which link against Mesa.
+	mesa
 }
 
 // DeviceInfo describes a device to the program that opened it.
@@ -104,22 +109,43 @@ pub:
 	info DeviceInfo
 mut:
 	agx       AgxDevice
+	gl        GlDevice
+	gpu       GpuState
 	submitted u64
 	completed u64
 	textures  int
 }
 
-// open returns the best device on this machine. VINIX_GFX=cpu or
-// VINIX_GFX=agx asks for a backend; a backend that cannot open falls back to
-// the CPU, so a program always gets a device.
+// open returns the best device on this machine: the GPU where gfx can drive it
+// and it proves itself, and otherwise the CPU, so a program always gets one.
+// VINIX_GFX=cpu, agx or mesa asks for one backend.
 pub fn open() &Device {
-	requested := getenv_backend()
-	if requested == 'agx' {
-		if device := open_backend(.agx) {
-			return device
+	match os.getenv('VINIX_GFX') {
+		'cpu' {
+			return new_cpu_device()
 		}
+		'agx' {
+			return open_backend(.agx) or { new_cpu_device() }
+		}
+		'mesa' {
+			return open_backend(.mesa) or { new_cpu_device() }
+		}
+		else {}
 	}
-	return new_cpu_device()
+	mut device := open_backend(.agx) or { return new_cpu_device() }
+	if !device.info.gpu_execution {
+		device.close()
+		return new_cpu_device()
+	}
+	return device
+}
+
+// has_gpu reports that the machine has a GPU gfx could open by itself.
+pub fn has_gpu() bool {
+	mut agx := find_agx() or { return false }
+	executes := agx.read_params() && agx.can_execute()
+	agx.close()
+	return executes
 }
 
 // open_backend opens exactly the backend asked for.
@@ -130,10 +156,29 @@ pub fn open_backend(backend Backend) !&Device {
 		}
 		.agx {
 			agx := open_agx()!
-			return &Device{
+			mut device := &Device{
 				info: agx.info()
 				agx:  agx
 			}
+			if device.info.gpu_execution {
+				device.agx.start_queue() or {
+					device.close()
+					return err
+				}
+				device.qualify() or {
+					device.close()
+					return err
+				}
+			}
+			return device
+		}
+		.mesa {
+			mut device := open_mesa()!
+			device.qualify() or {
+				device.close()
+				return err
+			}
+			return device
 		}
 	}
 }
@@ -152,8 +197,19 @@ fn new_cpu_device() &Device {
 // close releases the hardware connection. Textures it allocated must have
 // been freed first.
 pub fn (mut d Device) close() {
-	if d.info.backend == .agx {
-		d.agx.close()
+	for chunk in d.gpu.scratch {
+		d.release(chunk.memory)
+	}
+	unsafe { d.gpu.scratch.free() }
+	d.gpu.scratch = []ScratchChunk{}
+	if d.gpu.program.bytes != 0 {
+		d.release(d.gpu.program)
+		d.gpu.program = GpuMemory{}
+	}
+	match d.info.backend {
+		.agx { d.agx.close() }
+		.mesa { d.gl.close() }
+		.cpu {}
 	}
 }
 
@@ -169,6 +225,7 @@ pub fn (f Fence) is_complete() bool {
 
 // wait blocks until the work is done.
 pub fn (f Fence) wait() {
-	// Every backend completes a command buffer before commit returns today;
-	// a GPU-executing backend waits on its sync object here.
+	// Every backend completes a command buffer before commit returns: a
+	// compositor has nothing to do in the meantime, and what it draws next, the
+	// CPU may draw.
 }
