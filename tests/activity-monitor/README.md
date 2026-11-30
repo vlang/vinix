@@ -18,6 +18,22 @@ tests/activity-monitor/run --repo /Users/alex/code/vinix --kernel /tmp/worktree/
 supplies the already built isolated kernel. The desktop's owned-child action
 tests are in `desktop/tools/tests/activity_controls_test.v`.
 
+`process_tables.v` is a standalone QEMU guest init for the process snapshot
+ABI. It checks both device layouts and reads the extended snapshot 200 times
+to verify the process identity, CPU time, thread count and unavailable GPU
+marker. Use a QEMU guest without native AGX accounting.
+
+```sh
+v -os linux -arch arm64 -cc aarch64-linux-musl-gcc -gc none -cflags -static \
+    -o /tmp/check-process-tables tests/activity-monitor/process_tables.v
+VINIX_KERNEL_DIR=/tmp/worktree/kernel scripts/run-aarch64.sh --no-build \
+    --no-persist --serial --guest-init=/tmp/check-process-tables
+```
+
+For x86-64, compile with `-arch amd64 -cc x86_64-linux-musl-gcc` and use the
+binary as `/sbin/init` in a test initramfs. The guest prints
+`ACTIVITY-GPU-PROCDEV PASS` and remains available for inspection.
+
 `metrics.c` checks advancing machine and per-core CPU counters, regular-file and
 positioned logical I/O accounting, and INET UDP loopback payload counters.
 `/proc/stat` uses USER_HZ=100. `/proc/activity_io` reports completed physical disk
