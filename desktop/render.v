@@ -778,7 +778,7 @@ fn (mut d Desktop) build_wallpaper(width int, height int) {
 	color := wallpaper_colors[index]
 	d.wallpaper_rows = []u32{len: height}
 	for y in 0 .. height {
-		d.wallpaper_rows[y] = mix(color.top, color.bottom, u32(y * 255 / height))
+		d.wallpaper_rows[y] = wallpaper_row(color, y, height)
 	}
 	// White on all of them: no colour offered here is light enough to need a
 	// second answer.

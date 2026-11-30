@@ -1133,6 +1133,12 @@ the setting does. Rescaling three quarters of a million pixels every frame to
 paint a backdrop that has not moved would cost more than everything else the
 compositor does put together.
 
+The colours are vertical gradients, listed in `settings_model.v`. The default
+is Black, black to charcoal; Ink, Carbon and Eclipse are other dark ones,
+and Midnight is the blue that was the default before them. A dark gradient has
+far fewer shades than a screen has rows, so neighbouring rows alternate between
+two shades in proportion, which keeps it from showing as bands.
+
 The photographs come from [Lorem Picsum](https://picsum.photos), which serves
 them from Unsplash under the [Unsplash License](https://unsplash.com/license).
 The ids are pinned so a build is reproducible, and each image's source URL is

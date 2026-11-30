@@ -551,34 +551,88 @@ fn (a &SettingsApp) language_pane(width int) []ui2.Element {
 	return out
 }
 
+const settings_wallpaper_columns = 5
+const settings_wallpaper_strips = 24
+
+// wallpaper_colors_offered is how many of the colours the desktop this runs
+// on can paint.
+fn wallpaper_colors_offered() int {
+	return if app_compositor_extended & app_extended_wallpapers != 0 {
+		wallpaper_colors.len
+	} else {
+		wallpaper_colors_older
+	}
+}
+
+// wallpaper_color_offered is what that desktop paints for a colour's place:
+// an older one has Midnight where Black is now.
+fn wallpaper_color_offered(index int) WallpaperColor {
+	older := app_compositor_extended & app_extended_wallpapers == 0
+	return wallpaper_colors[if older && index == 0 { wallpaper_midnight } else { index }]
+}
+
+// wallpaper_swatch is a backdrop in miniature: its gradient in strips, between
+// rounded ends. Its first shade alone would not tell the dark ones apart.
+fn wallpaper_swatch(color WallpaperColor, side int) []ui2.Element {
+	mut out := frame_elements(settings_wallpaper_strips + 2)
+	inner := side - 6
+	// A window too narrow for a gradient has its first shade alone.
+	if inner < settings_wallpaper_strips + 8 {
+		out << ui2.view('', ui2.rect(3, 3, f64(if inner > 0 { inner } else { 0 }), f64(if inner > 0 {
+			inner
+		} else {
+			0
+		})), ui2.BoxStyle{
+			bg:     color.top
+			radius: 4
+		}, [])
+		return out
+	}
+	out << ui2.view('', ui2.rect(3, 3, f64(inner), f64(inner)), ui2.BoxStyle{
+		bg:     color.bottom
+		radius: 4
+	}, [])
+	out << ui2.view('', ui2.rect(3, 3, f64(inner), 8), ui2.BoxStyle{
+		bg:     color.top
+		radius: 4
+	}, [])
+	// The strips leave the ends' rounded corners showing.
+	height := inner - 8
+	for strip in 0 .. settings_wallpaper_strips {
+		from := height * strip / settings_wallpaper_strips
+		to := height * (strip + 1) / settings_wallpaper_strips
+		out << ui2.view('', ui2.rect(3, f64(7 + from), f64(inner), f64(to - from)), ui2.BoxStyle{
+			bg: mix(color.top, color.bottom, u32(strip * 255 / (settings_wallpaper_strips - 1)))
+		}, [])
+	}
+	return out
+}
+
 fn (a &SettingsApp) wallpaper_pane(width int) []ui2.Element {
 	settings := a.desktop.settings
 	inner := width - 2 * settings_padding
 
-	mut out := frame_elements(wallpaper_colors.len + a.images.len + 4)
+	offered := wallpaper_colors_offered()
+	mut out := frame_elements(offered + a.images.len + 4)
 	mut y := settings_padding
 
 	out << settings_heading(tr('settings.wallpaper.colour'), y, width)
 	y += 24
 
-	// Colour swatches, four to a row.
-	columns := 4
+	// Colour swatches, each showing its gradient.
+	columns := settings_wallpaper_columns
 	swatch := (inner - (columns - 1) * settings_row_gap) / columns
-	for index, color in wallpaper_colors {
+	for index in 0 .. offered {
 		column := index % columns
 		row := index / columns
 		selected := settings.wallpaper_image < 0 && settings.wallpaper_color == index
 		out << ui2.clickable_view('${settings_action_color}${index}', ui2.rect(f64(settings_padding + column * (swatch + settings_row_gap)), f64(y + row * (swatch + settings_row_gap)), f64(swatch), f64(swatch)), ui2.BoxStyle{
 			bg: if selected { app_accent } else { settings_choice_bg }
 			radius: 6
-		}, frame_child(
-		// The swatch proper, inset so the selected ring shows around it.
-		ui2.view('', ui2.rect(3, 3, f64(swatch - 6), f64(swatch - 6)), ui2.BoxStyle{
-			bg: color.top
-			radius: 4
-		}, [])))
+		}, // Inset, so the selected ring shows around it.
+			wallpaper_swatch(wallpaper_color_offered(index), swatch))
 	}
-	rows := (wallpaper_colors.len + columns - 1) / columns
+	rows := (offered + columns - 1) / columns
 	y += rows * (swatch + settings_row_gap) + 6
 
 	out << settings_heading(tr('settings.wallpaper.photo'), y, width)
@@ -743,7 +797,7 @@ fn (mut a SettingsApp) handle(event_id string) ! {
 	}
 	if event_id.starts_with(settings_action_color) {
 		index := event_id[settings_action_color.len..].int()
-		if index >= 0 && index < wallpaper_colors.len {
+		if index >= 0 && index < wallpaper_colors_offered() {
 			a.desktop.settings.wallpaper_color = index
 			a.desktop.settings.wallpaper_image = -1
 			a.desktop.invalidate_wallpaper()

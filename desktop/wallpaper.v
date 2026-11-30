@@ -161,3 +161,22 @@ fn (image &RawImage) scale_into(mut out []u32, width int, height int) {
 fn blend_channel(from u8, to u8, fraction u32) u32 {
 	return (u32(from) * (255 - fraction) + u32(to) * fraction) / 255
 }
+
+// The order in which eight neighbouring rows take the next shade.
+const wallpaper_row_order = [0, 4, 2, 6, 1, 5, 3, 7]!
+
+// wallpaper_row is a colour's shade on row y of a screen height rows tall. A
+// dark gradient has far fewer shades than a screen has rows and would show as
+// bands, so between two shades rows alternate in proportion. All three
+// channels step together, which keeps the bands from changing tint.
+fn wallpaper_row(color WallpaperColor, y int, height int) u32 {
+	threshold := wallpaper_row_order[y & 7] * 32
+	mut row := u32(0)
+	for shift in [u32(16), 8, 0]! {
+		top := int((color.top >> shift) & 0xff)
+		bottom := int((color.bottom >> shift) & 0xff)
+		shade := top * 256 + (bottom - top) * 256 * y / height
+		row |= u32((shade + threshold) >> 8) << shift
+	}
+	return row
+}

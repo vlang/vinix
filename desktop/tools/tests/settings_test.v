@@ -1278,3 +1278,129 @@ fn test_settings_wifi_failures_stale_targets_and_narrow_layout() {
 		assert false, 'offscreen Wi-Fi controls must not become hit targets'
 	}
 }
+
+fn wallpaper_test_light(color u32) int {
+	return int((color >> 16) & 0xff) + int((color >> 8) & 0xff) + int(color & 0xff)
+}
+
+fn wallpaper_test_place(name string) int {
+	for index, color in wallpaper_colors {
+		if color.name == name {
+			return index
+		}
+	}
+	return -1
+}
+
+fn test_the_default_wallpaper_is_black_and_midnight_is_kept() {
+	assert wallpaper_colors[Settings{}.wallpaper_color].name == 'Black'
+	midnight := wallpaper_colors[wallpaper_midnight]
+	assert midnight.name == 'Midnight' && midnight.top == 0x141d33 && midnight.bottom == 0x3c5a86
+	// Preferences name a colour by its place, so none of these may move.
+	for index, name in ['Black', 'Slate', 'Forest', 'Plum', 'Ember', 'Graphite', 'Midnight', 'Ink',
+		'Carbon', 'Eclipse']! {
+		assert wallpaper_test_place(name) == index, name
+	}
+	// Terminal's body, the darkest, shows against every one of the dark ones.
+	for name in ['Black', 'Ink', 'Carbon', 'Eclipse']! {
+		color := wallpaper_colors[wallpaper_test_place(name)]
+		assert color.top != color.bottom, name
+		for shade in [color.top, color.bottom]! {
+			assert wallpaper_test_light(shade) < wallpaper_test_light(terminal_bg), name
+		}
+	}
+}
+
+fn test_wallpaper_rows_show_no_bands() {
+	for color in wallpaper_colors {
+		for height in [480, 800, 1080]! {
+			mut run := 1
+			mut falling := 0
+			mut rising := 0
+			for y in 0 .. height {
+				row := wallpaper_row(color, y, height)
+				for shift in [u32(16), 8, 0]! {
+					top := int((color.top >> shift) & 0xff)
+					bottom := int((color.bottom >> shift) & 0xff)
+					value := int((row >> shift) & 0xff)
+					// Never outside the gradient, and a flat colour stays exact.
+					assert value >= if top < bottom { top } else { bottom }
+					assert value <= if top > bottom { top } else { bottom }
+					if y > 0 {
+						step := value - int((wallpaper_row(color, y - 1, height) >> shift) & 0xff)
+						assert step >= -2 && step <= 2, color.name
+					}
+				}
+				if y > 0 && color.top != color.bottom {
+					before := wallpaper_row(color, y - 1, height)
+					run = if row == before { run + 1 } else { 1 }
+					// Undithered, one shade of Black fills 34 rows of 1080.
+					assert run <= 16, '${color.name}: ${run} rows alike at ${y} of ${height}'
+					if wallpaper_test_light(row) > wallpaper_test_light(before) {
+						rising++
+					} else if wallpaper_test_light(row) < wallpaper_test_light(before) {
+						falling++
+					}
+				}
+			}
+			assert color.top == color.bottom || (rising > 0 && falling > 0), color.name
+		}
+	}
+}
+
+fn test_wallpaper_pane_shows_each_colours_gradient_and_chooses_it() {
+	mut desktop := Desktop{}
+	mut app := SettingsApp{
+		desktop:  &desktop
+		category: .wallpaper
+	}
+	root := app.build(ui2.rect(0, 0, 620, 376)) or { panic(err) }
+	for index, color in wallpaper_colors {
+		swatch := element_named(root, '${settings_action_color}${index}') or { panic('missing ${color.name}') }
+		assert swatch.frame.x >= settings_padding
+		assert swatch.frame.x + swatch.frame.width <= 620 - settings_sidebar_span(620) - settings_padding
+		// Two rows hold them all.
+		assert swatch.frame.y <= settings_padding + 24 + swatch.frame.height + settings_row_gap
+		assert swatch.children.len == settings_wallpaper_strips + 2
+		assert swatch.children[2].box.bg == color.top
+		assert swatch.children.last().box.bg == color.bottom
+		mut under := 7.0
+		for strip in swatch.children[2..] {
+			assert strip.frame.y == under && strip.frame.height > 0
+			under += strip.frame.height
+		}
+		assert under == swatch.frame.height - 7
+	}
+	for narrow in [320, 180]! {
+		tree := app.build(ui2.rect(0, 0, narrow, 200)) or { panic(err) }
+		swatch := element_named(tree, '${settings_action_color}0') or { panic('missing a narrow swatch') }
+		for child in swatch.children {
+			assert child.frame.width >= 0 && child.frame.height >= 0
+		}
+	}
+	app.handle('${settings_action_color}${wallpaper_midnight}') or { panic(err) }
+	assert app.desktop.settings.wallpaper_color == wallpaper_midnight
+	assert app.desktop.settings.wallpaper_image == -1
+	app.handle('${settings_action_color}${wallpaper_colors.len}') or { panic(err) }
+	assert app.desktop.settings.wallpaper_color == wallpaper_midnight
+}
+
+fn test_wallpaper_pane_offers_an_older_desktop_only_what_it_paints() {
+	saved := app_compositor_extended
+	defer { app_compositor_extended = saved }
+	app_compositor_extended = app_extended & ~app_extended_wallpapers
+	mut desktop := Desktop{}
+	mut app := SettingsApp{
+		desktop:  &desktop
+		category: .wallpaper
+	}
+	root := app.build(ui2.rect(0, 0, 620, 376)) or { panic(err) }
+	first := element_named(root, '${settings_action_color}0') or { panic('missing the first colour') }
+	assert first.children[2].box.bg == wallpaper_colors[wallpaper_midnight].top
+	if _ := element_named(root, '${settings_action_color}${wallpaper_colors_older}') {
+		assert false, 'an older desktop does not have this colour'
+	}
+	before := app.desktop.settings.wallpaper_color
+	app.handle('${settings_action_color}${wallpaper_colors_older}') or { panic(err) }
+	assert app.desktop.settings.wallpaper_color == before
+}

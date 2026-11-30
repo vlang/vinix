@@ -379,11 +379,23 @@ struct WallpaperColor {
 	bottom u32
 }
 
+// Preferences and the wire name a colour by its place here, so a place keeps
+// its colour: new ones join the end. The first is the default. Black took that
+// place from Midnight, which moved to the end, so that everyone who had not
+// chosen a colour gets the new one. Black, Ink, Carbon and Eclipse stay darker
+// than the body of a dark window, which would otherwise melt into them.
 const wallpaper_colors = [
-	WallpaperColor{'Midnight', 0x141d33, 0x3c5a86},
+	WallpaperColor{'Black', 0x000000, 0x171a20},
 	WallpaperColor{'Slate', 0x2b3038, 0x4d545e},
 	WallpaperColor{'Forest', 0x11301f, 0x2f6b46},
 	WallpaperColor{'Plum', 0x2a1533, 0x5d3a70},
 	WallpaperColor{'Ember', 0x33190f, 0x8a4426},
 	WallpaperColor{'Graphite', 0x6e6e73, 0x6e6e73},
+	WallpaperColor{'Midnight', 0x141d33, 0x3c5a86},
+	WallpaperColor{'Ink', 0x02040a, 0x0d1830},
+	WallpaperColor{'Carbon', 0x070707, 0x19191b},
+	WallpaperColor{'Eclipse', 0x171a21, 0x000000},
 ]
+const wallpaper_midnight = 6
+// How many colours a desktop had before Black, the first of them Midnight.
+const wallpaper_colors_older = 6
