@@ -551,13 +551,20 @@ pub fn bw_nvram_pack(in_ &u8, n uint, out &u8, cap uint, used &uint) i32 {
 		if a == b {
 			continue
 		}
-		for e = a; e < b && i32(in_[e]) != `=`; e++ {
+		for e = a; e < b && i32(in_[e]) != `=` && i32(in_[e]) != ` ` && i32(in_[e]) != `\t`; e++ {
 			c := in_[e]
 			if !((i32(c) >= `a` && i32(c) <= `z`) || (i32(c) >= `A` && i32(c) <= `Z`) || (i32(c) >= `0` && i32(c) <= `9`) || i32(c) == `_` || i32(c) == `.` || i32(c) == `/` || i32(c) == `:`) {
 				return i32(i32(Bw_error.bw_einval))
 			}
 		}
-		if e == a || e == b || b - a > uint(1024) || wifi_increment_lines( &lines , u32(1)) > u32(1024) {
+		key_len := e - a
+		// Apple's board NVRAM can pad the separator. Strip the padding from
+		// the key before checking duplicates and packing the entry.
+		for e < b && (i32(in_[e]) == ` ` || i32(in_[e]) == `\t`) {
+			e++
+		}
+		if key_len == 0 || e == b || i32(in_[e]) != `=` || b - a > uint(1024)
+			|| wifi_increment_lines(&lines, u32(1)) > u32(1024) {
 			return i32(i32(Bw_error.bw_einval))
 		}
 		// No duplicate keys: ambiguous board calibration must not be guessed.
@@ -567,7 +574,7 @@ pub fn bw_nvram_pack(in_ &u8, n uint, out &u8, cap uint, used &uint) i32 {
 			for k < w && i32(out[k]) != `=` {
 				k++
 			}
-			if k - q == e - a && !C.memcmp(voidptr(out + q), voidptr(in_ + a), e - a) {
+			if k - q == key_len && !C.memcmp(voidptr(out + q), voidptr(in_ + a), key_len) {
 				return i32(i32(Bw_error.bw_einval))
 			}
 			for q < w && i32(out[q]) {
@@ -575,11 +582,14 @@ pub fn bw_nvram_pack(in_ &u8, n uint, out &u8, cap uint, used &uint) i32 {
 			}
 			q++
 		}
-		if b - a + uint(1) > cap - w {
+		suffix_len := b - e
+		if key_len + suffix_len + uint(1) > cap - w {
 			return i32(i32(Bw_error.bw_enospc))
 		}
-		C.memcpy(voidptr(out + w), voidptr(in_ + a), b - a)
-		w += b - a
+		C.memcpy(voidptr(out + w), voidptr(in_ + a), key_len)
+		w += key_len
+		C.memcpy(voidptr(out + w), voidptr(in_ + e), suffix_len)
+		w += suffix_len
 		out[w++] = u8(0)
 	}
 	if !lines || w > uint(65528) {

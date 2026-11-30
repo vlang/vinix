@@ -100,6 +100,12 @@ device register gets all ones, so that a driver fails where the machine would st
 A failure now prints how far the chip got and what it answered there (`wifi: chip step`),
 and the state of the link.
 
+The J313 firmware bundle captured for the desktop deployment contains a space
+before the `=` on its `slice/1/olpc_thresh2g` NVRAM entry. Testing the captured
+file on the host reproduced error `-1` in the old packer. The packer now
+strips spaces or tabs before the separator and compares canonical keys for
+duplicates. The firmware bundle can retain the captured text as supplied.
+
 ## Capture the running Mac's firmware selection
 
 While the J313 is running macOS and its Wi-Fi firmware is loaded:

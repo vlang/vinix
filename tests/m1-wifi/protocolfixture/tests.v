@@ -10,6 +10,15 @@ fn test_nvram_golden() {
 		C.assert(length == 16)
 		C.assert(C.memcmp(&output[0], c'a=1\x00\x62=two\x00\x00\x00', 12) == 0)
 		C.assert(le32(&output[12]) == 0xfffc0003)
+
+		// Apple's J313 NVRAM has whitespace before this entry's separator.
+		canonical := &char(c'slice/1/olpc_thresh2g=1\n')
+		spaced := &char(c' slice/1/olpc_thresh2g \t=1 # comment\n')
+		mut expected := [64]u8{}
+		mut expected_length := usize(0)
+		C.assert(C.bw_nvram_pack(&u8(canonical), C.strlen(canonical), &expected[0], sizeof(expected), &expected_length) == 0)
+		C.assert(C.bw_nvram_pack(&u8(spaced), C.strlen(spaced), &output[0], sizeof(output), &length) == 0)
+		C.assert(length == expected_length && C.memcmp(&output[0], &expected[0], length) == 0)
 	}
 }
 
@@ -18,6 +27,8 @@ fn test_nvram_reject() {
 		mut output := [64]u8{}
 		mut length := usize(0)
 		C.assert(C.bw_nvram_pack(&u8(c'a=1\na=2'), 7, &output[0], 64, &length) == i32(C.BW_EINVAL))
+		C.assert(C.bw_nvram_pack(&u8(c'a=1\na =2'), 8, &output[0], 64, &length) == i32(C.BW_EINVAL))
+		C.assert(C.bw_nvram_pack(&u8(c'a b=1'), 5, &output[0], 64, &length) == i32(C.BW_EINVAL))
 		C.assert(C.bw_nvram_pack(&u8(c'=x'), 2, &output[0], 64, &length) == i32(C.BW_EINVAL))
 		C.assert(C.bw_nvram_pack(&u8(c'a=123'), 5, &output[0], 8, &length) == i32(C.BW_ENOSPC))
 		bad := [u8(97), u8(61), u8(0)]!
