@@ -162,6 +162,7 @@ if [ "$DESKTOP" -eq 1 ]; then
     # `pkg install` fetches them on demand, so they are not required here.
     for path in \
         usr/bin/vinix-desktop \
+        usr/bin/gl-show-frame \
         usr/bin/gfx-agxcheck; do
         require_path "$path"
     done

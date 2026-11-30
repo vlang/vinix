@@ -324,9 +324,11 @@ It reached the desktop, and in a Terminal there:
 - `run-m1-agx-smoke` printed `VINIX M1 AGX RENDER TEST: PASS`, which it does
   only for the `Apple M1` renderer after checking rendered pixels.
 
-The triangle showed for an instant and the machine kept running. The test
-copies its one frame to `/dev/fb0` without the compositor, which then paints
-over it.
+The triangle showed for an instant and the machine kept running: that build
+copied its one frame to `/dev/fb0` without the compositor, which then painted
+over it. Photographed afterwards, the part of it that no window covered was still
+there, and the Terminal showed a second pass and `Apple M1 (G13G B1)`. Later
+builds show the frame in a window of its own (`gl-triangle/showframe`).
 
 The results were read off the screen and reported by the person at the
 machine; no boot log, fault line or telemetry was captured. Of the acceptance

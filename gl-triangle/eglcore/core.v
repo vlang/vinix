@@ -110,6 +110,11 @@ fn C.ioctl(arg i32, arg_2 i32, ...i32) i32
 fn C.mmap(arg voidptr, arg_2 usize, arg_3 i32, arg_4 i32, arg_5 i32, arg_6 i64) voidptr
 fn C.munmap(arg voidptr, arg_2 usize) i32
 fn C.close(arg i32) i32
+fn C.access(&char, i32) i32
+fn C.signal(i32, voidptr) voidptr
+fn C.popen(&char, &char) voidptr
+fn C.pclose(voidptr) i32
+fn C.fwrite(voidptr, usize, usize, voidptr) usize
 
 pub enum Attachment_mode {
 	attachment_color_only
@@ -287,6 +292,24 @@ pub fn copy_to_framebuffer(pixels &u8, width i32, height i32) i32 {
 		C.munmap(voidptr(framebuffer), usize(fixed.smem_len))
 		C.close(fd)
 		return 1
+	}
+}
+
+// show_in_window hands the picture to gl-show-frame, which keeps it in a desktop window.
+// What is copied to /dev/fb0 instead, the desktop paints over with its next frame.
+pub fn show_in_window(pixels &u8, size usize) i32 {
+	unsafe {
+		if C.access(c'/usr/bin/gl-show-frame', 1) != 0 {
+			return 0
+		}
+		// A viewer that ends early must not end the test.
+		C.signal(13, voidptr(1))
+		viewer := C.popen(c'/usr/bin/gl-show-frame 800 600 "GPU triangle"', c'w')
+		if usize(viewer) == 0 {
+			return 0
+		}
+		written := C.fwrite(voidptr(pixels), 1, size, viewer)
+		return i32(C.pclose(viewer) == 0 && written == size)
 	}
 }
 
@@ -500,8 +523,11 @@ pub fn cli_main(argc i32, argv &&char) i32 {
 			C.fprintf(C.vkg_stderr(), c'gl-triangle-agx: rendered image validation failed\n')
 			return 1
 		}
-		displayed := copy_to_framebuffer(pixels, 800, 600)
-		C.printf(c'gl-triangle-agx: hardware frame rendered successfully%s\n', if displayed {
+		windowed := show_in_window(pixels, image_size)
+		displayed := if windowed != 0 { 0 } else { copy_to_framebuffer(pixels, 800, 600) }
+		C.printf(c'gl-triangle-agx: hardware frame rendered successfully%s\n', if windowed != 0 {
+			c' and shown in a window'
+		} else if displayed {
 			c' and copied to /dev/fb0'
 		} else {
 			c''

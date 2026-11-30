@@ -1308,6 +1308,21 @@ if [ "$ASAHI_MESA_AVAILABLE" -eq 1 ] && [ "$WITH_ASAHI_GPU" -eq 1 ]; then
         "$STAGING/usr/bin/run-m1-agx-smoke"
     "$SCRIPT_DIR/gl-triangle/stage" \
         "$STAGING/usr/share/examples/gl-triangle" --arch arm64
+    # The layer's gl-triangle-agx is as old as the layer. Build the program
+    # that the source just staged is for; its libraries are the layer's.
+    echo "==> Building gl-triangle-agx..."
+    "$LLVM_BIN/clang" --target=aarch64-linux-musl \
+        --sysroot="$GPU_SYSROOT" --gcc-install-dir="$GCCLIB" -static-libgcc \
+        -isystem "$CC_SHIM" -I"$ASAHI_STAGING/usr/include" -DEGL_NO_X11 \
+        -D__vinix__ -D_GNU_SOURCE -O2 -fwrapv -fno-strict-aliasing \
+        -fno-pie -no-pie -fno-stack-protector -w \
+        "$STAGING/usr/share/examples/gl-triangle/egl_triangle.c" \
+        -L"$ASAHI_STAGING/usr/lib" -Wl,-rpath-link,"$ASAHI_STAGING/usr/lib" \
+        -Wl,-dynamic-linker,/lib/ld-musl-aarch64.so.1 \
+        -lEGL -lGLESv2 -Wl,--no-as-needed -lvinix-agx-fault -Wl,--as-needed \
+        -ldl -lpthread -lm -fuse-ld=lld -B"$LLVM_BIN" \
+        -o "$STAGING/usr/bin/gl-triangle-agx"
+    "$LLVM_BIN/llvm-strip" "$STAGING/usr/bin/gl-triangle-agx"
 fi
 # Init starts this beside the desktop: a desktop with no first frame after
 # 45 seconds gets the kernel's thread dump on the console, which is the only
@@ -1343,8 +1358,22 @@ if [ "$WITH_ASAHI_GPU" -eq 1 ]; then
         "$GCCLIB/crtend.o" "$SYSROOT/usr/lib/crtn.o" \
         -fuse-ld=lld -B"$LLVM_BIN" -o "$STAGING/usr/bin/gfx-agxcheck"
     "$LLVM_BIN/llvm-strip" "$STAGING/usr/bin/gfx-agxcheck"
+    # gl-triangle-agx shows its frame with this, in a window of the desktop.
+    echo "==> Building gl-show-frame..."
+    "$V" -os linux -arch arm64 -gc none -manualfree -d no_backtrace -d no_segfault_handler \
+        -path "@vlib|@vmodules|$SCRIPT_DIR" -o "$BUILD_DIR/gl-show-frame.c" \
+        "$SCRIPT_DIR/gl-triangle/showframe"
+    "$LLVM_BIN/clang" --target=aarch64-linux-musl -static -nostdinc -nostdlib \
+        -isystem "$CC_SHIM" -isystem "$GCCLIB/include" -isystem "$SYSROOT/usr/include" \
+        -D_GNU_SOURCE -O2 -fno-stack-protector -w \
+        "$SYSROOT/usr/lib/crt1.o" "$SYSROOT/usr/lib/crti.o" "$GCCLIB/crtbeginT.o" \
+        "$BUILD_DIR/gl-show-frame.c" \
+        -L"$SYSROOT/usr/lib" -L"$GCCLIB" -lgcc_eh -lc -lgcc -lm \
+        "$GCCLIB/crtend.o" "$SYSROOT/usr/lib/crtn.o" \
+        -fuse-ld=lld -B"$LLVM_BIN" -o "$STAGING/usr/bin/gl-show-frame"
+    "$LLVM_BIN/llvm-strip" "$STAGING/usr/bin/gl-show-frame"
 else
-    rm -f "$STAGING/usr/bin/gfx-agxcheck"
+    rm -f "$STAGING/usr/bin/gfx-agxcheck" "$STAGING/usr/bin/gl-show-frame"
 fi
 mkdir -p "$STAGING/sbin" "$STAGING/usr/bin" "$STAGING/usr/share/vinix" \
     "$STAGING/root" "$STAGING/dev" "$STAGING/proc" "$STAGING/sys" "$STAGING/tmp" \
@@ -1921,6 +1950,8 @@ CONTENT_KEY_INPUTS=(
     "$SCRIPT_DIR/build-support/steam"
     "$SCRIPT_DIR/gl-triangle/run-m1-agx-smoke"
     "$SCRIPT_DIR/gl-triangle/eglcore"
+    "$SCRIPT_DIR/gl-triangle/showframe"
+    "$SCRIPT_DIR/desktop/windowfb"
     "$SCRIPT_DIR/gl-triangle/glutcore"
     "$SCRIPT_DIR/gl-triangle/legacycore"
     "$SCRIPT_DIR/gl-triangle/gl_v.h"
