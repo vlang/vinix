@@ -388,7 +388,7 @@ fn test_commands_of_the_start() {
 	for id in [u32(0), 1, 2] {
 		mut t := rig.new()
 		t.chip.refuse[id] = 313
-		assert t.boot() != 0
+		assert t.boot() == -3
 		assert t.radio.boot_stage() == 16 && t.radio.state() == 6
 		assert t.radio.failed_command() == id && t.radio.failed_status() == 313
 		assert t.status(196) == id && t.status(200) == 313

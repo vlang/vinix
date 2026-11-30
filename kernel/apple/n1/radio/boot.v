@@ -249,7 +249,7 @@ pub fn (mut r Radio) boot(image &u8, size u64, platform u32) i32 {
 	}
 	if result != 0 {
 		// What went wrong first may have been said already.
-		r.fault(result)
+		r.fault(r.public(result))
 		return r.failure
 	}
 	r.reach(19)
