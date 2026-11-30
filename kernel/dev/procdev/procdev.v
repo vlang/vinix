@@ -2,8 +2,7 @@
 // Copyright (c) 2026 Alexander Medvednikov
 // /dev/processes — one read, one picture of every process on the machine.
 //
-// Vinix has no procfs, and a monitor that had to open a file per process would
-// race every exit it walked past. This node answers instead with a single
+// A monitor that opens a file per process can race exits. This node provides a single
 // snapshot taken under the process table's own lock: a short header, then one
 // fixed-size record per process. Everything in it is a running total or an
 // absolute quantity, never a rate — a reader that wants "percent of a CPU"
@@ -35,9 +34,10 @@ import event.eventstruct
 // truncated rather than refused.
 pub const name_len = 64
 
-// What a reader checks before trusting the layout of everything after it. Any
-// change to either struct below bumps the version.
+// The original device retains its fixed layout for existing readers. The
+// versioned device adds counters without requiring a second process walk.
 pub const table_version = u32(1)
+const extended_table_version = u32(2)
 
 // A cap on how much of one snapshot a single read can produce, so a reader
 // asking for a gigabyte does not get one. Vinix's pid space is far larger than
@@ -58,6 +58,13 @@ pub mut:
 	memory_bytes u64
 	cpu_time_ns  u64
 	name         [name_len]u8
+}
+
+struct ProcessSampleV2 {
+mut:
+	base ProcessSample
+	accounting_id u64
+	gpu_time_ns u64
 }
 
 // ProcessTable heads every read. `count` is how many records follow and
@@ -83,10 +90,12 @@ pub mut:
 	event    eventstruct.Event
 	status   int
 	can_mmap bool
+	extended bool
 }
 
 __global (
 	processes_res = &Processes(unsafe { nil })
+	processes_v2_res = &Processes(unsafe { nil })
 )
 
 fn (mut this Processes) mmap(_handle voidptr, _page u64, _flags int) voidptr {
@@ -129,25 +138,27 @@ fn (mut this Processes) read(_handle voidptr, buf voidptr, _loc u64, count u64) 
 	}
 
 	// How many records the caller's buffer has room for after the header.
-	mut capacity := (count - u64(sizeof(ProcessTable))) / u64(sizeof(ProcessSample))
+	record_size := if this.extended { sizeof(ProcessSampleV2) } else { sizeof(ProcessSample) }
+	mut capacity := (count - u64(sizeof(ProcessTable))) / u64(record_size)
 	if capacity > max_records {
 		capacity = max_records
 	}
 
 	mut header := ProcessTable{
-		version: table_version
-		record_size: u32(sizeof(ProcessSample))
-		sample_ns: time.monotonic_ns()
+		version: if this.extended { extended_table_version } else { table_version }
+		record_size: u32(record_size)
 		total_memory: memory.total_bytes()
 		free_memory: memory.free_bytes()
 	}
 
-	records := unsafe { &ProcessSample(voidptr(&u8(buf) + sizeof(ProcessTable))) }
+	records := unsafe { &u8(buf) + sizeof(ProcessTable) }
 
 	// The whole walk happens with the table locked: a `&Process` taken out of
 	// it is only valid while the lock is held, and copying the pointers out to
 	// read them afterwards would be reading memory an exit had already freed.
 	proc.lock_table()
+	header.sample_ns = time.monotonic_ns()
+	gpu_available := this.extended && proc.has_gpu_accounting()
 	for pid := 1; pid < proc.max_pid; pid++ {
 		process := proc.process_at(pid)
 		if unsafe { process == nil } {
@@ -157,7 +168,8 @@ fn (mut this Processes) read(_handle voidptr, buf voidptr, _loc u64, count u64) 
 		if u64(header.count) >= capacity {
 			continue
 		}
-		mut sample := unsafe { &records[header.count] }
+		address := unsafe { records + u64(header.count) * record_size }
+		mut sample := unsafe { &ProcessSample(address) }
 		sample.pid = i32(process.pid)
 		sample.ppid = i32(process.ppid)
 		sample.threads = i32(process.threads.len)
@@ -165,6 +177,11 @@ fn (mut this Processes) read(_handle voidptr, buf voidptr, _loc u64, count u64) 
 		sample.memory_bytes = resident_bytes(process)
 		sample.cpu_time_ns = process.cpu_time_ns
 		copy_name(mut sample, process.name)
+		if this.extended {
+			mut extended := unsafe { &ProcessSampleV2(address) }
+			extended.accounting_id = process.accounting_id
+			extended.gpu_time_ns = if gpu_available { process.gpu_time_ns } else { max_u64 }
+		}
 		header.count++
 	}
 	proc.unlock_table()
@@ -173,7 +190,7 @@ fn (mut this Processes) read(_handle voidptr, buf voidptr, _loc u64, count u64) 
 		C.memcpy(buf, &header, sizeof(ProcessTable))
 	}
 
-	return i64(u64(sizeof(ProcessTable)) + u64(header.count) * u64(sizeof(ProcessSample)))
+	return i64(u64(sizeof(ProcessTable)) + u64(header.count) * record_size)
 }
 
 fn (mut this Processes) write(_handle voidptr, _buf voidptr, _loc u64, _count u64) ?i64 {
@@ -204,13 +221,18 @@ fn (mut this Processes) grow(_handle voidptr, _new_size u64) ? {
 // initialise publishes /dev/processes. A snapshot is built on demand, so there
 // is no sampling thread behind this and nothing to start.
 pub fn initialise() {
-	mut res := &Processes{}
+	processes_res = register_process_table('processes', false, sizeof(ProcessSample))
+	processes_v2_res = register_process_table('processes-v2', true, sizeof(ProcessSampleV2))
+}
+
+fn register_process_table(name string, extended bool, record_size u64) &Processes {
+	mut res := &Processes{extended: extended}
 
 	// A whole table's worth, which is what a reader should size its buffer at
 	// to be sure of getting every process in one read.
-	res.stat.size = u64(sizeof(ProcessTable)) + u64(max_records) * u64(sizeof(ProcessSample))
+	res.stat.size = u64(sizeof(ProcessTable)) + u64(max_records) * record_size
 	res.stat.blocks = 0
-	res.stat.blksize = u64(sizeof(ProcessSample))
+	res.stat.blksize = record_size
 	res.stat.rdev = resource.create_dev_id()
 	// Read-only to everyone: this says who is running what, and nothing here
 	// is writable in the first place.
@@ -219,7 +241,6 @@ pub fn initialise() {
 	// A read never blocks, so the node is always ready.
 	res.status |= file.pollin
 
-	processes_res = res
-
-	fs.devtmpfs_add_device(res, 'processes')
+	fs.devtmpfs_add_device(res, name)
+	return res
 }

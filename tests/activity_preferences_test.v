@@ -25,10 +25,10 @@ fn activity_preferences_test_find(root ui2.Element, id string) ?ui2.Element {
 }
 
 fn test_activity_preferences_roundtrip_uses_stable_names_and_validates_all_choices() {
-	for sort in [ActivitySort.cpu, .memory, .name, .pid, .ppid, .threads, .cpu_time, .user, .state]! {
+	for sort in activity_columns_order {
 		for filter in [ActivityFilter.all, .applications, .user, .active, .system, .inactive, .other_users]! {
 			p := ActivityViewPreferences{sort: sort, descending: false, filter: filter, hierarchy: true,
-				columns: 511, interval_ms: 5000, view: .resources, resource_tab: .network}
+				columns: activity_all_columns, interval_ms: 5000, view: .resources, resource_tab: .network}
 			encoded := activity_encode_view_preferences(p) or { panic('valid settings rejected') }
 			decoded := activity_parse_view_preferences(encoded) or { panic('saved settings rejected') }
 			assert decoded == p
@@ -47,13 +47,13 @@ fn test_activity_preferences_roundtrip_uses_stable_names_and_validates_all_choic
 }
 
 fn test_activity_preferences_damaged_partial_duplicate_and_unsafe_values_are_atomic() {
-	valid := activity_encode_view_preferences(ActivityViewPreferences{}) or { panic('default encoding failed') }
+	valid := activity_encode_view_preferences(ActivityViewPreferences{columns: 15}) or { panic('encoding failed') }
 	defer { unsafe { valid.free() } }
 	for pair in [
-		['version=1', 'version=2']!, ['sort=cpu', 'sort=bogus']!,
+		['version=2', 'version=3']!, ['sort=cpu', 'sort=bogus']!,
 		['descending=1', 'descending=true']!, ['filter=all', 'filter=selected']!,
 		['tree=0', 'tree=-1']!, ['columns=15', 'columns=0']!,
-		['columns=15', 'columns=512']!, ['columns=15', 'columns=14']!,
+		['columns=15', 'columns=2049']!, ['columns=15', 'columns=14']!,
 		['columns=15', 'columns=99999999999999999999']!,
 		['interval_ms=1000', 'interval_ms=0']!, ['interval_ms=1000', 'interval_ms=1000junk']!,
 		['view=processes', 'view=unknown']!, ['resource_tab=cpu', 'resource_tab=gpu']!,
@@ -65,7 +65,7 @@ fn test_activity_preferences_damaged_partial_duplicate_and_unsafe_values_are_ato
 	for bad in ['version=1\n', 'sort=cpu\n', 'version=1\x00', 'unparseable\n']! {
 		assert activity_parse_view_preferences(bad) == none
 	}
-	for suffix in ['sort=cpu\n', 'version=1\n', 'future_semantics=1\n']! {
+	for suffix in ['sort=cpu\n', 'version=2\n', 'future_semantics=1\n']! {
 		bad := valid + suffix
 		assert activity_parse_view_preferences(bad) == none
 		unsafe { bad.free() }
@@ -74,11 +74,19 @@ fn test_activity_preferences_damaged_partial_duplicate_and_unsafe_values_are_ato
 	assert activity_parse_view_preferences(oversized) == none
 	unsafe { oversized.free() }
 	crlf := valid.replace('\n', '\r\n')
-	assert (activity_parse_view_preferences(crlf) or { panic('CRLF parse failed') }) == ActivityViewPreferences{}
+	assert (activity_parse_view_preferences(crlf) or { panic('CRLF parse failed') }).columns == 15
 	unsafe { crlf.free() }
 	assert activity_encode_view_preferences(ActivityViewPreferences{columns: 0}) == none
 	invalid_sort := activity_preference_number('99') or { panic('number parse failed') }
 	assert activity_encode_view_preferences(ActivityViewPreferences{sort: unsafe { ActivitySort(invalid_sort) }}) == none
+}
+
+fn test_activity_preferences_migrate_legacy_columns() {
+	legacy := 'version=1\nsort=cpu\ndescending=1\nfilter=all\ntree=0\ncolumns=15\ninterval_ms=1000\nview=processes\nresource_tab=cpu\n'
+	assert (activity_parse_view_preferences(legacy) or { panic('legacy settings rejected') }).columns == activity_default_columns
+	custom := legacy.replace('columns=15', 'columns=33')
+	defer { unsafe { custom.free() } }
+	assert (activity_parse_view_preferences(custom) or { panic('legacy settings rejected') }).columns == 33 | activity_gpu_columns
 }
 
 fn test_activity_preferences_native_actions_restore_registered_user_view_and_sort_behavior() {
@@ -97,7 +105,7 @@ fn test_activity_preferences_native_actions_restore_registered_user_view_and_sor
 	expected := app.view_preferences()
 	assert expected.sort == .name && expected.descending
 	assert expected.filter == .applications && expected.hierarchy
-	assert expected.columns == u32(15 | 16 | 256) && expected.interval_ms == 2000
+	assert expected.columns == activity_default_columns | u32(16 | 256) && expected.interval_ms == 2000
 	assert expected.view == .resources && expected.resource_tab == .network
 	fd := app.preferences.home_fd
 	app.close_app()

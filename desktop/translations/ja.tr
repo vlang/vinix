@@ -1963,6 +1963,12 @@ Android APKが終了しました。
 activity.column.cpu_time
 CPU時間（秒）
 -----
+activity.column.gpu
+% GPU
+-----
+activity.column.gpu_time
+GPU時間
+-----
 activity.column.ppid
 親PID
 -----
@@ -2220,6 +2226,12 @@ activity.search
 -----
 activity.sort_by.cpu_time
 CPU時間順に並べ替え
+-----
+activity.sort_by.gpu
+GPU使用率で並べ替え
+-----
+activity.sort_by.gpu_time
+GPU時間で並べ替え
 -----
 activity.sort_by.ppid
 親PID順に並べ替え

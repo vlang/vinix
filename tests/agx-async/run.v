@@ -28,6 +28,7 @@ fn main() {
 	os.mkdir_all(scratch)!
 	defer { os.rmdir_all(scratch) or { panic(err) } }
 	os.cp_all('${repo}/tests/agx-async/fixture', scratch, false)!
+	os.cp('${repo}/kernel/proc/gpu_account.v', '${scratch}/proc/gpu_account.v')!
 	os.cp('${repo}/kernel/drm/gem/backing.v', '${scratch}/drm/gem/backing.v')!
 	os.mkdir_all('${scratch}/errno')!
 	errno := os.read_file('${repo}/kernel/errno/errno.v')!
@@ -62,7 +63,7 @@ fn main() {
 	source := os.read_file(overrides['--file-source'] or { repo + '/kernel/gpu/agx/file/file.v' })!
 	submit := section(source, 'fn discard_g13_completion(', 'fn dispatch(')!
 	timer_import := if submit.contains('timer.') { 'import aarch64.timer\n' } else { '' }
-	production := 'module file\nimport drm.gem\nimport drm.ioctl\nimport drm.syncobj\nimport errno\nimport gpu.agx.gpu\nimport gpu.agx.mmu\nimport gpu.agx.submission as agxsubmission\nimport katomic\nimport memory\n' +
+	production := 'module file\nimport drm.gem\nimport drm.ioctl\nimport drm.syncobj\nimport errno\nimport gpu.agx.gpu\nimport gpu.agx.mmu\nimport gpu.agx.compute as agxcompute\nimport gpu.agx.render as agxrender\nimport gpu.agx.submission as agxsubmission\nimport katomic\nimport memory\nimport proc\n' +
 		timer_import +
 		'const max_g13_submission_commands = agxsubmission.max_commands\nconst max_submission_syncs = agxsubmission.max_syncs\n' +
 		section(source, 'struct G13SubmissionQueue {', 'pub struct GpuFile {')! +

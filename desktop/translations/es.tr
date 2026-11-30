@@ -1964,6 +1964,12 @@ El APK de Android ha terminado.
 activity.column.cpu_time
 Tiempo CPU (s)
 -----
+activity.column.gpu
+% GPU
+-----
+activity.column.gpu_time
+Tiempo de GPU
+-----
 activity.column.ppid
 PID padre
 -----
@@ -2221,6 +2227,12 @@ Buscar nombre o PID
 -----
 activity.sort_by.cpu_time
 Ordenar por tiempo CPU
+-----
+activity.sort_by.gpu
+Ordenar por uso de GPU
+-----
+activity.sort_by.gpu_time
+Ordenar por tiempo de GPU
 -----
 activity.sort_by.ppid
 Ordenar por PID padre

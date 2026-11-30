@@ -32,11 +32,11 @@ mut:
 }
 
 fn activity_preferences_valid(p ActivityViewPreferences) bool {
-	return int(p.sort) >= 0 && int(p.sort) <= int(ActivitySort.state)
+	return int(p.sort) >= 0 && int(p.sort) <= int(ActivitySort.gpu_time)
 		&& int(p.filter) >= 0 && int(p.filter) < int(ActivityFilter.selected)
 		&& int(p.view) >= 0 && int(p.view) <= int(ActivityView.startup)
 		&& int(p.resource_tab) >= 0 && int(p.resource_tab) <= int(ActivityResourceTab.network)
-		&& p.columns & 1 != 0 && p.columns & ~u32(511) == 0
+		&& p.columns & 1 != 0 && p.columns & ~activity_all_columns == 0
 		&& p.interval_ms in [i64(500), 1000, 2000, 5000]!
 }
 
@@ -59,6 +59,7 @@ fn activity_sort_code(sort ActivitySort) string {
 		.cpu { 'cpu' } .memory { 'memory' } .name { 'name' } .pid { 'pid' }
 		.ppid { 'ppid' } .threads { 'threads' } .cpu_time { 'cpu_time' }
 		.user { 'user' } .state { 'state' }
+		.gpu { 'gpu' } .gpu_time { 'gpu_time' }
 	}
 }
 
@@ -87,6 +88,7 @@ fn activity_parse_view_preferences(record string) ?ActivityViewPreferences {
 	if record.len == 0 || record.len > activity_preferences_limit || record.index_u8(0) >= 0 { return none }
 	mut p := ActivityViewPreferences{}
 	mut seen := u32(0)
+	mut legacy := false
 	mut start := 0
 	for start < record.len {
 		mut end := start
@@ -109,12 +111,16 @@ fn activity_parse_view_preferences(record string) ?ActivityViewPreferences {
 		if seen & bit != 0 { return none }
 		seen |= bit
 		match key {
-			'version' { if value != '1' { return none } }
+			'version' {
+				if value !in ['1', '2'] { return none }
+				legacy = value == '1'
+			}
 			'sort' {
 				p.sort = match value {
 					'cpu' { ActivitySort.cpu } 'memory' { ActivitySort.memory } 'name' { ActivitySort.name }
 					'pid' { ActivitySort.pid } 'ppid' { ActivitySort.ppid } 'threads' { ActivitySort.threads }
 					'cpu_time' { ActivitySort.cpu_time } 'user' { ActivitySort.user } 'state' { ActivitySort.state }
+					'gpu' { ActivitySort.gpu } 'gpu_time' { ActivitySort.gpu_time }
 					else { return none }
 				}
 			}
@@ -146,6 +152,11 @@ fn activity_parse_view_preferences(record string) ?ActivityViewPreferences {
 		}
 	}
 	if seen != 511 || !activity_preferences_valid(p) { return none }
+	if legacy {
+		if p.columns & activity_gpu_columns != 0 || p.sort in [.gpu, .gpu_time] { return none }
+		p.columns = if p.columns == activity_legacy_default_columns { activity_default_columns }
+			else { p.columns | activity_gpu_columns }
+	}
 	return p
 }
 
@@ -159,7 +170,7 @@ fn activity_encode_view_preferences(p ActivityViewPreferences) ?string {
 	tab := activity_resource_tab_code(p.resource_tab)
 	descending := if p.descending { '1' } else { '0' }
 	tree := if p.hierarchy { '1' } else { '0' }
-	data := 'version=1\nsort=${sort}\ndescending=${descending}\nfilter=${filter}\ntree=${tree}\ncolumns=${columns}\ninterval_ms=${interval}\nview=${view}\nresource_tab=${tab}\n'
+	data := 'version=2\nsort=${sort}\ndescending=${descending}\nfilter=${filter}\ntree=${tree}\ncolumns=${columns}\ninterval_ms=${interval}\nview=${view}\nresource_tab=${tab}\n'
 	unsafe { columns.free() interval.free() }
 	return data
 }

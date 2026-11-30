@@ -5,7 +5,10 @@ import ui2
 
 fn C.getuid() u32
 
-const activity_default_columns = u32(15)
+const activity_legacy_default_columns = u32(15)
+const activity_gpu_columns = u32(512 | 1024)
+const activity_default_columns = activity_legacy_default_columns | u32(32 | 64) | activity_gpu_columns
+const activity_all_columns = u32(2047)
 const activity_search_limit = 128
 const activity_action_search = 'activity.search'
 const activity_action_search_done = 'activity.search.done'
@@ -474,6 +477,8 @@ fn activity_column_bit(column ActivitySort) u32 {
 		.cpu_time { u32(64) }
 		.user { u32(128) }
 		.state { u32(256) }
+		.gpu { u32(512) }
+		.gpu_time { u32(1024) }
 	}
 }
 
@@ -488,6 +493,8 @@ fn activity_column_toggle(column ActivitySort) string {
 		.cpu_time { 'activity.column.toggle.cpu_time' }
 		.user { 'activity.column.toggle.user' }
 		.state { 'activity.column.toggle.state' }
+		.gpu { 'activity.column.toggle.gpu' }
+		.gpu_time { 'activity.column.toggle.gpu_time' }
 	}
 }
 
@@ -495,14 +502,15 @@ fn activity_column_width(column ActivitySort) int {
 	return match column {
 		.name { 0 }
 		.pid, .ppid { 52 }
-		.cpu, .memory, .user, .threads { 62 }
-		.cpu_time { 80 }
+		.cpu, .gpu, .memory, .user, .threads { 62 }
+		.cpu_time, .gpu_time { 80 }
 		.state { 84 }
 	}
 }
 
-const activity_columns_order = [ActivitySort.name, .pid, .cpu, .memory, .ppid, .threads, .cpu_time,
-	.user, .state]!
+const activity_columns_order = [ActivitySort.name, .pid, .cpu, .cpu_time, .threads, .gpu, .gpu_time,
+	.memory, .ppid, .user, .state]!
+const activity_toggle_count = activity_columns_order.len - 1
 
 fn activity_column_layout(width int, columns u32) (int, int) {
 	mut numeric_width := 0
@@ -555,6 +563,8 @@ fn activity_column_value(row &ActivityRow, column ActivitySort) string {
 		.ppid { row.ppid_text }
 		.threads { row.threads_text }
 		.cpu_time { row.cpu_time_text }
+		.gpu { row.gpu_text }
+		.gpu_time { row.gpu_time_text }
 		.user { row.user_text }
 		.state { row.state_text }
 	}
@@ -562,7 +572,7 @@ fn activity_column_value(row &ActivityRow, column ActivitySort) string {
 
 fn activity_browse_row_cells(row &ActivityRow, width int, columns u32, depth int, context bool) []ui2.Element {
 	name_width, compressed := activity_column_layout(width, columns)
-	mut cells := frame_elements(10)
+	mut cells := frame_elements(activity_columns_order.len + 1)
 	mut x := activity_padding
 	busy := row.cpu_percent >= activity_busy_percent
 	for column in activity_columns_order {
@@ -609,12 +619,12 @@ fn activity_columns_geometry(width int, height int) (int, int, int, int) {
 	menu_width := if width >= 210 { 190 } else { width - 2 * activity_padding }
 	left := if width > 446 { 256 } else { width - menu_width - activity_padding }
 	fit := (height - 64 - 6) / 25
-	visible := if fit >= 8 { 8 } else if fit > 0 { fit } else { 1 }
+	visible := if fit >= activity_toggle_count { activity_toggle_count } else if fit > 0 { fit } else { 1 }
 	return left, menu_width, visible * 25 + 6, visible
 }
 
 fn (mut a ActivityApp) clamp_columns_scroll() {
-	maximum := 8 - a.columns_visible
+	maximum := activity_toggle_count - a.columns_visible
 	if a.columns_scroll > maximum { a.columns_scroll = maximum }
 	if a.columns_scroll < 0 { a.columns_scroll = 0 }
 }
@@ -623,9 +633,9 @@ fn (mut a ActivityApp) build_columns_menu(mut children []ui2.Element, width int,
 	left, menu_width, menu_height, visible := activity_columns_geometry(width, height)
 	a.columns_visible = visible
 	a.clamp_columns_scroll()
-	mut menu := frame_elements(20)
+	mut menu := frame_elements(activity_toggle_count + 2)
 	mut y := 3
-	for index := a.columns_scroll; index < 8 && index < a.columns_scroll + visible; index++ {
+	for index := a.columns_scroll; index < activity_toggle_count && index < a.columns_scroll + visible; index++ {
 		column := activity_columns_order[index + 1]
 		selected := a.monitor.columns & activity_column_bit(column) != 0
 		mut item := frame_elements(2)
@@ -635,7 +645,7 @@ fn (mut a ActivityApp) build_columns_menu(mut children []ui2.Element, width int,
 			ui2.BoxStyle{ transparent: true }, item)
 		y += 25
 	}
-	if visible < 8 {
+	if visible < activity_toggle_count {
 		arrow_height := if menu_height >= 46 { 20 } else { (menu_height - 6) / 2 }
 		for index in 0 .. 2 {
 			label := if index == 0 { tr('activity.scroll_up') } else { tr('activity.scroll_down') }
@@ -644,7 +654,7 @@ fn (mut a ActivityApp) build_columns_menu(mut children []ui2.Element, width int,
 					if index == 0 { 'builtin:arrow_up' } else { 'builtin:arrow_down' },
 					ui2.rect(f64(menu_width - 21), f64(if index == 0 { 3 } else { menu_height - 3 - arrow_height }), 18, f64(arrow_height)),
 					ui2.BoxStyle{ bg: app_surface, radius: 3 }, ui2.TextStyle{ color: body_text })
-				enabled: if index == 0 { a.columns_scroll > 0 } else { a.columns_scroll < 8 - visible }
+				enabled: if index == 0 { a.columns_scroll > 0 } else { a.columns_scroll < activity_toggle_count - visible }
 				tooltip: label
 				accessibility_label: label
 			}
@@ -669,7 +679,7 @@ fn (mut a ActivityApp) columns_key_input(input string) bool {
 		'\x1b[5~' { a.columns_scroll -= a.columns_visible }
 		'\x1b[6~' { a.columns_scroll += a.columns_visible }
 		'\x1b[H', '\x1b[1~' { a.columns_scroll = 0 }
-		'\x1b[F', '\x1b[4~' { a.columns_scroll = 8 }
+		'\x1b[F', '\x1b[4~' { a.columns_scroll = activity_toggle_count }
 		else { return false }
 	}
 	a.clamp_columns_scroll()

@@ -1963,6 +1963,12 @@ L'APK Android s'est fermé.
 activity.column.cpu_time
 Temps CPU (s)
 -----
+activity.column.gpu
+% GPU
+-----
+activity.column.gpu_time
+Temps GPU
+-----
 activity.column.ppid
 PID parent
 -----
@@ -2220,6 +2226,12 @@ Chercher un nom ou un PID
 -----
 activity.sort_by.cpu_time
 Trier par temps CPU
+-----
+activity.sort_by.gpu
+Trier par utilisation du GPU
+-----
+activity.sort_by.gpu_time
+Trier par temps GPU
 -----
 activity.sort_by.ppid
 Trier par PID parent

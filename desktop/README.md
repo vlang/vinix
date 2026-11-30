@@ -814,10 +814,12 @@ and child-first process-tree termination, reporting permission or exit errors.
 
 Search by name or PID, filter applications, your processes, active processes or
 root-owned system processes, and switch between a flat list and a parent/child
-tree. Matching tree rows keep their ancestors for context. Columns for CPU,
-resident memory, PID, parent PID, thread count, accumulated CPU time, user and
-state can be selected and sorted. Scrolling and selection follow the PID across
-sampling and sorting. Refresh can be paused or set to 0.5, 1, 2 or 5 seconds.
+tree. Matching tree rows keep their ancestors for context. The default columns
+include CPU Time, Threads, % GPU and GPU Time alongside CPU, resident memory and
+PID. CPU Time and GPU Time show cumulative seconds. Use Columns to select what
+to show and click a heading to sort. Scrolling and selection follow the PID
+across sampling and sorting. Refresh can be paused or set to 0.5, 1, 2 or 5
+seconds.
 
 The inspector shows the executable, full arguments, status, memory maps,
 private/shared memory, open descriptors and socket targets. Its I/O tab shows
@@ -834,9 +836,14 @@ the process list is a percentage of one CPU, so multithreaded work can exceed
 100 percent. The machine graph is normalized across its cores. Memory in the
 list is resident memory; the inspector separately reports mapped space.
 
-The GPU view records accepted driver command submissions and their rate. It
-labels hardware utilization, dedicated-memory and power sensors unavailable
-until drivers expose them. Energy shows voltage and signed current/power readings
+The process list attributes completed Apple AGX G13 vertex, fragment and compute
+time to the process that submitted the work. GPU Time sums time across engines.
+% GPU uses its change over the refresh interval, capped at 100%. It can jump
+when work spanning several intervals completes. Without a matching previous
+sample or a supported driver, % GPU displays a dash.
+
+The GPU view records accepted driver command submissions and their rate.
+Energy shows voltage and signed current/power readings
 from supported Apple SMC sensors plus battery history; missing sensors and
 per-application energy impact are unavailable. Swap and memory compression are
 also explicitly unsupported rather than inferred from unrelated counters.
@@ -848,12 +855,11 @@ duration. Without a saved configuration, Files and the development Terminal
 retain their default startup behavior. Launch latency is separate from CPU
 impact, which has not been measured.
 
-The fixed version-1 `/dev/processes` ABI remains unchanged: snapshots are taken
-under the process-table lock and contain cumulative CPU nanoseconds and
-resident bytes. Additional counters use `/proc/stat`, `/proc/activity_io`,
-`/proc/activity_gpu` and `/proc/<pid>/io`; full arguments are retained by exec.
-The new counters and job control require booting the rebuilt kernel. Older
-kernels still run the app and show unavailable data where appropriate.
+The app reads `/dev/processes-v2` for GPU counters and process identity, with
+`/dev/processes` as a fallback for older kernels. Both devices take snapshots
+under the process-table lock. Additional counters use `/proc/stat`,
+`/proc/activity_io`, `/proc/activity_gpu` and `/proc/<pid>/io`. Boot the rebuilt
+kernel to see per-process GPU usage on supported hardware.
 
 `desktop/tools/test-activity.sh` checks the application, controls and allocation
 lifetimes. `tests/activity-monitor/run` boots architecture-specific syscall,

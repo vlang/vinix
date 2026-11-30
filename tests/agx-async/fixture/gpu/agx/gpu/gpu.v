@@ -23,6 +23,7 @@ pub enum Generation {
 pub struct Config {
 pub:
 	gpu_gen Generation = .g13
+	base_clock_hz u64 = 24_000_000
 }
 
 pub struct G13QueueResources {
@@ -98,6 +99,7 @@ pub mut:
 pub struct GpuManager {
 pub mut:
 	noted_jobs            u64
+	timed_jobs             int
 	uat                   &mmu.UatManager = unsafe { nil }
 	lock                  klock.Lock
 	state                 State = .running
@@ -188,6 +190,7 @@ pub fn (mut mgr GpuManager) prepare_g13_compute_job_with_timestamps(queue &G13Qu
 	index := mgr.prepares
 	mgr.prepares++
 	if index == mgr.fail_prepare_at { return none }
+	if input.has_result { mgr.timed_jobs++ }
 	job := &G13ComputeJobResources{ queue: unsafe { queue }, marker: input.encoder_ptr, usc_base: input.usc_base, ordinal: u32(index), timestamps: timestamps, flush_stamps: input.flush_stamps }
 	mgr.g13_compute_jobs << job
 	return job
@@ -204,6 +207,7 @@ pub fn (mut mgr GpuManager) prepare_g13_render_job_with_timestamps(queue &G13Que
 	index := mgr.prepares
 	mgr.prepares++
 	if index == mgr.fail_prepare_at { return none }
+	if input.has_result { mgr.timed_jobs++ }
 	job := &G13RenderJobResources{ queue: unsafe { queue }, ordinal: u32(index), vertex_timestamps: vertex_timestamps, fragment_timestamps: fragment_timestamps, flush_stamps: input.flush_stamps }
 	mgr.g13_render_jobs << job
 	return job

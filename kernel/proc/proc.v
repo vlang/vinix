@@ -247,6 +247,9 @@ pub mut:
 	// makes a just-created process indistinguishable from the zero value a
 	// caller compares against, which breaks runc's hasInit() check.
 	start_time_ticks         u64
+	// Unique across PID reuse. GPU completions can outlive their submitter.
+	accounting_id            u64
+	gpu_time_ns              u64 // protected by the process-table lock
 	pagemap                  &memory.Pagemap = unsafe { nil }
 	thread_stack_top         u64
 	// The top of the stack exec gave the program's first thread, which
@@ -632,6 +635,8 @@ fn find_free_id() ?int {
 	return none
 }
 
+__global last_accounting_id u64
+
 pub fn allocate_pid(process &Process) ?int {
 	pid_lock.acquire()
 	defer {
@@ -641,6 +646,8 @@ pub fn allocate_pid(process &Process) ?int {
 	i := find_free_id()?
 	processes[i] = unsafe { process }
 	mut p := unsafe { process }
+	last_accounting_id++
+	p.accounting_id = last_accounting_id
 	if p.start_time_ticks == 0 {
 		// USER_HZ is 100 on aarch64 Linux, so a tick is 10 ms. The value only
 		// has to be non-zero and stable per process; tick-granularity

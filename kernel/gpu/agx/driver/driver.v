@@ -21,6 +21,7 @@ import apple.mailbox
 import apple.rtkit
 import devicetree
 import aarch64.pmgr
+import proc
 
 pub struct AgxDriver {
 pub mut:
@@ -1259,6 +1260,7 @@ fn (mut driver AgxDriver) register_gpu(mgr &gpu.GpuManager, agx_drm_driver drm.D
 		return false
 	}
 	gpu.set_global_manager(driver.gpu)
+	proc.set_gpu_accounting_available(mgr.hw_config.gpu_gen == .g13 && mgr.hw_config.base_clock_hz != 0)
 	driver.publish_sysfs(mgr)
 	driver.publish_debugfs(mgr)
 	driver.initialized = true
@@ -1286,6 +1288,7 @@ pub fn shutdown() {
 	// Remove the DRM minors and debugfs entries before removing AGX's own
 	// sysfs entries.
 	if agx_driver_inst.drm_dev != unsafe { nil } {
+		proc.set_gpu_accounting_available(false)
 		drm.unregister_device(agx_driver_inst.drm_dev)
 		agx_driver_inst.drm_dev = unsafe { nil }
 	}

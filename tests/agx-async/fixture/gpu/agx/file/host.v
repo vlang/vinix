@@ -8,6 +8,7 @@ import gpu.agx.gpu
 import gpu.agx.mmu
 import klock
 import memory
+import proc
 import usercopy
 
 struct LogicalQueue {
@@ -211,6 +212,52 @@ fn check_pair_and_forged_fence() {
 	assert compute.info.status == 1 && compute.ts_start == 11 && render.info.status == 1
 }
 
+fn check_process_gpu_accounting() {
+	gpu.reset()
+	mut file := new_file()
+	mut manager := gpu.get_global_manager() or { panic('manager') }
+	mut task := proc.current_thread()
+	mut submitter := proc.Process{pid: 51, accounting_id: 1}
+	mut replacement := proc.Process{pid: 51, accounting_id: 2}
+	defer {
+		task.process = unsafe { nil }
+		proc.set_live_process(unsafe { nil })
+	}
+	task.process = unsafe { &submitter }
+	proc.set_live_process(unsafe { &submitter })
+	out := output()
+	assert submit(mut file, 1, true, unsafe { nil }, out, false) == 0
+	assert manager.timed_jobs == 2
+	service_file_work()
+	assert submitter.gpu_time_ns == 0
+	manager.finish_compute(0)
+	service_file_work()
+	// Eleven ticks were completed on compute before the render finished.
+	assert submitter.gpu_time_ns == 458
+	service_file_work()
+	assert submitter.gpu_time_ns == 458
+	manager.finish_render(0)
+	service_file_work()
+	assert submitter.gpu_time_ns == 541 // two more ticks from render
+	assert_drained(file)
+
+	assert submit(mut file, 1, false, unsafe { nil }, out, false) == 0
+	service_file_work()
+	manager.finish_compute(6)
+	service_file_work()
+	assert submitter.gpu_time_ns == 541
+	assert_drained(file)
+
+	assert submit(mut file, 1, false, unsafe { nil }, out, false) == 0
+	service_file_work()
+	task.process = unsafe { &replacement }
+	proc.set_live_process(unsafe { &replacement })
+	manager.finish_compute(0)
+	service_file_work()
+	assert submitter.gpu_time_ns == 541 && replacement.gpu_time_ns == 0
+	assert_drained(file)
+}
+
 fn check_failures() {
 	for mode in 0 .. 8 {
 		gpu.reset()
@@ -382,6 +429,7 @@ pub fn run_checks() {
 	check_batch_capacity()
 	check_dependencies_and_fifo()
 	check_pair_and_forged_fence()
+	check_process_gpu_accounting()
 	check_failures()
 	check_append_and_backpressure()
 	check_shutdown_and_immediate_retirement()

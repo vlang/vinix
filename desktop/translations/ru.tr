@@ -1964,6 +1964,12 @@ android.exited
 activity.column.cpu_time
 Время ЦП (с)
 -----
+activity.column.gpu
+% ГП
+-----
+activity.column.gpu_time
+Время ГП
+-----
 activity.column.ppid
 PID родителя
 -----
@@ -2221,6 +2227,12 @@ activity.search
 -----
 activity.sort_by.cpu_time
 Сортировать по времени ЦП
+-----
+activity.sort_by.gpu
+Сортировать по загрузке ГП
+-----
+activity.sort_by.gpu_time
+Сортировать по времени ГП
 -----
 activity.sort_by.ppid
 Сортировать по PID родителя

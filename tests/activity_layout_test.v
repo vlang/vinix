@@ -42,14 +42,24 @@ fn test_activity_toolbar_controls_fit_and_do_not_overlap_at_minimum_width() {
 			activity_layout_disjoint(controls)
 			unsafe { controls.free() }
 			kill := activity_views_element(tree, activity_action_kill) or { panic('missing kill') }
-			assert kill.text == '' && kill.image_path == 'builtin:close'
+			assert kill.text == '' && kill.image_path == 'builtin:toolbar_close'
 			inspect := activity_views_element(tree, activity_action_inspect) or { panic('missing inspect') }
-			assert inspect.text == 'i'
+			assert inspect.text == '' && inspect.image_path == 'builtin:toolbar_info'
 			assert activity_views_element(tree, activity_action_pause) != none
 			assert activity_views_element(tree, activity_action_interval) != none
 			assert activity_views_element(tree, activity_action_search) != none
 			free_tree(tree)
 		}
+	}
+}
+
+fn test_activity_default_table_shows_the_four_metric_headings() {
+	mut app := ActivityApp{}
+	defer { app.close_app() }
+	tree := app.build(ui2.rect(0, 0, 900, 640))!
+	defer { free_tree(tree) }
+	for column in [ActivitySort.cpu_time, .threads, .gpu, .gpu_time]! {
+		assert activity_views_element(tree, activity_action_of(column)) != none
 	}
 }
 
@@ -207,7 +217,7 @@ fn test_activity_columns_popup_bounds_and_pagination_reach_every_choice() {
 	assert app.columns_visible == 1
 	free_tree(initial)
 	app.key_input('\x1b[F')
-	assert app.columns_scroll == 7
+	assert app.columns_scroll == activity_toggle_count - 1
 	last := app.build(ui2.rect(0, 0, 180, 96))!
 	assert activity_views_element(last, activity_column_toggle(.state)) != none
 	assert activity_views_element(last, 'activity.columns.up') != none
@@ -216,6 +226,6 @@ fn test_activity_columns_popup_bounds_and_pagination_reach_every_choice() {
 	assert app.monitor.columns & activity_column_bit(.state) != 0
 	app.pointer_event(.scroll, .no_button, 100, 40, 75, 180, 96)
 	assert app.columns_scroll == 0
-	for _ in 0 .. 7 { app.handle('activity.columns.down')! }
-	assert app.columns_scroll == 7
+	for _ in 0 .. activity_toggle_count { app.handle('activity.columns.down')! }
+	assert app.columns_scroll == activity_toggle_count - 1
 }

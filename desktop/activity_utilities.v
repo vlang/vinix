@@ -37,7 +37,7 @@ fn activity_csv_percent(mut bytes []u8, value f64) {
 fn (m &ActivityMonitor) process_csv() string {
 	mut bytes := []u8{cap: 4096}
 	unsafe { bytes.flags |= .noslices }
-	header := 'pid,ppid,threads,uid,cpu_percent,cpu_time_ns,memory_bytes,name,executable\n'
+	header := 'pid,ppid,threads,uid,cpu_percent,cpu_time_ns,memory_bytes,name,executable,gpu_percent,gpu_time_ns\n'
 	for byte in header { bytes << byte }
 	for visible in m.visible {
 		row := &m.rows[visible.index]
@@ -51,6 +51,13 @@ fn (m &ActivityMonitor) process_csv() string {
 		activity_csv_text(mut bytes, activity_display_name(row.name))
 		bytes << u8(`,`)
 		activity_csv_text(mut bytes, row.executable)
+		bytes << u8(`,`)
+		if row.gpu_percent >= 0 { activity_csv_percent(mut bytes, row.gpu_percent) } else { bytes << u8(`,`) }
+		if row.gpu_time_ns != activity_gpu_unavailable {
+			nanoseconds := row.gpu_time_ns.str()
+			for byte in nanoseconds { bytes << byte }
+			unsafe { nanoseconds.free() }
+		}
 		bytes << u8(`\n`)
 	}
 	result := bytes.bytestr()

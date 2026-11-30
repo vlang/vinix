@@ -1963,6 +1963,12 @@ Android APK 已退出。
 activity.column.cpu_time
 CPU 时间（秒）
 -----
+activity.column.gpu
+% GPU
+-----
+activity.column.gpu_time
+GPU 时间
+-----
 activity.column.ppid
 父进程 PID
 -----
@@ -2220,6 +2226,12 @@ activity.search
 -----
 activity.sort_by.cpu_time
 按 CPU 时间排序
+-----
+activity.sort_by.gpu
+按 GPU 使用率排序
+-----
+activity.sort_by.gpu_time
+按 GPU 时间排序
 -----
 activity.sort_by.ppid
 按父进程 PID 排序

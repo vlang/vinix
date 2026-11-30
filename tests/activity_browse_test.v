@@ -111,12 +111,77 @@ fn test_activity_identity_columns_and_cpu_totals_are_real_and_cached() {
 	assert app.monitor.rows[0].threads_text == '3'
 	assert app.monitor.rows[0].cpu_time_text == '3.25'
 	assert app.monitor.rows[0].executable == '/bin/worker'
-	app.handle('activity.column.toggle.threads')!
 	assert app.monitor.columns & activity_column_bit(.threads) != 0
+	assert app.monitor.columns & activity_column_bit(.cpu_time) != 0
+	app.handle('activity.column.toggle.threads')!
+	assert app.monitor.columns & activity_column_bit(.threads) == 0
 	app.handle('activity.column.toggle.cpu')!
 	assert app.monitor.columns & activity_column_bit(.cpu) == 0
 	app.handle('activity.sort.threads')!
 	assert app.monitor.sort == .threads && app.monitor.descending
+}
+
+fn test_activity_gpu_rows_use_completed_time_and_a_matching_previous_process() {
+	mut app := ActivityApp{}
+	defer { app.close_app() }
+	mut records := [browse_record(900001, 1, 'renderer', 0), browse_record(900002, 1, 'idle', 0)]
+	defer { unsafe { records.free() } }
+	records[0].accounting_id = 1
+	records[0].gpu_time_ns = 1_000_000_000
+	records[1].accounting_id = 2
+	records[1].gpu_time_ns = 0
+	browse_snapshot(mut app, records, 1_000_000_000)
+	app.handle('activity.sort.gpu_time')!
+	assert app.monitor.rows[0].gpu_text == '—'
+	assert app.monitor.rows[0].gpu_time_text == '1.00'
+	assert app.monitor.columns & activity_gpu_columns == activity_gpu_columns
+	assert app.monitor.descending
+
+	records[0].gpu_time_ns += 250_000_000
+	browse_snapshot(mut app, records, 2_000_000_000)
+	app.handle('activity.sort.gpu')!
+	assert app.monitor.rows[0].pid == 900001
+	assert app.monitor.rows[0].gpu_percent == 25
+	assert app.monitor.rows[0].gpu_time_text == '1.25'
+	assert app.monitor.rows[1].gpu_percent == 0
+	data := app.monitor.process_csv()
+	assert data.contains('gpu_percent,gpu_time_ns\n')
+	assert data.contains(',25,1250000000\n')
+	unsafe { data.free() }
+
+	records[0].gpu_time_ns += 1_500_000_000
+	browse_snapshot(mut app, records, 3_000_000_000)
+	assert app.monitor.rows[0].gpu_percent == 100
+	records[0].accounting_id = 3
+	records[0].gpu_time_ns += 250_000_000
+	browse_snapshot(mut app, records, 4_000_000_000)
+	assert app.monitor.rows[app.monitor.process_row_index(900001)].gpu_text == '—'
+	records[0].gpu_time_ns = activity_gpu_unavailable
+	browse_snapshot(mut app, records, 5_000_000_000)
+	assert app.monitor.rows[app.monitor.process_row_index(900001)].gpu_time_text == '—'
+}
+
+fn test_activity_legacy_records_keep_their_stride_and_hide_gpu_values() {
+	mut app := ActivityApp{}
+	defer { app.close_app() }
+	first := browse_record(900001, 1, 'first', 1_000_000)
+	second := browse_record(900002, 1, 'second', 2_000_000)
+	mut records := [192]u8{}
+	record_size := activity_record_size(1)
+	assert record_size == 96
+	assert activity_record_size(2) == 112
+	unsafe {
+		C.memcpy(&records[0], &first, record_size)
+		C.memcpy(&records[record_size], &second, record_size)
+	}
+	header := ActivityTable{version: 1, sample_ns: 1_000_000_000}
+	app.monitor.apply_snapshot(&header, unsafe { &ActivitySample(&records[0]) }, 2)
+	app.set_sort(.pid)
+	assert app.monitor.rows[1].pid == 900002
+	assert app.monitor.rows[1].cpu_time_ns == 2_000_000
+	for row in app.monitor.rows {
+		assert row.gpu_text == '—' && row.gpu_time_text == '—'
+	}
 }
 
 fn test_activity_keyboard_wheel_and_scrollbar_bound_the_visible_list() {

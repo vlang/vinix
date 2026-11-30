@@ -10,6 +10,7 @@ import gpu.agx.submission
 import katomic
 import klock
 import memory
+import proc
 
 // Prepared jobs stay caller-owned until publication. Each callback retains
 // this node through callbacks_remaining; one extra VM pin spans the whole
@@ -45,6 +46,11 @@ mut:
 	final_fence         &syncobj.DmaFence = unsafe { nil }
 	commands            [64]G13PendingCommand
 	command_count       u32
+	submitter_pid       int
+	submitter_id        u64
+	gpu_clock_hz        u32
+	gpu_completed_ticks u64 // atomic, callbacks serialize writes under manager.lock
+	gpu_accounted_ns    u64 // file worker only
 	callbacks_remaining u32
 	failure             i64
 }
@@ -55,6 +61,34 @@ __global pending_tail &G13PendingSubmission = unsafe { nil }
 __global pending_count = u64(0)
 __global pending_poll_active = false
 __global pending_poll_requested = false
+
+fn (mut item G13PendingSubmission) record_gpu_ticks(start u64, end u64) {
+	if start == 0 || end <= start { return }
+	ticks := katomic.load(&item.gpu_completed_ticks)
+	span := end - start
+	katomic.store(mut &item.gpu_completed_ticks, if span > max_u64 - ticks {
+		max_u64
+	} else {
+		ticks + span
+	})
+}
+
+fn (mut item G13PendingSubmission) account_completed_gpu_time() {
+	if item.submitter_id == 0 || item.gpu_clock_hz == 0 { return }
+	ticks := katomic.load(&item.gpu_completed_ticks)
+	hz := u64(item.gpu_clock_hz)
+	seconds := ticks / hz
+	fraction := (ticks % hz) * 1_000_000_000 / hz
+	ns := if seconds > (max_u64 - fraction) / 1_000_000_000 {
+		max_u64
+	} else {
+		seconds * 1_000_000_000 + fraction
+	}
+	if ns > item.gpu_accounted_ns {
+		proc.account_gpu_time(item.submitter_pid, item.submitter_id, ns - item.gpu_accounted_ns)
+		item.gpu_accounted_ns = ns
+	}
+}
 
 fn signal_g13_submission_fence(fence &syncobj.DmaFence, failure int) {
 	if failure == 0 { syncobj.signal(fence) } else { syncobj.signal_error(fence, failure) }
@@ -333,7 +367,9 @@ fn poll_pending_batch(first &G13PendingSubmission) {
 		item.next = unsafe { nil }
 		mut queue := unsafe { item.queue }
 		earlier := queue.dispatch_blocked_in_poll
-		if earlier || poll_g13_pending(mut item) {
+		keep := earlier || poll_g13_pending(mut item)
+		item.account_completed_gpu_time()
+		if keep {
 			release_completed_g13_timestamps(item)
 			if !g13_pending_dispatch_complete(item) { queue.dispatch_blocked_in_poll = true }
 			if retained_tail == unsafe { nil } {

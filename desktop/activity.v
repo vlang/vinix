@@ -21,11 +21,13 @@ import ui2
 // The node the kernel publishes. Absent on a kernel too old for it, which the
 // window says rather than showing an empty list.
 const activity_device = '/dev/processes'
+const activity_extended_device = '/dev/processes-v2'
 
 // Mirrors of the kernel's ABI, field for field. procdev.v is the other half of
 // this and the two must be changed together; `activity_table_version` is what
 // catches it if they are not.
-const activity_table_version = u32(1)
+const activity_table_version = u32(2)
+const activity_gpu_unavailable = max_u64
 const activity_name_len = 64
 
 // How many processes one read can bring back. The kernel caps its own answer
@@ -41,11 +43,13 @@ mut:
 	memory_bytes u64
 	cpu_time_ns  u64
 	name         [activity_name_len]u8
+	accounting_id u64
+	gpu_time_ns  u64 = activity_gpu_unavailable
 }
 
 struct ActivityTable {
 mut:
-	version      u32
+	version      u32 = activity_table_version
 	record_size  u32
 	count        u32
 	total        u32
@@ -74,6 +78,8 @@ mut:
 	ppid          int
 	threads       int
 	cpu_time_ns   u64
+	accounting_id u64
+	gpu_time_ns   u64 = activity_gpu_unavailable
 	uid           int
 	uid_known     bool
 	state         u8
@@ -81,14 +87,17 @@ mut:
 	ppid_text     string
 	threads_text  string
 	cpu_time_text string
+	gpu_time_text string
 	user_text     string
 	state_text    string
 	cpu_percent   f64
+	gpu_percent   f64 = -1
 	memory_bytes  u64
 	name          string
 	pid_text      string
 	select_action string
 	cpu_text      string
+	gpu_text      string
 	mem_text      string
 }
 
@@ -99,6 +108,8 @@ struct ActivityPrevious {
 mut:
 	pid         int
 	cpu_time_ns u64
+	accounting_id u64
+	gpu_time_ns u64
 }
 
 enum ActivitySort {
@@ -111,6 +122,8 @@ enum ActivitySort {
 	cpu_time
 	user
 	state
+	gpu
+	gpu_time
 }
 
 struct ActivityMonitor {
@@ -160,12 +173,21 @@ fn activity_buffer_size() int {
 	return int(sizeof(ActivityTable)) + activity_max_records * int(sizeof(ActivitySample))
 }
 
+fn activity_record_size(version u32) int {
+	return match version {
+		1 { int(sizeof(ActivitySample) - 2 * sizeof(u64)) }
+		activity_table_version { int(sizeof(ActivitySample)) }
+		else { 0 }
+	}
+}
+
 // ── Reading the kernel's snapshot ──────────────────────────────────
 
 // sample reads one snapshot and turns it into rows. It reports whether
 // anything changed, which is what tells the compositor to redraw.
 fn (mut m ActivityMonitor) sample() bool {
-	fd := desktop_open_ro_nonblock(activity_device)
+	mut fd := desktop_open_ro_nonblock(activity_extended_device)
+	if fd < 0 { fd = desktop_open_ro_nonblock(activity_device) }
 	if fd < 0 {
 		// Two sentences, one to a line, as the error label shows them.
 		missing := tr_fill('activity.error.missing', activity_device)
@@ -182,8 +204,8 @@ fn (mut m ActivityMonitor) sample() bool {
 	}
 
 	header := unsafe { &ActivityTable(m.buffer.data) }
-	if header.version != activity_table_version
-		|| header.record_size != u32(sizeof(ActivitySample)) {
+	record_size := activity_record_size(header.version)
+	if record_size == 0 || header.record_size != u32(record_size) {
 		found := header.version.str()
 		wanted := activity_table_version.str()
 		message := tr_fill3('activity.error.version', activity_device, found, wanted)
@@ -196,7 +218,7 @@ fn (mut m ActivityMonitor) sample() bool {
 
 	// Trust the byte count that actually arrived over the header's own claim:
 	// a short read must not send the loop below off the end of the buffer.
-	available := (got - i64(sizeof(ActivityTable))) / i64(sizeof(ActivitySample))
+	available := (got - i64(sizeof(ActivityTable))) / i64(record_size)
 	mut count := int(header.count)
 	if i64(count) > available {
 		count = int(available)
@@ -223,10 +245,14 @@ fn (mut m ActivityMonitor) apply_snapshot(header &ActivityTable, records &Activi
 
 	m.scratch_rows.clear()
 	unsafe { m.scratch_rows.flags |= .noslices }
+	record_size := activity_record_size(header.version)
+	extended := header.version == activity_table_version
 	for i := 0; i < count; i++ {
-		record := unsafe { &records[i] }
+		record := unsafe { &ActivitySample(&u8(records) + i * record_size) }
 		pid := int(record.pid)
-		cpu_percent := m.rate_for(pid, record.cpu_time_ns, elapsed_ns)
+		accounting_id := if extended { record.accounting_id } else { u64(0) }
+		gpu_time := if extended { record.gpu_time_ns } else { activity_gpu_unavailable }
+		cpu_percent, gpu_percent := m.rates_for(pid, accounting_id, record.cpu_time_ns, gpu_time, elapsed_ns)
 		old_index := m.process_row_index(pid)
 		mut row := ActivityRow{}
 		if old_index >= 0 {
@@ -243,9 +269,18 @@ fn (mut m ActivityMonitor) apply_snapshot(header &ActivityTable, records &Activi
 		row.ppid = int(record.ppid)
 		row.threads = int(record.threads)
 		row.cpu_time_ns = record.cpu_time_ns
+		row.accounting_id = accounting_id
+		row.gpu_time_ns = gpu_time
+		row.gpu_percent = gpu_percent
 		row.ppid_text = replace_activity_text(row.ppid_text, row.ppid.str())
 		row.threads_text = replace_activity_text(row.threads_text, row.threads.str())
 		row.cpu_time_text = replace_activity_text(row.cpu_time_text, activity_cpu_time_text(row.cpu_time_ns))
+		row.gpu_time_text = replace_activity_text(row.gpu_time_text, if gpu_time != activity_gpu_unavailable {
+			activity_cpu_time_text(gpu_time)
+		} else { '—' })
+		row.gpu_text = replace_activity_text(row.gpu_text, if gpu_percent >= 0 {
+			percent_text(gpu_percent)
+		} else { '—' })
 		row.executable = replace_activity_text(row.executable, activity_executable_of(record))
 		activity_read_identity(mut row)
 		row.cpu_percent = cpu_percent
@@ -265,7 +300,7 @@ fn (mut m ActivityMonitor) apply_snapshot(header &ActivityTable, records &Activi
 	m.rows = m.scratch_rows
 	m.scratch_rows = old_rows
 
-	m.remember(records, count)
+	m.remember()
 	m.sampled_ns = header.sample_ns
 	m.sort_rows()
 	if m.process_row_index(m.selected_pid) < 0 {
@@ -391,6 +426,9 @@ fn (mut m ActivityMonitor) relocalize() {
 	}
 	for index in 0 .. m.rows.len {
 		m.rows[index].cpu_text = replace_activity_text(m.rows[index].cpu_text, percent_text(m.rows[index].cpu_percent))
+		if m.rows[index].gpu_percent >= 0 {
+			m.rows[index].gpu_text = replace_activity_text(m.rows[index].gpu_text, percent_text(m.rows[index].gpu_percent))
+		}
 		m.rows[index].mem_text = replace_activity_text(m.rows[index].mem_text, memory_mb_text(m.rows[index].memory_bytes))
 		m.rows[index].state_text = replace_activity_text(m.rows[index].state_text, activity_state_text(m.rows[index].state).clone())
 	}
@@ -413,39 +451,41 @@ fn (mut m ActivityMonitor) set_error(message string) {
 	m.error = message
 }
 
-// rate_for turns a process' running CPU total into a share of one CPU over the
-// interval just measured. A pid that was not in the previous sample is new, and
-// a new process is shown at 0% rather than credited with everything it did
-// before anyone was watching.
-fn (m &ActivityMonitor) rate_for(pid int, cpu_time_ns u64, elapsed_ns u64) f64 {
+// CPU is measured in units of one core. GPU is the completed engine time
+// within one sampling interval, capped at 100% when engines overlap or a
+// command spans multiple intervals and has just retired.
+fn (m &ActivityMonitor) rates_for(pid int, accounting_id u64, cpu_time_ns u64, gpu_time_ns u64, elapsed_ns u64) (f64, f64) {
 	if elapsed_ns == 0 {
-		return 0.0
+		return 0.0, -1.0
 	}
 	for entry in m.previous {
-		if entry.pid != pid {
+		if entry.pid != pid || entry.accounting_id != accounting_id {
 			continue
 		}
-		// A counter that went backwards means the pid was recycled onto a
-		// different process between samples. Nothing useful can be said about
-		// an interval that spans two different programs, so say nothing.
-		if cpu_time_ns <= entry.cpu_time_ns {
-			return 0.0
+		cpu := if cpu_time_ns > entry.cpu_time_ns {
+			f64(cpu_time_ns - entry.cpu_time_ns) * 100.0 / f64(elapsed_ns)
+		} else { 0.0 }
+		if gpu_time_ns == activity_gpu_unavailable || entry.gpu_time_ns == activity_gpu_unavailable
+			|| gpu_time_ns < entry.gpu_time_ns {
+			return cpu, -1.0
 		}
-		return f64(cpu_time_ns - entry.cpu_time_ns) * 100.0 / f64(elapsed_ns)
+		delta := gpu_time_ns - entry.gpu_time_ns
+		return cpu, if delta >= elapsed_ns { 100.0 } else { f64(delta) * 100.0 / f64(elapsed_ns) }
 	}
-	return 0.0
+	return 0.0, -1.0
 }
 
 // remember replaces the previous sample's counters with this one's. The array
 // is reused rather than reallocated: it is rewritten once a second forever.
-fn (mut m ActivityMonitor) remember(records &ActivitySample, count int) {
+fn (mut m ActivityMonitor) remember() {
 	m.previous.clear()
 	unsafe { m.previous.flags |= .noslices }
-	for i := 0; i < count; i++ {
-		record := unsafe { &records[i] }
+	for row in m.rows {
 		m.previous << ActivityPrevious{
-			pid:         int(record.pid)
-			cpu_time_ns: record.cpu_time_ns
+			pid: row.pid
+			cpu_time_ns: row.cpu_time_ns
+			accounting_id: row.accounting_id
+			gpu_time_ns: row.gpu_time_ns
 		}
 	}
 }
@@ -478,6 +518,8 @@ fn (mut m ActivityMonitor) free_rows() {
 			m.scratch_rows[index].ppid_text.free()
 			m.scratch_rows[index].threads_text.free()
 			m.scratch_rows[index].cpu_time_text.free()
+			m.scratch_rows[index].gpu_time_text.free()
+			m.scratch_rows[index].gpu_text.free()
 			m.scratch_rows[index].user_text.free()
 			m.scratch_rows[index].state_text.free()
 			m.scratch_rows[index].name.free()
@@ -505,6 +547,8 @@ fn (mut m ActivityMonitor) free_row(index int) {
 		m.rows[index].ppid_text.free()
 		m.rows[index].threads_text.free()
 		m.rows[index].cpu_time_text.free()
+		m.rows[index].gpu_time_text.free()
+		m.rows[index].gpu_text.free()
 		m.rows[index].user_text.free()
 		m.rows[index].state_text.free()
 		m.rows[index].name.free()
@@ -713,6 +757,20 @@ fn (mut m ActivityMonitor) sort_rows() {
 				}
 			})
 		}
+		.gpu {
+			m.rows.sort_with_compare(fn (a &ActivityRow, b &ActivityRow) int {
+				if a.gpu_percent == b.gpu_percent { return a.pid - b.pid }
+				return if a.gpu_percent < b.gpu_percent { -1 } else { 1 }
+			})
+		}
+		.gpu_time {
+			m.rows.sort_with_compare(fn (a &ActivityRow, b &ActivityRow) int {
+				if a.gpu_time_ns == b.gpu_time_ns { return a.pid - b.pid }
+				return if a.gpu_time_ns == activity_gpu_unavailable { -1 }
+					else if b.gpu_time_ns == activity_gpu_unavailable || a.gpu_time_ns > b.gpu_time_ns { 1 }
+					else { -1 }
+			})
+		}
 		.user {
 			m.rows.sort_with_compare(fn (a &ActivityRow, b &ActivityRow) int {
 				return if a.uid != b.uid { a.uid - b.uid } else { a.pid - b.pid }
@@ -856,7 +914,7 @@ fn (mut a ActivityApp) build(size ui2.Rect) !ui2.Element {
 
 	// Include the toolbar, all optional column headings, scrolling controls
 	// and popup. Borrowed pool arrays must not grow beyond their owner.
-	mut children := frame_elements(a.monitor.visible_rows + 48)
+	mut children := frame_elements(a.monitor.visible_rows + 56)
 	children << ui2.view('', ui2.rect(0, 0, f64(width), f64(activity_toolbar_height)), ui2.BoxStyle{
 		bg: body_panel
 	}, [])
@@ -1048,6 +1106,8 @@ fn activity_action_of(sort ActivitySort) string {
 		.ppid { 'activity.sort.ppid' }
 		.threads { 'activity.sort.threads' }
 		.cpu_time { 'activity.sort.cpu_time' }
+		.gpu { 'activity.sort.gpu' }
+		.gpu_time { 'activity.sort.gpu_time' }
 		.user { 'activity.sort.user' }
 		.state { 'activity.sort.state' }
 	}
@@ -1062,6 +1122,8 @@ fn activity_column_title(sort ActivitySort) string {
 		.ppid { tr('activity.column.ppid') }
 		.threads { tr('activity.column.threads') }
 		.cpu_time { tr('activity.column.cpu_time') }
+		.gpu { tr('activity.column.gpu') }
+		.gpu_time { tr('activity.column.gpu_time') }
 		.user { tr('activity.column.user') }
 		.state { tr('activity.column.state') }
 	}
@@ -1079,6 +1141,8 @@ fn activity_sort_label(sort ActivitySort) string {
 		.ppid { tr('activity.sort_by.ppid') }
 		.threads { tr('activity.sort_by.threads') }
 		.cpu_time { tr('activity.sort_by.cpu_time') }
+		.gpu { tr('activity.sort_by.gpu') }
+		.gpu_time { tr('activity.sort_by.gpu_time') }
 		.user { tr('activity.sort_by.user') }
 		.state { tr('activity.sort_by.state') }
 	}
@@ -1088,7 +1152,7 @@ fn activity_sort_label(sort ActivitySort) string {
 // figures that measure load put the heaviest process on top, and names and
 // pids read from the start.
 fn activity_sort_starts_descending(sort ActivitySort) bool {
-	return sort in [.cpu, .memory, .threads, .cpu_time]
+	return sort in [.cpu, .memory, .threads, .cpu_time, .gpu, .gpu_time]
 }
 
 // activity_row_cells lays one process across the same four columns the

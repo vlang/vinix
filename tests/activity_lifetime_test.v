@@ -12,7 +12,8 @@ fn C.vinix_heap_size_at(index u32) u64
 
 fn test_activity_browsing_releases_repeated_snapshot_and_frame_allocations() {
 	mut app := ActivityApp{}
-	mut record := ActivitySample{pid: 900001, ppid: 1, threads: 2, memory_bytes: 1_000_000, cpu_time_ns: 1_000_000_000}
+	mut record := ActivitySample{pid: 900001, ppid: 1, threads: 2, memory_bytes: 1_000_000,
+		cpu_time_ns: 1_000_000_000, accounting_id: 1, gpu_time_ns: 500_000_000}
 	for index, byte in '/bin/worker[900001]' { record.name[index] = byte }
 	mut header := ActivityTable{sample_ns: 1_000_000_000, total: 1, total_memory: 256_000_000, free_memory: 128_000_000}
 	app.monitor.apply_snapshot(&header, &record, 1)
@@ -24,6 +25,7 @@ fn test_activity_browsing_releases_repeated_snapshot_and_frame_allocations() {
 		app.monitor.hierarchy = iteration % 2 == 1
 		header.sample_ns += 1_000_000_000
 		record.cpu_time_ns += 25_000_000
+		record.gpu_time_ns += 1_000_000
 		app.monitor.apply_snapshot(&header, &record, 1)
 		begin_frame_elements()
 		tree := app.build(ui2.rect(0, 0, 900, 540))!
@@ -75,7 +77,7 @@ fn test_activity_short_process_view_with_all_columns_keeps_pool_buffer_owned() {
 	header := ActivityTable{sample_ns: 1_000_000_000, total: u32(records.len),
 		total_memory: 256_000_000, free_memory: 128_000_000}
 	app.monitor.apply_snapshot(&header, &records[0], records.len)
-	for columns in [u32(0x0f), u32(0x1ff)]! {
+	for columns in [activity_default_columns, activity_all_columns]! {
 		app.monitor.columns = columns
 		begin_frame_elements()
 		free_tree(app.build(ui2.rect(0, 0, 900, 400))!)

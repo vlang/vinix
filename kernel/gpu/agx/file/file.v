@@ -14,10 +14,12 @@ import drm.asahi
 import drm.syncobj
 import errno
 import gpu.agx.bo as agxbo
+import gpu.agx.compute as agxcompute
 import gpu.agx.hw
 import gpu.agx.params as agxparams
 import gpu.agx.mmu
 import gpu.agx.pgtable
+import gpu.agx.render as agxrender
 import gpu.agx.submission as agxsubmission
 import gpu.agx.vm as agxvm
 import gpu.agx.workqueue
@@ -1464,22 +1466,24 @@ fn g13_render_completed(job &gpu.G13RenderJobResources, successful bool, data vo
 		return
 	}
 	mut state := unsafe { &G13SubmitCompletion(data) }
-	if state.result != unsafe { nil } {
+	mut result := ioctl.DrmAsahiResultRender{info: g13_result_info(&job.error, successful)}
+	if successful {
 		values := job.result_values()
-		mut result := ioctl.DrmAsahiResultRender{}
-		result.info = g13_result_info(&job.error, successful)
-		if successful {
-			result.vertex_ts_start = values.vertex_start
-			result.vertex_ts_end = values.vertex_end
-			result.fragment_ts_start = values.fragment_start
-			result.fragment_ts_end = values.fragment_end
-			result.tvb_size_bytes = values.tvb_size_bytes
-			result.tvb_usage_bytes = values.tvb_usage_bytes
-			result.num_tvb_overflows = values.num_tvb_overflows
-			if values.overflowed {
-				result.flags |= ioctl.asahi_result_render_tvb_overflowed
-			}
+		if state.submission != unsafe { nil } {
+			mut pending := unsafe { state.submission }
+			pending.record_gpu_ticks(values.vertex_start, values.vertex_end)
+			pending.record_gpu_ticks(values.fragment_start, values.fragment_end)
 		}
+		result.vertex_ts_start = values.vertex_start
+		result.vertex_ts_end = values.vertex_end
+		result.fragment_ts_start = values.fragment_start
+		result.fragment_ts_end = values.fragment_end
+		result.tvb_size_bytes = values.tvb_size_bytes
+		result.tvb_usage_bytes = values.tvb_usage_bytes
+		result.num_tvb_overflows = values.num_tvb_overflows
+		if values.overflowed { result.flags |= ioctl.asahi_result_render_tvb_overflowed }
+	}
+	if state.result != unsafe { nil } {
 		_ = state.result.write_bytes(state.result_offset, voidptr(&result), sizeof(ioctl.DrmAsahiResultRender))
 	}
 	finish_g13_submit(mut state, successful, job.error.fence_error())
@@ -1490,14 +1494,17 @@ fn g13_compute_completed(job &gpu.G13ComputeJobResources, successful bool, data 
 		return
 	}
 	mut state := unsafe { &G13SubmitCompletion(data) }
-	if state.result != unsafe { nil } {
+	mut result := ioctl.DrmAsahiResultCompute{info: g13_result_info(&job.error, successful)}
+	if successful {
 		values := job.timestamp_values()
-		mut result := ioctl.DrmAsahiResultCompute{}
-		result.info = g13_result_info(&job.error, successful)
-		if successful {
-			result.ts_start = values.start
-			result.ts_end = values.end
+		if state.submission != unsafe { nil } {
+			mut pending := unsafe { state.submission }
+			pending.record_gpu_ticks(values.start, values.end)
 		}
+		result.ts_start = values.start
+		result.ts_end = values.end
+	}
+	if state.result != unsafe { nil } {
 		_ = state.result.write_bytes(state.result_offset, voidptr(&result), sizeof(ioctl.DrmAsahiResultCompute))
 	}
 	finish_g13_submit(mut state, successful, job.error.fence_error())
@@ -1704,6 +1711,8 @@ fn (mut f GpuFile) submit_g13_staged(captured G13SubmissionQueue,
 	storage := memory.malloc_packed_fallible(sizeof(G13PendingSubmission)) @[freed]
 	if storage == unsafe { nil } { return -12 }
 	mut pending := unsafe { &G13PendingSubmission(storage) }
+	task := proc.current_thread()
+	submitter := if task != unsafe { nil } { task.process } else { unsafe { nil } }
 	unsafe { *pending = G13PendingSubmission{
 		file: &f
 		vm: vm
@@ -1713,6 +1722,9 @@ fn (mut f GpuFile) submit_g13_staged(captured G13SubmissionQueue,
 		operation_active: early_operation
 		command_count: u32(commands.len)
 		timestamps: timestamps
+		submitter_pid: if submitter != nil { submitter.pid } else { 0 }
+		submitter_id: if submitter != nil { submitter.accounting_id } else { 0 }
+		gpu_clock_hz: u32(manager.hw_config.base_clock_hz)
 	} }
 	if !resolve_g13_batch_dependencies(mut pending, commands) { memory.free(storage); return -22 }
 	defer {
@@ -1726,20 +1738,16 @@ fn (mut f GpuFile) submit_g13_staged(captured G13SubmissionQueue,
 		compute_ts := timestamps.addresses(index, 2)
 		vertex_ts := timestamps.addresses(index, 0)
 		fragment_ts := timestamps.addresses(index, 1)
+		// Request the existing kernel-owned timestamp pair even when the
+		// command has no userspace result buffer or timestamp destinations.
 		if commands[index].descriptor.cmd_type == ioctl.asahi_cmd_compute {
-			pending.commands[index].compute_job = if timestamps.count == 0 {
-				gpu_manager.prepare_g13_compute_job(queue_resources, vm, &commands[index].compute) or { return -12 }
-			} else {
-				gpu_manager.prepare_g13_compute_job_with_timestamps(queue_resources, vm,
-					&commands[index].compute, compute_ts) or { return -12 }
-			}
+			input := agxcompute.Command{...commands[index].compute, has_result: true}
+			pending.commands[index].compute_job = gpu_manager.prepare_g13_compute_job_with_timestamps(
+				queue_resources, vm, unsafe { &input }, compute_ts) or { return -12 }
 		} else {
-			pending.commands[index].render_job = if timestamps.count == 0 {
-				gpu_manager.prepare_g13_render_job(queue_resources, &commands[index].render) or { return -12 }
-			} else {
-				gpu_manager.prepare_g13_render_job_with_timestamps(queue_resources,
-					&commands[index].render, vertex_ts, fragment_ts) or { return -12 }
-			}
+			input := agxrender.Command{...commands[index].render, has_result: true}
+			pending.commands[index].render_job = gpu_manager.prepare_g13_render_job_with_timestamps(
+				queue_resources, unsafe { &input }, vertex_ts, fragment_ts) or { return -12 }
 		}
 	}
 	if !install_g13_batch_barriers(mut pending, initial_events) { return -5 }

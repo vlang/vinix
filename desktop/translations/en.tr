@@ -1962,7 +1962,13 @@ android.exited
 The Android APK has exited.
 -----
 activity.column.cpu_time
-CPU time (s)
+CPU Time
+-----
+activity.column.gpu
+% GPU
+-----
+activity.column.gpu_time
+GPU Time
 -----
 activity.column.ppid
 Parent PID
@@ -2221,6 +2227,12 @@ Search name or PID
 -----
 activity.sort_by.cpu_time
 Sort by CPU time
+-----
+activity.sort_by.gpu
+Sort by GPU usage
+-----
+activity.sort_by.gpu_time
+Sort by GPU time
 -----
 activity.sort_by.ppid
 Sort by parent PID
