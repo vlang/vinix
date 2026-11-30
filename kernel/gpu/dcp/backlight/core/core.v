@@ -342,7 +342,15 @@ pub fn patch_swap(layout Layout, nits u32, mut swap []u8) Status {
 // Failed initialization leaves the existing state unchanged.
 pub fn (mut s State) initialise(layout Layout, panel_max_nits u32, scale u32,
 	initial_raw_nits u32, initial_valid bool) Status {
-	if panel_max_nits < min_nits || scale == 0 {
+	return s.initialise_limited(layout, panel_max_nits, max_nits, scale, initial_raw_nits,
+		initial_valid)
+}
+
+// initial readback is bounded by the panel's reported maximum. The separate
+// write limit accounts for panels whose firmware cannot apply that full range.
+pub fn (mut s State) initialise_limited(layout Layout, panel_max_nits u32, write_limit_nits u32,
+	scale u32, initial_raw_nits u32, initial_valid bool) Status {
+	if panel_max_nits < min_nits || write_limit_nits < min_nits || scale == 0 {
 		return .invalid
 	}
 	if layout != .v12_3 && layout != .v13_3 {
@@ -352,9 +360,10 @@ pub fn (mut s State) initialise(layout Layout, panel_max_nits u32, scale u32,
 	if actual > panel_max_nits {
 		return .invalid
 	}
+	calibrated_maximum := if panel_max_nits < max_nits { panel_max_nits } else { max_nits }
 	s = State{
 		layout: layout
-		maximum: if panel_max_nits < max_nits { panel_max_nits } else { max_nits }
+		maximum: if write_limit_nits < calibrated_maximum { write_limit_nits } else { calibrated_maximum }
 		scale: scale
 		actual: actual
 		actual_valid: initial_valid
@@ -399,6 +408,16 @@ pub fn (mut s State) request(nits u32) Status {
 pub fn (mut s State) write(text []u8) Status {
 	nits := parse_nits(text) or { return .invalid }
 	return s.request(nits)
+}
+
+// Firmware can drop its applied level after a power transition. Queue the
+// user's last request, including when the current swap could still complete.
+pub fn (mut s State) reapply() Status {
+	if !s.online || !s.have_request
+		|| (s.pending && (!s.inflight || s.generation != s.active_generation)) {
+		return .idle
+	}
+	return s.request(s.requested)
 }
 
 // A token is returned only when a pending update was patched successfully.

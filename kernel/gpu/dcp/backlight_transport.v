@@ -38,6 +38,8 @@ const real_max_brightness_failures = 3
 const real_worker_period_ns = i64(20_000_000)
 const real_asc_cpu_control = u64(0x44)
 const real_asc_cpu_run = u32(1 << 4)
+// Linux-Aurora found that J313 firmware rejects 395 nits and higher.
+const j313_write_limit_nits = u32(394)
 
 enum RealFirmware {
 	v12_3
@@ -48,6 +50,11 @@ struct RealMapping {
 	phys u64
 	iova u64
 	size u64
+}
+
+struct RealPanelLimits {
+	maximum_nits     u32
+	write_limit_nits u32
 }
 
 struct RealPlan {
@@ -62,7 +69,7 @@ mut:
 	disp_sid                 u8
 	dcp_iova_base            u64
 	dcp_iova_size            u64
-	maximum_nits             u32
+	panel                    RealPanelLimits
 	clock_hz                 u64
 	registers                []devicetree.DTReg
 	bandwidth_scratch        u32
@@ -122,7 +129,7 @@ mut:
 	async_channel            RealChannel
 	oob_async                RealChannel
 	buffers                  [real_max_buffers]RealBuffer
-	maximum_nits             u32
+	panel                    RealPanelLimits
 	clock_hz                 u64
 	brightness_scale         u32
 	actual_raw_nits          u32
@@ -191,7 +198,7 @@ fn discover_firmware(node &devicetree.DTNode) ?RealFirmware {
 	return none
 }
 
-fn discover_panel(node &devicetree.DTNode) ?u32 {
+fn discover_panel(node &devicetree.DTNode) ?RealPanelLimits {
 	for child in node.children {
 		if !node_enabled(child) {
 			continue
@@ -205,7 +212,13 @@ fn discover_panel(node &devicetree.DTNode) ?u32 {
 				println('dcp-backlight: panel maximum is invalid')
 				return none
 			}
-			return maximum
+			write_limit := if maximum > j313_write_limit_nits
+				&& has_compatible(child, 'apple,panel-j313') {
+				j313_write_limit_nits
+			} else {
+				maximum
+			}
+			return RealPanelLimits{maximum, write_limit}
 		}
 	}
 	println('dcp-backlight: internal panel node not found')
@@ -348,7 +361,7 @@ fn discover_real_plan() ?RealPlan {
 		return none
 	}
 	firmware := discover_firmware(node) or { return none }
-	maximum := discover_panel(node) or { return none }
+	panel := discover_panel(node) or { return none }
 	clock_node := devicetree.get_phandle_node(node, 'clocks', 0) or { return none }
 	clock_hz := devicetree.get_u32(clock_node, 'clock-frequency') or { return none }
 	if clock_hz == 0 {
@@ -423,7 +436,7 @@ fn discover_real_plan() ?RealPlan {
 		disp_sid: disp_iommu.sid
 		dcp_iova_base: dcp_window.base
 		dcp_iova_size: dcp_window.size
-		maximum_nits: maximum
+		panel: panel
 		clock_hz: clock_hz
 	}
 	for index, name in reg_names {
@@ -1190,8 +1203,11 @@ fn (mut transport RealTransport) dispatch_callback(id u32, input u64, input_len 
 			return true
 		}
 		593 {
+			if input_len < 1 {
+				return false
+			}
 			if transport.device != unsafe { nil } {
-				event.trigger(mut transport.wake, false)
+				transport.device.reapply()
 			}
 			return true
 		}
@@ -1314,6 +1330,23 @@ fn (mut transport RealTransport) wait_initialized() bool {
 		asm volatile aarch64 { yield ; ; ; memory }
 	}
 	println('dcp-backlight: IOMFB shared-memory handshake timed out')
+	return false
+}
+
+// The power-on reply and the backlight callbacks are separate messages.
+// Keep servicing the endpoint until the driver has enough data to publish.
+fn (mut transport RealTransport) wait_backlight_ready() bool {
+	deadline := timer.get_ns() + real_rpc_timeout_ns
+	for !transport.poisoned {
+		if transport.service_matched && transport.have_scale {
+			return true
+		}
+		if timer.get_ns() >= deadline {
+			break
+		}
+		transport.receive_one()
+		asm volatile aarch64 { yield ; ; ; memory }
+	}
 	return false
 }
 
@@ -1452,7 +1485,7 @@ fn real_backlight_worker() {
 }
 
 fn start_real_backlight(mut transport RealTransport) bool {
-	if !transport.service_matched || !transport.have_scale {
+	if !transport.wait_backlight_ready() {
 		println('dcp-backlight: firmware did not publish a usable backlight service/scale')
 		return false
 	}
@@ -1461,14 +1494,14 @@ fn start_real_backlight(mut transport RealTransport) bool {
 	} else {
 		backlight.Layout.v13_3
 	}
-	device := backlight.register_panel(layout, transport.maximum_nits, transport.brightness_scale, transport.actual_raw_nits, transport.have_actual, voidptr(transport), real_backlight_notify) or {
+	device := backlight.register_panel(layout, transport.panel.maximum_nits, transport.panel.write_limit_nits, transport.brightness_scale, transport.actual_raw_nits, transport.have_actual, voidptr(transport), real_backlight_notify) or {
 		println('dcp-backlight: failed to register /dev/apple-panel-bl')
 		return false
 	}
 	transport.device = device
 	real_panel_transport = transport
 	spawn real_backlight_worker()
-	C.printf(c'dcp-backlight: /dev/apple-panel-bl online (max %u nits, scale %u)\n', transport.maximum_nits, transport.brightness_scale)
+	C.printf(c'dcp-backlight: /dev/apple-panel-bl online (write limit %u nits, scale %u)\n', transport.panel.write_limit_nits, transport.brightness_scale)
 	return true
 }
 
@@ -1494,7 +1527,7 @@ fn initialise_real_backlight() bool {
 		disp_dart: dart.new_dart(plan.disp_dart.base, plan.disp_sid)
 		next_dcp_iova: plan.dcp_iova_base + 0x10000000
 		dcp_iova_end: plan.dcp_iova_base + plan.dcp_iova_size
-		maximum_nits: plan.maximum_nits
+		panel: plan.panel
 		clock_hz: plan.clock_hz
 		bandwidth_scratch: plan.bandwidth_scratch
 		bandwidth_scratch_offset: plan.bandwidth_scratch_offset

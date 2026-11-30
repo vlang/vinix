@@ -61,7 +61,7 @@ fn set_error(code int) {
 //
 // Called by the opt-in t8103 IOMFB transport only after its firmware handshake
 // has found the real internal-panel backlight service and scale.
-pub fn register_panel(layout Layout, maximum u32, scale u32, initial_raw u32,
+pub fn register_panel(layout Layout, maximum u32, write_limit u32, scale u32, initial_raw u32,
 	initial_known bool, context voidptr, notify fn (voidptr)) ?&Backlight {
 	if panel_registered || notify == unsafe { nil } {
 		errno.set(errno.ebusy)
@@ -72,7 +72,8 @@ pub fn register_panel(layout Layout, maximum u32, scale u32, initial_raw u32,
 		.v12_3 { core.Layout.v12_3 }
 		.v13_3 { core.Layout.v13_3 }
 	}
-	result := state.initialise(wire_layout, maximum, scale, initial_raw, initial_known)
+	result := state.initialise_limited(wire_layout, maximum, write_limit, scale, initial_raw,
+		initial_known)
 	if result != .ok {
 		set_error(int(result))
 		return none
@@ -133,6 +134,15 @@ pub fn (mut this Backlight) publish_nits(raw_nits u32) bool {
 	result := this.state.publish(raw_nits)
 	this.l.release()
 	return result == .ok
+}
+
+pub fn (mut this Backlight) reapply() {
+	this.l.acquire()
+	result := this.state.reapply()
+	this.l.release()
+	if result == .ok {
+		this.notify(this.context)
+	}
 }
 
 // Call offline before suspend/reset/fault. On recovery, restore the transport

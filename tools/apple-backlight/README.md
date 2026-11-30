@@ -29,9 +29,9 @@ displays, or provide a software-dimming fallback.
 MMIO, firmware messaging, or floating point. It provides:
 
 - Asahi's packed calibration-table interpolation for 2–509 nits, further bounded
-  by the actual panel maximum supplied by the backend. No hardcoded M1 maximum
-  is treated as discovered hardware information. Zero is not an off command;
-  panel blanking belongs to the display power-management path.
+  by the panel maximum and any lower firmware write limit. For the J313 M1 Air
+  panel, Linux-Aurora found that firmware rejects requests above 394 nits.
+  This limit leaves inherited brightness and firmware readback intact.
 - Little-endian, unaligned-safe updates of **only** `bl_unk`, `bl_value` and
   `bl_power` in the verified 12.3 and 13.3 wire-layout families. Unknown layouts
   and short buffers fail without modifying the buffer. The host tests derive
@@ -64,6 +64,13 @@ IOMFB callbacks, validates firmware-requested MMIO mappings, and runs a polling
 worker so a brightness write does not depend on compositor activity. Any
 protocol error poisons the session and takes the character device offline.
 
+The transport allows a bounded wait after power-on for the backlight match and
+scale callbacks. It also requeues the last user request when firmware requests
+brightness restoration (IOMFB D593). Linux-Aurora's J313 cold-power-on workaround
+clears scanout before powering the panel off and relies on DRM modesetting to
+bring it back. That recovery requires display ownership beyond Vinix's current
+inherited-framebuffer path.
+
 ## Hardware status and scope
 
 The linked ARM64 kernel builds, and the platform-independent protocol/layout
@@ -72,7 +79,7 @@ readback, idle updates, failure handling, and resume. On a successful boot the
 kernel prints:
 
 ```text
-dcp-backlight: /dev/apple-panel-bl online (max ... nits, scale ...)
+dcp-backlight: /dev/apple-panel-bl online (write limit ... nits, scale ...)
 ```
 
 If that line is absent, retain the preceding `dcp-backlight:`, `dart:`, and
@@ -90,7 +97,7 @@ matching the backlight service, and obtaining the panel maximum and
 `Brightness_Scale`, the transport calls:
 
 ```v
-register_panel(layout, maximum, scale, initial_raw, initial_known,
+register_panel(layout, maximum, write_limit, scale, initial_raw, initial_known,
     context, notify) ?&Backlight
 ```
 
@@ -170,12 +177,13 @@ V=/path/to/v sh desktop/tools/test-settings.sh
 V is required; missing tools are errors rather than skipped validation.
 `tools/apple-backlight/core_test.v` is staged beside the real core and run by V.
 
-Eight groups cover all 508 supported nit values, golden calibration transitions,
+The tests cover all 508 supported nit values, golden calibration transitions,
 all single-byte parser suffixes, packed V reference structs and every short-buffer
 length, unchanged non-backlight bytes, atomic initialization, pending requests,
 coalescing, failed transactions, stale/duplicate completions, recovery, unknown
-readback, capacity bounds and token/generation overflow. The desktop tests also
-round-trip commands and snapshots through this actual V core.
+readback, capacity bounds and token/generation overflow. They also cover the
+separate J313 write limit and firmware-initiated brightness restore. The
+desktop tests round-trip commands and snapshots through this actual V core.
 
 Both the Vinix-pinned V 0.4.10 and the V 0.5.2 bootstrap run the core/client
 tests. The current ui2 checkout needs the newer compiler for UI/full desktop
@@ -205,6 +213,10 @@ Primary sources inspected on 2026-09-06:
   t8103 PTE encoding, locked-DART handoff and reserved display mappings.
 - Vinix `kernel/modules/dev/pointerdev/pointerdev.v`, blob
   `67c3eab401ff4c071543101e4ff90efd7b847030`: resource method signatures.
+
+Omarchy's pinned Linux-Aurora kernel documents the J313 write limit and D593
+restore. [DCP driver](https://github.com/omacom/linux-aurora/blob/bed544bdf93a496ebf70ba180923bab12b6e01cf/drivers/gpu/drm/apple/dcp.c),
+[IOMFB handlers](https://github.com/omacom/linux-aurora/blob/bed544bdf93a496ebf70ba180923bab12b6e01cf/drivers/gpu/drm/apple/iomfb_template.c).
 
 Upstream source locations:
 

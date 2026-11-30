@@ -312,9 +312,9 @@ refreshes at most once per second using the desktop's clock repaint.
 
 The percentage is a linear position in the device's advertised writable nit
 range: 0% selects `min_nits`, 100% selects `max_nits`. **0% does not turn off the
-panel.** No M1 panel maximum is hardcoded, and there is no software-dimming
-fallback. The requested and actual nit values are displayed separately;
-`pending=1` is shown as pending, not as proof the display changed. An unknown
+panel.** The driver can advertise a lower writable limit when panel firmware
+rejects the maximum listed in the device tree. The requested and actual nit
+values are displayed separately, and `pending=1` marks a queued update. An unknown
 level is not silently replaced by a default: the bar can select an explicit
 level, but relative +/- controls remain disabled until a level is known.
 

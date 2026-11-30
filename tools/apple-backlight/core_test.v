@@ -184,6 +184,48 @@ fn prepare_token(mut state State, mut swap []u8) u64 {
 	return token
 }
 
+fn test_j313_write_limit_keeps_the_firmware_readback() {
+	mut state := State{}
+	assert state.initialise_limited(.v13_3, 420, 394, 1000, 420000, true) == .ok
+	assert state.set_online(true) == .ok
+	text := snapshot(&state)
+	assert text.contains('actual_nits=420\n')
+	assert text.contains('max_nits=394\n')
+	assert state.request(395) == .invalid
+	assert state.request(394) == .ok
+	assert state.initialise_limited(.v13_3, 420, 394, 1000, 421000, true) == .invalid
+	assert state.initialise_limited(.v13_3, 380, 394, 1000, 0, false) == .ok
+	assert snapshot(&state).contains('max_nits=380\n')
+}
+
+fn test_firmware_reapply_preserves_new_requests_and_active_swaps() {
+	mut state := new_test_state(.v13_3, 394, 1000, true)
+	mut swap := []u8{len: 0x468}
+	assert state.set_online(true) == .ok
+	assert state.reapply() == .idle
+	assert state.request(120) == .ok
+	assert state.reapply() == .idle
+	first := prepare_token(mut state, mut swap)
+	assert state.complete(first, true) == .ok
+
+	assert state.reapply() == .ok
+	retry := prepare_token(mut state, mut swap)
+	assert state.reapply() == .ok
+	assert state.reapply() == .idle
+	assert state.complete(retry, true) == .ok
+	assert snapshot(&state).contains('pending=1\n')
+
+	last := prepare_token(mut state, mut swap)
+	assert state.request(130) == .ok
+	assert state.reapply() == .idle
+	assert state.complete(last, true) == .ok
+	assert snapshot(&state).contains('requested_nits=130\n')
+	newer := prepare_token(mut state, mut swap)
+	assert state.complete(newer, true) == .ok
+	assert state.set_online(false) == .ok
+	assert state.reapply() == .idle
+}
+
 fn test_transaction_coalescing_errors_and_stale_replies() {
 	mut state := new_test_state(.v12_3, 400, 1000, true)
 	mut swap := []u8{len: 0x468}
