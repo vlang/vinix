@@ -163,6 +163,8 @@ if [ "$DESKTOP" -eq 1 ]; then
     for path in \
         usr/bin/vinix-desktop \
         usr/bin/gl-show-frame \
+        usr/bin/gpucheck \
+        usr/share/vinix/actions/gpu-check \
         usr/bin/gfx-agxcheck; do
         require_path "$path"
     done

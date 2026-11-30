@@ -9,14 +9,18 @@
 // Mesa (run-m1-agx-smoke) and, when Omarchy's Mesa root is there, with
 // Omarchy's unmodified Mesa in a chroot of that root. It then reads the
 // statistics again and counts the recovery lines the driver logged. The
-// report goes to standard output and to a file in /root, which is on the M1's
-// persistent Vinix disk.
+// report goes to standard output and to a file: in /root for root and in the
+// home directory for anyone else, both on the M1's persistent Vinix disk.
+//
+// The raw statistics and Omarchy's Mesa need root, which nobody logs in as. An
+// administrator gets it with `vinix-auth run gpu-check` (gpu-check.action).
 //
 //	gpucheck [--root DIR] [--out FILE] [--no-render]
 //
 // --root is Omarchy's Mesa root, as tests/omarchy-mesa/stage.v stages it
 // (default /root/omarchy-mesa). --out is the report file (default
-// /root/gpucheck-<seconds>.md). --no-render reads and runs nothing.
+// gpucheck-<seconds>.md in /root or the home). --no-render reads and runs
+// nothing. The exit status is 1 if there is a problem or no report file.
 // Mounting in the root and rendering need root.
 module main
 
@@ -426,6 +430,15 @@ fn recovery(mut r Report) {
 	r.add('')
 }
 
+// report_path names the report in /root, or in the home of a user, who cannot enter /root.
+fn report_path() string {
+	directory := if os.getuid() == 0 { '/root' } else { os.getenv('HOME') }
+	if directory == '' || !os.is_dir(directory) {
+		return ''
+	}
+	return '${directory}/gpucheck-${time.now().unix()}.md'
+}
+
 fn main() {
 	mut root := default_root
 	mut out := ''
@@ -455,8 +468,8 @@ fn main() {
 			}
 		}
 	}
-	if out == '' && os.is_dir('/root') {
-		out = '/root/gpucheck-${time.now().unix()}.md'
+	if out == '' {
+		out = report_path()
 	}
 
 	mut r := Report{}
@@ -516,7 +529,10 @@ fn main() {
 	text := r.lines.join('\n') + '\n'
 	print(text)
 	if out != '' {
-		os.write_file(out, text) or { eprintln('gpucheck: cannot write ${out}: ${err}') }
+		os.write_file(out, text) or {
+			eprintln('gpucheck: cannot write ${out}: ${err}')
+			exit(1)
+		}
 		eprintln('gpucheck: report written to ${out}')
 	}
 	exit(if r.problems == 0 { 0 } else { 1 })

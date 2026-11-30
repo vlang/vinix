@@ -387,14 +387,21 @@ boot log shows the GPU as a later card, they will not find it.
 ### One boot, one report
 
 `gpucheck` collects this evidence in one run, so that one boot of the M1
-yields all of it. Build it on the Mac with
-`v run tools/gpucheck/build.v gpucheck`, and copy it to the M1's Vinix disk.
-For Omarchy's Mesa, also copy a root staged with `tests/omarchy-mesa/stage.v`
-to `/root/omarchy-mesa`. Then run it as root on the M1:
+yields all of it. The M1 GPU image ships it; `v run tools/gpucheck/build.v
+gpucheck` builds it alone. For Omarchy's Mesa, copy a root staged with
+`tests/omarchy-mesa/stage.v` to `/root/omarchy-mesa`. Then, in a Terminal on the
+M1:
 
 ```sh
-gpucheck            # report on the console and in /root/gpucheck-<seconds>.md
+gpucheck                  # report here and in ~/gpucheck-<seconds>.md
+vinix-auth run gpu-check  # as root: also asahi_stats and Omarchy's Mesa;
+                          # report here and in /root/gpucheck-<seconds>.md
 ```
+
+Nobody logs in as root. `gpu-check` is an authorised action
+([accounts](accounts.md)) that runs exactly `gpucheck`, with no arguments, for an
+administrator who gives their password. It runs outside the desktop's session, so
+there the triangle goes to `/dev/fb0`.
 
 It does the following, and marks each problem it finds:
 
@@ -412,7 +419,8 @@ It does the following, and marks each problem it finds:
   to have grown.
 - **Recovery:** counts the lines listed in step 6.
 
-The report stays in `/root` across reboots. `tests/gpucheck` runs it in QEMU,
+With `/root` on the Vinix disk the report survives reboots, in the home too: homes
+are kept in `/root/home`. `tests/gpucheck` runs it in QEMU,
 where there is no Apple GPU, and checks that it reports each missing piece.
 `--no-render` only reads; it runs nothing.
 

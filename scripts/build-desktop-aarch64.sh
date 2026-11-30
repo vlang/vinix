@@ -1371,8 +1371,26 @@ if [ "$WITH_ASAHI_GPU" -eq 1 ]; then
         "$GCCLIB/crtend.o" "$SYSROOT/usr/lib/crtn.o" \
         -fuse-ld=lld -B"$LLVM_BIN" -o "$STAGING/usr/bin/gl-show-frame"
     "$LLVM_BIN/llvm-strip" "$STAGING/usr/bin/gl-show-frame"
+    # The M1 GPU's acceptance report, and the action that lets an administrator
+    # make it as root: nobody logs in as root.
+    echo "==> Building gpucheck..."
+    "$V" -os linux -arch arm64 -gc none -d no_backtrace -d no_segfault_handler \
+        -o "$BUILD_DIR/gpucheck.c" "$SCRIPT_DIR/tools/gpucheck/gpucheck.v"
+    "$LLVM_BIN/clang" --target=aarch64-linux-musl -static -nostdinc -nostdlib \
+        -isystem "$CC_SHIM" -isystem "$GCCLIB/include" -isystem "$SYSROOT/usr/include" \
+        -D_GNU_SOURCE -O2 -fno-stack-protector -w \
+        "$SYSROOT/usr/lib/crt1.o" "$SYSROOT/usr/lib/crti.o" "$GCCLIB/crtbeginT.o" \
+        "$BUILD_DIR/gpucheck.c" \
+        -L"$SYSROOT/usr/lib" -L"$GCCLIB" -lgcc_eh -lc -lgcc -lm \
+        "$GCCLIB/crtend.o" "$SYSROOT/usr/lib/crtn.o" \
+        -fuse-ld=lld -B"$LLVM_BIN" -o "$STAGING/usr/bin/gpucheck"
+    "$LLVM_BIN/llvm-strip" "$STAGING/usr/bin/gpucheck"
+    mkdir -p "$STAGING/usr/share/vinix/actions"
+    install -m644 "$SCRIPT_DIR/tools/gpucheck/gpu-check.action" \
+        "$STAGING/usr/share/vinix/actions/gpu-check"
 else
-    rm -f "$STAGING/usr/bin/gfx-agxcheck" "$STAGING/usr/bin/gl-show-frame"
+    rm -f "$STAGING/usr/bin/gfx-agxcheck" "$STAGING/usr/bin/gl-show-frame" \
+        "$STAGING/usr/bin/gpucheck" "$STAGING/usr/share/vinix/actions/gpu-check"
 fi
 mkdir -p "$STAGING/sbin" "$STAGING/usr/bin" "$STAGING/usr/share/vinix" \
     "$STAGING/root" "$STAGING/dev" "$STAGING/proc" "$STAGING/sys" "$STAGING/tmp" \
@@ -1950,6 +1968,7 @@ CONTENT_KEY_INPUTS=(
     "$SCRIPT_DIR/gl-triangle/run-m1-agx-smoke"
     "$SCRIPT_DIR/gl-triangle/eglcore"
     "$SCRIPT_DIR/gl-triangle/showframe"
+    "$SCRIPT_DIR/tools/gpucheck"
     "$SCRIPT_DIR/desktop/windowfb"
     "$SCRIPT_DIR/gl-triangle/glutcore"
     "$SCRIPT_DIR/gl-triangle/legacycore"
