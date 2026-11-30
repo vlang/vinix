@@ -53,6 +53,24 @@ fn make_image(mut c Chip) []u8 {
 	return image
 }
 
+// Another image than the model's own. One without a ticket is given one.
+pub fn (mut c Chip) take_image(image []u8) {
+	c.image = image.clone()
+	if le(c.image, 0x10, 4) == 0 {
+		set(mut c.image, 0x10, 4, u64(c.image.len))
+		set(mut c.image, 0x14, 4, 0x987)
+		c.image << []u8{len: 0x987, init: u8(index * 3 + 5)}
+	}
+	at, length := c.second()
+	c.needs = u32(length)
+	for i in 0 .. (length - 0x30) / 16 {
+		end := u32(le(c.image, at + 0x34 + 16 * i, 4) + le(c.image, at + 0x38 + 16 * i, 4))
+		if end > c.needs {
+			c.needs = end
+		}
+	}
+}
+
 // Where the second table is in the image.
 pub fn (c &Chip) second() (int, int) {
 	for i in 0 .. int(le(c.image, 0x28, 4)) {

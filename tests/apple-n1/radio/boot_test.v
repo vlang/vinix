@@ -6,6 +6,7 @@ module main
 
 import apple.n1.radio
 import chip
+import os
 import rig
 
 fn test_boot_reaches_the_radio() {
@@ -166,6 +167,21 @@ fn test_images_that_are_not() {
 		image[0x30 + 16 * i] = `x`
 		refused(image)
 	}
+}
+
+// N1_IMAGE may name an image of Apple's, which is not in the repository: that of macOS,
+// Centauri/ftab.bin, or one with a ticket.
+fn test_an_image_of_apples() {
+	path := os.getenv('N1_IMAGE')
+	if path == '' {
+		return
+	}
+	mut t := rig.new()
+	t.chip.take_image(os.read_bytes(path) or { panic(err) })
+	assert t.boot() == 0
+	assert t.good()
+	println('${t.chip.image.len} bytes, which need ${t.chip.needs}')
+	t.free()
 }
 
 fn test_addresses_that_are_not() {

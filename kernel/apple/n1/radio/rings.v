@@ -417,12 +417,7 @@ fn (mut r Radio) service() bool {
 		return true
 	}
 	r.drain()
-	if r.phase != state_fault && r.secret_held {
-		r.release_secret()
-	}
-	if r.phase != state_fault {
-		r.reap_sent()
-	}
+	r.reap_sent()
 	if r.phase != state_fault && r.phase != state_link {
 		r.discard_received()
 	}

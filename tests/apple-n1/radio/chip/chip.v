@@ -49,6 +49,7 @@ enum What {
 	commands
 	packet
 	sent
+	reread
 	lost
 }
 
@@ -183,6 +184,7 @@ pub mut:
 	scan_stops int
 	scan_number int
 	joins      []Join
+	reading    int // which of them the firmware is at
 	associated bool
 	bss        int = -1
 	leaves     int

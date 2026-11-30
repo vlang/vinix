@@ -345,8 +345,9 @@ fn (mut r Radio) make_connect() u32 {
 	return at + 14
 }
 
-// The buffer of the connect command has a key in it: it is erased as soon as the
-// firmware has taken the command out of the ring.
+// The buffer of the connect command has a key in it. It is erased when the attempt is
+// over and the firmware has taken the command out of the ring. That it has is not enough:
+// the device may read a buffer after it is done with the descriptor.
 fn (mut r Radio) release_secret() {
 	tail := r.alpha.read(transfer_tails, 1)
 	if tail >= ring_slots[1] {
@@ -406,6 +407,13 @@ fn (mut r Radio) end_join(result u32, code i32) {
 
 // Takes what is under way as far as it can go now.
 fn (mut r Radio) advance() {
+	r.step()
+	if r.secret_held && r.task != .connect_reply && r.task != .connect_wait {
+		r.release_secret()
+	}
+}
+
+fn (mut r Radio) step() {
 	if !r.in_time() {
 		return
 	}

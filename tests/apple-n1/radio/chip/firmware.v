@@ -243,6 +243,7 @@ fn (mut c Chip) command(id u32, payload []u8) {
 			}
 			c.associated = false
 			c.bss = -1
+			c.reading = 0
 			c.reply(id, 0, true, [])
 			if !c.leave_silent {
 				c.event(20000, 0x80000004, 302)
@@ -453,6 +454,11 @@ fn (mut c Chip) connect(p []u8) {
 		c.fail('a join has ${j.tlvs}')
 	}
 	c.joins << j
+	// It reads the command again later, up to the last that is heard of it.
+	slot := (int(c.ring(1).cursor) + 63) % 64
+	for after in [u64(150), 49000, 89000, 119000] {
+		c.later(after, .reread, slot, p.clone(), u32(c.joins.len))
+	}
 	c.reply(0x20000, 0, true, [])
 	for i, ap in c.aps {
 		if ap.bssid != j.bssid {
@@ -519,6 +525,7 @@ fn (mut c Chip) handshake(i int, j Join) {
 	}
 	c.associated = true
 	c.bss = i
+	c.reading = c.joins.len
 	c.event(90000, 0x80000001, 0)
 	c.packet(110000, 3, 0x80000050, 0, 0, []u8{len: 40})
 	c.event(120000, 0x80000000, 0)

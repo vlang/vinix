@@ -145,6 +145,12 @@ fn (mut c Chip) alpha_due(d Due) {
 		.sent {
 			c.take_sent()
 		}
+		.reread {
+			if c.reading == int(d.value) && c.bytes(1, c.window + 0x600000 + 2048 * u64(d.ring) + 24,
+				u64(d.bytes.len)) != d.bytes {
+				c.fail('the command of a join is gone before the join is over')
+			}
+		}
 		.lost {
 			c.stage_alpha = d.value
 		}
