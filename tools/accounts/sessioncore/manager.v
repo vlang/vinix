@@ -514,6 +514,10 @@ fn (mut m Manager) attend(user accountcore.User, typed []u8) {
 // A signal interrupts bounded channel waits. Revoke and end every owned login
 // before returning to init or handing a fixed power request to the system tool.
 pub fn run_manager(config ManagerConfig) {
+	run_manager_with_registration(-1, config)
+}
+
+fn run_manager_with_registration(registration_fd int, config ManagerConfig) {
 	manager_signal = 0
 	for signal in [C.SIGHUP, C.SIGTERM, C.SIGUSR1, C.SIGUSR2] {
 		unsafe { C.signal(signal, voidptr(manager_signal_handler)) }
@@ -523,6 +527,16 @@ pub fn run_manager(config ManagerConfig) {
 		config: config
 	}
 	manager.sessions.flags |= .noslices
+	if registration_fd >= 0 {
+		mut user, password := registration_login(registration_fd, config.socket) or {
+			report_manager_error(err, 'vinix-session: first-run login: ')
+			accountcore.User{}, []u8{}
+		}
+		if manager_signal == 0 && accountcore.is_person(user) { manager.attend(user, password) }
+		user.close()
+		retire_login_password(password)
+		unsafe { password.free() }
+	}
 	for manager_signal == 0 {
 		mut user, mut typed := manager.greet()
 		if manager_signal == 0 { manager.attend(user, typed) }

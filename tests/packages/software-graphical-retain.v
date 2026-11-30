@@ -346,7 +346,7 @@ fn admit_production_serial(path string, boot int) ! {
 	} else if transcript.contains(registration) {
 		return error('production registration repeated on boot 2')
 	}
-	markers << 'SOFTWARE GRAPHICAL PRODUCTION ordinary greeter uid=101 READY'
+	markers << production_login_marker(transcript, boot)
 	if boot == 1 { markers << 'SOFTWARE FIRST RUN pre-ready compositor uid=1000 home=/home/alex runtime=0700 PASS' }
 	markers << ['SOFTWARE GRAPHICAL ordinary-compositor uid=1000 home=/home/alex PASS',
 		'SOFTWARE GRAPHICAL PRODUCTION authenticated ordinary seat uid=1000 PASS']
@@ -360,6 +360,12 @@ fn admit_production_serial(path string, boot int) ! {
 	if transcript.contains('SOFTWARE GRAPHICAL requesting guest poweroff') {
 		return error('production shutdown must use the desktop power action')
 	}
+}
+
+fn production_login_marker(transcript string, boot int) string {
+	first_run := 'SOFTWARE GRAPHICAL PRODUCTION first account signed in automatically uid=1000'
+	return if boot == 1 && transcript.contains(first_run) { first_run }
+		else { 'SOFTWARE GRAPHICAL PRODUCTION ordinary greeter uid=101 READY' }
 }
 
 fn admit_production_inputs(run string, receipt Receipt, mut paths map[string]string) ! {
@@ -673,7 +679,9 @@ fn retain() ! {
 		required_shots << ['first-run-refresh-01-catalog', 'first-run-refresh-02-administrator', 'first-run-refresh-03-password-mask']
 	}
 	if production {
-		required_shots << ['production-01-registration', 'production-02-greeter', 'production-03-shutdown-menu',
+		first_login := production_login_marker(os.read_file(run + '/serial.log')!, 1)
+		first_login_shot := if first_login.ends_with('automatically uid=1000') { 'production-02-first-desktop' } else { 'production-02-greeter' }
+		required_shots << ['production-01-registration', first_login_shot, 'production-03-shutdown-menu',
 			'production-04-reboot-greeter', 'production-05-shutdown-menu']
 	}
 	if targeted { for name in targeted_shots { required_shots << name } }

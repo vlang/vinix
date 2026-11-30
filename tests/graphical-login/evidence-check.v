@@ -144,7 +144,8 @@ fn check() ! {
 			'duplicate-marker' { write(copy_run + '/boot/serial.log', os.read_file(run + '/boot/serial.log')! + loginproof.markers[3] + '\n')! }
 			'reordered-markers' {
 				text := os.read_file(run + '/boot/serial.log')!
-				write(copy_run + '/boot/serial.log', text.replace(loginproof.markers[2], '@@swap@@').replace(loginproof.markers[3], loginproof.markers[2]).replace('@@swap@@', loginproof.markers[3]))!
+				markers := loginproof.workflow_markers(text)
+				write(copy_run + '/boot/serial.log', text.replace(markers[2], '@@swap@@').replace(markers[3], markers[2]).replace('@@swap@@', markers[3]))!
 			}
 			'panic' { write(copy_run + '/boot/serial.log', os.read_file(run + '/boot/serial.log')! + '\nKERNEL PANIC: refusal control\n')! }
 			'failed-result' { encode(copy_run + '/result.json', {'passed': 'false', 'platform': 'direct-graphical-manager-registration-login-switch-logout', 'arch': arch})! }

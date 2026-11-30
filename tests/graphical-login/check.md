@@ -1,8 +1,9 @@
 # Graphical account login qualification
 
 The graphical session manager runs the initial registration screen exclusively
-as root, imports the first administrator, starts or verifies the root
-authentication service, and launches the login screen as the ordinary `greeter`
+as root, imports the first administrator, and starts or verifies the root
+authentication service. It signs in the new account with the password entered
+during setup. Later sign-ins use the login screen as the ordinary `greeter`
 account. Login, switch and logout go through the root manager's inherited fd 3
 channel. The client verifies the root peer before sending a bounded password;
 ordinary applications lose that descriptor on exec. The login screen provides

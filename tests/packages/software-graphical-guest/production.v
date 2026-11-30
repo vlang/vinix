@@ -97,10 +97,12 @@ fn observe_production_init() ! {
 	if fresh {
 		wait_session_process('/usr/bin/vinix-desktop\x00--register-only\x00', '0', manager.str(), deadline)!
 		println('SOFTWARE GRAPHICAL PRODUCTION root registration READY')
-	}
-	wait_session_process('/usr/bin/vinix-desktop\x00--greeter\x00', '101', '', deadline)!
-	if find_session_process('/usr/bin/vinix-desktop\x00', '1000', '')! != 0 {
-		return error('ordinary compositor already exists before login')
+		wait_session_process('/usr/bin/vinix-desktop\x00', '1000', '', deadline)!
+	} else {
+		wait_session_process('/usr/bin/vinix-desktop\x00--greeter\x00', '101', '', deadline)!
+		if find_session_process('/usr/bin/vinix-desktop\x00', '1000', '')! != 0 {
+			return error('ordinary compositor already exists before login')
+		}
 	}
 	registration := os.lstat('/root/.vinix-user')!
 	if registration.uid != 0 || registration.mode & 0o170777 != 0o100600 {
@@ -113,13 +115,17 @@ fn observe_production_init() ! {
 	ready := '/run/user/1000/vinix-desktop-ready'
 	mut previous_marker := os.File{}
 	mut previous_inode := u64(0)
-	if os.exists(ready) {
+	if !fresh && os.exists(ready) {
 		previous_marker = os.open(ready)!
 		previous_inode = (os.lstat(ready)!).inode
 	}
 	defer { if previous_marker.is_opened { previous_marker.close() } }
-	println('SOFTWARE GRAPHICAL PRODUCTION ordinary greeter uid=101 READY')
-	wait_session_process('/usr/bin/vinix-desktop\x00', '1000', '', deadline)!
+	if fresh {
+		println('SOFTWARE GRAPHICAL PRODUCTION first account signed in automatically uid=1000')
+	} else {
+		println('SOFTWARE GRAPHICAL PRODUCTION ordinary greeter uid=101 READY')
+		wait_session_process('/usr/bin/vinix-desktop\x00', '1000', '', deadline)!
+	}
 	observe_graphical_seat(GraphicalSeat{
 		pid: manager, ordinary: true, installed: true, first_run: true, fresh: fresh,
 		previous_inode: previous_inode, production: true,

@@ -2,6 +2,7 @@
 module sessioncore
 
 import authclient
+import authproto
 import accountcore
 import os
 import time
@@ -33,16 +34,74 @@ fn graphical_lock() !int {
 	return fd
 }
 
-fn run_setup(arguments []string, fallback []string) ! {
-	environment := inherited_environment()
-	defer { unsafe { environment.free() } }
+fn run_setup(arguments []string, fallback []string, control int) ! {
 	child := C.fork()
 	if child < 0 { return error('cannot fork initial account setup') }
 	if child == 0 {
-		exec_as_fallback(accountcore.User{home: '/root'}, arguments, fallback, environment, false)
+		if control >= 0 {
+			if control != 3 && C.dup2(control, 3) != 3 { C._exit(126) }
+			if C.fcntl(3, C.F_SETFD, 0) != 0 { C._exit(126) }
+			if os.setenv('VINIX_SESSION_FD', '3', true) != 0 { C._exit(126) }
+		}
+		environment := inherited_environment()
+		exec_as_fallback(accountcore.User{home: '/root'}, arguments, fallback, environment, control >= 0)
 		C._exit(127)
 	}
 	if wait(child) != 0 { return error('initial account setup did not complete') }
+}
+
+// The setup process writes at most one bounded password frame before exiting.
+// Keep it in the private socket while the account and auth service start.
+fn run_registration(arguments []string, fallback []string) !int {
+	mut line := [2]i32{}
+	if C.socketpair(C.AF_UNIX, C.SOCK_STREAM, 0, &line[0]) != 0 {
+		return error('cannot open the registration channel')
+	}
+	defer { C.close(line[1]) }
+	if C.fcntl(line[0], C.F_SETFD, C.FD_CLOEXEC) != 0 {
+		C.close(line[0])
+		return error('cannot protect the registration channel')
+	}
+	bound_channel(line[0]) or {
+		C.close(line[0])
+		return err
+	}
+	run_setup(arguments, fallback, line[1]) or {
+		C.close(line[0])
+		return err
+	}
+	return line[0]
+}
+
+// Consume only a password obtained during this invocation's first-account
+// setup. Select the identity after import, which may normalize the name.
+fn registration_login(fd int, socket string) !(accountcore.User, []u8) {
+	defer { C.close(fd) }
+	mut request := authproto.read_frame(fd)!
+	defer { request.close() }
+	if request.code != authproto.op_registration || request.fields.len != 1
+		|| request.fields[0].len == 0 || request.fields[0].len > accountcore.max_password {
+		return error('invalid first-run login request')
+	}
+	mut db := load_accounts()!
+	defer { db.close() }
+	people := db.people()
+	defer { unsafe { (&array(&people)).free() } }
+	if people.len != 1 { return error('first-run login requires exactly one person account') }
+	user := people[0]
+	password := copy_login_field(request.fields[0])
+	mut answer := verify_login(socket, user.name, request.fields[0]) or {
+		retire_login_password(password)
+		unsafe { password.free() }
+		return err
+	}
+	defer { answer.close() }
+	if answer.code != authproto.status_ok {
+		retire_login_password(password)
+		unsafe { password.free() }
+		return error('the new account password could not be verified')
+	}
+	return user.owned_copy(), password
 }
 
 fn has_person(db accountcore.Database) bool {
@@ -82,10 +141,12 @@ pub fn graphical(desktop string, fallback string) ! {
 	// Import a valid existing registration first. On a clean image no person
 	// exists yet: root runs only its exclusive registration screen, then the
 	// account tool imports that hash and owns the home before login begins.
-	run_setup(account_command, []string{})!
+	run_setup(account_command, []string{}, -1)!
 	mut db := load_accounts()!
 	needs_registration := !has_person(db)
 	db.close()
+	mut registration_fd := -1
+	defer { if registration_fd >= 0 { C.close(registration_fd) } }
 	if needs_registration {
 		registration_fallback := if fallback == '' { []string{} } else { [fallback, '--register-only'] }
 		registration_command := [desktop, '--register-only']
@@ -93,8 +154,8 @@ pub fn graphical(desktop string, fallback string) ! {
 			retire_graphical_arguments(registration_fallback)
 			retire_graphical_arguments(registration_command)
 		}
-		run_setup(registration_command, registration_fallback)!
-		run_setup(account_command, []string{})!
+		registration_fd = run_registration(registration_command, registration_fallback)!
+		run_setup(account_command, []string{}, -1)!
 		mut initialized := load_accounts()!
 		created := has_person(initialized)
 		initialized.close()
@@ -137,6 +198,8 @@ pub fn graphical(desktop string, fallback string) ! {
 		}
 		if !ready { return error('the root authentication service did not become ready') }
 	}
-	run_manager(greeter: greeter_command, desktop: desktop_command,
+	fd := registration_fd
+	registration_fd = -1
+	run_manager_with_registration(fd, greeter: greeter_command, desktop: desktop_command,
 		greeter_fallback: greeter_fallback, desktop_fallback: desktop_fallback)
 }

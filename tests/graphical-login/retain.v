@@ -192,7 +192,7 @@ fn retain() ! {
 	os.write_file(output + '/receipt.json', json2.encode(Receipt{
 		architecture: arch
 		scope: 'Actual graphical registration, refused login, ordinary login, switch, resume, logout and fresh login through the production manager on a minimal fixture image; normal init boot is separate.'
-		markers: loginproof.markers
+		markers: loginproof.workflow_markers(serial)
 		retainer: loginproof.digest(os.executable())!
 		artifacts: artifacts
 		artifact_paths: artifact_paths

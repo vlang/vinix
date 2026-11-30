@@ -13,6 +13,7 @@ fn C.fork() int
 fn C.pipe(&i32) int
 fn C.dup2(int, int) int
 fn C.close(int) int
+fn C.fcntl(int, int, ...voidptr) int
 fn C.chdir(&char) int
 fn C.execve(&char, &&char, &&char) int
 fn C.read(int, voidptr, usize) isize
@@ -61,6 +62,11 @@ fn attempt(primary []string, fallback []string, home string, expected int, commu
 fn main() {
 	if os.args.len > 1 && os.args[1] == '--fixture' { fixture(); return }
 	if os.args.len > 1 && os.args[1] == '--exit127' { C._exit(127) }
+	if os.args.len > 1 && os.args[1] == '--registration-fixture' {
+		assert os.getenv('VINIX_SESSION_FD') == '3'
+		assert C.write(3, c'R', 1) == 1
+		return
+	}
 	work := os.dir(os.executable())
 	broken := work + '/broken'
 	missing_interpreter := work + '/missing-interpreter'
@@ -75,9 +81,15 @@ fn main() {
 	attempt([os.executable(), '--exit127'], fallback, work, 127, false)
 	attempt([broken], [missing_interpreter], work, 127, false)
 	// Registration/account setup uses the same exact exec-only recovery rule.
-	run_setup([broken], ['/usr/bin/true']) or { panic(err) }
-	run_setup([missing_interpreter], ['/usr/bin/true']) or { panic(err) }
-	run_setup([os.executable(), '--exit127'], ['/usr/bin/true']) or {
+	mut line := [2]i32{}
+	assert C.pipe(&line[0]) == 0
+	run_setup([broken], [os.executable(), '--registration-fixture'], line[1]) or { panic(err) }
+	C.close(line[1])
+	mut registered := u8(0)
+	assert C.read(line[0], &registered, 1) == 1 && registered == `R`
+	C.close(line[0])
+	run_setup([missing_interpreter], ['/usr/bin/true'], -1) or { panic(err) }
+	run_setup([os.executable(), '--exit127'], ['/usr/bin/true'], -1) or {
 		unsafe { err.free() }
 		println('PASS compositor exec: malformed/missing-interpreter recovery, same PID/UID/home/fd3/literal argv/env, no recovery after exit127, registration parity')
 		return

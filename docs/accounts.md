@@ -258,8 +258,12 @@ application across reboot. Normal desktop init now starts
 `vinix-session graphical --desktop /usr/bin/vinix-desktop` (or its selected
 GPU build). This root supervisor imports a valid existing registration, or
 runs the exclusive registration screen when there is no person account,
-then starts the authentication service and manager. A private root-owned
-lock prevents two graphical supervisors from owning the seat.
+then starts the authentication service and manager. After creating the first
+account, setup passes the password over a private inherited socket. The
+manager verifies it and starts the new user's ordinary session, including
+the credential store, immediately. On later boots and after switching users
+or logging out, the greeter requests a password. A private root-owned lock
+prevents two graphical supervisors from owning the seat.
 
 The greeter runs as its own account and exposes login controls.
 It sends bounded requests over inherited descriptor 3 after checking the root

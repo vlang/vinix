@@ -185,7 +185,7 @@ fn mutate(copy string, name string) !string {
 			return 'boot observer declaration differs'
 		}
 		'missing-screenshot' {
-			os.rm(copy + '/02-greeter.png')!
+			os.rm(copy + '/01-registration.png')!
 			return ''
 		}
 		'artifact-pin-mismatch' {

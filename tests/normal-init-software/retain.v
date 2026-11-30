@@ -65,8 +65,12 @@ fn serial(text string, boot int, arch string, public_key string) ! {
 	markers << ['production PID1 installed disk inputs boot-restore-present PASS',
 		'production init direct-child graphical manager root-private-lock PASS']
 	if boot == 1 { markers << 'exclusive root registration READY' }
-	markers << ['ordinary greeter uid=101 READY',
-		'authenticated ordinary compositor uid=1000 private-home-runtime PASS']
+	markers << if boot == 1 && text.contains('NORMAL INIT SOFTWARE first account signed in automatically uid=1000') {
+		'first account signed in automatically uid=1000'
+	} else {
+		'ordinary greeter uid=101 READY'
+	}
+	markers << 'authenticated ordinary compositor uid=1000 private-home-runtime PASS'
 	markers << if boot == 1 {
 		['signed catalog refreshed approvals=1 PASS', 'review=install unchanged-state approvals=1 PASS',
 			'installed signed=1.1.0 approvals=2 PASS']
@@ -485,11 +489,13 @@ fn retain() ! {
 		shutdown(run + '/' + shutdown_name, boot)!
 	}
 	mut actual_shots := os.ls(run)!.filter(it.ends_with('.png'))
-	mut expected_shots := screenshots.clone()
+	first_run_login := os.read_file(run + '/serial-1.log')!.contains('NORMAL INIT SOFTWARE first account signed in automatically uid=1000')
+	workflow_shots := screenshots.map(if first_run_login && it == '02-greeter.png' { '02-first-desktop.png' } else { it })
+	mut expected_shots := workflow_shots.clone()
 	actual_shots.sort()
 	expected_shots.sort()
 	if actual_shots != expected_shots { return error('required screenshot inventory differs') }
-	for name in screenshots {
+	for name in workflow_shots {
 		if qualification.artifact_paths[name] != recorded_run + '/' + name {
 			return error('missing required screenshot digest: ' + name)
 		}
@@ -543,7 +549,7 @@ fn retain() ! {
 	for name in ['qualification.json', 'source-inputs.json', 'source-paths.json',
 		'verified-source-inputs.json', 'generated-inputs.json', 'generated-paths.json',
 		'verified-generated-inputs.json', 'qemu-argv.json', 'serial-1.log', 'serial-2.log',
-		'shutdown-1.jsonl', 'shutdown-2.jsonl', ...screenshots] {
+		'shutdown-1.jsonl', 'shutdown-2.jsonl', ...workflow_shots] {
 		os.cp(run + '/' + name, output + '/' + name)!
 		retained[name] = normalproof.digest(output + '/' + name)!
 	}

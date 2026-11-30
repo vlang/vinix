@@ -331,11 +331,13 @@ fn check() ! {
 			'missing-production-greeter', 'repeated-production-registration', 'reordered-production-login', 'direct-observer-poweroff' {
 				key := if name == 'repeated-production-registration' { 'serial-2' } else { 'serial' }
 				registration := 'SOFTWARE GRAPHICAL PRODUCTION root registration READY'
-				greeter := 'SOFTWARE GRAPHICAL PRODUCTION ordinary greeter uid=101 READY'
-				mut lines := os.read_file(receipt.artifact_paths[key])!.split_into_lines()
+				text := os.read_file(receipt.artifact_paths[key])!
+				first_login := 'SOFTWARE GRAPHICAL PRODUCTION first account signed in automatically uid=1000'
+				login_marker := if text.contains(first_login) { first_login } else { 'SOFTWARE GRAPHICAL PRODUCTION ordinary greeter uid=101 READY' }
+				mut lines := text.split_into_lines()
 				match name {
 					'missing-production-greeter' {
-						lines = lines.filter(it.trim_right('\r') != greeter)
+						lines = lines.filter(it.trim_right('\r') != login_marker)
 						reason = 'missing or duplicated exact marker'
 					}
 					'repeated-production-registration' {
@@ -343,8 +345,8 @@ fn check() ! {
 						reason = 'production registration repeated on boot 2'
 					}
 					'reordered-production-login' {
-						lines = lines.filter(it.trim_right('\r') != greeter)
-						lines << greeter
+						lines = lines.filter(it.trim_right('\r') != login_marker)
+						lines << login_marker
 						reason = 'production login markers are out of order'
 					}
 					else {

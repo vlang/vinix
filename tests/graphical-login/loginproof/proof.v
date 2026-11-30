@@ -17,6 +17,16 @@ pub const markers = ['HWTEST START graphical-login',
 	'GRAPHICAL LOGIN new login has fresh process and preserved home PASS',
 	'GRAPHICAL LOGIN manager cleanup reaps sessions PASS', 'HWTEST PASS graphical-login']
 
+pub const first_run_marker = 'GRAPHICAL LOGIN registration directly starts ordinary desktop with private home and runtime PASS'
+
+pub fn workflow_markers(text string) []string {
+	if text.contains(first_run_marker) {
+		return [markers[0], markers[1], first_run_marker, markers[5], markers[6], markers[7],
+			markers[3], markers[8], markers[9], markers[10]]
+	}
+	return markers
+}
+
 pub const screenshots = ['01-registration.png', '02-greeter.png', '03-refused.png',
 	'04-ordinary.png', '05-switched.png', '06-resumed.png', '07-logged-out.png', '08-new-login.png']
 
@@ -78,7 +88,7 @@ pub fn serial(text string) ! {
 	}
 	lines := text.split_into_lines().map(it.trim_space())
 	mut previous := -1
-	for marker in markers {
+	for marker in workflow_markers(text) {
 		positions := lines.map(it == marker)
 		if positions.filter(it).len != 1 { return error('missing or duplicated exact marker: ' + marker) }
 		position := lines.index(marker)

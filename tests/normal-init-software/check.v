@@ -24,7 +24,11 @@ import tools.packages.pkgcore
 #include <errno.h>
 
 struct C.pollfd { pub mut: fd i32 events i16 revents i16 }
-fn C.poll(&C.pollfd, usize, i32) i32
+$if macos || ios || freebsd || openbsd || dragonfly || android || termux {
+	fn C.poll(&C.pollfd, u32, i32) i32
+} $else {
+	fn C.poll(&C.pollfd, uint, i32) i32
+}
 
 fn shutdown_line(mut connection unix.StreamConn, deadline u64) !string {
 	mut line := []u8{}
@@ -61,7 +65,7 @@ fn shutdown_connect(path string, mut transcript os.File, deadline u64, boot int)
 	greeting := shutdown_record(mut connection, mut transcript, deadline)!
 	if 'QMP' !in greeting { return error('invalid shutdown QMP greeting') }
 	request := '{"execute":"qmp_capabilities"}\n'
-	if C.send(connection.sock.handle, request.str, usize(request.len), 0) != request.len {
+	if C.send(connection.sock.handle, request.str, uint(request.len), 0) != request.len {
 		return error('could not enable shutdown QMP events')
 	}
 	reply := shutdown_record(mut connection, mut transcript, deadline)!
@@ -333,12 +337,16 @@ fn graphical_boot(host hwhost.Host, arguments []string, qmp string, work string,
 		type_text(mut monitor, 'alex')!; key(mut monitor, 'tab')!
 		type_text(mut monitor, 'loginpass')!; key(mut monitor, 'tab')!
 		type_text(mut monitor, 'loginpass')!; key(mut monitor, 'ret')!
+		wait_marker(mut child, log, deadline, 'NORMAL INIT SOFTWARE first account signed in automatically uid=1000')!
+		time.sleep(time.second)
+		record_shot(mut monitor, work, '02-first-desktop')!
+	} else {
+		wait_marker(mut child, log, deadline, 'NORMAL INIT SOFTWARE ordinary greeter uid=101 READY')!
+		time.sleep(time.second)
+		record_shot(mut monitor, work, '10-reboot-greeter')!
+		type_text(mut monitor, 'alex')!; key(mut monitor, 'tab')!
+		type_text(mut monitor, 'loginpass')!; key(mut monitor, 'ret')!
 	}
-	wait_marker(mut child, log, deadline, 'NORMAL INIT SOFTWARE ordinary greeter uid=101 READY')!
-	time.sleep(time.second)
-	record_shot(mut monitor, work, if boot == 1 { '02-greeter' } else { '10-reboot-greeter' })!
-	type_text(mut monitor, 'alex')!; key(mut monitor, 'tab')!
-	type_text(mut monitor, 'loginpass')!; key(mut monitor, 'ret')!
 	wait_marker(mut child, log, deadline, 'NORMAL INIT SOFTWARE authenticated ordinary compositor uid=1000 private-home-runtime PASS')!
 	time.sleep(time.second)
 	record_shot(mut monitor, work, if boot == 1 { '03-ordinary-desktop' } else { '11-reboot-desktop' })!

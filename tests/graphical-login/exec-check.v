@@ -22,7 +22,7 @@ fn check() ! {
 	code += between(become, 'pub fn exec_as(', '// One write()')!
 	code += between(launch, 'fn inherited_environment()', '// The child writes')!
 	code += launch.all_after('// Wait for a process and return its exit status the way a shell would.')
-	code += between(graphical, 'fn run_setup(', 'fn has_person(')!
+	code += between(graphical, 'fn run_setup(', '// The setup process writes')!
 	negative := '--negative-no-fallback' in os.args
 	if negative {
 		code = code.replace('if fallback.len > 0 {', 'if false && fallback.len > 0 {')

@@ -29,6 +29,9 @@ pub const op_change_password = u16(3) // user, old password, new password
 pub const op_describe = u16(4) // action
 pub const op_run = u16(5) // action, password, input, arguments...
 
+// One-way message on the graphical supervisor's private setup channel.
+pub const op_registration = u16(68) // password
+
 // Replies.
 pub const status_ok = u16(0)
 pub const status_denied = u16(1) // wrong password, or not allowed to ask

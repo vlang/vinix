@@ -277,10 +277,12 @@ fn production_login(mut child os.Process, mut monitor qmpclient.Monitor, log str
 		key(mut monitor, 'tab')!
 		type_graphical_text(mut monitor, 'graphical acceptance password')!
 		key(mut monitor, 'ret')!
+		wait_marker(mut child, log, deadline, 'SOFTWARE GRAPHICAL PRODUCTION first account signed in automatically uid=1000')!
+		return
 	}
 	wait_marker(mut child, log, deadline, 'SOFTWARE GRAPHICAL PRODUCTION ordinary greeter uid=101 READY')!
 	time.sleep(time.second)
-	shot(mut monitor, work, if boot == 1 { 'production-02-greeter' } else { 'production-04-reboot-greeter' })!
+	shot(mut monitor, work, 'production-04-reboot-greeter')!
 	type_graphical_text(mut monitor, 'alex')!
 	key(mut monitor, 'tab')!
 	type_graphical_text(mut monitor, 'graphical acceptance password')!
@@ -421,6 +423,7 @@ fn graphical_boot(arch string, qemu string, arguments []string, qmp string, work
 			if release_card(shot(mut monitor, work, 'first-run-01-card')!) { break }
 			time.sleep(200 * time.millisecond)
 		}
+		if production { shot(mut monitor, work, 'production-02-first-desktop')! }
 		click(mut monitor, 512, if release_routing { 491 } else { 439 })!
 	}
 	wait_marker(mut child, log, deadline, 'vinix-desktop: ready')!

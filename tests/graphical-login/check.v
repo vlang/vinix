@@ -99,7 +99,8 @@ fn click(mut monitor qmpclient.Monitor, x int, y int) ! {
 			}),
 		])
 	})!
-	time.sleep(200 * time.millisecond)
+	// Allow the compositor to paint and sample each edge under emulation.
+	time.sleep(time.second)
 	for down in [true, false] {
 		monitor.command('input-send-event', {
 			'events': json2.Any([json2.Any({
@@ -110,20 +111,32 @@ fn click(mut monitor qmpclient.Monitor, x int, y int) ! {
 				})
 			})])
 		})!
-		time.sleep(200 * time.millisecond)
+		time.sleep(time.second)
 	}
 }
 
-fn shot(mut monitor qmpclient.Monitor, work string, name string) ! {
+fn shot(mut monitor qmpclient.Monitor, work string, name string, login_form bool) ! {
+	path := work + '/' + name + '.ppm'
+	defer { os.rm(path) or {} }
 	time.sleep(time.second)
-	monitor.command('screendump', {
-		'filename': json2.Any(work + '/' + name + '.ppm')
-	})!
-	image := screenshotcore.read(work + '/' + name + '.ppm')!
-	if image.width != 1024 || image.height != 768 { return error('requires a 1024x768 framebuffer') }
-	stbi.stbi_write_png(work + '/' + name + '.png', image.width, image.height,
-		image.channels, image.pixels.data, image.width * image.channels)!
-	os.rm(work + '/' + name + '.ppm')!
+	deadline := time.sys_mono_now() + 90 * time.second
+	for {
+		monitor.command('screendump', {'filename': json2.Any(path)})!
+		image := screenshotcore.read(path)!
+		defer { unsafe { image.pixels.free() } }
+		if image.width != 1024 || image.height != 768 { return error('requires a 1024x768 framebuffer') }
+		// Registration and the greeter share this backdrop. The process can
+		// appear in /proc well before it has painted or can receive keys.
+		offset := (300 * image.width + 100) * image.channels
+		if !login_form || (image.pixels[offset] == 0x17 && image.pixels[offset + 1] == 0x22
+			&& image.pixels[offset + 2] == 0x35) {
+			stbi.stbi_write_png(work + '/' + name + '.png', image.width, image.height,
+				image.channels, image.pixels.data, image.width * image.channels)!
+			return
+		}
+		if time.sys_mono_now() >= deadline { return error('login form did not paint: ' + name) }
+		time.sleep(500 * time.millisecond)
+	}
 }
 
 fn login(mut monitor qmpclient.Monitor) ! {
@@ -288,37 +301,35 @@ fn check() ! {
 	mut monitor := qmpclient.connect_bounded(qmp, u64(time.sys_mono_now() + 1800 * time.second), unsafe { nil })!
 	defer { monitor.close() }
 	wait_marker(mut child, serial, 'GRAPHICAL LOGIN fresh image exclusive registration READY')!
-	shot(mut monitor, work, '01-registration')!
+	shot(mut monitor, work, '01-registration', true)!
 	type_text(mut monitor, 'Alex')!
 	key(mut monitor, 'tab')!
 	type_text(mut monitor, 'loginpass')!
 	key(mut monitor, 'tab')!
 	type_text(mut monitor, 'loginpass')!
 	key(mut monitor, 'ret')!
-	wait_marker(mut child, serial, 'GRAPHICAL LOGIN registered account and ordinary greeter PASS')!
-	shot(mut monitor, work, '02-greeter')!
+	wait_marker(mut child, serial, loginproof.first_run_marker)!
+	shot(mut monitor, work, '04-ordinary', false)!
+	account_action(mut monitor, serial, false)!
+	wait_marker(mut child, serial, 'GRAPHICAL LOGIN switch stops prior session and returns ordinary greeter PASS')!
+	shot(mut monitor, work, '05-switched', true)!
+	login(mut monitor)!
+	wait_marker(mut child, serial, 'GRAPHICAL LOGIN reauthentication resumes same process and kernel session PASS')!
+	shot(mut monitor, work, '06-resumed', false)!
+	account_action(mut monitor, serial, true)!
+	wait_marker(mut child, serial, 'GRAPHICAL LOGIN logout reaps ordinary session and returns greeter PASS')!
+	shot(mut monitor, work, '07-logged-out', true)!
 	type_text(mut monitor, 'Alex')!
 	key(mut monitor, 'tab')!
+	shot(mut monitor, work, '02-greeter', true)!
 	type_text(mut monitor, 'wrongpass')!
 	key(mut monitor, 'ret')!
 	wait_marker(mut child, serial, 'GRAPHICAL LOGIN wrong password creates no ordinary session PASS')!
-	shot(mut monitor, work, '03-refused')!
+	shot(mut monitor, work, '03-refused', true)!
 	type_text(mut monitor, 'loginpass')!
 	key(mut monitor, 'ret')!
-	wait_marker(mut child, serial, 'GRAPHICAL LOGIN first ordinary desktop private home and runtime PASS')!
-	shot(mut monitor, work, '04-ordinary')!
-	account_action(mut monitor, serial, false)!
-	wait_marker(mut child, serial, 'GRAPHICAL LOGIN switch stops prior session and returns ordinary greeter PASS')!
-	shot(mut monitor, work, '05-switched')!
-	login(mut monitor)!
-	wait_marker(mut child, serial, 'GRAPHICAL LOGIN reauthentication resumes same process and kernel session PASS')!
-	shot(mut monitor, work, '06-resumed')!
-	account_action(mut monitor, serial, true)!
-	wait_marker(mut child, serial, 'GRAPHICAL LOGIN logout reaps ordinary session and returns greeter PASS')!
-	shot(mut monitor, work, '07-logged-out')!
-	login(mut monitor)!
 	wait_marker(mut child, serial, 'GRAPHICAL LOGIN new login has fresh process and preserved home PASS')!
-	shot(mut monitor, work, '08-new-login')!
+	shot(mut monitor, work, '08-new-login', false)!
 	wait_marker(mut child, serial, 'HWTEST PASS graphical-login')!
 	// This fixture ends with a running PID 1 after manager cleanup. Retire our
 	// owned VM explicitly; this is not a guest poweroff qualification.

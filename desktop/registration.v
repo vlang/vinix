@@ -7,6 +7,7 @@
 // created, so there is no taskbar, shortcut, or closable window to get around.
 module main
 
+import loginchannel
 import ui2
 
 const registration_max_name = 48
@@ -423,7 +424,7 @@ fn (mut r RegistrationState) poll_pointer(mut d Desktop, mut pointer PointerDevi
 // registration card is not an overlay: it is the entire interactive desktop
 // and has no close/minimise path to bypass it.
 fn (mut d Desktop) ensure_registered_user(mut fb Framebuffer, mut pointer PointerDevice,
-	mut keyboard Keyboard, frame_interval i64, idle_interval i64) {
+	mut keyboard Keyboard, frame_interval i64, idle_interval i64, handoff_password bool) {
 	if desktop_identity.uid != 0 || desktop_user_registered(desktop_home) {
 		return
 	}
@@ -463,6 +464,12 @@ fn (mut d Desktop) ensure_registered_user(mut fb Framebuffer, mut pointer Pointe
 		free_tree(tree)
 		dirty = false
 		sleep_to_next_frame(frame_started, frame_interval)
+	}
+	if handoff_password {
+		loginchannel.registration_password(registration.password) or {
+			eprintln('vinix-desktop: could not pass the new account password to the session manager')
+			unsafe { err.free() }
+		}
 	}
 	d.reset_setup_input()
 }

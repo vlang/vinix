@@ -351,10 +351,13 @@ fn run() ! {
 	if fresh {
 		until(deadline, fn () bool { return process('/usr/bin/vinix-desktop\x00--register-only\x00', 0, 0) > 0 })!
 		println(prefix + 'exclusive root registration READY')
+		until(deadline, fn () bool { return process('/usr/bin/vinix-desktop\x00', 1000, 0) > 0 })!
+		println(prefix + 'first account signed in automatically uid=1000')
+	} else {
+		until(deadline, fn () bool { return process('/usr/bin/vinix-desktop\x00--greeter\x00', 101, 0) > 0 })!
+		if process('/usr/bin/vinix-desktop\x00', 1000, 0) != 0 { return error('ordinary desktop started before login') }
+		println(prefix + 'ordinary greeter uid=101 READY')
 	}
-	until(deadline, fn () bool { return process('/usr/bin/vinix-desktop\x00--greeter\x00', 101, 0) > 0 })!
-	if process('/usr/bin/vinix-desktop\x00', 1000, 0) != 0 { return error('ordinary desktop started before login') }
-	println(prefix + 'ordinary greeter uid=101 READY')
 	until(deadline, fn () bool {
 		return process('/usr/bin/vinix-desktop\x00', 1000, 0) > 0
 			&& file_equals('/run/user/1000/vinix-desktop-ready', 'ready\n')

@@ -110,6 +110,18 @@ fn write_login(fd int, name []u8, password []u8) ! {
 	authproto.write_frame(fd, frame)!
 }
 
+// One-way handoff from the root registration screen after saving the account.
+// The caller still owns the password and erases it when setup closes.
+pub fn registration_password(password []u8) ! {
+	if password.len == 0 || password.len > max_password {
+		return error('invalid registration password length')
+	}
+	inherited()!
+	frame := authproto.Frame{ code: authproto.op_registration, fields: [password] }
+	defer { unsafe { frame.fields.free() } }
+	authproto.write_frame(3, frame)!
+}
+
 pub fn reply() !authproto.Frame {
 	inherited()!
 	return authproto.read_frame(3)

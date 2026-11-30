@@ -191,29 +191,14 @@ fn run() ! {
 	_ = wait_desktop('--register-only', 0)!
 	println('GRAPHICAL LOGIN fresh image exclusive registration READY')
 	greeter_id := greeter_uid()!
-	greeter := wait_desktop('--greeter', greeter_id)!
-	if desktop('', 1000) != 0 || os.exists('/run/user/1000/vinix-desktop-ready') {
-		return error('ordinary desktop started before authentication')
-	}
+	first := wait_login(0)!
 	if !os.is_dir('/home/alex') || !os.exists('/root/.vinix-user') {
 		return error('real graphical registration was not imported')
 	}
-	println('GRAPHICAL LOGIN registered account and ordinary greeter PASS')
-	deadline := time.sys_mono_now() + 600 * time.second
-	mut denied := false
-	for time.sys_mono_now() < deadline {
-		log := contents('/var/log/vinix/auth.log')
-		denied = log.contains('uid=0 verify alex: denied: wrong password')
-		unsafe { log.free() }
-		if denied { break }
-		time.sleep(100 * time.millisecond)
-	}
-	if !denied || desktop('--greeter', greeter_id) != greeter || desktop('', 1000) != 0
-		|| os.exists('/run/vinix/session/active') || os.exists('/run/user/1000/vinix-desktop-ready') {
-		return error('wrong-password refusal did not preserve the login boundary')
-	}
-	println('GRAPHICAL LOGIN wrong password creates no ordinary session PASS')
-	first := wait_login(0)!
+	auth_log := contents('/var/log/vinix/auth.log')
+	verified := auth_log.contains('uid=0 verify alex: ok\n')
+	unsafe { auth_log.free() }
+	if !verified { return error('first-run login did not verify the registered password') }
 	for path in ['/home/alex', '/run/user/1000'] {
 		info := os.lstat(path)!
 		if info.uid != 1000 || info.mode & 0o777 != 0o700 {
@@ -236,7 +221,7 @@ fn run() ! {
 	power := contents('/sys/power/state')
 	if power.contains('mem') { println('GRAPHICAL LOGIN Account menu includes sleep') }
 	unsafe { power.free() }
-	println('GRAPHICAL LOGIN first ordinary desktop private home and runtime PASS')
+	println('GRAPHICAL LOGIN registration directly starts ordinary desktop with private home and runtime PASS')
 	_ = wait_desktop('--greeter', greeter_id)!
 	if !stopped(first) || os.exists('/run/vinix/session/active') {
 		return error('switch did not stop and revoke the ordinary session')
@@ -249,11 +234,25 @@ fn run() ! {
 	}
 	unsafe { resumed_session.free() }
 	println('GRAPHICAL LOGIN reauthentication resumes same process and kernel session PASS')
-	_ = wait_desktop('--greeter', greeter_id)!
+	greeter := wait_desktop('--greeter', greeter_id)!
 	if desktop('', 1000) != 0 || os.exists('/proc/' + first.str()) || os.exists('/run/vinix/session/active') {
 		return error('logout left the prior session alive')
 	}
 	println('GRAPHICAL LOGIN logout reaps ordinary session and returns greeter PASS')
+	deadline := time.sys_mono_now() + 600 * time.second
+	mut denied := false
+	for time.sys_mono_now() < deadline {
+		log := contents('/var/log/vinix/auth.log')
+		denied = log.contains('uid=0 verify alex: denied: wrong password')
+		unsafe { log.free() }
+		if denied { break }
+		time.sleep(100 * time.millisecond)
+	}
+	if !denied || desktop('--greeter', greeter_id) != greeter || desktop('', 1000) != 0
+		|| os.exists('/run/vinix/session/active') {
+		return error('wrong-password refusal did not preserve the login boundary')
+	}
+	println('GRAPHICAL LOGIN wrong password creates no ordinary session PASS')
 	fresh := wait_login(ready.inode)!
 	fresh_session := contents('/proc/' + fresh.str() + '/sessionid')
 	if fresh == first || fresh_session == first_session || contents('/home/alex/login-preserved') != 'switch and logout preserve account data\n' {

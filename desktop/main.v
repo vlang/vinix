@@ -183,6 +183,7 @@ fn main() {
 	gpu_present_startup_stage(c'desktop process selected')
 	greeter_mode := '--greeter' in all_args
 	register_only := '--register-only' in all_args
+	manager_channel := os.getenv('VINIX_SESSION_FD') != ''
 	if greeter_mode {
 		if register_only || desktop_identity.uid == 0 || desktop_identity.name != 'greeter' {
 			eprintln('vinix-desktop: the login screen requires its ordinary greeter account')
@@ -192,9 +193,9 @@ fn main() {
 	} else if register_only && desktop_identity.uid != 0 {
 		eprintln('vinix-desktop: initial account setup must be started by root')
 		exit(1)
-	} else if os.getenv('VINIX_SESSION_FD') != '' {
+	} else if manager_channel {
 		loginchannel.inherited() or { eprintln('vinix-desktop: ${err}'); exit(1) }
-		desktop_managed_session = true
+		desktop_managed_session = !register_only
 	}
 	// Installed roots can retain /run across boots. A previous compositor's
 	// marker must not make this replacement look ready before it has painted.
@@ -273,7 +274,7 @@ fn main() {
 	// the taskbar do not exist until a persistent user profile has been created.
 	gpu_present_startup_stage(c'checking user profile')
 	desktop.ensure_registered_user(mut fb, mut pointer, mut keyboard, options.frame_interval,
-		options.idle_interval)
+		options.idle_interval, register_only && manager_channel)
 	gpu_present_startup_stage(c'user profile ready')
 	if !desktop.running {
 		return
