@@ -110,6 +110,19 @@ fn (mut filesystem EXT2Filesystem) commit_transaction() ? {
 	filesystem.transaction_pending = false
 }
 
+// Retire a first-boot marker through the same journal and cache as the
+// adjacent superblock. No cached copy can resurrect the marker later.
+pub fn (mut filesystem EXT2Filesystem) clear_boot_area() ? {
+	filesystem.l.acquire()
+	defer { filesystem.l.release() }
+	if filesystem.journal == unsafe { nil } { errno.set(errno.einval); return none }
+	filesystem.begin_transaction()?
+	defer { filesystem.abort_transaction() }
+	empty := [1024]u8{}
+	filesystem.raw_device_write(&empty[0], 0, sizeof(empty))?
+	filesystem.commit_transaction()?
+}
+
 // Each batch ends after a complete pointer detach and bitmap release, with
 // the inode's updated sector count in the same commit. Remaining pointers
 // stay owned by the persistent orphan or pending-truncate inode on a crash.

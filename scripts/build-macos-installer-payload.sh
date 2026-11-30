@@ -31,7 +31,7 @@ copy_payload_file() {
 
 copy_payload_file "$ROOT/boot-image/limine-bin/BOOTAA64.EFI" BOOTAA64.EFI
 copy_payload_file "$ROOT/build-support/limine.conf" limine.conf
-copy_payload_file "$ROOT/kernel/bin/vinix" vinix
+copy_payload_file "${VINIX_INSTALLER_KERNEL:-$ROOT/kernel/bin/vinix}" vinix
 copy_payload_file "$ROOT/build-support/init-aarch64/initramfs-desktop.tar" initramfs.tar
 
 /bin/mkdir -p "$OUTPUT_DIR"

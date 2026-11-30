@@ -156,6 +156,13 @@ fn mkfs_dir_inode(mode u16, links u16, block u64, now u32) EXT2Inode {
 // zeroed comes out the same as one that was. Returns false on an I/O error or
 // a device too small to hold a filesystem.
 pub fn format(device &vfs.VFSNode, label string) bool {
+	return format_with_boot_area(device, label, unsafe { nil })
+}
+
+// A provisioner can keep a marker in the reserved first 1024 bytes while
+// formatting. Every write to the primary superblock preserves it, including
+// the writes that invalidate the filesystem before formatting starts.
+pub fn format_with_boot_area(device &vfs.VFSNode, label string, boot_area &[1024]u8) bool {
 	if device.resource == unsafe { nil } {
 		return false
 	}
@@ -192,9 +199,10 @@ pub fn format(device &vfs.VFSNode, label string) bool {
 	}
 	// Invalidate the old home signature durably before discarding any old
 	// committed redo transaction, then begin destructive metadata writes.
+	if boot_area != unsafe { nil } { unsafe { C.memcpy(block, boot_area, 1024) } }
 	if !mkfs_write(device, block, 0, mkfs_block_size) { return false }
 	format_journal_barrier(voidptr(device)) or { return false }
-	if !mkfs_write(device, block, home_bytes + journal.page_bytes, journal.page_bytes) { return false }
+	if !mkfs_write(device, zeroes, home_bytes + journal.page_bytes, journal.page_bytes) { return false }
 	format_journal_barrier(voidptr(device)) or { return false }
 
 	mut total_free := u64(0)
@@ -335,7 +343,10 @@ pub fn format(device &vfs.VFSNode, label string) bool {
 		unsafe { C.memcpy(voidptr(u64(block) + sb_offset), &superblock, sizeof(EXT2Superblock)) }
 		// Publish the primary signature only after all initial metadata and
 		// the empty journal have reached the device's persistence barrier.
-		if group == 0 { unsafe { C.memset(block, 0, mkfs_block_size) } }
+		if group == 0 {
+			unsafe { C.memset(block, 0, mkfs_block_size) }
+			if boot_area != unsafe { nil } { unsafe { C.memcpy(block, boot_area, 1024) } }
+		}
 		if !mkfs_write(device, block, start * mkfs_block_size, mkfs_block_size) {
 			return false
 		}
@@ -350,6 +361,7 @@ pub fn format(device &vfs.VFSNode, label string) bool {
 	superblock.sb_bgd = 0
 	unsafe {
 		C.memset(block, 0, mkfs_block_size)
+		if boot_area != nil { C.memcpy(block, boot_area, 1024) }
 		C.memcpy(voidptr(u64(block) + 1024), &superblock, sizeof(EXT2Superblock))
 	}
 	if !mkfs_write(device, block, 0, mkfs_block_size) { return false }

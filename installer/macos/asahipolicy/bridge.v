@@ -140,6 +140,10 @@ fn hook_os_size(self py.Ref, args py.Ref, kwargs py.Ref) py.Ref {
 	return invoke('get_os_size_and_info', self, args, kwargs)
 }
 
+fn hook_step2(self py.Ref, args py.Ref, kwargs py.Ref) py.Ref {
+	return invoke('step2', self, args, kwargs)
+}
+
 fn hook_shutdown(self py.Ref, args py.Ref, kwargs py.Ref) py.Ref {
 	return invoke('step2_indirect', self, args, kwargs)
 }
@@ -160,6 +164,7 @@ fn methods() []py.Method {
 		py.Method{ name: c'get_size', function: voidptr(hook_size), flags: 3 },
 		py.Method{ name: c'choose_os', function: voidptr(hook_os), flags: 3 },
 		py.Method{ name: c'get_os_size_and_info', function: voidptr(hook_os_size), flags: 3 },
+		py.Method{ name: c'step2', function: voidptr(hook_step2), flags: 3 },
 		py.Method{ name: c'step2_indirect', function: voidptr(hook_shutdown), flags: 3 },
 		py.Method{ name: c'step2_completed', function: voidptr(hook_restart), flags: 3 },
 	]
@@ -313,6 +318,28 @@ fn dispatch(mut a py.Arena, name string, self py.Ref, args py.Ref, kwargs py.Ref
 			// The selected upstream constants are checked before the SDK starts.
 			return a.int(partition)!
 		}
+		'step2' {
+			values := bound(mut a, args, kwargs, ['report'], 0, true)!
+			if selected.ssd && a.truth(values[0])! {
+				installer := a.attr(self, 'osins')!
+				parts := a.attr(installer, 'part_info')!
+				if a.length(parts)! != 2 {
+					return error('Expected the new Vinix EFI and SSD partitions')
+				}
+				esp := a.attr(installer, 'efi_part')!
+				root := a.item(parts, 1)!
+				esp_name := a.string(a.attr(esp, 'name')!)!
+				root_name := a.string(a.attr(root, 'name')!)!
+				if root_name == esp_name || !is_partition_on(esp_name, selected.disk)
+					|| !is_partition_on(root_name, selected.disk) {
+					return error('The new Vinix partitions are not on the selected startup disk')
+				}
+				uuid := a.string(a.attr(root, 'uuid')!)!
+				mountpoint := a.method(a.attr(self, 'dutil')!, 'mount', [a.text(esp_name)!], {})!
+				write_ssd_boot_config(a.string(mountpoint)!, uuid)!
+			}
+			return super_call(mut a, self, name, values)!
+		}
 		'step2_indirect', 'step2_completed' {
 			values := bound(mut a, args, kwargs, ['report'], 0, true)!
 			recovery := name == 'step2_completed'
@@ -321,6 +348,9 @@ fn dispatch(mut a py.Arena, name string, self py.Ref, args py.Ref, kwargs py.Ref
 			println('')
 			for index, message in completion(recovery) {
 				say(mut a, if index == 0 { 'p_success' } else { 'p_message' }, message)!
+			}
+			if selected.ssd {
+				say(mut a, 'p_message', 'Choose Vinix on SSD at the boot menu and keep the Mac connected to power while Vinix copies the system on its first boot.')!
 			}
 			if !recovery { println('') }
 			a.method(active.upstream, 'input_prompt', [a.text(if recovery {

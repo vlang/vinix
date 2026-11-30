@@ -5,12 +5,18 @@ bundle carries `Resources/vinix-auto`; source-checkout installations build the
 same V program before downloading installer components. The prepared support
 command invokes that executable with the GUI's selected disk and allocation.
 
-All twelve overrides are implemented in V. They preserve disk/action selection,
+The overrides are implemented in V. They preserve disk/action selection,
 the normal 38 GB macOS margin, unique booted-container selection, aligned resize
 accounting, the sole Vinix profile, stub subtraction, compatible firmware choice
 and the shutdown/recovery instructions. Other choices and Apple authentication
 stay in the pinned upstream SDK. No disk or authentication operation is replaced
 by a host-side guess. Invalid configuration fails before SDK initialization.
+
+For SSD mode, the profile asks the SDK to create a fixed-size ESP and a new
+Linux data partition. After the SDK lays down both payloads, the `step2` hook
+reads the system PARTUUID from the SDK's partition result and binds the SSD
+boot entry on the newly installed ESP before calling the original boot-policy
+code. The initramfs entry remains available on that ESP.
 
 The verified Asahi v0.9.1 archive still supplies its third-party CPython 3.13
 framework, modules and installation machinery. V resolves the framework's C API

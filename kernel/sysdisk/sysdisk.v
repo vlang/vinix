@@ -35,6 +35,7 @@ pub enum Mode {
 	install
 	erase
 	installed
+	apple_ssd
 	legacy
 	auto
 }
@@ -45,6 +46,7 @@ pub fn mode() Mode {
 		'install' { .install }
 		'erase' { .erase }
 		'installed' { .installed }
+		'apple-ssd' { .apple_ssd }
 		'legacy' { .legacy }
 		'auto' { .auto }
 		else { .none }

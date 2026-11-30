@@ -106,7 +106,7 @@ fn apple_display_hotplug(connected bool) {
 		// Persistent ANS writes use FUA, but shut the controller down in order
 		// before resetting. If it cannot be made safe, retain the internal
 		// display and decline the recovery instead of risking stored data.
-		if !ans.shutdown() {
+		if !pagecache.sync_all() || !ans.shutdown() {
 			println('display: cold-attach reboot cancelled; storage shutdown failed')
 			return
 		}
@@ -225,6 +225,9 @@ fn kmain_thread(qemu_platform bool, acpi_platform bool) {
 	if qemu_platform {
 		virtio_blk.initialise(memory.get_hhdm_offset())
 	}
+	kernel_file := limine.kernel_file()
+	disk_mode := sysdisk.mode()
+	apple_ssd := disk_mode == .apple_ssd
 
 	// A QEMU machine asked to keep its whole filesystem boots off the data
 	// volume instead of unpacking the image into RAM. The initramfs stays in
@@ -237,8 +240,20 @@ fn kmain_thread(qemu_platform bool, acpi_platform bool) {
 	if verified_root { verity.mount_root() }
 	mut disk_root := verified_root || (qemu_platform && virtio_blk.mount_persistent_root())
 	mut unpacked := false
-	if !disk_root {
-		outcome := sysdisk.mount_or_install(sysdisk.mode())
+	if apple_ssd {
+		if disk_root || kernel_file == unsafe { nil } || kernel_file.cmdline == unsafe { nil } {
+			panic('SSD boot requires an explicit ANS partition; choose Run Vinix from initramfs to recover')
+		}
+		device := apple_system_device(unsafe { cstring_to_vstring(kernel_file.cmdline) }, qemu_platform) or {
+			panic('Could not authorize the SSD partition; choose Run Vinix from initramfs to recover')
+		}
+		outcome := sysdisk.install_or_mount_partition(device) or {
+			panic('Could not boot the SSD partition; choose Run Vinix from initramfs to recover')
+		}
+		disk_root = true
+		unpacked = outcome == .installed
+	} else if !disk_root {
+		outcome := sysdisk.mount_or_install(disk_mode)
 		disk_root = outcome != .in_memory
 		unpacked = outcome == .installed || outcome == .updated
 	}
@@ -397,8 +412,7 @@ fn kmain_thread(qemu_platform bool, acpi_platform bool) {
 
 	// ANS is independent of the GPU, and disabled unless explicitly requested.
 	// Keep the initramfs root and recovery console even if storage bring-up fails.
-	kernel_file := limine.kernel_file()
-	if kernel_file != unsafe { nil } && kernel_file.cmdline != unsafe { nil } {
+	if !apple_ssd && kernel_file != unsafe { nil } && kernel_file.cmdline != unsafe { nil } {
 		ans.initialise(unsafe { cstring_to_vstring(kernel_file.cmdline) })
 	}
 	if !ans.select_root() {
@@ -427,6 +441,15 @@ fn kmain_thread(qemu_platform bool, acpi_platform bool) {
 	userland.start_program(false, vfs_root, '/sbin/init', ['/sbin/init'], [], '/dev/console', '/dev/console', '/dev/console') or { panic('Could not start init process') }
 
 	sched.dequeue_and_die()
+}
+
+fn apple_system_device(cmdline string, qemu_platform bool) ?&fs.VFSNode {
+	$if ssd_install_fixture ? {
+		// QEMU exercises provisioning and reboot with an isolated VirtIO disk.
+		if qemu_platform { return fs.get_node(vfs_root, '/dev/vda', true) }
+	}
+	ans.initialise(cmdline)
+	return ans.installed_system_device()
 }
 
 // Map PCIe configuration space from the MCFG, scan it, and start the drivers

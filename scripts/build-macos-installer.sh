@@ -38,7 +38,7 @@ if [ "$BUNDLE_PAYLOAD" -eq 1 ]; then
     else
         BOOT_EFI="$ROOT/boot-image/limine-bin/BOOTAA64.EFI"
         LIMINE_CONF="$ROOT/build-support/limine.conf"
-        VINIX_KERNEL="$ROOT/kernel/bin/vinix"
+        VINIX_KERNEL="${VINIX_INSTALLER_KERNEL:-$ROOT/kernel/bin/vinix}"
         INITRAMFS="$ROOT/build-support/init-aarch64/initramfs-desktop.tar"
     fi
 

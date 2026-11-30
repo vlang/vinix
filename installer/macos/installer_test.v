@@ -46,8 +46,8 @@ fn test_decode_disk_listing_requires_isc_startup_marker() {
 
 fn test_allocation_validation_preserves_macos_headroom() {
 	internal := InstallDisk{
-		id: 'disk0'
-		size: 100 * decimal_gb
+		id:        'disk0'
+		size:      100 * decimal_gb
 		is_system: true
 	}
 	assert allocation_gb('32', internal)! == 32
@@ -60,7 +60,7 @@ fn test_allocation_validation_preserves_macos_headroom() {
 
 fn test_allocation_validation_rejects_small_and_non_numeric_values() {
 	external := InstallDisk{
-		id: 'disk4'
+		id:   'disk4'
 		size: 64 * decimal_gb
 	}
 	for invalid in ['15', '32.5', 'lots'] {
@@ -84,10 +84,10 @@ fn test_download_progress_is_bounded_and_readable() {
 fn test_installer_screen_has_valid_ui2_identity() {
 	mut state := unsafe { installer_state }
 	state.disks = [InstallDisk{
-		id: 'disk0'
-		name: 'APPLE SSD'
-		size: 500 * decimal_gb
-		internal: true
+		id:        'disk0'
+		name:      'APPLE SSD'
+		size:      500 * decimal_gb
+		internal:  true
 		is_system: true
 	}]
 	state.selected = 0
@@ -100,6 +100,18 @@ fn test_installer_screen_has_valid_ui2_identity() {
 	root := build_screen()
 	ui2.validate_element_tree(root) or { panic(err) }
 	assert install_ready(state)
+	mode := find_installer_element(root, 'mode') or { panic('missing boot mode picker') }
+	assert mode.enabled
+	state.ssd = true
+	assert install_ready(state)
+	state.disks << InstallDisk{
+		id:   'disk4'
+		size: 64 * decimal_gb
+	}
+	state.selected = 1
+	assert !install_ready(state)
+	state.selected = 0
+	state.ssd = false
 
 	state.downloading = true
 	state.downloaded = payload_download_bytes / 2

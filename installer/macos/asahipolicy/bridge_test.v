@@ -67,14 +67,14 @@ fn model_int(number i64) py.Ref {
 
 fn model_read_int(reference py.Ref) i64 { return unsafe { &Model(reference) }.number }
 
-fn model_text(data &char, length isize) py.Ref {
+fn model_text(data &char, length i64) py.Ref {
 	reference := object('unicode')
 	mut value := unsafe { &Model(reference) }
 	value.text = if length == 0 { '' } else { unsafe { tos(&u8(data), int(length)).clone() } }
 	return reference
 }
 
-fn model_unicode(reference py.Ref, length &isize) &char {
+fn model_unicode(reference py.Ref, length &i64) &char {
 	value := unsafe { &Model(reference) }
 	unsafe { *length = value.text.len }
 	return value.text.str
@@ -85,14 +85,14 @@ fn model_stringify(reference py.Ref) py.Ref {
 	return model_text(value.text.str, value.text.len)
 }
 
-fn model_tuple(length isize) py.Ref {
+fn model_tuple(length i64) py.Ref {
 	reference := object('tuple')
 	mut value := unsafe { &Model(reference) }
 	value.children = []py.Ref{len: int(length), init: py.Ref(unsafe { nil })}
 	return reference
 }
 
-fn model_put_tuple(reference py.Ref, index isize, child py.Ref) i32 {
+fn model_put_tuple(reference py.Ref, index i64, child py.Ref) i32 {
 	mut value := unsafe { &Model(reference) }
 	if model_fail_tuple {
 		model_fail_tuple = false
@@ -105,14 +105,14 @@ fn model_put_tuple(reference py.Ref, index isize, child py.Ref) i32 {
 	return 0
 }
 
-fn model_item(reference py.Ref, index isize) py.Ref {
+fn model_item(reference py.Ref, index i64) py.Ref {
 	value := unsafe { &Model(reference) }
 	child := value.children[int(index)]
 	model_inc(child)
 	return child
 }
 
-fn model_list(_ isize) py.Ref { return object('list') }
+fn model_list(_ i64) py.Ref { return object('list') }
 
 fn model_append(reference py.Ref, child py.Ref) i32 {
 	if model_fail_append {
@@ -150,7 +150,7 @@ fn model_restore(kind py.Ref, value py.Ref, trace py.Ref) {
 	model_error = unsafe { &Model(kind) }.text
 }
 
-fn model_size(reference py.Ref) isize { return unsafe { &Model(reference) }.children.len }
+fn model_size(reference py.Ref) i64 { return unsafe { &Model(reference) }.children.len }
 
 fn model_truth(reference py.Ref) i32 {
 	value := unsafe { &Model(reference) }
@@ -439,7 +439,7 @@ fn test_keyword_binding_and_informational_callbacks_without_sdk_execution() {
 	for definition in active.methods {
 		assert definition.flags == 3 && definition.function != unsafe { nil }
 	}
-	assert active.methods.len == 12
+	assert active.methods.len == 13
 	active = unsafe { nil }
 	a.close()
 	release_model()

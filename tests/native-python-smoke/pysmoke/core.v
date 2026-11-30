@@ -98,7 +98,7 @@ fn callback(mut a py.Arena, seen py.Ref, synchronizer py.Ref, name &char, functi
 	state := &CallbackState{ seen: seen, synchronizer: synchronizer, method: py.Method{ name: name, function: function } }
 	a.api.inc(seen)
 	a.api.inc(synchronizer)
-	reference := a.api.capsule_new(state, nil, voidptr(callback_destroy))
+	reference := a.api.capsule_new(state, unsafe { nil }, voidptr(callback_destroy))
 	if reference == unsafe { nil } {
 		a.api.dec(seen)
 		a.api.dec(synchronizer)

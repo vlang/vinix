@@ -28,8 +28,10 @@ Limine and explicitly bundle the payload:
 
 ```sh
 ./scripts/build-limine-aarch64.sh
+PROD=1 ./scripts/build-aarch64.sh --no-userland --no-iso
 ./scripts/build-desktop-aarch64.sh --compact-initramfs
-./scripts/build-macos-installer.sh --with-payload
+VINIX_INSTALLER_KERNEL="$PWD/build-aarch64-kernel/bin/vinix" \
+    ./scripts/build-macos-installer.sh --with-payload
 ```
 
 Set `VINIX_INSTALLER_PAYLOAD_DIR` with `--with-payload` to bundle a previously
@@ -37,7 +39,8 @@ packaged directory containing `BOOTAA64.EFI`, `limine.conf`, `vinix`, and
 `initramfs.tar`.
 
 After rebuilding the OS image, package its downloadable payload with
-`make macos-installer-payload`. Copy the printed checksum to `PAYLOAD_SHA256`
+`VINIX_INSTALLER_KERNEL="$PWD/build-aarch64-kernel/bin/vinix" make macos-installer-payload`.
+Copy the printed checksum to `PAYLOAD_SHA256`
 in `fetch-vinix-payload.sh` and the printed byte count to
 `payload_download_bytes` in `main.v`, rebuild the small app, then replace the
 payload asset and its `.sha256` file on the rolling release.
@@ -75,12 +78,24 @@ usable macOS space, and any APFS or snapshot constraint stops the install before
 partitioning. An external install erases that entire selected disk; the native
 confirmation names it explicitly.
 
-The selected allocation contains a 2.5 GB stub macOS installation and a paired,
-expandable FAT32 EFI system partition. The ESP receives m1n1 stage 2, U-Boot,
-device trees, extracted Apple firmware, Limine, and Vinix. The desktop still
-runs from its initramfs; the extra ESP capacity keeps the user-selected
-allocation reserved for Vinix without claiming that the experimental ANS
-writable-root path is production ready.
+Choose **Install on the internal SSD** to keep files, settings and apps across
+boots. The allocation contains the 2.5 GB macOS stub, a 4 GB EFI System
+Partition (ESP), and a dedicated system partition that takes the remaining
+space. Asahi creates the partitions and prepares the ESP. On the first Vinix
+boot, Vinix formats the new system partition as VJFS and copies the desktop
+onto it. Subsequent boots use it as the writable root. The installer binds the
+boot entry to the new partition's unique GPT identifier.
+
+Choose **Run from initramfs** for a temporary desktop session. This keeps the
+macOS stub and expandable ESP layout and is also available for supported
+external USB disks. Changes made in this mode are lost at restart. Both modes
+keep m1n1 stage 2, U-Boot, device trees, extracted Apple firmware, Limine, and
+the boot files on the ESP.
+
+SSD mode requires an updated M1 payload. Until the rolling download has been
+rebuilt from this source, use the offline build above or point
+`VINIX_INSTALLER_PAYLOAD` at an SSD-capable payload. An older kernel is refused
+before the installer asks for administrator access.
 
 Disk mutation and boot-policy authentication are performed by the upstream
 [Asahi installer](https://github.com/AsahiLinux/asahi-installer). The wrapper
@@ -102,6 +117,13 @@ terminal prints these instructions before asking to shut down:
 
 If the install is run from the paired recovery environment and can finish in
 one stage, it offers a restart and still prints the startup-options instruction.
+
+For an SSD installation, choose **Vinix on SSD** in Limine and keep the Mac
+connected to power while it copies the system. If the first boot is interrupted,
+choose **Vinix on SSD** again to retry. The **Run Vinix from initramfs** boot
+entry starts the temporary desktop without enabling SSD access. Use it if the
+SSD boot reports an error. Physical SSD installation requires an original M1
+and is still experimental. See [ANS storage documentation](../../docs/apple-ans-rw-root.md).
 
 ## Verification
 

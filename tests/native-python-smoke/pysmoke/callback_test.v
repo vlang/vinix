@@ -84,27 +84,27 @@ fn model_int(number i64) py.Ref {
 
 fn model_read_int(reference py.Ref) i64 { return unsafe { &Model(reference) }.number }
 
-fn model_text(data &char, length isize) py.Ref {
+fn model_text(data &char, length i64) py.Ref {
 	reference := object('unicode')
 	mut value := unsafe { &Model(reference) }
 	value.text = if length == 0 { '' } else { unsafe { tos(&u8(data), int(length)).clone() } }
 	return reference
 }
 
-fn model_unicode(reference py.Ref, length &isize) &char {
+fn model_unicode(reference py.Ref, length &i64) &char {
 	value := unsafe { &Model(reference) }
 	unsafe { *length = value.text.len }
 	return value.text.str
 }
 
-fn model_tuple(length isize) py.Ref {
+fn model_tuple(length i64) py.Ref {
 	reference := object('tuple')
 	mut value := unsafe { &Model(reference) }
 	value.children = []py.Ref{len: int(length), init: py.Ref(unsafe { nil })}
 	return reference
 }
 
-fn model_put_tuple(reference py.Ref, index isize, child py.Ref) i32 {
+fn model_put_tuple(reference py.Ref, index i64, child py.Ref) i32 {
 	mut value := unsafe { &Model(reference) }
 	if model_fail_tuple {
 		model_fail_tuple = false
@@ -117,14 +117,14 @@ fn model_put_tuple(reference py.Ref, index isize, child py.Ref) i32 {
 	return 0
 }
 
-fn model_item(reference py.Ref, index isize) py.Ref {
+fn model_item(reference py.Ref, index i64) py.Ref {
 	value := unsafe { &Model(reference) }
 	child := value.children[int(index)]
 	model_inc(child)
 	return child
 }
 
-fn model_list(_ isize) py.Ref { return object('list') }
+fn model_list(_ i64) py.Ref { return object('list') }
 
 fn model_append(reference py.Ref, child py.Ref) i32 {
 	if model_fail_append {
@@ -144,7 +144,7 @@ fn model_dict_put(reference py.Ref, _ &char, child py.Ref) i32 {
 	return model_append(reference, child)
 }
 
-fn model_size(reference py.Ref) isize { return unsafe { &Model(reference) }.children.len }
+fn model_size(reference py.Ref) i64 { return unsafe { &Model(reference) }.children.len }
 
 fn model_truth(reference py.Ref) i32 {
 	value := unsafe { &Model(reference) }
@@ -400,8 +400,8 @@ fn test_waiter_deadline_and_capsule_function_creation_failures_release_owners() 
 	assert sizeof(py.Method) == 32
 	definition := py.Method{ name: c'ABI', function: voidptr(worker_callback) }
 	assert sizeof(definition.flags) == 4
-	assert unsafe { usize(&definition.flags) - usize(&definition) } == 16
-	assert unsafe { usize(&definition.doc) - usize(&definition) } == 24
+	assert unsafe { u64(&definition.flags) - u64(&definition) } == 16
+	assert unsafe { u64(&definition.doc) - u64(&definition) } == 24
 	a.close()
 	callback_api = unsafe { nil }
 	release_model()

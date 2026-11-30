@@ -436,6 +436,10 @@ pub fn initialise_overlays() {
 	unpack_modules(1)
 }
 
+pub fn has_system_archive() bool {
+	return module_req.response != unsafe { nil } && module_req.response.module_count > 0
+}
+
 @[manualfree]
 fn unpack_modules(first u64) {
 	if module_req.response == unsafe { nil } {

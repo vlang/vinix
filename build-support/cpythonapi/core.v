@@ -16,20 +16,21 @@ type Call = fn (Ref, Ref, Ref) Ref
 type UnaryRef = fn (Ref) Ref
 type UnaryInt = fn (Ref) i32
 type Compare = fn (Ref, Ref, i32) i32
-type Size = fn (Ref) isize
-type Text = fn (&char, isize) Ref
+// Py_ssize_t on the supported 64-bit SDK hosts.
+type Size = fn (Ref) i64
+type Text = fn (&char, i64) Ref
 type NewInt = fn (i64) Ref
 type ReadInt = fn (Ref) i64
 type NewFloat = fn (f64) Ref
 type ReadFloat = fn (Ref) f64
-type NewSequence = fn (isize) Ref
-type PutSequence = fn (Ref, isize, Ref) i32
-type GetSequence = fn (Ref, isize) Ref
+type NewSequence = fn (i64) Ref
+type PutSequence = fn (Ref, i64, Ref) i32
+type GetSequence = fn (Ref, i64) Ref
 type Append = fn (Ref, Ref) i32
 type DictNew = fn () Ref
 type DictPut = fn (Ref, &char, Ref) i32
-type UnicodeData = fn (Ref, &isize) &char
-type BytesData = fn (Ref, &&char, &isize) i32
+type UnicodeData = fn (Ref, &i64) &char
+type BytesData = fn (Ref, &&char, &i64) i32
 type ErrorOccurred = fn () Ref
 type ErrorFetch = fn (&Ref, &Ref, &Ref)
 type ErrorString = fn (Ref, &char)
@@ -174,7 +175,7 @@ pub fn (api &Api) exception() IError {
 	if kind != unsafe { nil } {
 		name := api.attribute(kind, c'__name__')
 		if name != unsafe { nil } {
-			mut length := isize(0)
+			mut length := i64(0)
 			data := api.unicode_data(name, &length)
 			if data != unsafe { nil } { message = unsafe { tos(&u8(data), int(length)).clone() } }
 			api.dec(name)
@@ -333,7 +334,7 @@ pub fn (arena &Arena) floating(reference Ref) !f64 {
 
 pub fn (arena &Arena) string(reference Ref) !string {
 	arena.require_live()!
-	mut length := isize(0)
+	mut length := i64(0)
 	data := arena.api.unicode_data(reference, &length)
 	if data == unsafe { nil } { return arena.api.exception() }
 	if length < 0 || length > 64 * 1024 * 1024 { return error('CPython text exceeds 64 MiB') }
@@ -342,7 +343,7 @@ pub fn (arena &Arena) string(reference Ref) !string {
 
 pub fn (arena &Arena) bytes(reference Ref) ![]u8 {
 	arena.require_live()!
-	mut length := isize(0)
+	mut length := i64(0)
 	mut data := &char(unsafe { nil })
 	if arena.api.bytes_data(reference, &data, &length) != 0 { return arena.api.exception() }
 	if length < 0 || length > 64 * 1024 * 1024 { return error('CPython bytes exceed 64 MiB') }

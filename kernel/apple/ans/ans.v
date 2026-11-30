@@ -103,6 +103,7 @@ __global (
 	ans_policy_invalid = false
 	ans_read_error_reported = false
 	ans_data_mounted = false
+	ans_writable_device &fs.VFSNode
 )
 
 struct AnsBlock {
@@ -116,6 +117,22 @@ pub mut:
 	ns_index u32
 	partition int = -1
 	offset   u64
+	disk_id  u64
+}
+
+fn (this &AnsBlock) block_identity() resource.BlockIdentity {
+	return resource.BlockIdentity{
+		is_block: true
+		disk_id: this.disk_id
+		start: this.offset
+		length: u64(this.stat.size)
+	}
+}
+
+fn (this &AnsBlock) read_only_backend() bool {
+	ans_lock.acquire()
+	defer { ans_lock.release() }
+	return this.partition < 0 || C.vinix_ans_partition_writable(this.ns_index, u32(this.partition)) == 0
 }
 
 fn (mut this AnsBlock) read(_handle voidptr, buffer voidptr, loc u64, count u64) ?i64 {
@@ -248,14 +265,16 @@ fn (mut this AnsBlock) unref(_handle voidptr) ? { katomic.dec(mut &this.refcount
 fn (mut this AnsBlock) link(_handle voidptr) ? { katomic.inc(mut &this.stat.nlink) }
 fn (mut this AnsBlock) unlink(_handle voidptr) ? { katomic.dec(mut &this.stat.nlink) }
 
-fn publish(index u32, partition int, start u64, blocks u64, name string) {
+fn publish(index u32, partition int, start u64, blocks u64, name string, disk_id u64) u64 {
 	sector := u64(C.vinix_ans_sector_size(index))
 	mut res := &AnsBlock{ns_index: index, partition: partition, offset: start * sector}
 	res.stat.size = i64(blocks * sector)
 	res.stat.blocks = res.stat.size / 512
 	res.stat.blksize = i64(sector)
 	res.stat.rdev = resource.create_dev_id()
+	res.disk_id = disk_id
 	if partition < 0 {
+		res.disk_id = res.stat.rdev
 		proc.set_native_disk_id(index, res.stat.rdev)
 		anscore.set_namespace_id(index, res.stat.rdev)
 	}
@@ -264,6 +283,10 @@ fn publish(index u32, partition int, start u64, blocks u64, name string) {
 	res.stat.mode = (if writable { u32(0o600) } else { u32(0o440) }) | stat.ifblk
 	res.status = file.pollin | (if writable { file.pollout } else { 0 })
 	fs.devtmpfs_add_device(res, name)
+	if writable {
+		dev := fs.get_node(vfs_root, '/dev', true) or { return res.disk_id }
+		ans_writable_device = fs.get_node(dev, name, false) or { unsafe { nil } }
+	}
 	access := if writable { c'writable (FUA + flush)' } else { c'read-only' }
 	C.kprintf(c'ans: /dev/%.*s: %lld bytes, %llu-byte sectors, %s\n', i32(name.len), name.str,
 		i64(res.stat.size), u64(sector), access)
@@ -273,6 +296,17 @@ fn publish(index u32, partition int, start u64, blocks u64, name string) {
 			C.kprintf(c'ans: %.*s PARTUUID=%s\n', i32(name.len), name.str, &uuid[0])
 		}
 	}
+	return res.disk_id
+}
+
+// Only the controller's single, explicitly authorized ANS partition can be
+// used for the installed system. Legacy read-only and /root policies are
+// incompatible with this root handoff.
+pub fn installed_system_device() ?&fs.VFSNode {
+	if ans_boot_flags != 3 || !ans_ready || ans_writable_device == unsafe { nil } {
+		return none
+	}
+	return ans_writable_device
 }
 
 // Call once after devtmpfs exists, from the kernel initialization thread.
@@ -307,7 +341,7 @@ pub fn initialise(cmdline string) {
 			namespace.add('ans0n')
 			namespace.add_unsigned(u64(C.vinix_ans_namespace_id(index)))
 			name := namespace.str()
-			publish(index, -1, 0, C.vinix_ans_sector_count(index), name)
+			disk_id := publish(index, -1, 0, C.vinix_ans_sector_count(index), name, 0)
 			parts := C.vinix_ans_partition_count(index)
 			for j in 0 .. parts {
 				p := u32(j)
@@ -316,7 +350,7 @@ pub fn initialise(cmdline string) {
 				partition.add_byte(`p`)
 				partition.add_unsigned(u64(C.vinix_ans_partition_number(index, p)))
 				publish(index, int(p), C.vinix_ans_partition_start(index, p),
-					C.vinix_ans_partition_blocks(index, p), partition.str())
+					C.vinix_ans_partition_blocks(index, p), partition.str(), disk_id)
 			}
 			if parts == 0 {
 				C.kprintf(c'ans: %.*s: no validated GPT partitions\n', i32(name.len), name.str)

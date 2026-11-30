@@ -97,6 +97,15 @@ The read-only root and persistent/writable data options may be combined, but
 their UUIDs must be **different**. The selected read-only root must contain a
 `/root` mountpoint when `vinix.persist` is also used.
 
+The [macOS installer](../installer/macos/README.md) can also prepare a writable
+VJFS root on its own new partition. Its **Vinix on SSD** entry uses
+`vinix.disk=apple-ssd` with `vinix.apple_ans=1` and the exact
+`vinix.ans_rw=PARTUUID=...` for that partition. A new partition carries an
+installer seed that allows first-boot formatting and a retry if it is
+interrupted. Vinix removes the seed durably before starting userspace. A
+subsequent boot requires the installed-system marker and a usable root.
+The installer adds an initramfs recovery entry to the same ESP.
+
 ## Preparing the persistent ext2 volume
 
 Create the filesystem from a trusted OS while the dedicated partition is
