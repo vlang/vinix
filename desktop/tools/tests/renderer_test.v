@@ -177,6 +177,10 @@ fn test_renderer_attempt_is_remembered_until_it_works() {
 	assert renderer_failed_attempts() == u32(1) << int(Renderer.gfx)
 	renderer_write_attempts(0)
 	assert !os.exists(renderer_attempt_path())
+	// An attempt that cannot be recorded is said to be, and nothing is left.
+	assert renderer_begin_attempt(.gfx)
+	renderer_end_attempt()
+	assert !os.exists(renderer_attempt_path())
 	// Nothing is left behind by a GPU that does not open.
 	desktop_select_renderer(.gfx, false)
 	assert desktop_renderer.active == .software && desktop_renderer.problem != ''

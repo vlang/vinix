@@ -211,7 +211,13 @@ fn main() {
 	// Before anything is opened: this may become the desktop built with Mesa.
 	gpu_present_startup_stage(c'choosing what to draw with')
 	mut preferences := desktop_load_preferences(desktop_home)
-	desktop_select_renderer(preferences.settings.renderer, true)
+	// The login screen and first-run setup are drawn by the CPU: they have no
+	// account yet whose home could remember a GPU that does not work.
+	desktop_select_renderer(if greeter_mode || register_only {
+		Renderer.software
+	} else {
+		preferences.settings.renderer
+	}, true)
 	desktop_log_renderer()
 
 	gpu_present_startup_stage(c'opening framebuffer')

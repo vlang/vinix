@@ -358,7 +358,9 @@ two seconds is not used. One that fails later hands the screen back to the CPU,
 and the page shows what it reported. While a GPU is started, and until it has
 drawn three frames, its name is in `.vinix-renderer-starting` in the home
 directory, so a machine that stops there does not try the same again at its next
-start; choosing it again in Settings does.
+start; choosing it again in Settings does. Automatic leaves the GPU alone when that
+file cannot be written. The login screen and first-run setup are always drawn by
+the CPU.
 
 The desktop publishes its state for this page in
 `/run/user/<uid>/vinix-desktop-renderer` (`/run/vinix-desktop-renderer` for root).

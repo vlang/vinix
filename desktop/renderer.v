@@ -96,26 +96,32 @@ fn renderer_failed_attempts() u32 {
 	return failed
 }
 
-fn renderer_write_attempts(attempts u32) {
+fn renderer_write_attempts(attempts u32) bool {
 	path := renderer_attempt_path()
 	defer { unsafe { path.free() } }
 	if attempts == 0 {
 		desktop_unlink(path)
-		return
+		return true
 	}
-	mut file := os.create(path) or { return }
+	mut file := os.create(path) or {
+		unsafe { err.free() }
+		return false
+	}
 	for renderer in renderers {
 		if attempts & (u32(1) << int(renderer)) != 0 {
 			file.write_string(renderer.code() + '\n') or {}
 		}
 	}
+	// Best effort: a home in memory has nothing to sync.
 	desktop_preferences_fsync(file.fd)
 	file.close()
+	return true
 }
 
-fn renderer_begin_attempt(renderer Renderer) {
+// renderer_begin_attempt says whether the attempt is on record.
+fn renderer_begin_attempt(renderer Renderer) bool {
 	desktop_renderer.attempt = renderer
-	renderer_write_attempts(renderer_failed_attempts() | u32(1) << int(renderer))
+	return renderer_write_attempts(renderer_failed_attempts() | u32(1) << int(renderer))
 }
 
 // renderer_end_attempt is for a start that ended, one way or the other.
@@ -172,7 +178,13 @@ fn desktop_select_renderer(choice Renderer, may_replace bool) {
 			}
 			continue
 		}
-		renderer_begin_attempt(candidate)
+		// Without a record of it, a start that ends the program or the machine
+		// would be made again and again. Only somebody who asked for it gets that.
+		if !renderer_begin_attempt(candidate) && choice == .automatic {
+			desktop_renderer_set_problem('the attempt cannot be recorded in ${desktop_home}')
+			renderer_end_attempt()
+			continue
+		}
 		device := gfx.open_backend(if candidate == .gfx { gfx.Backend.agx } else { gfx.Backend.mesa }) or {
 			desktop_renderer_set_problem(err.msg())
 			renderer_end_attempt()
