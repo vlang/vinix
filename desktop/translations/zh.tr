@@ -1058,7 +1058,7 @@ settings.display.built_in
 内置显示屏
 -----
 settings.display.dcp_required
-仍需集成 DCP 后端。
+M1 内置屏幕：请在启动时启用 Apple DCP。
 -----
 settings.display.enlarge
 放大设置窗口以显示控件。
@@ -1076,7 +1076,7 @@ settings.display.error.permission
 权限不足。调节亮度需要写入权限。
 -----
 settings.display.error.unavailable
-亮度驱动不可用。
+无法调节亮度。
 -----
 settings.display.pending
 亮度请求正在等待显示驱动处理。

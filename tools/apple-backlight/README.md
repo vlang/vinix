@@ -15,6 +15,9 @@ with `vinix.apple_dcp=1`, or deploy a desktop image with:
 ./scripts/deploy-m1-efi.sh --desktop-initramfs --apple-dcp /path/to/mounted/esp
 ```
 
+The M1 deployment helper also offers `sudo ./scripts/kek.sh desktop-brightness`
+for a desktop boot with GPU, Wi-Fi and built-in panel brightness enabled.
+
 The current transport intentionally supports only t8103 internal panels and
 the 12.3 and 13.3/13.5-compatible IOMFB layouts advertised by the m1n1 device
 tree. It does not modeset, replace the boot framebuffer, probe external
@@ -22,7 +25,7 @@ displays, or provide a software-dimming fallback.
 
 ## What is implemented
 
-`kernel/modules/gpu/dcp/backlight/core/core.v` is native V with no heap allocation,
+`kernel/gpu/dcp/backlight/core/core.v` is native V with no heap allocation,
 MMIO, firmware messaging, or floating point. It provides:
 
 - Asahi's packed calibration-table interpolation for 2–509 nits, further bounded
@@ -41,7 +44,7 @@ MMIO, firmware messaging, or floating point. It provides:
   never invents an actual measurement. Property 15 is divided by the nonzero
   `Brightness_Scale` supplied by the transport.
 
-`kernel/modules/gpu/dcp/backlight/backlight.v` adapts the core to Vinix's resource
+`kernel/gpu/dcp/backlight/backlight.v` adapts the core to Vinix's resource
 and devtmpfs interfaces. The real t8103 transport registers it only after a
 successful firmware handshake. It creates a mode-0600 character device, invokes
 the scheduling hook outside its state lock, supports offset-aware text reads,
@@ -52,8 +55,10 @@ it is not hotplug support.
 The core is platform-independent and tested directly with V. State is stored
 inline in the resource; there is no opaque C allocation or custom C ABI.
 
-`kernel/modules/gpu/dcp/backlight_transport.v` provides the hardware backend. It
-discovers both DCP and PIODMA DARTs from DT relationships, adopts locked m1n1
+`kernel/gpu/dcp/backlight_transport.v` provides the hardware backend. It
+discovers both DCP and PIODMA DARTs from DT relationships. It accepts the DMA
+window in a five-argument `iommus` specifier or the older provider property
+`apple,dma-range` for a one-argument DCP specifier. It adopts locked m1n1
 page tables, installs reserved firmware mappings, services RTKit buffers and
 IOMFB callbacks, validates firmware-requested MMIO mappings, and runs a polling
 worker so a brightness write does not depend on compositor activity. Any

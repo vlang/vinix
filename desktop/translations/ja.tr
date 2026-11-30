@@ -1058,7 +1058,7 @@ settings.display.built_in
 内蔵ディスプレイ
 -----
 settings.display.dcp_required
-DCPバックエンドの統合がまだ必要です。
+M1の内蔵画面：起動時にApple DCPを有効にしてください。
 -----
 settings.display.enlarge
 設定ウィンドウを広げると操作できます。
@@ -1076,7 +1076,7 @@ settings.display.error.permission
 権限がありません。明るさの操作には書き込み権限が必要です。
 -----
 settings.display.error.unavailable
-明るさドライバを利用できません。
+明るさを調整できません。
 -----
 settings.display.pending
 ディスプレイドライバで明るさの要求を処理中です。

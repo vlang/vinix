@@ -1058,7 +1058,7 @@ settings.display.built_in
 Écran intégré
 -----
 settings.display.dcp_required
-L'intégration du moteur DCP reste nécessaire.
+Écran intégré M1 : activez Apple DCP au démarrage.
 -----
 settings.display.enlarge
 Agrandissez Paramètres pour afficher les commandes.
@@ -1076,7 +1076,7 @@ settings.display.error.permission
 Accès refusé. Le réglage de luminosité exige un accès en écriture.
 -----
 settings.display.error.unavailable
-Pilote de luminosité indisponible.
+Le réglage de la luminosité est indisponible.
 -----
 settings.display.pending
 Demande de luminosité en attente dans le pilote d'écran.

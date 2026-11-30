@@ -1058,7 +1058,7 @@ settings.display.built_in
 Pantalla integrada
 -----
 settings.display.dcp_required
-Aún falta la integración con el backend DCP.
+Pantalla integrada M1: activa Apple DCP al arrancar.
 -----
 settings.display.enlarge
 Amplía Ajustes para ver sus controles.
@@ -1076,7 +1076,7 @@ settings.display.error.permission
 Permiso denegado. Controlar el brillo requiere acceso de escritura.
 -----
 settings.display.error.unavailable
-El controlador de brillo no está disponible.
+El control de brillo no está disponible.
 -----
 settings.display.pending
 Solicitud de brillo pendiente en el controlador de pantalla.

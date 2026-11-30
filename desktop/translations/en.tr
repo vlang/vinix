@@ -1058,7 +1058,7 @@ settings.display.built_in
 Built-in display
 -----
 settings.display.dcp_required
-DCP backend integration is still required.
+M1 built-in display: enable Apple DCP at boot.
 -----
 settings.display.enlarge
 Enlarge Settings to show its controls.
@@ -1076,7 +1076,7 @@ settings.display.error.permission
 Permission denied. Brightness control requires write access.
 -----
 settings.display.error.unavailable
-Brightness driver not available.
+Brightness control is unavailable.
 -----
 settings.display.pending
 Brightness request pending in the display driver.

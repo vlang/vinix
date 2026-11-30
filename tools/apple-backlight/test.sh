@@ -6,5 +6,8 @@ v=${V:-v}
 command -v "$v" >/dev/null 2>&1 || { echo 'ERROR: V is required.' >&2; exit 1; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT HUP INT TERM
-cp "$root/kernel/modules/gpu/dcp/backlight/core/core.v" "$root/tools/apple-backlight/core_test.v" "$work/"
-"$v" -gc none -stats "$work/core_test.v"
+mkdir "$work/core" "$work/dart"
+cp "$root/kernel/gpu/dcp/backlight/core/core.v" "$root/tools/apple-backlight/core_test.v" "$work/core/"
+cp "$root/kernel/gpu/dcp/dart_specifier.v" "$root/tools/apple-backlight/dart_specifier_test.v" "$work/dart/"
+"$v" -gc none -stats "$work/core/core_test.v"
+"$v" -gc none -stats "$work/dart/dart_specifier_test.v"

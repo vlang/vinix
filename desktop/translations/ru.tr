@@ -1058,7 +1058,7 @@ settings.display.built_in
 Встроенный дисплей
 -----
 settings.display.dcp_required
-Ещё требуется интеграция с бэкендом DCP.
+Встроенный экран M1: включите Apple DCP при загрузке.
 -----
 settings.display.enlarge
 Увеличьте окно, чтобы увидеть настройки.
@@ -1076,7 +1076,7 @@ settings.display.error.permission
 Доступ запрещён. Для управления яркостью нужны права на запись.
 -----
 settings.display.error.unavailable
-Драйвер яркости недоступен.
+Регулировка яркости недоступна.
 -----
 settings.display.pending
 Запрос яркости ожидает обработки драйвером дисплея.

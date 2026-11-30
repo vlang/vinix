@@ -20,6 +20,8 @@
 #   sudo ~/code/kek.sh gpu-probe  kernel/RTKit probe only; allows an image
 #                               without Mesa for early bring-up diagnostics
 #   sudo ~/code/kek.sh desktop-gpu   desktop + experimental Apple GPU
+#   sudo ~/code/kek.sh desktop-brightness   desktop + GPU, Wi-Fi and the
+#                               experimental built-in panel brightness driver
 #   sudo ~/code/kek.sh desktop-sound desktop + M1 Air sound, no GPU or Wi-Fi
 #   sudo ~/code/kek.sh desktop-basic desktop alone: software rendering, no GPU,
 #                               Wi-Fi or speakers
@@ -45,16 +47,13 @@
 #
 #   sudo ~/code/kek.sh battery  shell + explicit SMC battery flag; read-only.
 #                               `cat /dev/battery` reports the charge
-#   sudo ~/code/kek.sh dcp      shell + incomplete display-coprocessor probe;
-#                               it does not provide panel brightness yet
+#   sudo ~/code/kek.sh dcp      shell + experimental built-in panel brightness
 #   sudo ~/code/kek.sh storage  shell + the SSD, read-only. Nothing is written:
 #                               authorising that needs a partition named by
 #                               PARTUUID, which scripts/deploy-m1-efi.sh takes as
 #                               --ans-rw= and this mode deliberately does not
 #   sudo ~/code/kek.sh drivers  shell + battery, DCP, GPU and Wi-Fi together
-#   sudo ~/code/kek.sh desktop-drivers   desktop + all four; Settings exposes
-#                               Wi-Fi, but brightness stays disabled until a
-#                               real IOMFB backend creates its device
+#   sudo ~/code/kek.sh desktop-drivers   desktop + all four drivers
 #
 set -euo pipefail
 
@@ -161,6 +160,10 @@ case "${1:-desktop}" in
         FLAGS=(--apple-gpu --native-resolution --desktop-initramfs)
         MODE="desktop + Apple GPU"
         ;;
+    desktop-brightness)
+        FLAGS=(--apple-gpu --apple-wifi --apple-dcp --native-resolution --desktop-initramfs)
+        MODE="desktop + Apple GPU + Wi-Fi + Apple DCP"
+        ;;
     desktop-sound)
         FLAGS=(--native-resolution --desktop-initramfs --apple-speakers)
         MODE="desktop + M1 Air sound (software rendering)"
@@ -207,7 +210,7 @@ case "${1:-desktop}" in
         exit 0
         ;;
     *)
-        echo "error: unknown mode '$1' (use: desktop | desktop-basic | desktop-sound | sound-diag | fsck | studio | full | gpu | gpu-probe | gpu-diag | desktop-gpu | desktop-wifi | battery | dcp | storage | drivers | desktop-drivers | diag | halt N | selftest)" >&2
+        echo "error: unknown mode '$1' (use: desktop | desktop-basic | desktop-sound | sound-diag | fsck | studio | full | gpu | gpu-probe | gpu-diag | desktop-gpu | desktop-brightness | desktop-wifi | battery | dcp | storage | drivers | desktop-drivers | diag | halt N | selftest)" >&2
         exit 1
         ;;
 esac
@@ -346,7 +349,7 @@ first thing to check:
 
 Then, on the shell:
   cat /dev/battery       the charge, as the desktop's taskbar reads it
-  ls /dev/apple-panel-bl absent until the real DCP/IOMFB backend is implemented
+  cat /dev/apple-panel-bl  requested and measured panel brightness
   ls /dev/wlan0          the Wi-Fi control/raw Ethernet device
   wifi-ctl status        chip identity and firmware/radio state
 
@@ -385,6 +388,20 @@ so it answers "was the kernel entered?" and nothing else.
   7  survived the page-table switch
 HALT
     ;;
+esac
+
+case " ${FLAGS[*]} " in
+    *" --apple-dcp "*|*" --all-drivers "*)
+        cat <<'DCP'
+
+For built-in panel brightness, look for:
+  dcp-backlight: /dev/apple-panel-bl online
+
+If Settings still reports brightness unavailable, capture the preceding
+dcp-backlight messages with dmesg. If the display goes blank during boot,
+redeploy with the desktop mode to skip the DCP probe.
+DCP
+        ;;
 esac
 
 if [ "$MODE" = "diagnostic" ]; then

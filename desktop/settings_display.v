@@ -275,8 +275,8 @@ fn (a &SettingsApp) display_pane(width int) []ui2.Element {
 	out << settings_button('settings.refresh', tr('settings.display.refresh'), ui2.rect(f64(x + inner - 80), 192, 80, 30), true)
 	out << settings_label(a.requested_text, x, 236, inner, body_text)
 	out << settings_label(a.actual_text, x, 258, inner, body_text)
-	out << settings_label(a.status_text(), x, 290, inner, if a.read_result != .ok
-		|| a.write_result != .ok {
+	out << settings_label(a.status_text(), x, 290, inner, if a.read_result != .unavailable
+		&& (a.read_result != .ok || a.write_result != .ok) {
 		files_error
 	} else {
 		body_muted

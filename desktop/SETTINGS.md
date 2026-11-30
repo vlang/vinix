@@ -320,11 +320,12 @@ level, but relative +/- controls remain disabled until a level is known.
 
 ### Current hardware limitation
 
-The real t8103 internal-panel backend is opt-in with `vinix.apple_dcp=1` (or the
-deployment script's `--apple-dcp` switch). After its RTKit/IOMFB handshake,
-Vinix creates `/dev/apple-panel-bl` and Settings enables these controls. Without
-that option, on unsupported firmware/topology, or after a transport fault,
-Settings shows **Brightness driver not available** with disabled controls. See
+For the built-in display on a base M1 (t8103), deploy the
+`desktop-brightness` profile with `scripts/kek.sh`. The profile passes
+`--apple-dcp` to the EFI deployment script, which sets `vinix.apple_dcp=1`.
+After a successful RTKit/IOMFB handshake Vinix creates `/dev/apple-panel-bl`
+and enables the brightness controls. Settings shows **Brightness control is
+unavailable** when the device is absent. See
 [`../tools/apple-backlight/README.md`](../tools/apple-backlight/README.md) for
 the hardware scope and diagnostic boot messages.
 

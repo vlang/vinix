@@ -29,7 +29,6 @@ import time
 const real_iomfb_endpoint = u8(0x37)
 const real_iomfb_shmem_size = u64(0x100000)
 const real_iomfb_alignment = u64(0x40)
-const real_dart_page_size = u64(0x4000)
 const real_rpc_timeout_ns = u64(2_000_000_000)
 const real_boot_timeout_ns = u64(12_000_000_000)
 const real_max_call_depth = 8
@@ -213,36 +212,26 @@ fn discover_panel(node &devicetree.DTNode) ?u32 {
 	return none
 }
 
-fn discover_iommu(node &devicetree.DTNode) ?(&devicetree.DTNode, u8) {
+fn discover_iommu(node &devicetree.DTNode) ?(&devicetree.DTNode, DcpDartSpecifier) {
 	cells := devicetree.get_u32_array(node, 'iommus') or { return none }
 	defer {
 		unsafe { cells.free() }
-	}
-	if cells.len != 2 || cells[1] > 15 {
-		return none
 	}
 	provider := devicetree.find_phandle(cells[0]) or { return none }
 	if !has_compatible(provider, 'apple,t8103-dart') {
 		return none
 	}
-	return provider, u8(cells[1])
+	argument_count := devicetree.get_u32(provider, '#iommu-cells') or { return none }
+	specifier := dcp_dart_specifier(cells, argument_count) or { return none }
+	return provider, specifier
 }
 
-fn discover_dma_range(node &devicetree.DTNode) ?(u64, u64) {
+fn discover_legacy_dma_window(node &devicetree.DTNode) ?DcpDmaWindow {
 	cells := devicetree.get_u32_array(node, 'apple,dma-range') or { return none }
 	defer {
 		unsafe { cells.free() }
 	}
-	if cells.len != 4 {
-		return none
-	}
-	base := (u64(cells[0]) << 32) | u64(cells[1])
-	size := (u64(cells[2]) << 32) | u64(cells[3])
-	if size < 0x20000000 || base >= (u64(1) << 36)
-		|| size > (u64(1) << 36) - base {
-		return none
-	}
-	return base, size
+	return dcp_dma_window(cells)
 }
 
 fn append_reserved_mappings(node &devicetree.DTNode, display bool, mut plan RealPlan) bool {
@@ -375,7 +364,10 @@ fn discover_real_plan() ?RealPlan {
 	if mailbox_regs.len == 0 || !has_compatible(mailbox_node, 'apple,asc-mailbox-v4') {
 		return none
 	}
-	dcp_dart_node, dcp_sid := discover_iommu(node) or { return none }
+	dcp_dart_node, dcp_iommu := discover_iommu(node) or {
+		println('dcp-backlight: invalid DCP DART binding')
+		return none
+	}
 	dcp_dart_regs := devicetree.get_translated_reg_ranges(dcp_dart_node) or { return none }
 	defer {
 		unsafe { dcp_dart_regs.free() }
@@ -383,14 +375,28 @@ fn discover_real_plan() ?RealPlan {
 	if dcp_dart_regs.len == 0 {
 		return none
 	}
-	dcp_base, dcp_size := discover_dma_range(dcp_dart_node) or { return none }
+	dcp_window := if dcp_iommu.window.size == 0 {
+		discover_legacy_dma_window(dcp_dart_node) or {
+			println('dcp-backlight: missing or invalid DCP DART DMA window')
+			return none
+		}
+	} else {
+		dcp_iommu.window
+	}
+	if dcp_window.size < 0x20000000 {
+		println('dcp-backlight: DCP DART DMA window is too small')
+		return none
+	}
 	piodma := find_named_child(node, 'piodma') or { return none }
-	disp_dart_node, disp_sid := discover_iommu(piodma) or { return none }
+	disp_dart_node, disp_iommu := discover_iommu(piodma) or {
+		println('dcp-backlight: invalid PIODMA DART binding')
+		return none
+	}
 	disp_dart_regs := devicetree.get_translated_reg_ranges(disp_dart_node) or { return none }
 	defer {
 		unsafe { disp_dart_regs.free() }
 	}
-	if disp_dart_regs.len == 0 || disp_sid != 4 {
+	if disp_dart_regs.len == 0 || disp_iommu.sid != 4 {
 		println('dcp-backlight: PIODMA stream is not display DART SID 4')
 		return none
 	}
@@ -412,11 +418,11 @@ fn discover_real_plan() ?RealPlan {
 		coproc: coproc
 		mailbox: mailbox_regs[0]
 		dcp_dart: dcp_dart_regs[0]
-		dcp_sid: dcp_sid
+		dcp_sid: dcp_iommu.sid
 		disp_dart: disp_dart_regs[0]
-		disp_sid: disp_sid
-		dcp_iova_base: dcp_base
-		dcp_iova_size: dcp_size
+		disp_sid: disp_iommu.sid
+		dcp_iova_base: dcp_window.base
+		dcp_iova_size: dcp_window.size
 		maximum_nits: maximum
 		clock_hz: clock_hz
 	}

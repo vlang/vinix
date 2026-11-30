@@ -1192,6 +1192,16 @@ fn test_settings_missing_offline_readonly_and_stale_hits() {
 	}
 }
 
+fn test_settings_missing_backlight_shows_boot_help_without_an_error_color() {
+	mut app := fixture_app()
+	fixture_result = .unavailable
+	app.refresh()
+	pane := app.display_pane(500)
+	assert pane.any(it.text == tr('settings.display.error.unavailable')
+		&& it.text_style.color == body_muted)
+	assert pane.any(it.text == tr('settings.display.dcp_required'))
+}
+
 fn test_settings_unknown_readback_and_write_errors() {
 	mut app := fixture_app()
 	fixture_state.requested_nits = -1

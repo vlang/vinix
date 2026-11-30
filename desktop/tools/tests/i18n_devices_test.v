@@ -211,8 +211,8 @@ fn test_display_pane_failures_in_russian() {
 	texts := devices_build_texts(mut app)
 	assert app.level_text == 'Недоступно'
 	assert app.requested_text == 'Запрошено: неизвестно'
-	assert 'Драйвер яркости недоступен.' in texts
-	assert 'Ещё требуется интеграция с бэкендом DCP.' in texts
+	assert 'Регулировка яркости недоступна.' in texts
+	assert 'Встроенный экран M1: включите Apple DCP при загрузке.' in texts
 	devices_backlight_result = .ok
 	devices_backlight.requested_nits = -1
 	devices_backlight.actual_nits = -1
