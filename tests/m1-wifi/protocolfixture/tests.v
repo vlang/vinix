@@ -101,11 +101,13 @@ fn check_cr4() {
 		destroy(fake)
 		// Its PCIe core reached through the window only.
 		fixture_window = 1
+		C.vinix_bw_core_use_window(1)
 		windowed := fixture()
 		w32(windowed.bp + 0x1c34, 0x12345678)
 		C.assert(start_layout(windowed, 0xfafafafa, 0xfafafafa) == 0 && windowed.rx_n == 255)
 		C.assert(le32(windowed.bp + 0x1c34) == 0 && le32(windowed.bp + 0x1120) == 0x4e0)
 		fixture_window = 0
+		C.vinix_bw_core_use_window(0)
 		destroy(windowed)
 		// 640 KiB and 4 banks' worth of nothing: a bank may count in KiB.
 		fixture_bank_info = [u32(79), u32(0x200 | 127), u32(0), u32(0)]!
@@ -145,7 +147,7 @@ fn check_apple_boot_layout() {
 		w32(raw.bp + 0x1e64, 0x1234567b)
 		C.assert(start_layout(raw, 0xfafafafa, 0xfafafafa) == 0)
 		C.assert(raw.device.ram_size == 0x100000)
-		C.assert(le32(raw.bp + 0x1e64) == 0x12345679)
+		C.assert(le32(raw.bp + 0x1e64) == 0x1234567b)
 		destroy(raw)
 		for size in [u32(0), u32(0x100004), u32(0xfffff)]! {
 			bad := fixture()
@@ -158,10 +160,6 @@ fn check_apple_boot_layout() {
 		C.assert(start_layout(empty, 0xfafafafa, 0xfafafafa) == i32(C.BW_EPROTO))
 		C.assert(empty.stopped == 1)
 		destroy(empty)
-		lost := fixture()
-		lost.reject_prepare = 1
-		C.assert(start(lost) == i32(C.BW_EIO) && lost.stopped == 1)
-		destroy(lost)
 	}
 }
 

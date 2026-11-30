@@ -1042,8 +1042,14 @@ pub fn wifi_pcie_off(d &C.bw_device, old u32, newer u32) u32 {
 }
 
 // The PCIe core's registers: 8 KiB into BAR0, where Broadcom's own driver has them,
-// or through the window like every other core's, as Linux does, if they are not there.
+// or through the window like every other core's, as Linux does. The platform says:
+// one that answers what is not there with an abort cannot be asked.
 __global bw_pcie_windowed bool
+
+@[export: 'vinix_bw_core_use_window']
+pub fn wifi_use_window(windowed i32) {
+	unsafe { bw_pcie_windowed = windowed != 0 }
+}
 
 fn wifi_pcie_read(d &C.bw_device, off u32) u32 {
 	unsafe {
@@ -1095,18 +1101,6 @@ pub fn wifi_firmware_boot(d &C.bw_device, f &C.bw_firmware) i32 {
 	if e {
 		return e
 	}
-	// BCM4378 prepareHardware selects mode 1 in the PCIe core's 0xe64
-	// field after the watchdog reset. Preserve the other register bits.
-	prepare := wifi_core(d, 2108).base + u32(0xe64)
-	wifi_bp_write(d, prepare, (wifi_bp_read(d, prepare) & ~u32(3)) | u32(1))
-	wifi_step(u32(13), prepare, wifi_bp_read(d, prepare), u32(0))
-	if (wifi_bp_read(d, prepare) & u32(3)) != u32(1) {
-		return i32(Bw_error.bw_eio)
-	}
-	// The address of the configuration register to be read next reads back.
-	bw_pcie_windowed = false
-	wifi_pcie_write(d, u32(288), u32(1248))
-	bw_pcie_windowed = wifi_pcie_read(d, u32(288)) != u32(1248)
 	wifi_pcie_write(d, wifi_pcie_off(d, u32(76), u32(3124)), u32(0))
 	// polled; no MSI
 

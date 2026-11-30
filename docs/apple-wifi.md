@@ -81,6 +81,22 @@ have caused it are gone: a power domain that is on is left as it is, since the S
 controller shares them, and a chip that cannot be brought up is held in reset and loses
 its power.
 
+### Second run, the same day
+
+The kernel of `491f4a90a` with the same image. The chip was detected: its CR4, core table
+and OTP were read. The same SError came, was reported and survived, and the SSD volume
+was mounted. The report gave its address, physical `0x80000`, and the boot thread. It was
+not Wi-Fi's: kernel threads ran with the kernel's own table, of 4 KiB pages, in TTBR0,
+which is set up for 16 KiB ones, and since `9b08f58e9` put four kernel tables in a page
+the CPU could take what followed one for a table. In QEMU 16 GiB of low addresses
+translated in a kernel thread. They have an empty table there now, and none does.
+
+Starting the firmware ended in an abort, reading register `0xe64` of the PCIe core after
+the chip's reset. That step came from the macOS driver; Linux has none and the driver
+does without it now. It also reaches the PCIe core's registers through the window, as
+Linux does, rather than 8 KiB into BAR0. With `vinix.serror=report` a refused read of a
+device register gets all ones, so that a driver fails where the machine would stop.
+
 A failure now prints how far the chip got and what it answered there (`wifi: chip step`),
 and the state of the link.
 
@@ -130,9 +146,8 @@ Its `AppleBCMWLANChipManagerPCIe4378::prepareHardware` at
 `0xfffffe00095744a4` maps core ordinal 6, reads offset `0xe64`, clears bits
 1:0 and writes mode 1, preserving the remaining bits. The core table at
 `0xfffffe000730776c` maps ordinal 6 to PCIe at `0x18010000`.
-Vinix now performs that preparation after the watchdog reset and checks that
-the mode was retained before uploading firmware. No broader meaning for this
-undocumented register field is assumed.
+Vinix performed that preparation after the watchdog reset until it ran on the hardware,
+where reading the register ends in an abort (see above).
 
 The same binary's memory table at `0xfffffe00073078a4` confirms RAM base
 `0x352000`, size `0x1ce000`, matching Vinix's load address and the bank-based

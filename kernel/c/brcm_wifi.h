@@ -149,6 +149,8 @@ void bw_stop(struct bw_device *);
 /* How far the last probe or start got, and three words of what it saw. */
 uint32_t vinix_bw_core_step(void);
 uint32_t vinix_bw_core_detail(uint32_t);
+/* Reach the PCIe core through the window rather than 8 KiB into BAR0. */
+void vinix_bw_core_use_window(int);
 uint32_t vinix_bw_core_ram_total(struct bw_device *);
 
 /* Bounded, host-testable parsers. NVRAM input is board-specific text; output

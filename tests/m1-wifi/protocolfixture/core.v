@@ -101,6 +101,7 @@ fn C.pause() i32
 fn C.bw_init(&C.bw_device, &C.bw_ops, voidptr, voidptr, u64, usize, u32, u32) i32
 fn C.bw_probe(&C.bw_device) i32
 fn C.vinix_bw_core_ram_total(&C.bw_device) u32
+fn C.vinix_bw_core_use_window(i32)
 fn C.bw_start(&C.bw_device, &C.bw_firmware) i32
 fn C.bw_join_wpa2(&C.bw_device, &u8, usize, &u8, usize) i32
 fn C.bw_poll(&C.bw_device, u32) i32
@@ -187,7 +188,6 @@ mut:
 	withhold_key           i32
 	bad_shared             i32
 	malformed_scan         i32
-	reject_prepare         i32
 	max_rx                 u16
 	max_flows              u16
 	version                i32
@@ -488,6 +488,7 @@ pub fn read_bus(cookie voidptr, space u32, offset u32, width u32) u32 {
 	unsafe {
 		fake := &Fake(cookie)
 		mut pointer := &u8(nil)
+		C.assert(space != u32(C.BW_REGS) || offset != 0xe64 || fake.cfg[0x80 / 4] != 0x18001000)
 		if space == u32(C.BW_CONFIG) {
 			C.assert(offset + width <= 4096)
 			pointer = &u8(&fake.cfg[0]) + offset
@@ -496,7 +497,7 @@ pub fn read_bus(cookie voidptr, space u32, offset u32, width u32) u32 {
 			pointer = fake.tcm + offset
 		} else {
 			C.assert(offset + width <= 0x3000)
-			if fixture_window != 0 && offset >= 0x2000 { return 0xffffffff }
+			C.assert(fixture_window == 0 || offset < 0x2000)
 			pointer = if offset < 4096 {
 				fake.bp + (fake.cfg[0x80 / 4] - 0x18000000) + offset
 			} else {
@@ -520,9 +521,8 @@ pub fn read_bus(cookie voidptr, space u32, offset u32, width u32) u32 {
 pub fn write_bus(cookie voidptr, space u32, offset u32, width u32, value u32) {
 	unsafe {
 		fake := &Fake(cookie)
-		if fake.reject_prepare != 0 && space == u32(C.BW_REGS) && offset == 0xe64 && fake.cfg[0x80 / 4] == 0x18001000 {
-			return
-		}
+		// The chip answers this register with an abort: macOS writes it, Linux does not.
+		C.assert(space != u32(C.BW_REGS) || offset != 0xe64 || fake.cfg[0x80 / 4] != 0x18001000)
 		mut pointer := &u8(nil)
 		if space == u32(C.BW_CONFIG) {
 			C.assert(offset + width <= 4096)

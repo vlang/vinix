@@ -80,6 +80,8 @@ fn C.vinix_bw_core_step() u32
 
 fn C.vinix_bw_core_detail(index u32) u32
 
+fn C.vinix_bw_core_use_window(windowed i32)
+
 __global (
 	wifi_lock klock.Lock
 	wifi_res  = &WifiDevice(unsafe { nil })
@@ -492,7 +494,6 @@ fn chip_step_name(step u32) string {
 		5 { 'OTP' }
 		10 { 'halting the CPU' }
 		12 { 'halting it after the reset' }
-		13 { 'PCIe core mode' }
 		14 { 'memory size' }
 		15 { 'NVRAM' }
 		16 { 'uploading firmware' }
@@ -565,6 +566,7 @@ fn setup(mut p Plan) i32 {
 	} else {
 		println('wifi: no SMC power pin in the device tree; taking the chip as it is')
 	}
+	C.vinix_bw_core_use_window(1)
 	return C.brcm_m1_prepare(&c)
 }
 
