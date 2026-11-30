@@ -446,6 +446,53 @@ fn test_settings_choices_request_native_catalina_buttons() {
 	assert selected.accessibility_value == 'selected'
 }
 
+fn test_remote_settings_selections_keep_their_accent_during_another_click() {
+	root := ui2.screen(0xffffff, [
+		settings_choice('settings.side.0', 'Right', 10, 10, 100, true),
+		settings_choice('settings.side.1', 'Left', 120, 10, 100, false),
+		settings_toggle('settings.keyboard.enable.0', 'English', 230, 10, 100, true),
+	])
+	mut encoded := []u8{}
+	encode_app_element(root, mut encoded) or { panic(err) }
+	decoded := decode_app_tree(encoded) or { panic(err) }
+	mut desktop := Desktop{
+		canvas:   new_scaled_canvas(340, 50, 340, 50, 1)
+		fonts:    load_fonts()
+		settings: Settings{
+			theme: .macos
+		}
+		hover:    'settings.side.1'
+	}
+	defer {
+		free_tree(root)
+		free_tree(decoded)
+		unsafe {
+			encoded.free()
+			free(desktop.canvas.pixels)
+		}
+	}
+	assert decoded.children[0].accessibility_role == 'radio'
+	assert decoded.children[2].accessibility_role == 'checkbox'
+	for buttons in [u32(0), button_left, u32(0)] {
+		desktop.buttons = buttons
+		desktop.canvas.clear(theme_macos.window_body)
+		for button in decoded.children {
+			desktop.draw_button(&button, int(button.frame.x), 10, 100, 28)
+		}
+		bezel_top := 13 * desktop.canvas.stride
+		other_edge := if buttons == button_left {
+			catalina_button_pressed_outer[0]
+		} else {
+			catalina_button_normal_outer[0]
+		}
+		unsafe {
+			assert desktop.canvas.pixels[bezel_top + 60] == catalina_button_default_outer[0]
+			assert desktop.canvas.pixels[bezel_top + 170] == other_edge
+			assert desktop.canvas.pixels[bezel_top + 280] == catalina_button_default_outer[0]
+		}
+	}
+}
+
 fn test_catalina_native_button_uses_measured_normal_default_and_pressed_renditions() {
 	mut desktop := Desktop{
 		canvas:   new_scaled_canvas(360, 80, 360, 80, 1)
@@ -505,8 +552,7 @@ fn test_catalina_native_button_uses_measured_normal_default_and_pressed_renditio
 		assert desktop.canvas.pixels[33 * desktop.canvas.stride + 262] == catalina_button_pressed_outer[20]
 	}
 
-	// Catalina transfers the blue emphasis to the button under the mouse while
-	// it is held. The formerly selected/default button becomes white meanwhile.
+	// A default action becomes white while another button is held.
 	suppressed_default := ui2.Element{
 		kind:         .button
 		id:           'another-default'

@@ -891,8 +891,8 @@ fn (mut d Desktop) draw_catalina_button(el &ui2.Element, x int, y int, w int, h 
 	// state rather than a default, and keeps its blue so it still shows.
 	is_state := el.kind == .toggle_button || el.accessibility_role == 'radio'
 		|| el.accessibility_role == 'checkbox'
-	default_suppressed := el.checked && ((d.buttons & button_left != 0 && d.hover.len > 0
-		&& d.hover != action) || (d.inactive_window && !is_state))
+	default_suppressed := !is_state && (d.inactive_window
+		|| (d.buttons & button_left != 0 && d.hover.len > 0 && !hovered))
 
 	default_face := el.enabled && !pressed && el.checked && !default_suppressed
 	// The blue default bezel has tighter corners than the white one.

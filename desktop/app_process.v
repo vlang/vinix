@@ -621,6 +621,12 @@ fn encode_app_element(element ui2.Element, mut out []u8) ! {
 	if element.focused {
 		style_flags |= 1 << 16
 	}
+	// The compositor uses these roles to keep selected choices accented.
+	if element.accessibility_role == 'radio' {
+		style_flags |= 1 << 17
+	} else if element.accessibility_role == 'checkbox' {
+		style_flags |= 1 << 18
+	}
 	wire_put_u32(mut out, style_flags)
 	wire_put_f64(mut out, element.frame.x)
 	wire_put_f64(mut out, element.frame.y)
@@ -835,6 +841,13 @@ fn decode_app_element(mut reader WireReader, depth int) !ui2.Element {
 		toggle_allow_no_selection: style_flags & (1 << 14) != 0
 		autocorrect:               style_flags & (1 << 15) != 0
 		focused:                   style_flags & (1 << 16) != 0
+		accessibility_role:        if style_flags & (1 << 17) != 0 {
+			'radio'
+		} else if style_flags & (1 << 18) != 0 {
+			'checkbox'
+		} else {
+			''
+		}
 		text_selection:            ui2.TextSelection{
 			anchor: selection_anchor
 			caret:  selection_caret
