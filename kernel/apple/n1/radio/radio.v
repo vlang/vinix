@@ -164,6 +164,9 @@ mut:
 	reported      [59]bool // 6 GHz channels the APs of the other bands tell of
 	bss           [96]Bss
 	bss_count     u32
+	// Of them, as networks() has it: status() is asked for often.
+	networks_shown u32
+	recount        bool
 
 	// The join.
 	joining         bool
@@ -367,7 +370,7 @@ pub fn (r &Radio) status(out &u8) i32 {
 	put64(out, 152, r.drops)
 	put32(out, 160, if r.radio_on { u32(1) } else { u32(0) })
 	put32(out, 164, if r.scanning { u32(1) } else { u32(0) })
-	put32(out, 168, r.network_count())
+	put32(out, 168, r.networks_shown)
 	put32(out, 172, u32(r.scan_error))
 	put32(out, 176, r.stage)
 	put32(out, 180, r.details[0])
@@ -410,14 +413,14 @@ fn (r &Radio) shown(i u32) bool {
 	return true
 }
 
-fn (r &Radio) network_count() u32 {
-	mut count := u32(0)
+fn (mut r Radio) count_networks() {
+	r.recount = false
+	r.networks_shown = 0
 	for i in u32(0) .. r.bss_count {
-		if r.shown(i) {
-			count++
+		if r.networks_shown < network_max && r.shown(i) {
+			r.networks_shown++
 		}
 	}
-	return if count < network_max { count } else { network_max }
 }
 
 // The networks heard, 1552 bytes: see kernel/c/brcm_m1.h.

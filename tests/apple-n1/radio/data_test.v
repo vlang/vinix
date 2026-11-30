@@ -441,6 +441,18 @@ fn test_receive_completions_that_make_no_sense() {
 	t.free()
 }
 
+fn test_a_completion_of_buffer_zero() {
+	mut t := up()
+	// Buffers are counted from one. What would be before the first is not looked at.
+	t.chip.store(1, t.chip.window + 0xfff000, rig.frame(t.chip.mac, other, 64, 1))
+	assert t.chip.deliver(rig.frame(t.chip.mac, other, 64, 2), 0, false)
+	head := (t.chip.heads[15] + 2047) % 2048
+	t.chip.store(1, t.chip.window + 0x240000 + 32 * u64(head) + 4, [u8(0), 0])
+	assert t.read() == []
+	assert t.status(232) == 1 && t.status(152) == 1
+	t.free()
+}
+
 fn test_indices_that_make_no_sense() {
 	for which in [207, 192] {
 		for value in [u16(2048), 2049, 0x8000, 0xffff] {

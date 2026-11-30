@@ -418,6 +418,9 @@ fn (mut r Radio) service() bool {
 		return true
 	}
 	r.drain()
+	if r.recount {
+		r.count_networks()
+	}
 	r.reap_sent()
 	if r.phase != state_fault && r.phase != state_link {
 		r.discard_received()

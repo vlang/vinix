@@ -230,6 +230,7 @@ pub fn (mut r Radio) scan() i32 {
 		return err_again
 	}
 	r.bss_count = 0
+	r.networks_shown = 0
 	result := r.start_scan(false)
 	if result != 0 {
 		return r.public(result)
@@ -672,6 +673,7 @@ fn (mut r Radio) beacon(payload &u8, size u32) {
 	b.flags = flags
 	b.round = r.scan_round
 	b.seen = r.now()
+	r.recount = true
 }
 
 // Where a BSS is kept: where it was, a new place, or that of the weakest one. Only a
