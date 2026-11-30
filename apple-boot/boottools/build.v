@@ -107,7 +107,9 @@ fn build_options(args cachecli.Arguments) ! {
 	} else {
 		build_initramfs(work)!
 	}
-	cmdline := args.value('--cmdline', 'vinix.apple_speakers=0')
+	// Nothing of this has run on the machine: a refused register read is told of
+	// and the boot goes on.
+	cmdline := args.value('--cmdline', 'vinix.apple_speakers=0 vinix.serror=report')
 	data := packed_image(kernel, initramfs, cmdline, 0, u64(time.now().unix()))!
 	output := path_option(args, '--output', here() + '/build/vinix-apple.bin')
 	os.mkdir_all(os.dir(output))!

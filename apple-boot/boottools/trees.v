@@ -73,8 +73,17 @@ fn encode_node(entry plist.Value, path string, mut data []u8, mut memory map[str
 		if mask_qemu && path == '/arm-io/wdt' && key == 'name' {
 			payload = 'wdt-not-in-qemu\x00'.bytes()
 		}
-		if mask_qemu && path == '/arm-io/aic' && key == 'compatible' {
-			payload = 'aic,not-in-qemu\x00'.bytes()
+		// QEMU has no coprocessors: nothing answers at their mailboxes.
+		if mask_qemu && path in ['/arm-io/smc', '/arm-io/ans'] && key == 'role' {
+			payload = 'NONE\x00'.bytes()
+		}
+		// The AIC is the one device of this Mac that QEMU is given, as memory
+		// outside of arm-io's own ranges.
+		if mask_qemu && path == '/arm-io/aic' && key == 'reg' {
+			payload = u64s(fake_aic_child, aic_size)
+		}
+		if mask_qemu && path == '/arm-io' && key == 'ranges' {
+			payload << u64s(fake_aic_child, fake_aic, aic_size)
 		}
 		data << key.bytes()
 		data << []u8{len: 32 - key.len}

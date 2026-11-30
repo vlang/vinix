@@ -22,6 +22,8 @@ pub const ram_bytes = u64(0x80000000)
 pub const stub_base = ram_base + 0x100000
 pub const scratch_base = ram_base + 0x110000
 pub const fake_aic = ram_base + 0x400000
+// Where this Mac's own tree is made to say the AIC is.
+pub const fake_aic_child = u64(0x7f00000000)
 pub const phys_base = ram_base + 0x800000
 pub const virt_base = u64(0xfffffe0007004000)
 pub const fb_width = 1024
@@ -383,10 +385,11 @@ pub fn retain_work(work string, destination string) ! {
 }
 
 fn boot_work(work string, options BootOptions) !int {
+	if options.real_adt && options.no_aic { return error('--real-adt has an AIC') }
 	initramfs := if options.initramfs != '' { options.initramfs } else { build_initramfs(work)! }
 	data := packed_image(options.kernel, initramfs, options.cmdline, 1, u64(time.now().unix()))!
 	adt := if options.real_adt { ioreg(true)!.data } else { []u8{} }
-	preparation := prepare(data, adt, !options.no_aic && !options.real_adt)!
+	preparation := prepare(data, adt, !options.no_aic)!
 	stub := build_stub(work, preparation.args_base, phys_base + 0x800)!
 	socket := os.temp_dir() + '/vinix-apple-boot-' + os.getpid().str() + '.sock'
 	argv := launch_command(work, socket, stub, preparation, options.accel)!

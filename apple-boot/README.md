@@ -26,7 +26,9 @@ between:
 The kernel recognises the converted tree (`devicetree.is_apple_adt()`),
 resolves addresses as XNU does -- translation stops at the first bus
 without `ranges` -- and drives the interrupt controller from the ADT's
-`aic,3` node.
+`aic,3` node. Which device addresses take posted writes (Device-nGnRE) it
+takes from `/defaults`, `pmap-io-ranges`: PCIe memory and, on the M5 though
+not on the M1, PCIe configuration space. Everything else is Device-nGnRnE.
 
 ## Build
 
@@ -58,13 +60,13 @@ make -C apple-boot test
   behind a translating bus, a firmware segment and an AICv3 described with
   this M5 Max's properties. It passes when PID 1 prints its line, the
   watchdog registers were cleared, the segment is untouched and the kernel
-  masked every AIC IRQ. `--screenshot out.png` saves the screen,
+  masked every AIC IRQ. Its timer arrives as an FIQ, as on the Macs.
+  `--screenshot out.png` saves the screen,
   `--kernel` picks the kernel, `--no-aic` takes QEMU's GIC path instead.
   `--real-adt` hands over this Mac's own tree (about 2,000 nodes, 726 KB on
-  an M5 Max) with only the watchdog and AIC hidden, so the loader and the
-  kernel attempt the complete tree. The current real-ADT guest failure also
-  occurs with the unchanged C baseline; its evidence is recorded in
-  [the migration record](../docs/kernel-v-migration.md).
+  an M5 Max). The watchdog and the coprocessors, which QEMU has not, are
+  hidden, and the AIC is given the address of the fake one, so the loader and
+  the kernel go through the complete tree on the path an M5 takes.
 
 `apple-boot/tests/run-v-core` checks the public structure ABI,
 the converter and boot-runtime goldens with address and undefined-behavior
@@ -147,7 +149,18 @@ A failure is a red band: the last stage, a code, and a value.
 
 The kernel boots on one CPU (no Limine MP response, so the other cores stay
 where iBoot left them), with the AICv3 up and the timer on FIQ, iBoot's
-framebuffer as the console, and the initramfs as its root. There is no
-keyboard or trackpad driver for the M5's MTP yet, no NVMe root, and the
-GPU and display coprocessor are left alone (`vinix.apple_gpu` and
-`vinix.apple_dcp` stay off).
+framebuffer as the console, and the initramfs as its root. The SMC is asked
+for the battery, the temperatures and the fans
+([battery](../docs/m1-battery.md)); `vinix.apple_battery=0` leaves it alone.
+`vinix.apple_ans=1` starts the SSD, read-only unless one Linux partition of it
+is named ([SSD](../docs/apple-ans.md)).
+
+There is no keyboard or trackpad driver for the M5's MTP yet, and the GPU and
+display coprocessor are left alone (`vinix.apple_gpu` and `vinix.apple_dcp`
+stay off). There is no Wi-Fi: the M5 has no Broadcom chip like the M1's but
+Apple's N1, for which, and for the M5's PCIe, there is no driver.
+
+An M4 or M5 does not say where an SError came from: the registers that hold it
+are locked there, and the kernel does not touch them. With
+`vinix.serror=report`, which `build-image` puts on the command line, it reports
+the first SErrors and refused register reads and carries on.
