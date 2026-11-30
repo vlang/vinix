@@ -104,7 +104,7 @@ fn test_settings_shows_visibility_checkboxes_only_when_the_compositor_supports_t
 	free_tree(appearance)
 	app.handle(category_action)!
 	assert app.category == .taskbar
-	assert app.category_page == 0
+	assert app.category_offset == 0
 	root := app.build(ui2.rect(0, 0, 720, 400))!
 	assert visibility_element(root, 'settings.taskbar.0') != none
 	assert visibility_element(root, 'settings.side.0') == none
@@ -159,7 +159,7 @@ fn test_taskbar_visibility_choices_are_translated_searchable_and_have_baked_glyp
 			assert found >= 0
 			app.open_search_result(found)
 			assert app.category == .taskbar
-			assert app.category_page == 0
+			assert app.category_offset == 0
 		}
 	}
 }

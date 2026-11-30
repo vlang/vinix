@@ -2592,8 +2592,19 @@ fn check_settings_search_client(mut desktop Desktop) {
 	mut app := start_remote_app_at_with_timeout(arguments()[0], factory, mut desktop,
 		app_response_timeout_ms) or { panic(err) }
 	defer { close_remote(mut app) }
+	size := ui2.rect(0, 0, 760, 576)
+	last := settings_category_actions[settings_categories.index(.gestures)]
+	initial := app.build(size) or { panic(err) }
+	assert !tree_has_id(initial, last)
+	free_tree(initial)
 	if mut app is RemoteApp {
-		assert app.pid > 0 && app.keyboard && app.polling
+		assert app.pid > 0 && app.keyboard && app.polling && app.pointer
+		app.pointer_event(.scroll, .no_button, -100, 30, 80, 760, 576)
+	}
+	scrolled := app.build(size) or { panic(err) }
+	assert tree_has_id(scrolled, last) && tree_has_id(scrolled, 'settings.search.field')
+	free_tree(scrolled)
+	if mut app is RemoteApp {
 		app.key_input('\x06window buttons')
 	}
 	results := app.build(ui2.rect(0, 0, 760, 576)) or { panic(err) }
@@ -2625,7 +2636,7 @@ fn check_settings_search_client(mut desktop Desktop) {
 	keyboard := app.build(ui2.rect(0, 0, 760, 576)) or { panic(err) }
 	assert tree_has_id(keyboard, 'settings.keyboard.enable.3')
 	free_tree(keyboard)
-	println('IPC Settings search and keyboard pane navigation passed')
+	println('IPC Settings sidebar scrolling, search and keyboard pane navigation passed')
 }
 
 fn integration_tree_background(element ui2.Element, id string) ?u32 {

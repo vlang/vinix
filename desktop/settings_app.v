@@ -45,7 +45,7 @@ enum SettingsCategory {
 	pointer
 }
 
-// Category IDs remain stable when the sidebar gains a page: running desktops
+// Category IDs remain stable when the sidebar order changes: running desktops
 // also send these selectors to a newer Settings process.
 const settings_categories = [SettingsCategory.appearance, .date_time, .language, .theme, .wallpaper,
 	.wifi, .display, .battery, .power, .keyboard, .about, .sound, .bluetooth, .printers,
@@ -114,9 +114,6 @@ const settings_language_actions = ['settings.language.0', 'settings.language.1',
 const settings_sidebar_width = 132
 const settings_padding = 16
 const settings_row_gap = 8
-// From one category to the next in the sidebar. Eleven of them end just
-// inside the window Settings opens at.
-const settings_category_pitch = 29
 
 struct SettingsApp {
 mut:
@@ -198,7 +195,9 @@ mut:
 	search_escape [16]u8
 	search_escape_len int
 	search_escape_ms u64
-	category_page int
+	category_offset int
+	category_reveal bool
+	category_scroll_grab int = -1
 	service_status sessioncore.SettingsStatus
 	service_poll_ms i64
 	service_value sessioncore.Text
@@ -224,7 +223,7 @@ fn (mut a SettingsApp) build(size ui2.Rect) !ui2.Element {
 	// The sidebar, and a hairline between it and the pane.
 	children << ui2.view('', ui2.rect(0, 0, f64(settings_sidebar_width), f64(height)), ui2.BoxStyle{
 		bg: settings_sidebar_bg
-	}, a.category_rows())
+	}, a.category_rows(height))
 	children << ui2.view('', ui2.rect(f64(settings_sidebar_width), 0, 1, f64(height)), ui2.BoxStyle{
 		bg: body_rule
 	}, [])
@@ -304,29 +303,6 @@ fn (a &SettingsApp) pane(width int, height int) []ui2.Element {
 		.pointer { a.pointer_pane(width) }
 		else { []ui2.Element{} }
 	}
-}
-
-fn (a &SettingsApp) category_rows() []ui2.Element {
-	mut rows := frame_elements(settings_categories.len + 1)
-	rows << a.search_field()
-	for index, category in settings_sidebar_categories {
-		if index / 11 != a.category_page { continue }
-		selected := category == a.category
-		y := 56 + (index % 11) * settings_category_pitch
-		mut label := frame_elements(1)
-		label << ui2.label('', category.title(), ui2.rect(18, 0, f64(settings_sidebar_width - 24), 28), ui2.TextStyle{
-			color: if selected { body_heading } else { body_text }
-			size: 13
-			bold: selected
-		})
-		rows << ui2.clickable_view(settings_category_actions[settings_categories.index(category)], ui2.rect(0, f64(y), f64(settings_sidebar_width), 28), ui2.BoxStyle{
-			bg: settings_category_selected
-			transparent: !selected
-		}, label)
-	}
-	rows << settings_choice('settings.categories.previous','<',8,378,52,false)
-	rows << settings_choice('settings.categories.next','>',70,378,52,false)
-	return rows
 }
 
 // heading_row and option_row give every pane the same shape: a heading, a
@@ -639,8 +615,6 @@ fn (a &SettingsApp) wallpaper_pane(width int) []ui2.Element {
 }
 
 fn (mut a SettingsApp) handle(event_id string) ! {
-	if event_id == 'settings.categories.previous' { if a.category_page>0 { a.category_page-- }; return }
-	if event_id == 'settings.categories.next' { if a.category_page < (settings_categories.len-1)/11 { a.category_page++ }; return }
 	if a.handle_session_settings(event_id) { return }
 	if a.handle_search(event_id) { return }
 	if event_id.starts_with(settings_action_category) {

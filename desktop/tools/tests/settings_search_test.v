@@ -319,3 +319,59 @@ fn test_settings_search_sidebar_fits_default_content_and_keeps_pane_control_ids(
 		free_tree(search)
 	}
 }
+
+fn test_settings_sidebar_scrolls_to_the_last_category_and_keeps_search_pinned() ! {
+	set_desktop_language(.en)
+	mut app := SettingsApp{}
+	defer { app.close_app() }
+	width := 620
+	height := 376
+	size := ui2.rect(0, 0, f64(width), f64(height))
+	last := settings_category_actions[settings_categories.index(.gestures)]
+	first := settings_category_actions[settings_categories.index(.appearance)]
+	begin_frame_elements()
+	initial := app.build(size)!
+	assert settings_search_contains(unsafe { &initial }, first)
+	assert !settings_search_contains(unsafe { &initial }, last)
+	assert !settings_search_contains(unsafe { &initial }, 'settings.categories.previous')
+	assert !settings_search_contains(unsafe { &initial }, 'settings.categories.next')
+	field := initial.children[0].children[0].frame
+	free_tree(initial)
+
+	app.pointer_event(.scroll, .no_button, -1, settings_sidebar_width + 10, 80, width, height)
+	assert app.category_offset == 0
+	app.pointer_event(.scroll, .no_button, -1, 30, 80, width, height)
+	assert app.category_offset > 0 && app.category_offset < settings_category_visible_rows(height)
+	app.pointer_event(.scroll, .no_button, -100, 30, 80, width, height)
+	begin_frame_elements()
+	bottom := app.build(size)!
+	assert settings_search_contains(unsafe { &bottom }, last)
+	assert !settings_search_contains(unsafe { &bottom }, first)
+	assert bottom.children[0].children[0].frame == field
+	assert app.category == .appearance
+	free_tree(bottom)
+
+	x := settings_sidebar_width - 4
+	app.pointer_event(.down, .left, 0, x, height - 4, width, height)
+	assert app.pointer_moves_matter()
+	app.pointer_event(.move, .no_button, 0, x, settings_category_top, width, height)
+	app.pointer_event(.up, .left, 0, x, settings_category_top, width, height)
+	assert app.category_offset == 0 && !app.pointer_moves_matter()
+
+	app.key_input('\x06')
+	app.paste_input('Gestures & corners')
+	assert app.search_count > 0
+	app.open_search_result(0)
+	assert app.category == .gestures
+	begin_frame_elements()
+	revealed := app.build(size)!
+	assert settings_search_contains(unsafe { &revealed }, last)
+	free_tree(revealed)
+
+	begin_frame_elements()
+	tall := app.build(ui2.rect(0, 0, f64(width), 900))!
+	assert settings_search_contains(unsafe { &tall }, first)
+	assert settings_search_contains(unsafe { &tall }, last)
+	assert !settings_search_contains(unsafe { &tall }, 'settings.categories.scrollbar')
+	free_tree(tall)
+}

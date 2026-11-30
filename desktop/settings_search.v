@@ -389,7 +389,7 @@ fn (mut a SettingsApp) clear_search() {
 fn (mut a SettingsApp) choose_category(category SettingsCategory) {
 	a.clear_search()
 	a.category = category
-	a.category_page = settings_sidebar_categories.index(category)/11
+	a.category_reveal = true
 	if category.service_name().len > 0 { a.refresh_session_settings(true) }
 	match category {
 		.about { a.about.refresh() }
