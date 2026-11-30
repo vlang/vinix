@@ -3,6 +3,7 @@
 @[has_globals]
 module wifi
 
+import apple.n1
 import apple.smc
 import apple.wifi.m1core
 
@@ -606,6 +607,13 @@ pub fn initialise() {
 	if !requested() {
 		return
 	}
+	// The M5 has another chip, and a thread that does all there is to do with it.
+	if n1.present() {
+		if n1.initialise() {
+			publish_device()
+		}
+		return
+	}
 	mut p := Plan{}
 	defer { unsafe { p.power.free() }
 	 }
@@ -614,14 +622,7 @@ pub fn initialise() {
 		return
 	}
 	result := setup(mut p)
-	wifi_res = &WifiDevice{}
-	// A device of the seat: who is at the machine may open it, and only they.
-	// What they may do with it is in ioctl().
-	wifi_res.stat.mode = 0o666 | stat.ifchr
-	wifi_res.stat.blksize = 1514
-	wifi_res.stat.rdev = resource.create_dev_id()
-	wifi_res.status = file.pollout
-	fs.devtmpfs_add_device(wifi_res, 'wlan0')
+	publish_device()
 	if result == 0 {
 		println('wifi: BCM4378 detected; upload matching firmware with wifi-ctl')
 	} else {
@@ -636,8 +637,19 @@ pub fn initialise() {
 	}
 }
 
+// A device of the seat: who is at the machine may open it, and only they. What they
+// may do with it is in ioctl().
+fn publish_device() {
+	wifi_res = &WifiDevice{}
+	wifi_res.stat.mode = 0o666 | stat.ifchr
+	wifi_res.stat.blksize = 1514
+	wifi_res.stat.rdev = resource.create_dev_id()
+	wifi_res.status = file.pollout
+	fs.devtmpfs_add_device(wifi_res, 'wlan0')
+}
+
 pub fn poll() {
-	if wifi_res == unsafe { nil } || !wifi_lock.test_and_acquire() {
+	if wifi_res == unsafe { nil } || n1.present() || !wifi_lock.test_and_acquire() {
 		return
 	}
 	result := C.brcm_m1_poll()
@@ -652,7 +664,11 @@ pub fn poll() {
 	if state == 5 && !wifi_network_attached {
 		mut mac := [6]u8{}
 		unsafe { C.memcpy(&mac[0], &status[32], 6) }
-		wifi_network_attached = inet.attach(&mac, inet.driver_apple_wifi)
+		// Before: the stack asks for an address as soon as it has the link.
+		wifi_network_attached = true
+		if !inet.attach(&mac, inet.driver_apple_wifi) {
+			wifi_network_attached = false
+		}
 		if wifi_network_attached {
 			println('wifi: authenticated link attached to IPv4 stack; DHCP requested')
 		}
@@ -683,6 +699,9 @@ pub fn poll() {
 
 @[export: 'vinix_apple_wifi_send']
 pub fn network_send(frame voidptr, length u64) int {
+	if n1.present() {
+		return n1.send(frame, length)
+	}
 	if !wifi_network_attached || frame == unsafe { nil } || length < 14 || length > 1514 {
 		return -1
 	}
@@ -735,6 +754,11 @@ fn (mut d WifiDevice) read(_ voidptr, output voidptr, _ u64, count u64) ?i64 {
 	if !privileged() {
 		return none
 	}
+	if n1.present() {
+		// The IP stack takes every frame there is.
+		errno.set(errno.ewouldblock)
+		return none
+	}
 	mut data := [1514]u8{}
 	capacity := if count < 1514 { count } else { u64(1514) }
 	wifi_lock.acquire()
@@ -761,6 +785,10 @@ fn (mut d WifiDevice) write(_ voidptr, input voidptr, _ u64, count u64) ?i64 {
 	if !privileged() {
 		return none
 	}
+	if n1.present() {
+		errno.set(errno.eio)
+		return none
+	}
 	mut data := [1514]u8{}
 	unsafe { C.memcpy(voidptr(&data[0]), input, count) }
 	wifi_lock.acquire()
@@ -778,6 +806,9 @@ fn (mut d WifiDevice) ioctl(_ voidptr, request u64, arg voidptr) ?int {
 	// anyone's who could open the device.
 	if request in [u64(0x5701), 0x5702, 0x5704]! && !privileged() {
 		return none
+	}
+	if n1.present() {
+		return n1_ioctl(request, arg)
 	}
 	wifi_lock.acquire()
 	defer { wifi_lock.release() }
@@ -845,6 +876,66 @@ fn (mut d WifiDevice) ioctl(_ voidptr, request u64, arg voidptr) ?int {
 			mut data := [1552]u8{}
 			result = C.brcm_m1_networks(&data[0])
 			if result == 0 && !usercopy.copy_to_user(u64(arg), &data[0], 1552) {
+				errno.set(errno.efault)
+				return none
+			}
+		}
+		else {
+			errno.set(errno.enotty)
+			return none
+		}
+	}
+	if result != 0 {
+		error_code(result)
+		return none
+	}
+	return 0
+}
+
+// The same calls for the N1, whose thread is asked and waited for, so without a lock.
+// Its firmware is a file the kernel reads: there is nothing to upload, and BOOT reads
+// it again if it was not there.
+fn n1_ioctl(request u64, arg voidptr) ?int {
+	mut result := i32(0)
+	match request {
+		0x5700 {
+			mut data := [256]u8{}
+			n1.status(&data[0])
+			if !usercopy.copy_to_user(u64(arg), &data[0], 256) {
+				errno.set(errno.efault)
+				return none
+			}
+		}
+		0x5702 {
+			result = n1.boot()
+		}
+		0x5703 {
+			mut data := [104]u8{}
+			if !usercopy.copy_from_user(&data[0], u64(arg), 104) {
+				errno.set(errno.efault)
+				return none
+			}
+			result = n1.join(&data[0])
+			unsafe { C.memset(&data[0], 0, 104) }
+		}
+		0x5704 {
+			result = n1.stop()
+		}
+		0x5705 {
+			mut data := [4]u8{}
+			if !usercopy.copy_from_user(&data[0], u64(arg), 4) {
+				errno.set(errno.efault)
+				return none
+			}
+			result = n1.set_radio(&data[0])
+		}
+		0x5706 {
+			result = n1.scan()
+		}
+		0x5707 {
+			mut data := [1552]u8{}
+			n1.networks(&data[0])
+			if !usercopy.copy_to_user(u64(arg), &data[0], 1552) {
 				errno.set(errno.efault)
 				return none
 			}
