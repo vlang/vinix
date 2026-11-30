@@ -1275,35 +1275,50 @@ fn test_taskbar_keeps_a_bottom_right_clock_and_open_windows() {
 	free_tree(empty)
 }
 
-fn test_macos_taskbar_uses_large_icon_only_buttons_at_screen_edges() {
+fn test_switching_to_macos_preserves_the_default_taskbar() {
+	width := 1280
+	height := 720
 	mut desktop := Desktop{
-		canvas: Canvas{
-			width: 1280
-			height: 720
-		}
+		canvas: new_scaled_canvas(width, height, width, height, 1)
+		fonts: load_fonts()
 		settings: Settings{
-			theme: .macos
+			taskbar_show_overview: true
+			taskbar_show_workspaces: true
+			keyboard_layouts: 3
 		}
 	}
-	first := desktop.spawn('Files', .welcome, 10, 10, 300, 200)
+	defer {
+		unsafe { free(desktop.canvas.pixels) }
+	}
+	first := desktop.spawn('Example', .welcome, 10, 10, 300, 200)
 	desktop.windows[0].icon = 'builtin:folder'
 	desktop.update_taskbar_clock_at(0)
+	desktop.set_hover(action_tray_input)
 
+	top := height - taskbar_height
+	mut default_pixels := []u32{len: width * taskbar_height}
+	default_root := desktop.build_tree()
+	desktop.render(default_root)
+	for i in 0 .. default_pixels.len {
+		default_pixels[i] = unsafe { desktop.canvas.pixels[width * top + i] }
+	}
+	free_tree(default_root)
+
+	desktop.settings.theme = .macos
 	root := desktop.build_tree()
 	taskbar := utility_element_named(root, 'taskbar') or { panic('missing macOS taskbar') }
-	start := utility_element_named(taskbar, action_start_toggle) or { panic('missing Start button') }
-	entry := utility_element_named(taskbar, 'task.${first}') or { panic('missing icon task button') }
-	clock := utility_element_named(taskbar, 'clock.time') or { panic('missing taskbar clock') }
 	assert int(taskbar.frame.x) == 0
-	assert int(taskbar.frame.width) == 1280
-	assert int(taskbar.frame.y + taskbar.frame.height) == 720
-	assert int(start.frame.x) == taskbar_padding
-	assert start.image_path == 'builtin:vinix'
-	assert entry.text == ''
+	assert int(taskbar.frame.y) == top
+	assert int(taskbar.frame.width) == width
+	assert int(taskbar.frame.height) == taskbar_height
+	entry := utility_element_named(taskbar, 'task.${first}') or { panic('missing task button') }
+	assert entry.text == 'Example'
 	assert entry.image_path == 'builtin:folder'
-	assert int(entry.frame.width) == taskbar_icon_item_width
-	assert int(entry.frame.height) == taskbar_icon_item_height
-	assert int(clock.frame.x + clock.frame.width) == 1280 - taskbar_show_desktop_width - taskbar_item_gap
+	assert utility_element_named(taskbar, action_taskbar_clock) != none
+	desktop.render(root)
+	for i in 0 .. default_pixels.len {
+		assert unsafe { desktop.canvas.pixels[width * top + i] } == default_pixels[i]
+	}
 	free_tree(root)
 }
 
@@ -1314,7 +1329,7 @@ fn test_open_calendar_task_button_shows_local_today() {
 			height: 720
 		}
 		settings: Settings{
-			theme: .macos
+			theme: .windows7
 		}
 	}
 	id := desktop.spawn('Calendar', .welcome, 0, 0, 300, 200)

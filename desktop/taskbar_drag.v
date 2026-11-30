@@ -88,7 +88,7 @@ fn (d &Desktop) taskbar_entry_under(x int) ?TaskbarEntry {
 		return none
 	}
 	mut left := layout.entries_left
-	if d.theme().dock {
+	if d.taskbar_theme().dock {
 		// A dock is centred, so its buttons start wherever the panel does.
 		for index, entry in entries {
 			if entry.key == d.taskbar_press.key {

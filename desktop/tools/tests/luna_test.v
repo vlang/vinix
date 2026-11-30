@@ -921,11 +921,11 @@ fn test_windows_xp_clock_is_small_plain_and_in_the_middle() {
 	assert input.x >= int(stamp.frame.x + stamp.frame.width)
 	free_tree(badge_tree)
 
-	// The default bar only reserves its time; the classic themes keep both boxes.
+	// Vinix's compact bar only reserves its time. Windows 7 keeps both boxes.
 	for kind in [ThemeKind.default_, ThemeKind.windows7, ThemeKind.macos] {
 		desktop.settings.theme = kind
-		assert desktop.taskbar_clock_box() == if kind == .default_ { compact_clock_width } else { taskbar_clock_width }
-		assert desktop.taskbar_build_box() == if kind == .default_ { 0 } else { taskbar_build_width }
+		assert desktop.taskbar_clock_box() == if kind == .windows7 { taskbar_clock_width } else { compact_clock_width }
+		assert desktop.taskbar_build_box() == if kind == .windows7 { taskbar_build_width } else { 0 }
 		assert !desktop.taskbar_luna()
 	}
 }

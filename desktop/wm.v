@@ -1560,11 +1560,11 @@ const taskbar_edge_id = 'taskbar.edge'
 const taskbar_tray_id = 'taskbar.tray'
 
 fn (d &Desktop) compact_taskbar() bool {
-	return d.settings.theme == .default_
+	return d.taskbar_height() == taskbar_height
 }
 
 fn (d &Desktop) taskbar_height() int {
-	return d.theme().taskbar_height
+	return d.taskbar_theme().taskbar_height
 }
 
 fn (d &Desktop) taskbar_gap() int {
@@ -1588,7 +1588,7 @@ fn (d &Desktop) wallpaper_build_element() ui2.Element {
 }
 
 fn (d &Desktop) taskbar_element() ui2.Element {
-	theme := d.theme()
+	theme := d.taskbar_theme()
 	width := d.canvas.width
 	// A dock is a panel wide enough for what is in it, centred and floating
 	// clear of the screen's edge. A taskbar is the whole width of the bottom.
@@ -1893,7 +1893,7 @@ struct TaskbarLayout {
 }
 
 fn (d &Desktop) taskbar_layout(entry_count int) TaskbarLayout {
-	theme := d.theme()
+	theme := d.taskbar_theme()
 	dock := theme.dock
 	edge_padding := if dock { theme.dock_padding } else { d.taskbar_padding() }
 	start_x, start_width := d.start_button_span(edge_padding)
@@ -1948,7 +1948,7 @@ fn (d &Desktop) taskbar_slot_width(pinned bool, window_count int, item_width int
 }
 
 fn (d &Desktop) taskbar_item_width(count int, left int, right int) int {
-	theme := d.theme()
+	theme := d.taskbar_theme()
 	mut item_width := if theme.dock {
 		dock_item_width
 	} else if theme.taskbar_icon_only {
@@ -1977,7 +1977,7 @@ fn (d &Desktop) taskbar_item_width(count int, left int, right int) int {
 // overlays, which paint over the button and are not themselves clickable.
 fn (d &Desktop) taskbar_entry_elements(mut children []ui2.Element, entry TaskbarEntry, x int, y int,
 	width int, height int, icon_only bool, dragging bool) {
-	theme := d.theme()
+	theme := d.taskbar_theme()
 	bg := if entry.status.attention && !entry.active {
 		taskbar_attention_bg
 	} else if entry.active {

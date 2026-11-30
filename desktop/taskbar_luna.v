@@ -37,7 +37,7 @@ const luna_clock_date_rows = 15
 
 // taskbar_luna says whether the bar is Windows XP's. A dock is not a bar.
 fn (d &Desktop) taskbar_luna() bool {
-	theme := d.theme()
+	theme := d.taskbar_theme()
 	return theme.chrome == .luna && !theme.dock
 }
 
@@ -71,7 +71,7 @@ fn (d &Desktop) taskbar_quick_count() int {
 // it and is not what a click lands on.
 fn (d &Desktop) luna_quick_elements(mut children []ui2.Element, entry TaskbarEntry, x int, y int, width int,
 	height int, dragging bool) {
-	theme := d.theme()
+	theme := d.taskbar_theme()
 	mut side := if width < height { width } else { height }
 	if side > luna_quick_side {
 		side = luna_quick_side
@@ -124,7 +124,7 @@ fn (d &Desktop) luna_build_box() int {
 // paler beside it.
 fn (d &Desktop) luna_taskbar_texts(mut children []ui2.Element, build_x int, build_width int, clock_x int,
 	clock_width int) {
-	theme := d.theme()
+	theme := d.taskbar_theme()
 	luna_taskbar_text(mut children, 'build.time', 'build.date', d.taskbar_build_time, d.taskbar_build_date,
 		build_x, build_width, theme.taskbar_muted)
 	luna_taskbar_text(mut children, 'clock.time', 'clock.date', d.taskbar_clock_time, d.taskbar_clock_date,

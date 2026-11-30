@@ -292,7 +292,7 @@ const shortcut_gap = 6
 const shortcut_icon = 36
 
 // ── Taskbar ────────────────────────────────────────────────────────
-// The default theme is compact; the other themes keep their original height.
+// Vinix's own bar is compact; the Windows themes keep their original height.
 const taskbar_height = 32
 const classic_taskbar_height = 46
 // A minimised window's entry, dimmed rather than marked with a character.

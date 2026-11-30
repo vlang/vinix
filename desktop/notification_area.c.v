@@ -536,7 +536,7 @@ fn (d &Desktop) tray_width() int {
 
 fn (d &Desktop) tray_icon_element(id string, glyph string, x int, y int, width int, height int,
 	open bool) ui2.Element {
-	theme := d.theme()
+	theme := d.taskbar_theme()
 	hovered := d.hover == id
 	return ui2.button_with_image(id, '', glyph, ui2.rect(f64(x), f64(y), f64(width), f64(height)),
 		ui2.BoxStyle{
@@ -569,7 +569,7 @@ fn (d &Desktop) tray_elements(mut children []ui2.Element, x int, y int, height i
 				ui2.rect(f64(at), f64(y), f64(tray_chevron_width), f64(height)), ui2.BoxStyle{
 				transparent: true
 			}, ui2.TextStyle{
-				color: d.theme().taskbar_text_active
+				color: d.taskbar_theme().taskbar_text_active
 			})
 		} else {
 			children << d.tray_icon_element(action_tray_overflow, 'builtin:chevron_up', at, y,

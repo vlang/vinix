@@ -664,7 +664,7 @@ fn input_badge(text string, x int, y int, bg u32, color u32) ui2.Element {
 // input_menu_button is the badge on the taskbar, cut out of a solid tag the
 // way the Mac draws it, so it reads as a label and not as another status icon.
 fn (d &Desktop) input_menu_button(x int, y int, height int) ui2.Element {
-	theme := d.theme()
+	theme := d.taskbar_theme()
 	open := d.tray.flyout == .input
 	return ui2.clickable_view(action_tray_input, ui2.rect(f64(x), f64(y), f64(tray_input_width),
 		f64(height)), ui2.BoxStyle{

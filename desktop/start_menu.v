@@ -102,7 +102,7 @@ fn (d &Desktop) start_menu_rect() ui2.Rect {
 	if height < 1 {
 		height = 1
 	}
-	mut x := if d.theme().dock {
+	mut x := if d.taskbar_theme().dock {
 		(d.canvas.width - width) / 2
 	} else {
 		d.taskbar_padding()
