@@ -374,6 +374,26 @@ if [ "$USE_NATIVE_RESOLUTION" -eq 1 ]; then
     sed -i '' '/^[[:space:]]*resolution:/d' "$RUNTIME_CONF"
     echo "NATIVE RESOLUTION: no mode switch requested; Limine keeps the firmware's framebuffer"
 fi
+# The Wi-Fi driver takes over PCIe from the boot loader. A boot it stops must
+# not need macOS and another deployment to get out of: a second entry boots the
+# same system without it, and the menu stays long enough to choose it.
+case " $CMDLINE_EXTRA " in
+    *" vinix.apple_wifi=1 "*)
+        awk '
+            /^timeout:/ { print "timeout: 5"; next }
+            { print }
+            /^\/Vinix$/ { inside = 1; next }
+            inside {
+                line = $0
+                sub(/ vinix\.apple_wifi=1/, "", line)
+                entry = entry line "\n"
+            }
+            END { printf "\n/Vinix without Wi-Fi\n%s", entry }
+        ' "$RUNTIME_CONF" > "$RUNTIME_CONF.next"
+        mv -f "$RUNTIME_CONF.next" "$RUNTIME_CONF"
+        echo "WI-FI: the boot menu offers \"Vinix without Wi-Fi\" for 5 seconds"
+        ;;
+esac
 if [ "$USE_EXTERNAL_DISPLAY" -eq 1 ]; then
     echo "EXTERNAL DISPLAY: preserving firmware scanout; Vinix will select the largest GOP framebuffer"
 fi

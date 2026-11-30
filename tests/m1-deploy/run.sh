@@ -57,4 +57,20 @@ if find "$esp" -name '*.vinix-new' -print | grep -q .; then
     exit 1
 fi
 
+# Without Wi-Fi there is one entry and no menu.
+conf="$esp/EFI/BOOT/limine.conf"
+[ "$(grep -c "^/" "$conf")" -eq 1 ]
+grep -Fxq 'timeout: 0' "$conf"
+
+# With it, the same system can be booted without the driver.
+"$fixture/scripts/deploy-m1-efi.sh" --apple-wifi --no-apple-speakers --desktop-initramfs \
+    "$esp" >"$work/wifi.log"
+[ "$(grep "^/" "$conf" | tr "\n" "|")" = "/Vinix|/Vinix without Wi-Fi|" ]
+grep -Fxq 'timeout: 5' "$conf"
+sed -n '/^\/Vinix$/,/^$/p' "$conf" | grep -Fq 'cmdline: vinix.apple_wifi=1 vinix.apple_speakers=0'
+sed -n '/^\/Vinix without Wi-Fi$/,$p' "$conf" >"$work/plain-entry"
+grep -Fxq '    cmdline: vinix.apple_speakers=0 vinix.hang_dump=1' "$work/plain-entry"
+grep -Fq 'kernel_path: boot():/boot/vinix' "$work/plain-entry"
+grep -Fq 'module_path: $boot():/boot/initramfs.tar' "$work/plain-entry"
+
 echo "PASS compressed M1 ESP deployment"
