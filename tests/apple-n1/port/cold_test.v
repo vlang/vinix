@@ -15,8 +15,8 @@ fn assert_stopped(mut m Model, stage Stage, writes int) {
 	assert m.dma_off(), m.told()
 	for i in writes .. m.trace.len {
 		a := m.trace[i]
-		closing := (a.place == .root || a.place == .endpoint) && a.offset == 4 && a.width == 2
-			&& a.value & 4 == 0
+		closing := (a.place in [.root, .endpoint] && a.offset == 4 && a.width == 2 && a.value & 4 == 0)
+			|| (a.place == .endpoint && a.offset == 0x52 && a.width == 2 && a.value & 1 == 0)
 		assert closing, '${a.place} ${a.offset:x} <- ${a.value:x} after it should have stopped, ${m.told()}'
 	}
 }
@@ -39,7 +39,9 @@ fn test_cold_leaves_the_functions_without_memory_and_interrupts() {
 	assert m.regs[function_base(0) + 4] & 0xffff == 0x402
 	assert m.regs[mw_port + 0x124] & 1 == 0
 	assert m.regs[mw_port + 0x104] == 0xffffffff
-	assert m.regs[function_base(0) + 0x50] & 0x10000 == 0
+	// One message, to memory, and none can be sent yet.
+	assert m.regs[function_base(0) + 0x50] >> 16 == 0x8b
+	assert !m.send(0, 0) && m.arrived.len == 0
 	assert m.dma_off() == false // the bridge itself is open
 	for function in 0 .. 3 {
 		assert m.regs[function_base(function) + 4] & 4 == 0
@@ -99,7 +101,11 @@ fn test_a_write_that_does_not_take_ends_it() {
 		assert m.dma_off(), m.told()
 		for k in last .. m.trace.len {
 			a := m.trace[k]
-			assert a.offset == 4 && a.value & 4 == 0 && a.place in [Where.root, .endpoint], 'write ${i} (${w.place} ${w.offset:x}) did not take, but ${a.place} ${a.offset:x} was written'
+			off := a.place == .endpoint && a.offset == 0x52 && a.value & 1 == 0
+			assert off || (a.offset == 4 && a.value & 4 == 0 && a.place in [
+				Where.root,
+				.endpoint,
+			]), 'write ${i} (${w.place} ${w.offset:x}) did not take, but ${a.place} ${a.offset:x} was written'
 		}
 		tried++
 	}
@@ -169,7 +175,7 @@ fn test_tunables_that_are_not_such_a_list_are_refused_before_anything_is_written
 }
 
 fn test_a_board_without_something_is_refused_before_anything_is_touched() {
-	for variant in 0 .. 22 {
+	for variant in 0 .. 29 {
 		mut m := new_model()
 		mut b := unsafe { &m.port.board }
 		match variant {
@@ -194,6 +200,14 @@ fn test_a_board_without_something_is_refused_before_anything_is_touched() {
 			18 { b.phy_span = 0x4000 }
 			19 { b.port_span = 0x3800 }
 			20 { b.tables = unsafe { nil } }
+			21 { b.messages = unsafe { nil } }
+			22 { b.messages_address = 0 }
+			23 { b.messages_address += 0x1000 }
+			// Doorbells that messages to memory would ring.
+			24 { b.doorbell = 0xf0000000 }
+			25 { b.doorbell = 0xf0008ffc }
+			26 { b.doorbell = 0xf000bfff }
+			27 { b.doorbell = 0xc0001000 }
 			else { b.dart_span = 0x1000 }
 		}
 		m.clock = 0
@@ -339,7 +353,7 @@ fn test_an_endpoint_that_is_no_n1() {
 
 // What m1n1 and Linux check of the handover, each wrong by one bit.
 fn test_the_handover_checks() {
-	for variant in 0 .. 16 {
+	for variant in 0 .. 17 {
 		mut m := new_model()
 		base := function_base(0)
 		match variant {
@@ -358,6 +372,7 @@ fn test_the_handover_checks() {
 			12 { m.regs[mw_ecam] = 0x100d106b }
 			13 { m.regs[base + 0x40] = 0x48035009 } // no power management
 			14 { m.regs[base + 0x50] = 0x808a7011 } // MSI-X, enabled
+			15 { m.regs[base + 0x50] = 0x000a7005 } // MSI without 64 bits
 			else { m.regs[base + 0x70] = 0x00020009 }
 		}
 		// None of that is the model's fault.

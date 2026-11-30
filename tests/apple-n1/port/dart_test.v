@@ -61,8 +61,8 @@ fn test_nothing_else_is_reached() {
 	assert m.port.publish()
 	assert m.walk(1, address) == test_ram
 	for spot in [u64(0), 0x4000, 0x80000000, 0x84000000, 0xbfffc000, address - 0x4000,
-		address + 0x8000, address + 0x2000000, 0xf0000000, 0xfffff000, address + (u64(1) << 36),
-		address + (u64(1) << 41), test_ram] {
+		address + 0x8000, address + 0x2000000, 0xf000c000, 0xf1000000, 0xfffff000,
+		address + (u64(1) << 36), address + (u64(1) << 41), test_ram] {
 		assert m.walk(1, spot) == 0, '${spot:x}'
 	}
 	// Nor by a function that is not there yet, nor by the streams of nobody.
@@ -109,7 +109,7 @@ fn test_addresses_run_out_without_harm() {
 // The whole of the window, in the memory the board is asked for and no more.
 fn test_the_tables_suffice() {
 	mut m := running_model(true, false)
-	assert table_pages == 26
+	assert table_pages == 27
 	for address := u64(0xc0000000); address < 0xf0000000; address += 0x4000 {
 		assert m.port.map_page(address, test_ram + address)
 	}
@@ -130,7 +130,9 @@ fn test_pages_that_may_not_be_mapped() {
 	assert !m.port.map_page(address + 0x4000, test_ram + 0x1000)
 	assert !m.port.map_page(0, test_ram)
 	assert !m.port.map_page(0xbfffc000, test_ram)
-	assert !m.port.map_page(0xf0000000, test_ram)
+	for behind in [u64(0xf0000000), 0xf000c000, 0xf1000000, 0xf2000000, 0xfffff000] {
+		assert !m.port.map_page(behind & ~u64(0x3fff), test_ram)
+	}
 	assert !m.port.map_page(address + 0x4000, u64(1) << 42)
 	assert m.port.map_page(address + 0x4000, (u64(1) << 42) - 0x4000)
 	assert m.port.publish()

@@ -4,8 +4,8 @@
 // What is behind the port once it has a link: the bridge, the three functions of the N1,
 // their BARs, the routes that say which DART stream a function's accesses are, and
 // whether they may make any. The order is Linux's: a function is routed, then
-// translated, then answers, and last of all reaches memory. Interrupts stay off, the
-// legacy ones by the command register, the others because nobody enables them.
+// translated, then answers, then knows where its messages go (messages.v), and last of
+// all reaches memory. Legacy interrupts are off by the command register.
 module port
 
 const pci_memory = u16(0x0002)
@@ -212,10 +212,10 @@ fn (mut p Port) set_up_function(function int, minimum u64) bool {
 // The first function, after the handover checks.
 fn (mut p Port) set_up() bool {
 	p.stage = .adoption
-	if !p.route(0) || !p.dart_reset() || !p.open_bridge() {
+	if !p.route(0) || !p.dart_reset() || !p.map_messages() || !p.open_bridge() {
 		return false
 	}
-	return p.set_up_function(0, 0x9080)
+	return p.set_up_function(0, 0x9080) && p.set_messages(0, 0)
 }
 
 // Alpha and Beta, which are there once the firmware runs.
@@ -252,6 +252,11 @@ fn (mut p Port) set_up_others() bool {
 		}
 		p.function[function].identity = identity
 	}
+	for function := functions - 1; function >= 0; function-- {
+		if !p.set_messages(function, messages_32) {
+			return false
+		}
+	}
 	return true
 }
 
@@ -262,7 +267,7 @@ pub fn (mut p Port) master(function int, on bool) bool {
 		return false
 	}
 	f := unsafe { &p.function[function] }
-	if !f.decoding || (on && (!f.routed || !f.attached)) {
+	if !f.decoding || (on && (!f.routed || !f.attached || !f.signals)) {
 		return false
 	}
 	return if on { p.start_dma(function) } else { p.stop_dma(function) }
@@ -304,15 +309,21 @@ fn (mut p Port) close_dma() {
 		return
 	}
 	p.write16(p.root() + 4, 0)
-	if !p.link_settled() || (p.read32(p.root() + 0x18) >> 8) & 0xff != p.bus {
+	if !p.behind_answers() {
 		return
 	}
 	for function in 0 .. functions {
-		if p.function[function].decoding {
-			address := p.config(function) + 4
+		address := p.config(function) + 4
+		if p.function[function].decoding && p.read16(address) != 0xffff {
+			p.silence(function)
 			p.write16(address, p.read16(address) & ~pci_master)
 		}
 	}
+}
+
+// The link is there and the bus behind it has its number.
+fn (p &Port) behind_answers() bool {
+	return p.link_settled() && (p.read32(p.root() + 0x18) >> 8) & 0xff == p.bus
 }
 
 // For diagnostics: how the port is, once it has been got as far as its root port. What

@@ -196,6 +196,15 @@ fn want_sizing(m &Model, function int) []Want {
 	return list.map(of_function(unchecked(it), function))
 }
 
+// A function is told where its messages go: address, data, and how many.
+fn want_messages(function int, count u32) []Want {
+	address := u32(0xf0000000) + u32(function) * 0x4000
+	list := [exact(.endpoint, 0x54, address), insisted(exact(.endpoint, 0x58, 0)),
+		insisted(exact16(.endpoint, 0x5c, u32(0xa5a0) + u32(function) * 0x100)),
+		insisted(changed16(.endpoint, 0x52, 0x70, count << 4 | 1))]
+	return list.map(of_function(insisted(it), function))
+}
+
 // A stream that is let see the tables: its root, its control, a flush.
 fn want_attach(function int, levels int) []Want {
 	stream := u64(function) + 1
@@ -258,6 +267,7 @@ fn want_cold(m &Model) []Want {
 		...changed16(.endpoint, 0x04, 0x4, 0x402)
 		checked: true
 	}
+	list << want_messages(0, 0)
 	return list
 }
 
@@ -270,6 +280,9 @@ fn want_enumeration(m &Model) []Want {
 		list << of_function(exact(.endpoint, 0x14, 0), function)
 		list << want_attach(function, 4)
 		list << of_function(changed16(.endpoint, 0x04, 0x4, 0x402), function)
+	}
+	for function in [2, 1, 0] {
+		list << want_messages(function, 5)
 	}
 	return list
 }
@@ -336,8 +349,13 @@ fn want_cycle() []Want {
 	list << exact(.endpoint, 0x20, 0x8200000c)
 	list << exact(.endpoint, 0x10, 0x8400000c)
 	list << exact16(.endpoint, 0x04, 0x406)
+	// pci_restore_msi_state(): off, where to, on. Again once it is awake.
+	list << changed16(.endpoint, 0x52, 0x1, 0)
+	list << want_messages(0, 0)
 	list << exact16(.endpoint, 0x44, 0x0008)
 	list << exact16(.endpoint, 0x04, 0x406)
+	list << changed16(.endpoint, 0x52, 0x1, 0)
+	list << want_messages(0, 0)
 	return list
 }
 

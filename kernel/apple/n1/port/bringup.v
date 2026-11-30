@@ -99,6 +99,9 @@ fn (mut p Port) board_valid() bool {
 	if !p.tables_valid() {
 		return p.fail('no memory for the tables of the DART', 0, 0)
 	}
+	if !p.messages_valid() {
+		return p.fail('no memory for messages, or a doorbell in its way', 0, u32(b.doorbell))
+	}
 	return true
 }
 
@@ -450,7 +453,8 @@ fn (mut p Port) adoptable() bool {
 }
 
 // A function with a type 0 header, capabilities that end, and no interrupt by message
-// enabled. Where its PCI Express and power management capabilities are is kept.
+// enabled. Where its PCI Express, power management and MSI capabilities are is kept; MSI
+// with 64 bits of address, as Linux asks of the T8142's.
 fn (mut p Port) endpoint_plain(function int) bool {
 	config := p.config(function)
 	header := p.read32(config + 0x0c)
@@ -458,10 +462,10 @@ fn (mut p Port) endpoint_plain(function int) bool {
 		return p.fail('the header of the endpoint', config + 0x0c, header)
 	}
 	mut at := p.read32(config + 0x34) & 0xff
-	mut messages := false
 	mut f := unsafe { &p.function[function] }
 	f.pcie = 0
 	f.pm = 0
+	f.msi = 0
 	for _ in 0 .. 48 {
 		if at == 0 {
 			break
@@ -478,13 +482,15 @@ fn (mut p Port) endpoint_plain(function int) bool {
 				f.pcie = at
 			}
 			0x05 {
-				messages = true
+				f.msi = at
 				if word & (1 << 16) != 0 {
 					return p.fail('MSI is enabled', config + at, word)
 				}
+				if word & (0x80 << 16) == 0 {
+					return p.fail('MSI without 64 bits of address', config + at, word)
+				}
 			}
 			0x11 {
-				messages = true
 				if word & (u32(1) << 31) != 0 {
 					return p.fail('MSI-X is enabled', config + at, word)
 				}
@@ -493,7 +499,7 @@ fn (mut p Port) endpoint_plain(function int) bool {
 		}
 		at = (word >> 8) & 0xff
 	}
-	if at != 0 || !messages || f.pcie == 0 || f.pm == 0 {
+	if at != 0 || f.msi == 0 || f.pcie == 0 || f.pm == 0 {
 		return p.fail('the capabilities of the endpoint', config + 0x34, at)
 	}
 	return true

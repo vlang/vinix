@@ -8,8 +8,9 @@
 //
 // Around the port reset it is centauri_t6050_port_cycle of Linux's centauri_pci.c, the
 // reset itself apple_pcie_t6050_reset_root_port of pcie-apple.c (both GPL-2.0), and the
-// order configuration space is restored in is pci_restore_state()'s. Nothing is read
-// back here that Linux does not, and no MSI setup restored, for there is none.
+// order configuration space is restored in is pci_restore_state()'s. Of the port nothing
+// is read back here that Linux does not, and its own MSI setup is not restored, for there
+// is none: the messages go to memory (messages.v).
 module port
 
 const port_pme_turn_off = u64(0x088)
@@ -71,12 +72,20 @@ fn (mut p Port) take_down_and_up() bool {
 		return false
 	}
 	p.restore(config, p.function[0].pcie, false)
+	// Where Linux does it, and once more where its driver does, when the N1 is awake.
+	if !p.restore_messages(0) {
+		return false
+	}
+	p.stage = .restore
 	p.write16(pm, control & ~pm_state)
 	p.sleep_ms(10)
 	p.write16(config + 4, command)
 	got := p.read16(config + 4)
 	if got != command {
 		return p.fail('the command of the endpoint', config + 4, got)
+	}
+	if !p.restore_messages(0) {
+		return false
 	}
 	link := p.read16(p.root() + p.root_pcie + 0x12)
 	p.link_speed = link & 0xf
@@ -258,8 +267,9 @@ fn (mut p Port) restore(config u64, capability u32, root bool) {
 }
 
 // For a restart: one with the link alive may not come back (Linux, apple_pcie_shutdown).
-// The bridge closed, the link in L2, PERST# asserted and the port and its clocks stopped,
-// as iBoot leaves them. Every step is taken even if one before it was not.
+// The functions silent and stopped, the bridge closed, the link in L2, PERST# asserted
+// and the port and its clocks stopped, as iBoot leaves them. Every step is taken even if
+// one before it was not.
 pub fn (mut p Port) park() {
 	if p.bus == 0 || !p.bridged {
 		return
@@ -268,6 +278,14 @@ pub fn (mut p Port) park() {
 	p.ready = false
 	p.strict = false
 	p.bridged = false
+	if p.behind_answers() {
+		for function in 0 .. functions {
+			if p.function[function].decoding {
+				p.silence(function)
+				p.stop_dma(function)
+			}
+		}
+	}
 	p.write16(p.root() + 4, 0)
 	p.write32(p.root() + 0x18, p.read32(p.root() + 0x18) & 0xff0000ff)
 	if up {

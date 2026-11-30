@@ -32,6 +32,9 @@ const mw_window_bus = u64(0x80000000)
 const mw_window_cpu = u64(0xb_8000_0000)
 const mw_window_size = u64(0x40000000)
 const mw_tables = u64(0x100_4000_0000)
+const mw_table_pages = 27
+const mw_messages = u64(0x100_6000_0000)
+const mw_doorbell = u64(0xfffff000)
 
 enum Where {
 	root
@@ -82,38 +85,43 @@ mut:
 	// Domains.
 	domains map[string]int
 	// Clocks and times of what makes others.
-	top_clear    u64
-	shared_phy   u64
-	status4      u64
-	status0      u64
-	rc_run       u64
-	port_run     u64
-	reset_at     u64
-	ready_at     u64
-	stopped_at   u64
-	refclk_at    u64
-	perst_up     bool
-	perst_at     u64
-	training_at  u64
-	up           bool
-	up_at        u64
-	l2           bool
-	turned_off   u64
-	tlb_until    u64
-	barriers     int
-	published    u64
-	flushed      []u32
-	cycles       int
-	cycling      bool
-	firmware     bool
-	identity     u32  = 0x1900106b
-	wide         bool = true
-	plain        bool
-	pending      [3]int
-	bars_there   [3]bool
-	table_memory voidptr
-	ram          map[u64]u64
-	mapped       map[u64]u64
+	top_clear      u64
+	shared_phy     u64
+	status4        u64
+	status0        u64
+	rc_run         u64
+	port_run       u64
+	reset_at       u64
+	ready_at       u64
+	stopped_at     u64
+	refclk_at      u64
+	perst_up       bool
+	perst_at       u64
+	training_at    u64
+	up             bool
+	up_at          u64
+	l2             bool
+	turned_off     u64
+	tlb_until      u64
+	barriers       int
+	published      u64
+	flushed        []u32
+	cycles         int
+	cycling        bool
+	firmware       bool
+	identity       u32  = 0x1900106b
+	wide           bool = true
+	plain          bool
+	pending        [3]int
+	bars_there     [3]bool
+	table_memory   voidptr
+	message_memory voidptr
+	// Messages that arrived, as (function, data), and whether the machine is going down.
+	arrived          [][]u32
+	told_after_cycle bool
+	parking          bool
+	ram              map[u64]u64
+	mapped           map[u64]u64
 	// What is made to go wrong.
 	never_links  bool
 	never_drains bool
@@ -281,11 +289,15 @@ fn new_model() &Model {
 	m.regs[mw_dart + 0x1000 + 4 * 16] = 2
 	m.root_defaults()
 	m.endpoint_defaults()
-	pages := 26
+	pages := mw_table_pages
 	memory := unsafe { malloc((pages + 1) * 0x4000) }
 	start := (u64(memory) + 0x3fff) & ~u64(0x3fff)
 	unsafe { vmemset(voidptr(start), 0, pages * 0x4000) }
 	m.table_memory = voidptr(start)
+	kept := unsafe { malloc(4 * 0x4000) }
+	page := (u64(kept) + 0x3fff) & ~u64(0x3fff)
+	unsafe { vmemset(voidptr(page), 0, 3 * 0x4000) }
+	m.message_memory = voidptr(page)
 	m.port = Port{
 		hw:    Hardware{
 			context:        voidptr(m)
@@ -326,6 +338,9 @@ fn new_model() &Model {
 			tables:             m.table_memory
 			tables_address:     mw_tables
 			tables_size:        u64(pages) * 0x4000
+			messages:           m.message_memory
+			messages_address:   mw_messages
+			doorbell:           mw_doorbell
 			axi2af_tunables:    list_of(tune_axi2af)
 			phy_tunables:       list_of(tune_phy)
 			config_tunables:    list_of(tune_config)
@@ -426,7 +441,7 @@ fn model_now(context voidptr) u64 {
 fn (m &Model) digest() u64 {
 	mut sum := u64(1469598103934665603)
 	words := unsafe { &u64(m.table_memory) }
-	for i in 0 .. 26 * 2048 {
+	for i in 0 .. mw_table_pages * 2048 {
 		word := unsafe { words[i] }
 		if word != 0 {
 			sum = (sum ^ (word + u64(i))) * 1099511628211
@@ -716,6 +731,9 @@ fn (mut m Model) peek(address u64, place Where, index int, offset u64) u32 {
 			if !m.bars_there[index] || m.regs[function_base(index) + 4] & 2 == 0 || !m.up {
 				m.wrong('registers of function ${index}, which does not answer')
 				return 0xffffffff
+			}
+			if !m.signals(index) {
+				m.wrong('registers of function ${index}, which has no way for its messages')
 			}
 		}
 	}
@@ -1077,8 +1095,16 @@ fn (mut m Model) poke_port(word u64, offset u64, old u32, next u32) {
 				if m.regs[function_base(0) + 4] & 4 != 0 {
 					m.wrong('PME_Turn_Off to an endpoint that may reach memory')
 				}
-				if m.regs[function_base(0) + 0x44] & 0x103 != 0x103 {
+				if !m.parking && m.regs[function_base(0) + 0x44] & 0x103 != 0x103 {
 					m.wrong('PME_Turn_Off to an endpoint that is not in D3')
+				}
+				for function in 0 .. 3 {
+					if m.parking && m.regs[function_base(function) + 4] & 4 != 0 {
+						m.wrong('PME_Turn_Off while function ${function} may reach memory')
+					}
+					if m.parking && m.regs[function_base(function) + 0x50] & 0x10000 != 0 {
+						m.wrong('PME_Turn_Off while function ${function} may send messages')
+					}
 				}
 				if m.regs[mw_port + 0x800] & 0x100 == 0 {
 					m.wrong('PME_Turn_Off with the clock gated')
@@ -1345,8 +1371,8 @@ fn (mut m Model) poke_endpoint(word u64, width int, low u64, function int, offse
 		m.wrong('a write to function ${function}, which is not there')
 		return
 	}
-	narrow := offset in [u64(0x04), 0x44, 0x78, 0x80, 0x98, 0xa0]
-	if narrow && (width != 2 || low != 0) {
+	narrow := offset in [u64(0x04), 0x44, 0x50, 0x5c, 0x78, 0x80, 0x98, 0xa0]
+	if narrow && (width != 2 || low != if offset == 0x50 { 2 } else { 0 }) {
 		m.wrong('a write of ${width} bytes to function ${function}, ${offset + low:x}')
 	}
 	if !narrow && width != 4 {
@@ -1387,11 +1413,105 @@ fn (mut m Model) poke_endpoint(word u64, width int, low u64, function int, offse
 				m.wrong('link control ${next & 0xffff:x} of function ${function}')
 			}
 		}
-		0x50, 0x54, 0x58, 0x5c, 0x60 { m.wrong('the MSIs of function ${function}') }
+		0x50 {
+			// Only whether, and how many of those that are offered.
+			m.regs[word] = (old & ~u32(0x00710000)) | (next & 0x00710000)
+			if next & ~u32(0x00710000) != old & ~u32(0x00710000) {
+				m.wrong('message flags ${next >> 16:x} of function ${function}')
+			}
+			if next & 0x10000 != 0 {
+				m.messages_on(function, old, next)
+				m.told_after_cycle = m.told_after_cycle || m.cycles == 1
+			}
+			return
+		}
+		0x54, 0x58, 0x5c {
+			// Where they go does not change under a function that may send them.
+			if m.regs[function_base(function) + 0x50] & 0x10000 != 0 && next != old {
+				m.wrong('messages of function ${function} are moved while they are on')
+			}
+		}
 		0xf88, 0xf8c, 0xf90 {}
 		else { m.wrong('a write to function ${function}, ${offset:x}') }
 	}
 	m.regs[word] = next
+}
+
+fn (mut m Model) signals(function int) bool {
+	return m.regs[function_base(function) + 0x50] & 0x10000 != 0
+}
+
+// Messages are turned on: where to, with which data, and how many.
+fn (mut m Model) messages_on(function int, old u32, next u32) {
+	base := function_base(function)
+	address := u64(m.regs[base + 0x54]) | u64(m.regs[base + 0x58]) << 32
+	if m.doorbell_takes(address) {
+		m.wrong('messages of function ${function} to the doorbell, ${address:x}')
+	}
+	// Seen by the DART already: not in the tables only.
+	if m.published != m.digest() || m.walk(function + 1, address) != mw_messages +
+		u64(function) * 0x4000 {
+		m.wrong('messages of function ${function} to ${address:x}, which is not its page')
+	}
+	if m.regs[base + 0x5c] != u32(0xa5a0) + 0x100 * u32(function) {
+		m.wrong('messages of function ${function} with data ${m.regs[base + 0x5c]:x}')
+	}
+	if next & 0x00800000 == 0 {
+		m.wrong('messages of function ${function}, which cannot address them')
+	}
+	count := (next >> 20) & 7
+	if count > (next >> 17) & 7 || (count != 0 && count != 5) || (count == 5 && !m.firmware) {
+		m.wrong('function ${function} may send ${1 << count} messages')
+	}
+	if m.regs[mw_port + 0x124] & 1 != 0 || m.regs[mw_port + 0x16c] or { 0 } != 0 {
+		m.wrong('messages while the port takes some itself')
+	}
+	if m.regs[base + 4] & 4 != 0 && old & 0x10000 == 0 && m.cycles == 0 {
+		m.wrong('function ${function} reached memory before it had its messages')
+	}
+}
+
+// What a write of a message must never hit: where the port is told to take them, be it
+// on or off, and where macOS and Linux tell it to.
+fn (mut m Model) doorbell_takes(address u64) bool {
+	port := u64(m.regs[mw_port + 0x16c] or { 0 }) | u64(m.regs[mw_port + 0x170] or { 0 }) << 32
+	return address & ~u64(0xfff) == port & ~u64(0xfff) || address & ~u64(0xfff) == mw_doorbell
+		|| (address >= mw_window_bus && address < mw_window_bus + mw_window_size)
+}
+
+// A function signals: a write of 32 bits by its requester ID, through the route to its
+// stream and the stream's tables. Whether it arrived.
+fn (mut m Model) send(function int, number u32) bool {
+	base := function_base(function)
+	if !m.up || m.regs[base + 4] & 4 == 0 || !m.signals(function) {
+		return false
+	}
+	if m.regs[mw_ecam + 4] & 4 == 0 {
+		m.wrong('a message of function ${function} behind a bridge that is closed')
+		return false
+	}
+	address := u64(m.regs[base + 0x54]) | u64(m.regs[base + 0x58]) << 32
+	if m.doorbell_takes(address) {
+		m.wrong('a message of function ${function} rings the doorbell')
+		return false
+	}
+	route := m.regs[mw_port + 0x3004 + u64(4 * function)] or { 0 }
+	if route & 0x8000ffff != u32(0x80000100) | u32(function) {
+		m.wrong('a message of function ${function} without a route')
+		return false
+	}
+	physical := m.walk(int((route >> 16) & 0xff), address)
+	if physical != mw_messages + u64(function) * 0x4000 {
+		m.wrong('a message of function ${function} ends at ${physical:x}')
+		return false
+	}
+	count := u32(1) << ((m.regs[base + 0x50] >> 20) & 7)
+	data := (m.regs[base + 0x5c] & 0xffff & ~(count - 1)) | (number & (count - 1))
+	unsafe {
+		*(&u32(u64(m.message_memory) + (physical - mw_messages))) = data
+	}
+	m.arrived << [u32(function), data]
+	return true
 }
 
 struct Span {
@@ -1467,6 +1587,10 @@ fn (mut m Model) command(function int, old u32, next u32) {
 		}
 		if m.regs[mw_ecam + 4] & 4 == 0 {
 			m.wrong('function ${function} reaches memory behind a bridge that does not')
+		}
+		// In the cycle Linux restores the command first.
+		if !m.signals(function) && !(function == 0 && m.cycles == 1 && !m.told_after_cycle) {
+			m.wrong('function ${function} reaches memory before it has its messages')
 		}
 		if next & 2 == 0 {
 			m.wrong('function ${function} reaches memory before it answers')
@@ -1572,7 +1696,7 @@ fn (mut m Model) walk(stream int, address u64) u64 {
 	mut table := u64(m.regs[mw_dart + 0x1400 + u64(4 * stream)] & 0x3ffffffc) << 12
 	mut shifts := if four { [36, 25, 14] } else { [25, 14] }
 	for level, shift in shifts {
-		if table < mw_tables || table >= mw_tables + 26 * 0x4000 || table & 0x3fff != 0 {
+		if table < mw_tables || table >= mw_tables + mw_table_pages * 0x4000 || table & 0x3fff != 0 {
 			m.wrong('a walk leaves the tables, for ${address:x}')
 			return 0
 		}

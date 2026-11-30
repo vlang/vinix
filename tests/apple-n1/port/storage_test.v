@@ -75,7 +75,8 @@ fn test_an_ssd_that_is_not_as_iboot_leaves_it() {
 fn test_the_ssd_is_never_written() {
 	mut m := running_model(true, false)
 	assert m.port.enumerate()
+	m.parking = true
 	m.port.park()
+	assert m.violations == [], m.told()
 	assert m.trace.filter(it.place in [.storage, .power, .other_port]).len == 0
-	assert m.violations.filter(it.contains('SSD')).len == 0
 }

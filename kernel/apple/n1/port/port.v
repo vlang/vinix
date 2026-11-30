@@ -14,7 +14,8 @@
 //          and training an N1 needs after its ROM has run (the asahi/omarchy branch),
 //   Linux  centauri_pci.c, centauri_ipc.c (GPL-2.0-only): what is done to the N1's
 //          functions around that reset,
-//   Linux  apple-dart.c, io-pgtable-dart.c (GPL-2.0-only): the DART.
+//   Linux  apple-dart.c, io-pgtable-dart.c (GPL-2.0-only): the DART,
+//   Linux  the T8142's centauri_pci.c and centauri_ipc.c (GPL-2.0-only): messages.
 //
 // Nothing is tidied up after a failure but DMA, which is off from then on: as in m1n1
 // the first value that is not the expected one ends it, and a restart is the way back.
@@ -94,6 +95,11 @@ pub mut:
 	tables         voidptr
 	tables_address u64
 	tables_size    u64
+	// And for what the functions signal, 16 KiB each, likewise zero and aligned; and the
+	// address the port itself would take messages at (the tree's msi-address).
+	messages         voidptr
+	messages_address u64
+	doorbell         u64
 
 	axi2af_tunables Tunables
 	phy_tunables    Tunables
@@ -132,6 +138,7 @@ pub enum Stage {
 	translation
 	windows
 	resources
+	messages
 	enumeration
 	quiesce
 	turn_off
@@ -156,6 +163,7 @@ pub fn stage_name(stage Stage) string {
 		.translation { 'the DART' }
 		.windows { 'the bridge' }
 		.resources { 'the BARs' }
+		.messages { 'the messages' }
 		.enumeration { 'the functions' }
 		.quiesce { 'quiescing the endpoint' }
 		.turn_off { 'taking the link down' }
@@ -188,6 +196,7 @@ pub mut:
 	identity u32
 	pcie     u32
 	pm       u32
+	msi      u32
 	bars     [6]Bar
 	// Where Hardware reads and writes BAR 0.
 	registers u64
@@ -196,6 +205,9 @@ pub mut:
 	attached bool
 	// Its BARs are answered.
 	decoding bool
+	// It knows where its messages go, and how many (a power of two) it may send.
+	signals       bool
+	message_count u16
 }
 
 @[heap]

@@ -19,8 +19,9 @@ pub const dma_page = u64(0x4000)
 const page_shift = 14
 const index_bits = 11
 
-// A root, one table below it when there are four levels, and those that hold the pages.
-pub const table_pages = int((dma_end - dma_first) >> (page_shift + index_bits)) + 2
+// A root, one table below it when there are four levels, those that hold the pages, and
+// the one of the pages for messages.
+pub const table_pages = int((dma_end - dma_first) >> (page_shift + index_bits)) + 3
 
 const dart_params1 = u64(0x00)
 const dart_params3 = u64(0x08)
@@ -250,8 +251,15 @@ pub fn (mut p Port) reserve(size u64) u64 {
 
 // One page of the functions' memory. publish() makes it known to the DART.
 pub fn (mut p Port) map_page(address u64, physical u64) bool {
-	if !p.ready || address & (dma_page - 1) != 0 || physical & (dma_page - 1) != 0
-		|| address < dma_first || address >= dma_end || physical >> p.dart.address_bits != 0 {
+	if !p.ready || address < dma_first || address >= dma_end {
+		return false
+	}
+	return p.install(address, physical)
+}
+
+fn (mut p Port) install(address u64, physical u64) bool {
+	if address & (dma_page - 1) != 0 || physical & (dma_page - 1) != 0
+		|| physical >> p.dart.address_bits != 0 {
 		return false
 	}
 	mut slots := p.table(p.board.tables_address + if p.dart.levels == 4 { dma_page } else { u64(0) })

@@ -220,11 +220,12 @@ fn test_functions_that_are_there_are_not_cycled() {
 
 fn test_a_restart_finds_the_port_as_iboot_leaves_it() {
 	mut m := mastering_model()
-	m.regs[function_base(0) + 4] &= ~u32(4)
-	m.regs[function_base(0) + 0x44] |= 0x103
+	m.parking = true
 	m.port.park()
 	assert m.violations == [], m.told()
-	difference := differs(m.trace, want_down())
+	mut want := [changed16(.endpoint, 0x52, 1, 0), changed16(.endpoint, 0x04, 4, 0)]
+	want << want_down()
+	difference := differs(m.trace, want)
 	assert difference == '', difference
 	assert m.regs[mw_perst] & 0x27f == 0x202
 	assert m.regs[mw_port + 0x800] & 1 == 0

@@ -60,6 +60,8 @@ mut:
 	window_bus  u64
 	window_cpu  u64
 	window_size u64
+	// Where the port takes messages if it is told to.
+	doorbell u64
 
 	axi2af_tunables port.Tunables
 	phy_tunables    port.Tunables
@@ -181,6 +183,9 @@ fn discover_host(node &devicetree.DTNode, mut plan Plan) bool {
 		|| !usable(plan.aus5_top, 0x98) || !usable(plan.aus5_aon, 0x60)
 		|| !usable(plan.ports[0], 0x3c00) || !usable(plan.lane, 4) || !usable(plan.i2axi, 0x88) {
 		return refuse('the registers of apcie0 are not those expected')
+	}
+	plan.doorbell = devicetree.get_le_u64(node, 'msi-address') or {
+		return refuse('apcie0 has no msi-address')
 	}
 	plan.axi2af_tunables = tunables(node, 'apcie-axi2af-tunables')
 	plan.phy_tunables = tunables(node, 'apcie-phy-tunables')
@@ -396,6 +401,7 @@ pub fn show_plan() bool {
 	show(c'DART', plan.dart.base, plan.dart.size)
 	show(c'window', plan.window_cpu, plan.window_size)
 	show(c'window on the bus', plan.window_bus, plan.window_size)
+	show(c'doorbell', plan.doorbell, 4)
 	show(c'ANS', plan.ans.base, plan.ans.size)
 	show(c'NVMe', plan.nvme.base, plan.nvme.size)
 	show(c'SART', plan.sart.base, plan.sart.size)
@@ -488,13 +494,21 @@ fn n1_map_bar(_context voidptr, address u64, size u64) u64 {
 	return memory.map_mmio(address, size)
 }
 
-// Memory for tables first: without it nothing is touched.
+// Memory for tables and messages first: without it nothing is touched.
 fn fill(mut p port.Port, plan &Plan) bool {
 	pages := u64(port.table_pages)
 	tables := u64(memory.pmm_alloc_aligned_fallible(pages * port.dma_page / memory.page_size,
 		port.dma_page / memory.page_size))
 	if tables == 0 {
 		println('n1: no memory for the tables of the DART')
+		return false
+	}
+	message_bytes := port.message_end - port.message_first
+	messages := u64(memory.pmm_alloc_aligned_fallible(message_bytes / memory.page_size,
+		port.dma_page / memory.page_size))
+	if messages == 0 {
+		memory.pmm_free(voidptr(tables), pages * port.dma_page / memory.page_size)
+		println('n1: no memory for messages')
 		return false
 	}
 	p.hw = port.Hardware{
@@ -537,6 +551,9 @@ fn fill(mut p port.Port, plan &Plan) bool {
 	b.tables = voidptr(tables + memory.get_hhdm_offset())
 	b.tables_address = tables
 	b.tables_size = pages * port.dma_page
+	b.messages = voidptr(messages + memory.get_hhdm_offset())
+	b.messages_address = messages
+	b.doorbell = plan.doorbell
 	b.axi2af_tunables = plan.axi2af_tunables
 	b.phy_tunables = plan.phy_tunables
 	b.config_tunables = plan.config_tunables
@@ -597,7 +614,7 @@ pub fn open() ?&bus.Bus {
 	}
 }
 
-// Where the port stopped, and what the DART refused since.
+// Where the port stopped, what the functions signalled last and what the DART refused.
 pub fn report() {
 	p := n1_board_port
 	if p == unsafe { nil } {
@@ -618,6 +635,10 @@ pub fn report() {
 			u64(now.link), u64(now.status), u64(now.reset), u64(now.lane), u64(now.perst),
 			u64(now.ltssm & 0x3f))
 	}
+	// The data of a message, 0xa5a0 and 0x100 more for each function, with the number of
+	// the message in its low five bits; or nothing, if a function never signalled.
+	C.kprintf(c'n1: last messages 0x%llx, 0x%llx, 0x%llx\n', u64(p.last_message(bus.control)),
+		u64(p.last_message(bus.alpha)), u64(p.last_message(bus.beta)))
 	for function in 0 .. port.functions {
 		fault := p.fault(function)
 		if fault.refused {
