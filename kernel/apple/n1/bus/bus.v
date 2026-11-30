@@ -40,7 +40,10 @@ pub mut:
 	// Alpha and Beta, which are there now: their BARs, their way to memory, their
 	// answering to reads. 0, or what went wrong.
 	enumerate fn (voidptr) int = unsafe { nil }
-	// Everything written to memory before is seen before what is written after.
+	// Everything written to memory before is seen before what is written after, and
+	// everything read from it before was read before what is read after: the driver
+	// looks at what an index or a mark of the device's covers only after one of these.
+	// Not a barrier of writes only (dmb oshst), then: dmb osh, or dsb.
 	barrier fn (voidptr) = unsafe { nil }
 	now_us  fn (voidptr) u64 = unsafe { nil }
 	// May let other threads run.
