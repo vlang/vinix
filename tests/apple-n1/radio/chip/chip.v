@@ -363,7 +363,7 @@ fn config_write32(context voidptr, function int, offset u32, value u32) {
 	if !c.there(function, 'configuration write') {
 		return
 	}
-	if offset !in [u32(0xf88), 0xf8c, 0xf90, 0x50, 0x54, 0x58, 0x5c] {
+	if offset !in [u32(0xf88), 0xf8c, 0xf90] {
 		c.fail('configuration write of ${value:x} at ${offset:x}')
 	}
 	c.config[function][offset] = value

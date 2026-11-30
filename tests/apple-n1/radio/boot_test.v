@@ -66,21 +66,6 @@ fn test_the_loader_may_need_no_new_link() {
 	t.free()
 }
 
-fn test_message_pages() {
-	mut t := rig.new()
-	t.radio.message_pages = true
-	assert t.boot() == 0
-	assert t.good()
-	for function in 0 .. 3 {
-		config := t.chip.config[function].clone()
-		// Enabled, 32 vectors, and 64 bits as it was.
-		assert config[0x50] == 0x00db0005, config[0x50].hex()
-		address := u64(config[0x54]) | u64(config[0x58]) << 32
-		assert config[0x5c] == 0xa5a0 + 0x100 * u32(function)
-		assert t.chip.bytes(function, address, 0x4000).all(it == 0)
-	}
-	t.free()
-}
 
 fn test_every_function_is_waited_for() {
 	for delay in [u64(1), 20000, 400000] {

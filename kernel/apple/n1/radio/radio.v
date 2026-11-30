@@ -84,9 +84,6 @@ pub struct Radio {
 pub mut:
 	// Given a format with up to three numbers, as "%u" or "%x". May be left out.
 	log fn (&char, u32, u32, u32) = unsafe { nil }
-	// Point the functions' message signalled interrupts at a page of memory nobody looks
-	// at, instead of leaving them off. See message_page() in boot.v.
-	message_pages bool
 mut:
 	hw  bus.Bus
 	mac [6]u8
@@ -114,7 +111,6 @@ mut:
 	hello_tx   bus.Memory
 	debug_rx   bus.Memory
 	window     bus.Memory
-	pages      [3]bus.Memory
 
 	// The command and event rings (rings.v). Ring 0 is the one of the messages.
 	rings_up  bool

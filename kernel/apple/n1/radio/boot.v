@@ -7,8 +7,8 @@
 // told of the memory it and the others page to, and starts Alpha's.
 //
 // After n1-centauri_pci.c (centauri_t6050_rom_boot and the boot worker's phases) and
-// n1-centauri_ipc.c of the Linux driver; message_page() after n1g-centauri_pci.c and
-// n1g-centauri_ipc.c, the driver of the N1 of the T8142.
+// n1-centauri_ipc.c of the Linux driver. Where the chip sends its interrupts is the
+// port's business (apple/n1/port/messages.v).
 module radio
 
 import apple.n1.bus
@@ -267,42 +267,6 @@ fn (mut r Radio) master(function int) i32 {
 	return 0
 }
 
-// Interrupts are not used, and by default the message signalled ones of the functions
-// stay off. The Linux driver for the T8142's N1, which began by polling as well, turned
-// them on all the same and pointed them at a page of memory. Whether a firmware that
-// finds them off does something else is not known, so that this can be done too.
-fn (mut r Radio) message_page(function int, vectors u32) i32 {
-	if !r.message_pages {
-		return 0
-	}
-	mut at := r.hw.config_read32(r.hw.context, function, 0x34) & 0xfc
-	for _ in 0 .. 48 {
-		if at < 0x40 {
-			break
-		}
-		head := r.hw.config_read32(r.hw.context, function, at)
-		if head & 0xff != 5 {
-			at = (head >> 8) & 0xfc
-			continue
-		}
-		if head & 0x800000 == 0 {
-			return err_unsupported
-		}
-		if r.pages[function].size == 0 {
-			r.pages[function] = r.allocate(function, page)
-			if r.pages[function].size == 0 {
-				return err_again
-			}
-		}
-		r.hw.config_write32(r.hw.context, function, at + 4, low(r.pages[function].address))
-		r.hw.config_write32(r.hw.context, function, at + 8, high(r.pages[function].address))
-		r.hw.config_write32(r.hw.context, function, at + 12, 0xa5a0 + 0x100 * u32(function))
-		r.hw.config_write32(r.hw.context, function, at, (head & ~u32(0x700000)) | vectors << 20 | 0x10000)
-		return 0
-	}
-	return err_unsupported
-}
-
 fn (mut r Radio) descriptor_registers() {
 	r.write32(bus.control, control_descriptor, low(r.descriptor.address))
 	r.write32(bus.control, control_descriptor + 4, high(r.descriptor.address))
@@ -335,12 +299,8 @@ fn (mut r Radio) rom_boot(image &u8, size u64, platform u32) i32 {
 	unsafe { C.memcpy(r.firmware.cpu, voidptr(image), size) }
 	put64(table, 0, r.firmware.address)
 	put32(table, 8, u32(align(size, 0x1000)))
-	mut result := r.message_page(bus.control, 0)
-	if result != 0 {
-		return result
-	}
 	r.reach(3)
-	result = r.master(bus.control)
+	mut result := r.master(bus.control)
 	if result != 0 {
 		return result
 	}
@@ -411,10 +371,7 @@ fn (mut r Radio) start_control(image &u8, size u64) i32 {
 			r.note(u32(function), identity, 0)
 			return err_unsupported
 		}
-		result = r.message_page(function, 5)
-		if result == 0 {
-			result = r.master(function)
-		}
+		result = r.master(function)
 		if result != 0 {
 			return result
 		}
