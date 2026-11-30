@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // genicons draws the icons of the Vinix applications that have no supplied
-// artwork, in the style of the supplied ones (desktop/assets/SOURCES.md),
-// Terminal's dark window and Files' folder above all. Each is an object rather
-// than a tile, lit from above, in the desktop's blue, white and steel with
-// green, cyan and orange accents, and sits on a soft shadow. They are written
-// as lossless 512 x 512 QOI images to desktop/assets, which every desktop build
-// embeds (app_icon.v).
+// artwork, and of Settings' categories, in the style of the supplied ones
+// (desktop/assets/SOURCES.md), Terminal's dark window and Files' folder above
+// all. Each is an object rather than a tile, lit from above, in the desktop's
+// blue, white and steel with green, cyan and orange accents, and sits on a soft
+// shadow. They are written as lossless 512 x 512 QOI images to desktop/assets,
+// which every desktop build embeds (app_icon.v). A category's is 160 x 160:
+// Settings only draws it at 20 pixels, which is a whole fraction of that on a
+// 1x and a 2x display.
 //
 //   v run desktop/tools/genicons.v [--png DIR] [NAME...]
 //
@@ -22,6 +24,13 @@ const size = 512
 const names = ['settings', 'editor', 'calculator', 'preview', 'console', 'system_information',
 	'archive', 'disk_utility', 'backup', 'notes', 'reminders', 'grapher', 'color_meter', 'dictionary',
 	'software']
+
+const tab_size = 160
+const tabs = ['appearance', 'taskbar', 'date_time', 'language', 'theme', 'wallpaper', 'wifi', 'display',
+	'battery', 'power', 'keyboard', 'pointer', 'about', 'sound', 'bluetooth', 'printers', 'users',
+	'network', 'privacy', 'storage', 'updates', 'accessibility', 'clock', 'session', 'shortcuts',
+	'gestures']
+const tab_prefix = 'settings_'
 
 // The supplied artwork's colours.
 const blue = u32(0xff2f8bf7)
@@ -348,14 +357,31 @@ struct Canvas {
 	// An icon is drawn on a 512-unit grid, enlarged by zoom about its middle
 	// so that each object fills the image as much as the supplied ones do.
 	zoom f64 = 1.0
+	// The image is side x side pixels, and the grid is scaled to it.
+	side int = size
 mut:
-	px []f64 = []f64{len: size * size * 4}
+	px []f64
+}
+
+fn new_canvas(zoom f64, side int) Canvas {
+	return Canvas{
+		zoom: zoom
+		side: side
+		px:   []f64{len: side * side * 4}
+	}
+}
+
+// scale is how many pixels a grid unit is.
+fn (c &Canvas) scale() f64 {
+	return c.zoom * c.side / size
 }
 
 // grid is where a pixel's centre falls on the drawing grid.
 fn (c &Canvas) grid(x int, y int) (f64, f64) {
-	half := f64(size) / 2
-	return half + (f64(x) + 0.5 - half) / c.zoom, half + (f64(y) + 0.5 - half) / c.zoom
+	half := f64(c.side) / 2
+	middle := f64(size) / 2
+	scale := c.scale()
+	return middle + (f64(x) + 0.5 - half) / scale, middle + (f64(y) + 0.5 - half) / scale
 }
 
 fn (mut c Canvas) blend(i int, r f64, g f64, b f64, a f64) {
@@ -367,39 +393,40 @@ fn (mut c Canvas) blend(i int, r f64, g f64, b f64, a f64) {
 }
 
 fn (mut c Canvas) fill(s Shape, p Paint) {
-	for y in 0 .. size {
-		for x in 0 .. size {
+	for y in 0 .. c.side {
+		for x in 0 .. c.side {
 			cx, cy := c.grid(x, y)
-			cover := 0.5 - s.dist(cx, cy) * c.zoom
+			cover := 0.5 - s.dist(cx, cy) * c.scale()
 			if cover <= 0 {
 				continue
 			}
 			r, g, b, a := p.at(cx, cy)
-			c.blend(y * size + x, r, g, b, a * math.min(cover, 1.0))
+			c.blend(y * c.side + x, r, g, b, a * math.min(cover, 1.0))
 		}
 	}
 }
 
-// rim lights the inside edge of a shape, w pixels deep.
+// rim lights the inside edge of a shape, w pixels of a 512-pixel image deep.
 fn (mut c Canvas) rim(s Shape, w f64, p Paint) {
-	for y in 0 .. size {
-		for x in 0 .. size {
+	depth := w * c.side / size
+	for y in 0 .. c.side {
+		for x in 0 .. c.side {
 			cx, cy := c.grid(x, y)
-			d := s.dist(cx, cy) * c.zoom
-			cover := math.min(0.5 - d, 1.0) * math.min(0.5 + d + w, 1.0)
+			d := s.dist(cx, cy) * c.scale()
+			cover := math.min(0.5 - d, 1.0) * math.min(0.5 + d + depth, 1.0)
 			if cover <= 0 || d > 0.5 {
 				continue
 			}
 			r, g, b, a := p.at(cx, cy)
-			c.blend(y * size + x, r, g, b, a * cover)
+			c.blend(y * c.side + x, r, g, b, a * cover)
 		}
 	}
 }
 
 // drop casts a soft shadow of a shape, moved down by dy and spread by blur.
 fn (mut c Canvas) drop(s Shape, dy f64, blur f64, alpha f64) {
-	for y in 0 .. size {
-		for x in 0 .. size {
+	for y in 0 .. c.side {
+		for x in 0 .. c.side {
 			cx, cy := c.grid(x, y)
 			d := s.dist(cx, cy - dy)
 			t := math.max(0.0, math.min(1.0, (d + blur * 0.3) / blur))
@@ -407,7 +434,7 @@ fn (mut c Canvas) drop(s Shape, dy f64, blur f64, alpha f64) {
 			if a <= 0.002 {
 				continue
 			}
-			c.blend(y * size + x, channel(shadow, 16), channel(shadow, 8), channel(shadow, 0),
+			c.blend(y * c.side + x, channel(shadow, 16), channel(shadow, 8), channel(shadow, 0),
 				a)
 		}
 	}
@@ -742,6 +769,463 @@ fn draw_software(mut c Canvas) {
 	c.fill(poly([Pt{186, 316}, Pt{326, 316}, Pt{256, 396}]), solid(paper))
 }
 
+// Settings' categories. Each is seen at 20 pixels on a pale sidebar, so it is
+// one bold object, and a light one is held by a slate edge.
+
+// object draws a shape on its shadow.
+fn (mut c Canvas) object(s Shape, p Paint) {
+	c.drop(s, 12, 30, 0.36)
+	c.fill(s, p)
+}
+
+// outline holds a light object's shape on the pale sidebar.
+fn (mut c Canvas) outline(s Shape) {
+	c.rim(s, 14, down(0xaa8296b0, 0xee6f849f, 40, 470))
+}
+
+// Appearance: a window, light and dark.
+fn tab_appearance(mut c Canvas) {
+	window := rrect(30, 64, 482, 440, 46)
+	c.object(window, down(paper, 0xffe6edf6, 64, 440))
+	c.fill(poly([Pt{520, 150}, Pt{520, 450}, Pt{136, 450}]).clipped(window), down(0xff4d5d78, navy,
+		180, 440))
+	c.fill(window.clipped(rrect(0, 0, size, 178, 0)), down(blue_light, blue_deep, 64, 178))
+	for i in 0 .. 3 {
+		c.fill(circle(96 + i * 66, 121, 23), solid(0xf2ffffff))
+	}
+	c.outline(window)
+}
+
+// Taskbar: a desktop with applications on its bar.
+fn tab_taskbar(mut c Canvas) {
+	screen := rrect(30, 70, 482, 442, 46)
+	c.object(screen, down(0xff9fd6ff, 0xff3f97f5, 70, 320))
+	c.fill(screen.clipped(rrect(0, 304, size, size, 0)), down(0xff33425c, navy, 304, 442))
+	tones := [[blue_light, blue]!, [0xff6fdf88, green]!, [0xffffbf66, orange]!]!
+	for i, tone in tones {
+		x := 72.0 + i * 98
+		c.fill(rrect(x, 338, x + 70, 408, 16), down(tone[0], tone[1], 338, 408))
+	}
+	c.fill(capsule(396, 373, 440, 373, 24), solid(0xff8fa3c2))
+	c.rim(screen, 12, down(0x55234d86, 0x990c1526, 70, 442))
+}
+
+// Date & Time: a calendar page and a clock.
+fn tab_date_time(mut c Canvas) {
+	page := rrect(44, 68, 420, 444, 48)
+	c.object(page, down(paper, 0xffe3eaf4, 68, 444))
+	c.fill(page.clipped(rrect(0, 0, size, 176, 0)), down(0xffff7a66, 0xffe0392f, 68, 176))
+	for row in 0 .. 3 {
+		for column in 0 .. 3 {
+			x := 84.0 + column * 104
+			y := 214.0 + row * 72
+			c.fill(rrect(x, y, x + 62, y + 44, 10), solid(0xff9fb0c7))
+		}
+	}
+	c.outline(page.clipped(rrect(0, 176, size, size, 0)))
+	for x in [142.0, 322]! {
+		c.fill(capsule(x, 44, x, 104, 34), down(silver, 0xff8b9bb1, 30, 120))
+	}
+	face := circle(364, 364, 116)
+	c.object(face, down(blue_light, blue_deep, 248, 480))
+	c.fill(circle(364, 364, 84), solid(paper))
+	c.fill(capsule(364, 364, 364, 308, 24), solid(navy))
+	c.fill(capsule(364, 364, 406, 384, 24), solid(navy))
+}
+
+// bubble is a speech bubble whose tail is at tail_x.
+fn bubble(mut c Canvas, x0 f64, y0 f64, x1 f64, y1 f64, tail_x f64, lean f64, p Paint) {
+	body := rrect(x0, y0, x1, y1, 58)
+	tail := poly([Pt{tail_x - 40, y1 - 30}, Pt{tail_x + 40, y1 - 30}, Pt{tail_x + lean, y1 + 58}]).softened(6)
+	c.drop(tail, 12, 26, 0.3)
+	c.object(body, p)
+	c.fill(tail, p)
+}
+
+// Language: two people's words, in two scripts.
+fn tab_language(mut c Canvas) {
+	bubble(mut c, 208, 34, 486, 288, 400, 40, down(0xff6fdf88, green_deep, 34, 320))
+	ink := solid(paper)
+	// 文
+	c.fill(capsule(356, 76, 366, 94, 24), ink)
+	c.fill(capsule(286, 122, 440, 122, 24), ink)
+	c.fill(capsule(406, 126, 322, 238, 24), ink)
+	c.fill(capsule(322, 126, 412, 238, 24), ink)
+	bubble(mut c, 26, 172, 314, 420, 116, -40, down(blue_light, blue_deep, 172, 450))
+	c.fill(capsule(104, 372, 170, 222, 38), ink)
+	c.fill(capsule(170, 222, 236, 372, 38), ink)
+	c.fill(capsule(126, 326, 214, 326, 30), ink)
+}
+
+// Theme: a painter's palette.
+fn tab_theme(mut c Canvas) {
+	board := circle(256, 256, 216).without(circle(318, 372, 50))
+	c.object(board, down(0xfff7dcae, 0xffd29a55, 40, 472))
+	c.rim(board, 14, down(0xccc98f4c, 0xee9b6327, 40, 472))
+	paints := [Pt{148, 288}, Pt{158, 168}, Pt{264, 116}, Pt{368, 180}, Pt{178, 388}]!
+	tones := [u32(0xfff0483e), blue, green, yellow_deep, 0xffa05be0]!
+	for i, at in paints {
+		c.fill(circle(at.x, at.y + 5, 49), solid(0x44613a10))
+		c.fill(circle(at.x, at.y, 47), solid(tones[i]))
+		c.fill(circle(at.x - 14, at.y - 16, 13), solid(0x88ffffff))
+	}
+}
+
+// Wallpaper: a framed picture.
+fn tab_wallpaper(mut c Canvas) {
+	frame := rrect(28, 68, 484, 444, 40)
+	c.object(frame, down(0xfff0c98e, 0xffb5762f, 68, 444))
+	c.rim(frame, 10, down(0x88a5682a, 0xcc7c4915, 68, 444))
+	picture := rrect(78, 118, 434, 394, 14)
+	c.fill(picture, down(0xff4aa8ff, 0xffd8efff, 118, 394))
+	c.fill(circle(344, 196, 42), down(0xfffff0a8, yellow, 154, 238))
+	c.fill(poly([Pt{40, 420}, Pt{196, 214}, Pt{352, 420}]).clipped(picture), down(0xff6c86ad,
+		0xff3f5a85, 214, 394))
+	c.fill(poly([Pt{196, 214}, Pt{160, 262}, Pt{192, 254}, Pt{214, 270}, Pt{236, 266}]), solid(0xfff4f9ff))
+	c.fill(circle(400, 520, 208).clipped(picture), down(0xff76dc8b, green_deep, 312, 394))
+}
+
+// Wi-Fi: a dot and the waves from it.
+fn tab_wifi(mut c Canvas) {
+	waves := [arc(256, 396, 298, 60, 46, 88), arc(256, 396, 200, 60, 46, 88),
+		arc(256, 396, 102, 60, 46, 88)]!
+	tone := down(0xff58a9ff, blue_deep, 50, 450)
+	for wave in waves {
+		c.drop(wave, 10, 22, 0.28)
+	}
+	dot := circle(256, 400, 45)
+	c.drop(dot, 10, 22, 0.28)
+	for wave in waves {
+		c.fill(wave, tone)
+	}
+	c.fill(dot, tone)
+}
+
+// Display: a monitor on its stand.
+fn tab_display(mut c Canvas) {
+	foot := rrect(146, 418, 366, 464, 22)
+	c.object(foot, down(silver, 0xff93a3b9, 418, 464))
+	c.fill(rrect(206, 360, 306, 432, 6), down(0xff8b9bb2, 0xffc6d1df, 360, 432))
+	bezel := rrect(24, 50, 488, 378, 40)
+	c.object(bezel, down(0xff5b6880, 0xff222b3a, 50, 378))
+	screen := rrect(60, 86, 452, 342, 14)
+	c.fill(screen, down(0xff63c0ff, blue_deep, 86, 342))
+	c.fill(poly([Pt{60, 60}, Pt{330, 60}, Pt{170, 360}, Pt{60, 360}]).clipped(screen), solid(0x30ffffff))
+}
+
+// Battery: charged most of the way.
+fn tab_battery(mut c Canvas) {
+	c.object(rrect(420, 202, 492, 310, 28), down(0xff8f9db2, 0xff56647b, 202, 310))
+	shell := rrect(20, 138, 450, 374, 58)
+	c.object(shell, down(0xff77869e, 0xff3a465a, 138, 374))
+	c.fill(rrect(46, 164, 424, 348, 36), down(0xfff8fbff, 0xffdbe4ef, 164, 348))
+	charge := rrect(66, 184, 334, 328, 22)
+	c.fill(charge, down(0xff7fe795, green_deep, 184, 328))
+	c.fill(rrect(80, 198, 320, 234, 14), solid(0x44ffffff))
+}
+
+// Power: the button on the case.
+fn tab_power(mut c Canvas) {
+	button := circle(256, 256, 218)
+	c.object(button, down(0xffeef3f9, 0xff94a4ba, 38, 474))
+	c.fill(circle(256, 256, 178), down(0xff2a3446, 0xff4c5a72, 78, 434))
+	glow := down(0xff9ff5b4, 0xff3ccf60, 110, 380)
+	c.fill(arc(256, 268, 102, 44, 128, 284), glow)
+	c.fill(capsule(256, 128, 256, 248, 44), glow)
+}
+
+// Keyboard: three rows of keys.
+fn tab_keyboard(mut c Canvas) {
+	case_ := rrect(14, 116, 498, 396, 46)
+	c.object(case_, down(0xff6f7e96, 0xff2c3647, 116, 396))
+	for row in 0 .. 2 {
+		for column in 0 .. 5 {
+			x := 48.0 + column * 86
+			y := 150.0 + row * 78
+			last := row == 1 && column == 4
+			c.fill(rrect(x, y, x + 72, y + 60, 14), if last {
+				down(blue_light, blue, y, y + 60)
+			} else {
+				down(paper, 0xffcfd9e6, y, y + 60)
+			})
+		}
+	}
+	y := 306.0
+	c.fill(rrect(48, y, 120, y + 56, 14), down(paper, 0xffcfd9e6, y, y + 56))
+	c.fill(rrect(134, y, 378, y + 56, 14), down(paper, 0xffcfd9e6, y, y + 56))
+	c.fill(rrect(392, y, 464, y + 56, 14), down(paper, 0xffcfd9e6, y, y + 56))
+}
+
+// Mouse & trackpad: a mouse.
+fn tab_pointer(mut c Canvas) {
+	mouse := rrect(122, 26, 390, 486, 132)
+	c.object(mouse, down(paper, 0xffcdd8e6, 26, 486))
+	c.fill(rrect(0, 218, size, 234, 0).clipped(mouse), solid(0xff8b9db6))
+	c.fill(rrect(248, 0, 264, 226, 0).clipped(mouse), solid(0xff8b9db6))
+	c.rim(mouse, 18, down(0xcc8296b0, 0xff6f849f, 26, 486))
+	c.fill(capsule(256, 112, 256, 166, 76), solid(0xffe9f0f8))
+	c.fill(capsule(256, 112, 256, 166, 52), down(blue_light, blue_deep, 86, 192))
+}
+
+// About: what is inside the computer.
+fn tab_about(mut c Canvas) {
+	for i in 0 .. 3 {
+		at := 168.0 + i * 88
+		for pin in [capsule(at, 48, at, 464, 34), capsule(48, at, 464, at, 34)]! {
+			c.fill(pin, down(0xffffd978, 0xffd9931a, 48, 464))
+		}
+	}
+	chip := rrect(84, 84, 428, 428, 54)
+	c.object(chip, down(0xff5a6a85, 0xff1f2838, 84, 428))
+	c.fill(circle(256, 172, 36), solid(paper))
+	c.fill(capsule(256, 260, 256, 350, 58), solid(paper))
+}
+
+// Sound: a loudspeaker.
+fn tab_sound(mut c Canvas) {
+	horn := poly([Pt{52, 196}, Pt{146, 196}, Pt{258, 92}, Pt{258, 420}, Pt{146, 316}, Pt{52, 316}]).softened(22)
+	c.object(horn, down(0xff7b8ba4, 0xff2f3a4e, 70, 442))
+	waves := [arc(258, 256, 112, 50, -48, 96), arc(258, 256, 206, 50, -48, 96)]!
+	for wave in waves {
+		c.drop(wave, 8, 20, 0.22)
+		c.fill(wave, down(0xff58a9ff, blue_deep, 80, 430))
+	}
+}
+
+// Bluetooth: its rune on a blue stone.
+fn tab_bluetooth(mut c Canvas) {
+	stone := rrect(102, 26, 410, 486, 154)
+	c.object(stone, down(blue_light, 0xff0f58c4, 26, 486))
+	ink := solid(paper)
+	for part in [capsule(256, 112, 256, 400, 38), capsule(256, 112, 342, 186, 38),
+		capsule(342, 186, 174, 326, 38), capsule(256, 400, 342, 326, 38),
+		capsule(342, 326, 174, 186, 38)]! {
+		c.fill(part, ink)
+	}
+}
+
+// Printers: a printer with a page coming out.
+fn tab_printers(mut c Canvas) {
+	feed := rrect(128, 36, 384, 260, 22)
+	c.object(feed, down(paper, 0xffd5dfeb, 36, 240))
+	c.outline(feed)
+	case_ := rrect(26, 168, 486, 392, 52)
+	c.object(case_, down(0xff8292ab, 0xff3a475d, 168, 392))
+	c.fill(circle(414, 232, 26), down(0xff8bf0a1, green, 206, 258))
+	c.fill(capsule(112, 300, 400, 300, 40), solid(0xff1b2433))
+	page := rrect(118, 300, 394, 478, 18)
+	c.object(page, down(0xffdfe7f1, paper, 300, 370))
+	c.outline(page.clipped(rrect(0, 316, size, size, 0)))
+	c.fill(capsule(172, 366, 340, 366, 24), solid(blue))
+	c.fill(capsule(172, 420, 290, 420, 24), solid(0xff9fb0c7))
+}
+
+// person is a head and shoulders standing on y = floor.
+fn person(mut c Canvas, x f64, head_y f64, r f64, floor f64, p Paint) {
+	shoulders := rrect(x - r * 1.85, head_y + r * 1.3, x + r * 1.85, floor + r * 2, r * 1.5).clipped(rrect(x - r * 1.85,
+		head_y, x + r * 1.85, floor, r * 0.5))
+	head := circle(x, head_y, r)
+	c.object(shoulders, p)
+	c.object(head, p)
+}
+
+// Users: two people.
+fn tab_users(mut c Canvas) {
+	person(mut c, 350, 170, 78, 432, down(0xff7be393, green_deep, 92, 432))
+	person(mut c, 190, 178, 92, 474, down(0xff6fb6ff, blue_deep, 86, 474))
+}
+
+// Network: the globe.
+fn tab_network(mut c Canvas) {
+	globe := circle(256, 256, 218)
+	c.object(globe, down(0xff62c8ff, 0xff1462d2, 38, 474))
+	ink := solid(0xddffffff)
+	inside := circle(256, 256, 206)
+	for part in [capsule(256, 0, 256, 512, 24), capsule(0, 256, 512, 256, 24),
+		ring(452, 256, 288, 24), ring(60, 256, 288, 24), capsule(60, 140, 452, 140, 22),
+		capsule(60, 372, 452, 372, 22)]! {
+		c.fill(part.clipped(inside), ink)
+	}
+	c.rim(globe, 18, down(0x881a6fd8, 0xff0f4fb0, 38, 474))
+}
+
+// Privacy: a padlock.
+fn tab_privacy(mut c Canvas) {
+	bow := rrect(118, 34, 394, 420, 138).without(rrect(178, 94, 334, 420, 78)).clipped(rrect(0,
+		0, size, 280, 0))
+	c.object(bow, down(silver, 0xff8797ae, 40, 280))
+	c.rim(bow, 12, solid(0xbb708299))
+	body := rrect(74, 216, 438, 480, 54)
+	c.object(body, down(0xffffd65c, 0xfff09a0c, 216, 480))
+	c.rim(body, 12, down(0x55b87400, 0xaab06a00, 216, 480))
+	c.fill(circle(256, 326, 40), solid(0xff6b3f00))
+	c.fill(capsule(256, 326, 256, 404, 38), solid(0xff6b3f00))
+}
+
+// Storage: a hard drive, its lid off.
+fn tab_storage(mut c Canvas) {
+	case_ := rrect(80, 18, 432, 494, 48)
+	c.object(case_, down(0xff8394ad, 0xff374357, 18, 494))
+	c.rim(case_, 10, down(0x66ffffff, 0x11ffffff, 18, 494))
+	platter := circle(256, 200, 146)
+	c.fill(circle(256, 206, 150), solid(0x55101a2a))
+	c.fill(platter, Paint{ a: 0xffffffff, b: 0xffaebccf, x0: 150, y0: 80, x1: 360, y1: 320 })
+	c.fill(circle(256, 200, 54), down(0xff9fb0c6, 0xff64748c, 146, 254))
+	c.fill(circle(256, 200, 24), solid(0xfff3f6fa))
+	c.drop(capsule(366, 424, 312, 250, 36), 6, 14, 0.4)
+	c.fill(capsule(366, 424, 312, 250, 36), down(0xffffb454, orange_deep, 250, 424))
+	c.fill(circle(366, 424, 42), down(0xffffc373, orange_deep, 382, 466))
+	c.fill(circle(146, 430, 26), down(0xff8bf0a1, green, 404, 456))
+}
+
+// Updates: round again, in two arrows.
+fn tab_updates(mut c Canvas) {
+	tone := down(0xff6be083, 0xff1c9a3d, 40, 470)
+	mut parts := []Shape{}
+	for turn in [0.0, 180]! {
+		parts << arc(256, 256, 162, 66, 38 + turn, 112)
+		a := (38 + turn) * math.pi / 180
+		x := 256 + 162 * math.cos(a)
+		y := 256 - 162 * math.sin(a)
+		parts << poly([Pt{x + 78 * math.cos(a), y - 78 * math.sin(a)}, Pt{x - 78 * math.cos(a), y +
+			78 * math.sin(a)}, Pt{x + 116 * math.sin(a), y + 116 * math.cos(a)}]).softened(12)
+	}
+	for part in parts {
+		c.drop(part, 10, 22, 0.26)
+	}
+	for part in parts {
+		c.fill(part, tone)
+	}
+}
+
+// Accessibility: the figure with arms out.
+fn tab_accessibility(mut c Canvas) {
+	disc := circle(256, 256, 218)
+	c.object(disc, down(0xff5fb0ff, 0xff125cca, 38, 474))
+	ink := solid(paper)
+	c.fill(circle(256, 130, 44), ink)
+	c.fill(capsule(134, 212, 378, 212, 40), ink)
+	c.fill(capsule(256, 222, 256, 296, 62), ink)
+	c.fill(capsule(244, 296, 188, 404, 42), ink)
+	c.fill(capsule(268, 296, 324, 404, 42), ink)
+}
+
+// Clock & timezone: a clock face.
+fn tab_clock(mut c Canvas) {
+	face := circle(256, 256, 218)
+	c.object(face, down(0xff5b6a83, 0xff232d3d, 38, 474))
+	c.fill(circle(256, 256, 174), down(paper, 0xffe3eaf4, 82, 430))
+	for hour in 0 .. 4 {
+		a := hour * math.pi / 2
+		c.fill(capsule(256 + 138 * math.cos(a), 256 + 138 * math.sin(a), 256 + 144 * math.cos(a),
+			256 + 144 * math.sin(a), 26), solid(0xff8797ae))
+	}
+	c.fill(capsule(256, 256, 256, 144, 32), solid(navy))
+	c.fill(capsule(256, 256, 334, 300, 32), solid(navy))
+	c.fill(capsule(256, 256, 196, 352, 16), solid(0xffe0392f))
+	c.fill(circle(256, 256, 26), solid(0xffe0392f))
+}
+
+// Session: the windows it starts with.
+fn tab_session(mut c Canvas) {
+	back := rrect(128, 44, 488, 332, 40)
+	c.object(back, down(0xffd6e0ec, 0xffa3b4ca, 44, 332))
+	c.fill(back.clipped(rrect(0, 0, size, 124, 0)), down(0xff8fa3c0, 0xff66799a, 44, 124))
+	front := rrect(24, 138, 404, 442, 40)
+	c.object(front, down(paper, 0xffe3eaf4, 138, 442))
+	c.fill(front.clipped(rrect(0, 0, size, 224, 0)), down(blue_light, blue_deep, 138, 224))
+	c.outline(front)
+	badge := circle(372, 366, 116)
+	c.object(badge, down(0xff6be083, 0xff1c9a3d, 250, 482))
+	c.fill(poly([Pt{344, 314}, Pt{344, 418}, Pt{428, 366}]).softened(10), solid(paper))
+}
+
+// Shortcuts: a key.
+fn tab_shortcuts(mut c Canvas) {
+	base := rrect(34, 34, 478, 478, 84)
+	c.object(base, down(0xffc9d4e2, 0xff71829b, 34, 478))
+	c.fill(rrect(74, 48, 438, 412, 60), down(paper, 0xffe9eff7, 48, 412))
+	ink := solid(0xff33425c)
+	x := 256.0
+	y := 230.0
+	a := 38.0
+	r := 40.0
+	w := 28.0
+	for side in [-1.0, 1]! {
+		c.fill(capsule(x + side * a, y - a - r, x + side * a, y + a + r, w), ink)
+		c.fill(capsule(x - a - r, y + side * a, x + a + r, y + side * a, w), ink)
+	}
+	c.fill(arc(x + a + r, y - a - r, r, w, -90, 270), ink)
+	c.fill(arc(x - a - r, y - a - r, r, w, 0, 270), ink)
+	c.fill(arc(x - a - r, y + a + r, r, w, 90, 270), ink)
+	c.fill(arc(x + a + r, y + a + r, r, w, 180, 270), ink)
+}
+
+// Gestures & corners: a finger, and the touch it makes.
+fn tab_gestures(mut c Canvas) {
+	touch := arc(212, 150, 106, 42, -22, 224)
+	c.drop(touch, 8, 20, 0.22)
+	c.fill(touch, down(0xff58a9ff, blue_deep, 20, 200))
+	finger := capsule(212, 148, 212, 340, 72)
+	fingers := [rrect(236, 246, 306, 400, 34), rrect(292, 264, 362, 400, 34),
+		rrect(348, 288, 416, 410, 33)]!
+	thumb := capsule(126, 316, 220, 392, 66)
+	palm := poly([Pt{216, 320}, Pt{376, 320}, Pt{376, 372}, Pt{338, 432}, Pt{244, 432}, Pt{206, 388}]).softened(40)
+	mut parts := [thumb, palm, finger]
+	for part in fingers {
+		parts << part
+	}
+	// Drawn grown first, so the hand has one edge round all of it.
+	for part in parts {
+		c.drop(part.softened(8), 12, 26, 0.3)
+	}
+	for part in parts {
+		c.fill(Shape{
+			...part
+			soft: part.soft + 10
+		}, down(0xffbd7a3c, 0xff9a5a20, 110, 480))
+	}
+	skin := down(0xffffe6c8, 0xfff2b983, 110, 480)
+	for part in parts {
+		c.fill(part, skin)
+	}
+	for x in [300.0, 355]! {
+		c.fill(capsule(x, 290 + (x - 300) * 0.3, x, 344, 12), solid(0xffb8743a))
+	}
+}
+
+fn draw_tab(mut c Canvas, name string) {
+	match name {
+		'appearance' { tab_appearance(mut c) }
+		'taskbar' { tab_taskbar(mut c) }
+		'date_time' { tab_date_time(mut c) }
+		'language' { tab_language(mut c) }
+		'theme' { tab_theme(mut c) }
+		'wallpaper' { tab_wallpaper(mut c) }
+		'wifi' { tab_wifi(mut c) }
+		'display' { tab_display(mut c) }
+		'battery' { tab_battery(mut c) }
+		'power' { tab_power(mut c) }
+		'keyboard' { tab_keyboard(mut c) }
+		'pointer' { tab_pointer(mut c) }
+		'about' { tab_about(mut c) }
+		'sound' { tab_sound(mut c) }
+		'bluetooth' { tab_bluetooth(mut c) }
+		'printers' { tab_printers(mut c) }
+		'users' { tab_users(mut c) }
+		'network' { tab_network(mut c) }
+		'privacy' { tab_privacy(mut c) }
+		'storage' { tab_storage(mut c) }
+		'updates' { tab_updates(mut c) }
+		'accessibility' { tab_accessibility(mut c) }
+		'clock' { tab_clock(mut c) }
+		'session' { tab_session(mut c) }
+		'shortcuts' { tab_shortcuts(mut c) }
+		'gestures' { tab_gestures(mut c) }
+		else { panic('no category icon named ${name}') }
+	}
+}
+
 // How much each icon is enlarged to fill its image like the supplied artwork.
 fn zoom(name string) f64 {
 	return match name {
@@ -754,9 +1238,12 @@ fn zoom(name string) f64 {
 }
 
 fn draw(name string) Canvas {
-	mut c := Canvas{
-		zoom: zoom(name)
+	if name.starts_with(tab_prefix) {
+		mut c := new_canvas(1.0, tab_size)
+		draw_tab(mut c, name[tab_prefix.len..])
+		return c
 	}
+	mut c := new_canvas(zoom(name), size)
 	match name {
 		'settings' { draw_settings(mut c) }
 		'editor' { draw_editor(mut c) }
@@ -780,8 +1267,8 @@ fn draw(name string) Canvas {
 
 // rgba is the canvas unpremultiplied, as QOI and PNG store it.
 fn (c Canvas) rgba() []u8 {
-	mut out := []u8{len: size * size * 4}
-	for i in 0 .. size * size {
+	mut out := []u8{len: c.px.len}
+	for i in 0 .. c.side * c.side {
 		a := c.px[i * 4 + 3]
 		if a <= 0 {
 			continue
@@ -802,17 +1289,17 @@ fn put32(mut out []u8, v u32) {
 }
 
 // encode_qoi writes RGBA pixels in the Quite OK Image format.
-fn encode_qoi(px []u8) []u8 {
+fn encode_qoi(px []u8, side int) []u8 {
 	mut out := []u8{cap: px.len / 2}
 	out << 'qoif'.bytes()
-	put32(mut out, size)
-	put32(mut out, size)
+	put32(mut out, u32(side))
+	put32(mut out, u32(side))
 	out << u8(4)
 	out << u8(0)
 	mut index := [64]u32{}
 	mut prev := [u8(0), 0, 0, 255]!
 	mut run := 0
-	count := size * size
+	count := side * side
 	for i in 0 .. count {
 		r := px[i * 4]
 		g := px[i * 4 + 1]
@@ -873,7 +1360,7 @@ fn encode_qoi(px []u8) []u8 {
 // hash is app_icon_test.v's FNV-1a over the decoded 0xAARRGGBB pixels.
 fn hash(px []u8) u32 {
 	mut value := u32(2166136261)
-	for i in 0 .. size * size {
+	for i in 0 .. px.len / 4 {
 		pixel := u32(px[i * 4 + 3]) << 24 | u32(px[i * 4]) << 16 | u32(px[i * 4 + 1]) << 8 | u32(px[i * 4 + 2])
 		value = (value ^ pixel) * 16777619
 	}
@@ -887,19 +1374,24 @@ fn main() {
 		png_dir = args[1]
 		args = args[2..].clone()
 	}
-	wanted := if args.len > 0 { args } else { names }
+	mut all := names.clone()
+	for tab in tabs {
+		all << tab_prefix + tab
+	}
+	wanted := if args.len > 0 { args } else { all }
 	assets := os.join_path(os.dir(os.dir(@FILE)), 'assets')
 	for name in wanted {
-		if name !in names {
+		if name !in all {
 			eprintln('genicons: no icon named ${name}')
 			exit(1)
 		}
-		px := draw(name).rgba()
-		os.write_file_array(os.join_path(assets, name + '.qoi'), encode_qoi(px))!
+		c := draw(name)
+		px := c.rgba()
+		os.write_file_array(os.join_path(assets, name + '.qoi'), encode_qoi(px, c.side))!
 		if png_dir != '' {
 			os.mkdir_all(png_dir)!
-			stbi.stbi_write_png(os.join_path(png_dir, name + '.png'), size, size, 4, px.data,
-				size * 4)!
+			stbi.stbi_write_png(os.join_path(png_dir, name + '.png'), c.side, c.side, 4, px.data,
+				c.side * 4)!
 		}
 		println("'${name}': u32(0x${hash(px).hex()})")
 	}

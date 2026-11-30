@@ -1,7 +1,8 @@
 # Application icons
 
 Every `.qoi` file here is a lossless 512 × 512 RGBA
-version of application artwork or a Vinix runtime pictogram. QOI is used so the
+version of application artwork or a Vinix runtime pictogram, except for the
+160 × 160 icons of Settings' categories (`settings_*.qoi`). QOI is used so the
 static Vinix desktop can decode the images without pulling a PNG library into
 its framebuffer compositor.
 
@@ -32,6 +33,7 @@ its framebuffer compositor.
   Archive Utility, Disk Utility, Backup, Notes, Reminders, Grapher, Color Meter,
   Dictionary, and Software: drawn by `desktop/tools/genicons.v` in the style of
   the user-provided Terminal and Files.
+- `settings_*`: the icons of Settings' categories, drawn by the same tool.
 
 The vectors were rasterized at 512 × 512 before lossless QOI encoding, which
 keeps the desktop’s 1× and 2× shortcut, menu, taskbar, and window-state icons
