@@ -300,6 +300,44 @@ The Air was left running macOS for the user to reboot into Vinix. Hardware
 boot, compute, and render acceptance remain untested; after boot, run
 `run-m1-agx-smoke --rebuild` to exercise the installed native GPU test.
 
+Booted on 2026-11-30 with the GPU off, that kernel panicked in the SSD driver,
+which lacks `09edc5419` there. It is not a working baseline.
+
+### Render on the M1 (2026-11-30)
+
+`55b9abb08` was booted on the MacBookAir10,1 with
+`vinix.apple_gpu=1 vinix.hang_dump=1 vinix.apple_speakers=0`: the GPU on, and
+the SSD, speaker, DCP and Wi-Fi drivers off, so `/root` was in RAM. The kernel
+was built with `LIMINE_MP=1` by V `c23cc1e`; Mesa is 25.0.5 Asahi.
+
+| Input | SHA-256 |
+| --- | --- |
+| Kernel | `02eca11c545160fab3758f05715afb7df115a8d6f17755d580ee72d91874d8f0` |
+| Compressed desktop image | `764c9ba95a67f75af7a9b6520ca02d01747e150749a32594083bdcd1777cd7c0` |
+| Limine 12.9.3 EFI loader | `3a23c79b75dd78fbacb6430472ce4aa5e90ef89089a4970459a0282cf44ccb4f` |
+
+It reached the desktop, and in a Terminal there:
+
+- `/dev/dri/renderD128` was present;
+- `gfx-agxcheck` passed: GPU buffer objects, their addresses, and drawing into
+  them, which this API still does on the CPU;
+- `run-m1-agx-smoke` printed `VINIX M1 AGX RENDER TEST: PASS`, which it does
+  only for the `Apple M1` renderer after checking rendered pixels.
+
+The triangle showed for an instant and the machine kept running. The test
+copies its one frame to `/dev/fb0` without the compositor, which then paints
+over it.
+
+The results were read off the screen and reported by the person at the
+machine; no boot log, fault line or telemetry was captured. Of the acceptance
+sequence below this covers the render node and one triangle. The clear, compute,
+lifecycle, telemetry and recovery steps, and the GPU with the SSD driver on,
+remain untested.
+
+The builds of November 29 and 30 before `f63c5ae0d` had hung before the desktop,
+with the GPU on or off: their timer FIQ had a NULL handler. With that commit the
+Air also reaches the desktop with the GPU off.
+
 ## Acceptance sequence
 
 A `/dev/dri` node and an "initialized" log line are not evidence that the GPU
@@ -378,13 +416,16 @@ where there is no Apple GPU, and checks that it reports each missing piece.
 
 ## Known unproven
 
-* No step of the sequence above has been run on hardware from this tree.
+* Of the sequence above, the render node and one triangle have passed on
+  hardware ([Render on the M1](#render-on-the-m1-2026-11-30)); the other steps
+  have not been run there.
 * The native Apple DeviceTree path is still gated; see above for the four
   inputs it is short of.
 * The ABI check validates the device tree's claim, not the firmware image.
 * Userspace is a separate acceptance criterion. The submission interface is
   pinned to a particular Mesa-era UAPI (`drm_ioctl.validate_asahi_25_layouts()`),
   and whether userspace selects the native driver and emits commands and shaders
-  this kernel accepts is not covered here. Omarchy's prebuilt Mesa 26.3 runs
+  this kernel accepts is covered only as far as Vinix's Mesa drawing that one
+  triangle. Omarchy's prebuilt Mesa 26.3 runs
   on Vinix in QEMU from a staged glibc root, but QEMU has no Apple GPU
   ([running it on Vinix](m1-agx-mesa-interface.md#running-it-on-vinix)).
