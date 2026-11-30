@@ -205,6 +205,7 @@ fn (c Config) execute() ! {
 		header := append_path(parent_path(module_path), kind + '-native-abi.h')
 		source_hashes[header[c.root.trim_right('/').len + 1..]] = hashes(header)!
 	}
+	source_hashes['tests/apple-spi-keyboard/core_fixture.h'] = hashes(c.path('tests/apple-spi-keyboard/core_fixture.h'))!
 	receipt['source_hashes'] = source_hashes
 	receipt['host_provider'] = applehost.copy_provider(c.root, c.output('spicore'), 'spi', false, c.host_arch == 'arm64')!
 	applehost.generate(c.output('spicore'), c.output('core.c'), c.host_arch, ['nofloat'])!
@@ -232,7 +233,11 @@ fn (c Config) execute() ! {
 	mut expected := ''
 	mut original := ''
 	for kind in suites {
-		original = append_path(reference, 'tests/apple-spi-' + kind + '/test.c')
+		// Compile the frozen assertions against the current native struct
+		// declarations found via -iquote. Keep the archived sources intact.
+		original = c.output('reference-input/' + kind + '.c')
+		mkdir_parents(parent_path(original))!
+		os.cp(append_path(reference, 'tests/apple-spi-' + kind + '/test.c'), original)!
 		c.inherited(join(common, quotes, [original, c.output('core.o'), c.output('platform.o'),
 			'-o', c.output(kind + '-original-host')]))!
 		expected = c.capture([c.output(kind + '-original-host')], '', true)!

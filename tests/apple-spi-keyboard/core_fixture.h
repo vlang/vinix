@@ -44,6 +44,11 @@ struct touchpad {
     uint32_t buttons;
     uint32_t pressed;
     uint32_t released;
+    int32_t scrolling;
+    int32_t scroll_rem_x;
+    int32_t scroll_rem_y;
+    int32_t scroll;
+    int32_t scroll_x;
 };
 
 #define SPI_CTRL       0x000
@@ -243,3 +248,4 @@ void tp_decode(struct touchpad *t, const uint8_t *p, size_t size,
     uint64_t now);
 #define tp_snapshot(...) vinix_spi_core_tp_snapshot(__VA_ARGS__)
 int tp_snapshot(struct touchpad *t, int32_t out[8]);
+int vinix_spi_core_tp_snapshot_full(struct touchpad *t, int32_t out[9]);

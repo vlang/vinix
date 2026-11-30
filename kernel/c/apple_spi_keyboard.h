@@ -27,10 +27,11 @@ int vinix_apple_spi_keyboard_caps_lock(void);
 uint64_t vinix_apple_spi_touchpad_reports(void);
 
 /* Request touchpad mode, then snapshot: no SPI access in this function.
- * The shared poller performs mode setup. Eight words in /dev/pointer order.
+ * The shared poller performs mode setup. Nine words in /dev/pointer order.
  * Returns 0 until a valid touchpad report has arrived, 1 thereafter. This
- * consumes button edges; serialize with keyboard_poll using the V lock. */
-int vinix_apple_spi_touchpad_read(int32_t out[8]);
+ * consumes button edges and wheel deltas; serialize with keyboard_poll using
+ * the V lock. */
+int vinix_apple_spi_touchpad_read(int32_t out[9]);
 
 /* Scale finger and boot-mouse motion by a percentage; 0 or 100 is the
  * default speed. Takes effect on the next report. */

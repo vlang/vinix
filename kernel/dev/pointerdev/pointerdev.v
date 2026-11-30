@@ -70,7 +70,7 @@ fn (mut this Pointer) read(_handle voidptr, buf voidptr, _loc u64, count u64) ?i
 
 	this.l.acquire()
 
-	mut apple := [8]i32{}
+	mut apple := [9]i32{}
 	mut packet := PointerPacket{}
 	if spi_keyboard.read_pointer(&apple[0]) {
 		packet = PointerPacket{
@@ -82,6 +82,7 @@ fn (mut this Pointer) read(_handle voidptr, buf voidptr, _loc u64, count u64) ?i
 			pressed: u32(apple[5])
 			released: u32(apple[6])
 			scroll: i32(apple[7])
+			scroll_x: i32(apple[8])
 		}
 	} else {
 		// No verified Apple report: preserve the existing QEMU/VirtIO source.

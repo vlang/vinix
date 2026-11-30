@@ -10,12 +10,12 @@ fn C.vinix_apple_spi_touchpad_read(output &i32) i32
 __global (
 	apple_spi_touchpad_reported = false
 	apple_spi_touchpad_cached   = false
-	apple_spi_touchpad_cache    = [8]i32{}
+	apple_spi_touchpad_cache    = [5]i32{}
 )
 
 // The shared keyboard poller pumps BOTH devices. A pointer read only takes a
 // snapshot; it must not steal SPI packets from the console keyboard path.
-// output has 8 words: x, y, max_x, max_y, buttons, pressed, released, scroll.
+// output has 9 words in /dev/pointer order.
 //
 // It must not wait for that poller either. The console path takes this same
 // lock with a try-acquire and gives up the moment it loses, so a compositor
@@ -36,7 +36,7 @@ pub fn read_pointer(output &i32) bool {
 		println('apple-spi-tp: first valid touchpad report received')
 	}
 	unsafe {
-		for i := 0; i < 8; i++ {
+		for i := 0; i < apple_spi_touchpad_cache.len; i++ {
 			apple_spi_touchpad_cache[i] = output[i]
 		}
 	}
@@ -47,20 +47,20 @@ pub fn read_pointer(output &i32) bool {
 }
 
 // What the last read saw, for a caller that arrived while the poller held the
-// lock. Position and held buttons still describe the device. The edges do not:
-// `pressed`, `released` and `scroll` are each reported once, so repeating them
-// would deliver a second click, or a second release, that nobody made.
+// lock. Replay the position and held buttons once per read. Button edges and
+// wheel deltas are consumed by the original read.
 fn replay_pointer(output &i32) bool {
 	if !apple_spi_touchpad_cached {
 		return false
 	}
 	unsafe {
-		for i := 0; i < 5; i++ {
+		for i := 0; i < apple_spi_touchpad_cache.len; i++ {
 			output[i] = apple_spi_touchpad_cache[i]
 		}
 		output[5] = 0
 		output[6] = 0
 		output[7] = 0
+		output[8] = 0
 	}
 	return true
 }

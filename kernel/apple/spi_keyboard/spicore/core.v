@@ -21,9 +21,9 @@ module spicore
 // Whether Caps Lock is on; the console answers KDGETLED with it.
 
 // Request touchpad mode, then snapshot: no SPI access in this function.
-// *The shared poller performs mode setup. Eight words in /dev/pointer order.
+// *The shared poller performs mode setup. Nine words in /dev/pointer order.
 // *Returns 0 until a valid touchpad report has arrived, 1 thereafter. This
-// *consumes button edges; serialize with keyboard_poll using the V lock.
+// *consumes button edges and wheel deltas; serialize with keyboard_poll using the V lock.
 
 // SPDX-License-Identifier: GPL-2.0-or-later
 // *Apple SPI touchpad protocol and relative-pointer decoder.
@@ -66,6 +66,11 @@ pub mut:
 	buttons        u32
 	pressed        u32
 	released       u32
+	scrolling      i32
+	scroll_rem_x   i32
+	scroll_rem_y   i32
+	scroll         i32
+	scroll_x       i32
 }
 
 @[export: 'vinix_spi_core_tp_le16']
@@ -122,8 +127,17 @@ pub fn tp_buttons(t &Touchpad, buttons u32) {
 	}
 }
 
+fn tp_reset_tracking(t &Touchpad) {
+	unsafe {
+		t.tracking = 0
+		t.scrolling = 0
+		t.scroll_rem_x = 0
+		t.scroll_rem_y = 0
+	}
+}
+
 // On a known discontinuity, discard the motion baseline and release buttons.
-// *Keep position and accumulated edges, including a release owed to userspace.
+// *Keep position, accumulated wheel steps and edges owed to userspace.
 // *Do not release a stationary held click merely because the device is quiet.
 
 @[export: 'vinix_spi_core_tp_discontinuity']
@@ -131,7 +145,7 @@ pub fn tp_discontinuity(t &Touchpad) {
 	unsafe {
 		t.used = uint(0)
 		t.total = uint(0)
-		t.tracking = 0
+		tp_reset_tracking(t)
 		tp_buttons(t, u32(0))
 	}
 }
@@ -259,6 +273,21 @@ pub fn tp_move(t &Touchpad, dx i32, dy i32, gain i32) {
 	}
 }
 
+// Convert sensor units to /dev/pointer wheel steps. Content follows the
+// fingers: a swipe left scrolls right, and a swipe up scrolls down.
+const tp_scroll_step = i32(128)
+
+fn tp_scroll(t &Touchpad, dx i32, dy i32) {
+	unsafe {
+		x := t.scroll_rem_x - dx
+		y := t.scroll_rem_y + dy
+		t.scroll_x += x / tp_scroll_step
+		t.scroll += y / tp_scroll_step
+		t.scroll_rem_x = x % tp_scroll_step
+		t.scroll_rem_y = y % tp_scroll_step
+	}
+}
+
 @[export: 'vinix_spi_core_tp_report']
 pub fn tp_report(t &Touchpad, r &u8, n uint, now u64) i32 {
 	unsafe {
@@ -276,7 +305,7 @@ pub fn tp_report(t &Touchpad, r &u8, n uint, now u64) i32 {
 		//     *this same prefix, but its deltas MUST NOT be added to finger motion.
 
 		if n == uint(8) {
-			t.tracking = 0
+			tp_reset_tracking(t)
 			t.present = 1
 			t.reports++
 			tp_buttons(t, u32(r[1]))
@@ -303,8 +332,8 @@ pub fn tp_report(t &Touchpad, r &u8, n uint, now u64) i32 {
 			}
 			// touch_major: actual contact
 
-			x = tp_s16(f + 4)
-			y = -tp_s16(f + 6)
+			x += tp_s16(f + 4)
+			y -= tp_s16(f + 6)
 			// Apple's sensor Y axis points upwards.
 
 			contacts++
@@ -314,25 +343,34 @@ pub fn tp_report(t &Touchpad, r &u8, n uint, now u64) i32 {
 		t.reports++
 		t.native_reports++
 		tp_buttons(t, u32(r[31]) & 1)
-		if contacts == u32(1) {
-			if t.tracking && now - t.report_at < u64(100000) {
-				dx := x - t.previous_x
-				dy := y - t.previous_y
-				// There is no documented stable contact ID in these records.
-				//             *Rebase on implausible jumps instead of moving across the screen.
-
-				if dx >= -2048 && dx <= 2048 && dy >= -2048 && dy <= 2048 {
+		pointing := contacts == 1
+		scrolling := contacts == 2 && t.buttons == 0
+		if pointing || scrolling {
+			// The centroid is independent of contact order. Rebase on contact
+			// count changes, long gaps and jumps between unrelated positions.
+			if scrolling {
+				x /= 2
+				y /= 2
+			}
+			dx := x - t.previous_x
+			dy := y - t.previous_y
+			continuing := (pointing && t.tracking != 0) || (scrolling && t.scrolling != 0)
+			if continuing && now - t.report_at < u64(100000)
+				&& dx >= -2048 && dx <= 2048 && dy >= -2048 && dy <= 2048 {
+				if pointing {
 					tp_move(t, dx, dy, tp_gain(8))
+				} else {
+					tp_scroll(t, dx, dy)
 				}
+			} else {
+				tp_reset_tracking(t)
 			}
 			t.previous_x = x
 			t.previous_y = y
-			t.tracking = 1
+			t.tracking = i32(pointing)
+			t.scrolling = i32(scrolling)
 		} else {
-			// Zero fingers = lift. Multiple fingers = no cursor motion. Never
-			//         *choose an arbitrary array slot as a persistent tracking identity.
-
-			t.tracking = 0
+			tp_reset_tracking(t)
 		}
 		t.report_at = now
 		return 1
@@ -403,8 +441,8 @@ pub fn tp_decode(t &Touchpad, p &u8, size uint, now u64) {
 	}
 }
 
-// Plain 32-bit words avoid coupling the C decoder to a V struct layout.
-// *Called under the same lock as poll. Edges are consumed exactly once.
+// The original eight-word snapshot used by the SPI protocol fixtures.
+// Called under the same lock as poll. Edges are consumed exactly once.
 
 @[export: 'vinix_spi_core_tp_snapshot']
 pub fn tp_snapshot(t &Touchpad, out &i32) i32 {
@@ -419,13 +457,25 @@ pub fn tp_snapshot(t &Touchpad, out &i32) i32 {
 		out[4] = i32(t.buttons)
 		out[5] = i32(t.pressed)
 		out[6] = i32(t.released)
-		out[7] = 0
-		// Wheel/gesture synthesis is deliberately not implemented.
+		out[7] = t.scroll
 
 		t.pressed = u32(0)
 		t.released = u32(0)
+		t.scroll = 0
 		return 1
 	}
+}
+
+@[export: 'vinix_spi_core_tp_snapshot_full']
+pub fn tp_snapshot_full(t &Touchpad, out &i32) i32 {
+	if tp_snapshot(t, out) == 0 {
+		return 0
+	}
+	unsafe {
+		out[8] = t.scroll_x
+		t.scroll_x = 0
+	}
+	return 1
 }
 
 // Copyright (c) 2026 Alexander Medvednikov. All rights reserved.
@@ -1467,7 +1517,7 @@ pub fn vinix_apple_spi_touchpad_read(out &i32) i32 {
 		if out {
 			spi_controller.touchpad.requested = 1
 		}
-		return tp_snapshot(&spi_controller.touchpad, out)
+		return tp_snapshot_full(&spi_controller.touchpad, out)
 	}
 }
 

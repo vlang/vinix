@@ -32,6 +32,11 @@ mut:
 	buttons        u32
 	pressed        u32
 	released       u32
+	scrolling      i32
+	scroll_rem_x   i32
+	scroll_rem_y   i32
+	scroll         i32
+	scroll_x       i32
 }
 
 struct C.key_bytes {
