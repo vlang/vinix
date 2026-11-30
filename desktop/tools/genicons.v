@@ -157,6 +157,26 @@ fn (s Shape) softened(by f64) Shape {
 	}
 }
 
+// gear is a wheel of evenly spaced teeth, each narrowing from the root circle
+// to the tip circle. base and top are the teeth's half widths in degrees.
+fn gear(x f64, y f64, teeth int, root f64, tip f64, base f64, top f64) Shape {
+	mut pts := []Pt{}
+	step := 360.0 / teeth
+	for i in 0 .. teeth {
+		middle := i * step - 90
+		for corner in [Pt{-base, root}, Pt{-top, tip}, Pt{top, tip}, Pt{base, root}]! {
+			a := (middle + corner.x) * math.pi / 180
+			pts << Pt{x + corner.y * math.cos(a), y + corner.y * math.sin(a)}
+		}
+		// The root circle up to the next tooth.
+		for k in 1 .. 4 {
+			a := (middle + base + (step - 2 * base) * k / 4) * math.pi / 180
+			pts << Pt{x + root * math.cos(a), y + root * math.sin(a)}
+		}
+	}
+	return poly(pts)
+}
+
 fn (s Shape) clipped(clip Shape) Shape {
 	mut clips := s.clip.clone()
 	clips << clip
@@ -421,29 +441,16 @@ fn draw_console(mut c Canvas) {
 	c.fill(rrect(119, 307, 256, 341, 0), solid(0xff8be0b1))
 }
 
-// Settings: a preferences window, its three sliders set.
+// Settings: a gear in Files' material, its bore open, a dish turned into it.
 fn draw_settings(mut c Canvas) {
-	window := rrect(44, 62, 468, 450, 28)
-	c.drop(window, 10, 24, 0.42)
-	c.fill(window, down(paper, 0xffdde6f1, 62, 450))
-	// The title bar, in Files' blue.
-	c.fill(window.clipped(rrect(0, 0, size, 146, 0)), down(0xffb9dcfc, 0xff4389d8, 62, 146))
-	for i in 0 .. 3 {
-		c.fill(circle(84 + i * 36, 104, 11), solid(0xeeffffff))
-	}
-	// A slate edge, so the window holds its shape on a white menu.
-	c.rim(window, 6, down(0x887f93ad, 0xcc7f93ad, 62, 450))
-	tones := [[blue, blue_deep]!, [green, green_deep]!, [orange, orange_deep]!]!
-	at := [330.0, 196, 278]!
-	for i, tone in tones {
-		y := 212.0 + i * 88
-		c.fill(capsule(98, y, 414, y, 26), solid(0xffbccadb))
-		c.fill(capsule(98, y, at[i], y, 26), down(tone[0], tone[1], y - 13, y + 13))
-		knob := circle(at[i], y, 32)
-		c.drop(knob, 6, 14, 0.4)
-		c.fill(knob, down(paper, 0xffd3dde9, y - 32, y + 32))
-		c.rim(knob, 4, down(0x99708299, 0xcc708299, y - 32, y + 32))
-	}
+	bore := circle(256, 256, 70)
+	wheel := gear(256, 256, 8, 160, 216, 15, 10).softened(9).without(bore)
+	c.drop(wheel, 10, 24, 0.42)
+	c.fill(wheel, down(0xffb9dcfc, 0xff3a7cc9, 30, 480))
+	c.rim(wheel, 5, down(0xddffffff, 0x22ffffff, 30, 480))
+	c.fill(circle(256, 256, 128).without(bore), down(0xff4f94dd, 0xffa5d0f8, 128, 384))
+	c.fill(circle(256, 258, 120).without(bore), down(0xffa9d3fa, 0xff5a9be0, 136, 378))
+	c.rim(wheel, 5, down(0x44ffffff, 0x22ffffff, 30, 480))
 }
 
 // Text Editor: a page with its corner turned down, and a pencil across it.

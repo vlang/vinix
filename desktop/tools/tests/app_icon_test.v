@@ -86,7 +86,7 @@ fn test_app_icons_keep_original_artwork_without_an_installed_directory() {
 		'files':      u32(0xbc4a6339)
 		'firefox':    u32(0x75b54b5e)
 		'minecraft':  u32(0xb77ccee8)
-		'settings':   u32(0xe365c19e)
+		'settings':   u32(0xd128282b)
 		'steam':      u32(0x2f793638)
 		'terminal':   u32(0x77f5f3db)
 		// Drawn by tools/genicons.v.
