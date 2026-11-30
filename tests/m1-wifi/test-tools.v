@@ -319,7 +319,8 @@ fn real_generators(work string) ! {
 			}
 			checked(argv, os.environ())!
 			mut flags := ['-std=gnu11', '-O2', '-g', '-Wall', '-Wextra', '-Werror',
-				'-Wno-unused-function', '-Wno-unused-parameter', '-Wno-unused-label', '-fwrapv',
+				'-Wno-unused-function', '-Wno-unused-parameter', '-Wno-unused-label',
+				'-Wno-pointer-to-int-cast', '-fwrapv',
 				'-fno-strict-aliasing', '-iquote', root + '/kernel/c', '-iquote',
 				root + '/tests/m1-wifi', '-I' + root + '/tools/m1-wifi']
 			if kind != 'control' {

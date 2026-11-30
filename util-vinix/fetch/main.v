@@ -38,7 +38,7 @@ fn main() {
 	}
 
 	mut hostname_buffer := [256]u8{}
-	if unsafe { C.gethostname(&char(&hostname_buffer[0]), uint(hostname_buffer.len)) } != 0 {
+	if unsafe { C.gethostname(&char(&hostname_buffer[0]), u32(hostname_buffer.len)) } != 0 {
 		panic('gethostname() failed!')
 	}
 	uname_result := os.uname()

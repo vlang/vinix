@@ -9,7 +9,9 @@ import os
 
 
 const original_revision = '700039f0203b626f067794d17d0209c7f5ed2bc1'
-const quiet = ['-Wno-unused-function', '-Wno-unused-parameter', '-Wno-unused-label', '-fwrapv', '-fno-strict-aliasing']
+// V emits pointer differences as casts through a 32-bit int in generated C;
+// the fixtures only compare nearby pointers, so that diagnostic is noise here.
+const quiet = ['-Wno-unused-function', '-Wno-unused-parameter', '-Wno-unused-label', '-Wno-pointer-to-int-cast', '-fwrapv', '-fno-strict-aliasing']
 
 struct Config {
 	env map[string]string

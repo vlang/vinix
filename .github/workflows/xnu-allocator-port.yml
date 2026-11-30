@@ -76,7 +76,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install native and cross-build dependencies
-        run: sudo apt-get update && sudo apt-get install -y build-essential clang lld llvm
+        run: sudo apt-get update && sudo apt-get install -y build-essential clang lld llvm libarchive-dev
       - name: Build the pinned kernel compiler
         run: sh tools/m1-wifi/get-v.sh "$RUNNER_TEMP/xnu-kernel-v"
       - name: Fetch kernel dependencies
