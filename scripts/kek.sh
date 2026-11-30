@@ -7,8 +7,8 @@
 # Installed on the M1 by scripts/push-to-m1.sh; edit it in the repo, not in place, or
 # the next push overwrites your changes.
 #
-#   sudo ~/code/kek.sh          boot into the desktop with Wi-Fi and the
-#                               experimental Apple GPU (default)
+#   sudo ~/code/kek.sh          desktop with Apple GPU, Wi-Fi and built-in
+#                               panel brightness (default)
 #   sudo ~/code/kek.sh full     BusyBox shell userland + terminal
 #   sudo ~/code/kek.sh diag     minimal initramfs, no terminal, stage bars only
 #   sudo ~/code/kek.sh halt N   power off at stage N -- machine turning itself
@@ -20,11 +20,10 @@
 #   sudo ~/code/kek.sh gpu-probe  kernel/RTKit probe only; allows an image
 #                               without Mesa for early bring-up diagnostics
 #   sudo ~/code/kek.sh desktop-gpu   desktop + experimental Apple GPU
-#   sudo ~/code/kek.sh desktop-brightness   desktop + GPU, Wi-Fi and the
-#                               experimental built-in panel brightness driver
+#   sudo ~/code/kek.sh desktop-brightness   alias for the default desktop mode
 #   sudo ~/code/kek.sh desktop-sound desktop + M1 Air sound, no GPU or Wi-Fi
-#   sudo ~/code/kek.sh desktop-basic desktop alone: software rendering, no GPU,
-#                               Wi-Fi or speakers
+#   sudo ~/code/kek.sh desktop-basic software rendering with GPU, DCP, Wi-Fi
+#                               and speakers off
 #   sudo ~/code/kek.sh fsck     check and repair the Vinix disk, deploy nothing
 #
 # Vinix's disk: vinix-disk.conf beside the checkout (~/code/vinix-disk.conf)
@@ -38,12 +37,10 @@
 #   sudo ~/code/kek.sh studio   desktop on a Studio Display selected by the
 #                               boot firmware; post-boot attach reboots once
 #
-# GPU, DCP and Wi-Fi below are off by default in the kernel. This M1 deployment
-# helper explicitly enables GPU and Wi-Fi for its normal desktop mode so that
-# the accelerated desktop and Firefox paths are exercised on hardware. The
-# read-only SMC battery client is enabled in every ARM64 mode and safely
-# declines non-Apple device trees. Use `desktop-wifi` to recover the previous
-# software-desktop mode if the experimental GPU probe resets the machine.
+# The default desktop mode enables the GPU, DCP and Wi-Fi. The boot menu
+# offers recovery entries for Wi-Fi and DCP. The read-only SMC battery client
+# is enabled in every ARM64 mode and safely declines non-Apple device trees.
+# Use `desktop-wifi` for software rendering if the GPU probe resets the machine.
 #
 #   sudo ~/code/kek.sh battery  shell + explicit SMC battery flag; read-only.
 #                               `cat /dev/battery` reports the charge
@@ -116,7 +113,7 @@ if [ "${1:-}" = fsck ]; then
 fi
 
 case "${1:-desktop}" in
-    desktop)
+    desktop|desktop-brightness)
         FLAGS=(--apple-gpu --apple-wifi --native-resolution --desktop-initramfs)
         MODE="desktop + Apple GPU + Wi-Fi"
         ;;
@@ -160,17 +157,13 @@ case "${1:-desktop}" in
         FLAGS=(--apple-gpu --native-resolution --desktop-initramfs)
         MODE="desktop + Apple GPU"
         ;;
-    desktop-brightness)
-        FLAGS=(--apple-gpu --apple-wifi --apple-dcp --native-resolution --desktop-initramfs)
-        MODE="desktop + Apple GPU + Wi-Fi + Apple DCP"
-        ;;
     desktop-sound)
-        FLAGS=(--native-resolution --desktop-initramfs --apple-speakers)
+        FLAGS=(--native-resolution --desktop-initramfs --no-apple-dcp --apple-speakers)
         MODE="desktop + M1 Air sound (software rendering)"
         ;;
     desktop-basic)
-        FLAGS=(--native-resolution --desktop-initramfs --no-apple-speakers)
-        MODE="desktop (software rendering, no GPU, Wi-Fi or speakers)"
+        FLAGS=(--native-resolution --desktop-initramfs --no-apple-dcp --no-apple-speakers)
+        MODE="desktop (software rendering, GPU, DCP, Wi-Fi and speakers off)"
         ;;
     sound-diag)
         FLAGS=(--native-resolution --sound-initramfs)
@@ -391,7 +384,8 @@ HALT
 esac
 
 case " ${FLAGS[*]} " in
-    *" --apple-dcp "*|*" --all-drivers "*)
+    *" --apple-studio-display "*|*" --no-apple-dcp "*) ;;
+    *" --desktop-initramfs "*|*" --apple-dcp "*|*" --all-drivers "*)
         cat <<'DCP'
 
 For built-in panel brightness, look for:
@@ -399,7 +393,7 @@ For built-in panel brightness, look for:
 
 If Settings still reports brightness unavailable, capture the preceding
 dcp-backlight messages with dmesg. If the display goes blank during boot,
-redeploy with the desktop mode to skip the DCP probe.
+choose "Vinix without Apple DCP" from the Limine boot menu.
 DCP
         ;;
 esac

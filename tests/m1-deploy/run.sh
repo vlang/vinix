@@ -18,13 +18,7 @@ cp "$repo/scripts/deploy-m1-efi.sh" "$fixture/scripts/"
 
 printf '%s\n' 'Limine 12.9.3 (aarch64, UEFI)' \
     > "$fixture/boot-image/limine-bin/BOOTAA64.EFI"
-cat > "$fixture/build-support/limine.conf" <<'EOF'
-timeout: 0
-/Vinix
-    protocol: limine
-    kernel_path: boot():/boot/vinix
-    module_path: boot():/boot/initramfs.tar
-EOF
+cp "$repo/build-support/limine.conf" "$fixture/build-support/limine.conf"
 mkdir -p "$work/root/sbin"
 printf '#!/bin/sh\n' > "$work/root/sbin/init"
 tar --format=ustar -cf "$work/initramfs-desktop.tar" -C "$work/root" .
@@ -57,20 +51,42 @@ if find "$esp" -name '*.vinix-new' -print | grep -q .; then
     exit 1
 fi
 
-# Without Wi-Fi there is one entry and no menu.
+# The built-in panel profile starts DCP and preserves the firmware mode.
 conf="$esp/EFI/BOOT/limine.conf"
-[ "$(grep -c "^/" "$conf")" -eq 1 ]
-grep -Fxq 'timeout: 0' "$conf"
+[ "$(grep '^/' "$conf" | tr '\n' '|')" = '/Vinix|/Vinix without Apple DCP|' ]
+grep -Fxq 'timeout: 5' "$conf"
+sed -n '/^\/Vinix$/,/^$/p' "$conf" | grep -Fxq '    cmdline: vinix.hang_dump=1 vinix.apple_dcp=1'
+sed -n '/^\/Vinix without Apple DCP$/,$p' "$conf" > "$work/dcp-recovery"
+grep -Fxq '    cmdline: vinix.hang_dump=1 vinix.apple_dcp=0' "$work/dcp-recovery"
+grep -Fxq '    kernel_path: boot():/boot/vinix' "$work/dcp-recovery"
+grep -Fxq '    module_path: $boot():/boot/initramfs.tar' "$work/dcp-recovery"
+if grep -q '^[[:space:]]*resolution:' "$conf"; then
+    echo 'DCP deployment requested a firmware framebuffer mode change' >&2
+    exit 1
+fi
 
-# With it, the same system can be booted without the driver.
+# Each recovery entry disables just the named driver.
 "$fixture/scripts/deploy-m1-efi.sh" --apple-wifi --no-apple-speakers --desktop-initramfs \
     "$esp" >"$work/wifi.log"
-[ "$(grep "^/" "$conf" | tr "\n" "|")" = "/Vinix|/Vinix without Wi-Fi|" ]
+[ "$(grep '^/' "$conf" | tr '\n' '|')" = '/Vinix|/Vinix without Wi-Fi|/Vinix without Apple DCP|' ]
 grep -Fxq 'timeout: 5' "$conf"
-sed -n '/^\/Vinix$/,/^$/p' "$conf" | grep -Fq 'cmdline: vinix.apple_wifi=1 vinix.serror=report vinix.apple_speakers=0'
-sed -n '/^\/Vinix without Wi-Fi$/,$p' "$conf" >"$work/plain-entry"
-grep -Fxq '    cmdline: vinix.serror=report vinix.apple_speakers=0 vinix.hang_dump=1' "$work/plain-entry"
-grep -Fq 'kernel_path: boot():/boot/vinix' "$work/plain-entry"
-grep -Fq 'module_path: $boot():/boot/initramfs.tar' "$work/plain-entry"
+sed -n '/^\/Vinix$/,/^$/p' "$conf" | grep -Fxq '    cmdline: vinix.apple_wifi=1 vinix.serror=report vinix.apple_speakers=0 vinix.hang_dump=1 vinix.apple_dcp=1'
+sed -n '/^\/Vinix without Wi-Fi$/,/^$/p' "$conf" >"$work/plain-entry"
+grep -Fxq '    cmdline: vinix.serror=report vinix.apple_speakers=0 vinix.hang_dump=1 vinix.apple_dcp=1' "$work/plain-entry"
+grep -Fxq '    kernel_path: boot():/boot/vinix' "$work/plain-entry"
+grep -Fxq '    module_path: $boot():/boot/initramfs.tar' "$work/plain-entry"
+sed -n '/^\/Vinix without Apple DCP$/,$p' "$conf" | grep -Fxq '    cmdline: vinix.apple_wifi=1 vinix.serror=report vinix.apple_speakers=0 vinix.hang_dump=1 vinix.apple_dcp=0'
+
+"$fixture/scripts/deploy-m1-efi.sh" --desktop-initramfs --apple-dcp --no-apple-dcp \
+    "$esp" > "$work/dcp-off.log"
+[ "$(grep '^/' "$conf")" = '/Vinix' ]
+grep -Fxq 'timeout: 0' "$conf"
+grep -Fxq '    cmdline: vinix.hang_dump=1 vinix.apple_dcp=0' "$conf"
+
+# External handoff wins over an explicit DCP request, regardless of flag order.
+"$fixture/scripts/deploy-m1-efi.sh" --desktop-initramfs --external-display --apple-dcp \
+    "$esp" > "$work/studio.log"
+[ "$(grep '^/' "$conf")" = '/Vinix' ]
+grep -Fxq '    cmdline: vinix.hang_dump=1 vinix.display=external vinix.display_hotplug=1 vinix.display_coldplug=reboot vinix.apple_dcp=0' "$conf"
 
 echo "PASS compressed M1 ESP deployment"

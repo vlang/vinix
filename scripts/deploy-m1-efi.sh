@@ -7,6 +7,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 ESP_MOUNT=""
 ENABLE_APPLE_GPU=0
+APPLE_DCP=""
 GPU_PROBE_ONLY=0
 USE_MINIMAL_INITRAMFS=0
 USE_SOUND_INITRAMFS=0
@@ -30,10 +31,10 @@ for argument in "$@"; do
             GPU_PROBE_ONLY=1
             ;;
         --apple-dcp)
-            # Experimental t8103 internal-panel IOMFB/backlight transport.
-            # Separate from the GPU: probing one must not run the other's
-            # sequence.
-            CMDLINE_EXTRA="$CMDLINE_EXTRA vinix.apple_dcp=1"
+            APPLE_DCP=1
+            ;;
+        --no-apple-dcp)
+            APPLE_DCP=0
             ;;
         --apple-battery)
             # Explicitly enable the read-only SMC battery client (it is also
@@ -74,7 +75,8 @@ for argument in "$@"; do
             # Enable every optional Apple subsystem in one switch. Battery is
             # already the safe default but remains explicit in this mode.
             ENABLE_APPLE_GPU=1
-            CMDLINE_EXTRA="$CMDLINE_EXTRA vinix.apple_gpu=1 vinix.apple_dcp=1 vinix.apple_battery=1 vinix.apple_wifi=1"
+            APPLE_DCP=1
+            CMDLINE_EXTRA="$CMDLINE_EXTRA vinix.apple_gpu=1 vinix.apple_battery=1 vinix.apple_wifi=1"
             ;;
         --native-resolution)
             # Drop the resolution request so Limine keeps whatever mode the
@@ -91,7 +93,7 @@ for argument in "$@"; do
             # different connector and can reset the shared display fabric.
             USE_EXTERNAL_DISPLAY=1
             USE_NATIVE_RESOLUTION=1
-            CMDLINE_EXTRA="$CMDLINE_EXTRA vinix.display=external vinix.display_hotplug=1 vinix.display_coldplug=reboot vinix.apple_dcp=0"
+            CMDLINE_EXTRA="$CMDLINE_EXTRA vinix.display=external vinix.display_hotplug=1 vinix.display_coldplug=reboot"
             ;;
         --apple-display-hotplug)
             # Monitor both CD321x Type-C controllers. This is useful when
@@ -146,7 +148,7 @@ for argument in "$@"; do
             CMDLINE_EXTRA="$CMDLINE_EXTRA vinix.apple_speakers=0"
             ;;
         --help|-h)
-            echo "usage: $0 [--apple-studio-display|--external-display] [--apple-display-hotplug] [--apple-gpu] [--gpu-probe-only] [--apple-dcp] [--apple-battery] [--apple-wifi] [--apple-ans] [--ans-rw=UUID] [--ans-persist=UUID] [--ans-root=UUID] [--all-drivers] [--minimal-initramfs] [--sound-initramfs] [--apple-speakers] [--no-apple-speakers] [--desktop-initramfs] [--no-early-term] [--halt-at=N] [--native-resolution] [--force-fault] <mounted_esp_path>"
+            echo "usage: $0 [--apple-studio-display|--external-display] [--apple-display-hotplug] [--apple-gpu] [--gpu-probe-only] [--apple-dcp|--no-apple-dcp] [--apple-battery] [--apple-wifi] [--apple-ans] [--ans-rw=UUID] [--ans-persist=UUID] [--ans-root=UUID] [--all-drivers] [--minimal-initramfs] [--sound-initramfs] [--apple-speakers] [--no-apple-speakers] [--desktop-initramfs] [--no-early-term] [--halt-at=N] [--native-resolution] [--force-fault] <mounted_esp_path>"
             exit 0
             ;;
         --*)
@@ -180,6 +182,20 @@ fi
 if [ ! -d "$ESP_MOUNT" ]; then
     echo "error: ESP mount path does not exist: $ESP_MOUNT"
     exit 1
+fi
+
+# The t8103 DCP backlight uses the built-in panel and inherits firmware scanout.
+# External-display handoff always takes priority over a request to start DCP.
+if [ "$USE_EXTERNAL_DISPLAY" -eq 1 ]; then
+    APPLE_DCP=0
+elif [ "$USE_DESKTOP_INITRAMFS" -eq 1 ] && [ -z "$APPLE_DCP" ]; then
+    APPLE_DCP=1
+fi
+if [ -n "$APPLE_DCP" ]; then
+    CMDLINE_EXTRA="$CMDLINE_EXTRA vinix.apple_dcp=$APPLE_DCP"
+fi
+if [ "$APPLE_DCP" = 1 ]; then
+    USE_NATIVE_RESOLUTION=1
 fi
 
 # macOS indexes every volume it mounts, this one included: Spotlight stored a
@@ -373,29 +389,42 @@ if [ -f "$ESP_MOUNT/EFI/BOOT/BOOTAA64.EFI" ] &&
     COPYFILE_DISABLE=1 cp "$ESP_MOUNT/EFI/BOOT/BOOTAA64.EFI" "$ESP_MOUNT/EFI/BOOT/BOOTAA64.EFI.bak"
 fi
 if [ "$USE_NATIVE_RESOLUTION" -eq 1 ]; then
-    sed -i '' '/^[[:space:]]*resolution:/d' "$RUNTIME_CONF"
+    sed '/^[[:space:]]*resolution:/d' "$RUNTIME_CONF" > "$RUNTIME_CONF.next"
+    mv -f "$RUNTIME_CONF.next" "$RUNTIME_CONF"
     echo "NATIVE RESOLUTION: no mode switch requested; Limine keeps the firmware's framebuffer"
 fi
-# The Wi-Fi driver takes over PCIe from the boot loader. A boot it stops must
-# not need macOS and another deployment to get out of: a second entry boots the
-# same system without it, and the menu stays long enough to choose it.
+# Wi-Fi and DCP take over hardware from the boot loader. Offer a recovery
+# entry for each enabled driver using the same kernel and initramfs.
+WIFI_RECOVERY=0
 case " $CMDLINE_EXTRA " in
-    *" vinix.apple_wifi=1 "*)
-        awk '
-            /^timeout:/ { print "timeout: 5"; next }
-            { print }
-            /^\/Vinix$/ { inside = 1; next }
-            inside {
-                line = $0
-                sub(/ vinix\.apple_wifi=1/, "", line)
-                entry = entry line "\n"
-            }
-            END { printf "\n/Vinix without Wi-Fi\n%s", entry }
-        ' "$RUNTIME_CONF" > "$RUNTIME_CONF.next"
-        mv -f "$RUNTIME_CONF.next" "$RUNTIME_CONF"
-        echo "WI-FI: the boot menu offers \"Vinix without Wi-Fi\" for 5 seconds"
-        ;;
+    *" vinix.apple_wifi=1 "*) WIFI_RECOVERY=1 ;;
 esac
+if [ "$WIFI_RECOVERY" -eq 1 ] || [ "$APPLE_DCP" = 1 ]; then
+    awk -v wifi="$WIFI_RECOVERY" -v dcp="$APPLE_DCP" '
+        /^timeout:/ { print "timeout: 5"; next }
+        { print }
+        /^\// { inside = ($0 == "/Vinix"); next }
+        inside { entry = entry $0 "\n" }
+        END {
+            if (wifi) {
+                wifi_entry = entry
+                gsub(/ vinix\.apple_wifi=1/, "", wifi_entry)
+                printf "\n/Vinix without Wi-Fi\n%s", wifi_entry
+            }
+            if (dcp == 1) {
+                sub(/ vinix\.apple_dcp=1\n/, " vinix.apple_dcp=0\n", entry)
+                printf "\n/Vinix without Apple DCP\n%s", entry
+            }
+        }
+    ' "$RUNTIME_CONF" > "$RUNTIME_CONF.next"
+    mv -f "$RUNTIME_CONF.next" "$RUNTIME_CONF"
+    if [ "$WIFI_RECOVERY" -eq 1 ]; then
+        echo 'WI-FI: the boot menu offers "Vinix without Wi-Fi" for 5 seconds'
+    fi
+    if [ "$APPLE_DCP" = 1 ]; then
+        echo 'APPLE DCP: the boot menu offers "Vinix without Apple DCP" for 5 seconds'
+    fi
+fi
 if [ "$USE_EXTERNAL_DISPLAY" -eq 1 ]; then
     echo "EXTERNAL DISPLAY: preserving firmware scanout; Vinix will select the largest GOP framebuffer"
 fi

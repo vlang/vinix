@@ -1,22 +1,24 @@
 # Apple DCP internal-panel backlight
 
-Vinix has a real, opt-in backlight transport for base M1/t8103 machines. It
+Vinix has a hardware backlight transport for base M1/t8103 machines. It
 boots DCP through RTKit, completes the versioned IOMFB shared-memory handshake,
 preserves m1n1's inherited framebuffer and locked display-DART mappings, and
 submits brightness-only swaps. Once firmware publishes the internal backlight
 service and `Brightness_Scale`, the driver creates `/dev/apple-panel-bl` for the
 desktop Display settings page.
 
-The driver remains disabled by default because DCP takeover is hardware-facing
-and has not been exercised from this checkout on a physical machine. Enable it
-with `vinix.apple_dcp=1`, or deploy a desktop image with:
+The M1 EFI desktop deployment enables the driver for the built-in panel:
 
 ```sh
-./scripts/deploy-m1-efi.sh --desktop-initramfs --apple-dcp /path/to/mounted/esp
+./scripts/deploy-m1-efi.sh --desktop-initramfs /path/to/mounted/esp
 ```
 
-The M1 deployment helper also offers `sudo ./scripts/kek.sh desktop-brightness`
-for a desktop boot with GPU, Wi-Fi and built-in panel brightness enabled.
+The deployment writes `vinix.apple_dcp=1` and keeps the firmware display mode.
+If the panel goes blank during boot, select **Vinix without Apple DCP** in
+Limine, or redeploy with `--no-apple-dcp`. The M1 deployment helper enables
+panel brightness in its standard desktop modes. The `desktop-basic`,
+`desktop-sound` and `studio` profiles skip the DCP probe. Shell deployments
+can request it with `--apple-dcp`.
 
 The current transport intentionally supports only t8103 internal panels and
 the 12.3 and 13.3/13.5-compatible IOMFB layouts advertised by the m1n1 device
@@ -136,7 +138,7 @@ boot/validated attachment rather than silently reusing an old layout.
 
 ## Userspace interface
 
-With the opt-in driver online, the device ABI is:
+With the driver online, the device ABI is:
 
 ```sh
 cat /dev/apple-panel-bl

@@ -320,9 +320,9 @@ level, but relative +/- controls remain disabled until a level is known.
 
 ### Current hardware limitation
 
-For the built-in display on a base M1 (t8103), deploy the
-`desktop-brightness` profile with `scripts/kek.sh`. The profile passes
-`--apple-dcp` to the EFI deployment script, which sets `vinix.apple_dcp=1`.
+The standard M1 EFI desktop profiles set `vinix.apple_dcp=1` for the built-in
+display on a base M1 (t8103). Limine offers **Vinix without Apple DCP** as a
+recovery entry if the panel goes blank during boot.
 After a successful RTKit/IOMFB handshake Vinix creates `/dev/apple-panel-bl`
 and enables the brightness controls. Settings shows **Brightness control is
 unavailable** when the device is absent. See
