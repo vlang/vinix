@@ -330,11 +330,15 @@ over it. Photographed afterwards, the part of it that no window covered was stil
 there, and the Terminal showed a second pass and `Apple M1 (G13G B1)`. Later
 builds show the frame in a window of its own (`gl-triangle/showframe`).
 
+`cb6968408` was booted next with the SSD driver on as well, its ext2 volume mounted
+read-write at `/root` (`vinix.apple_ans=1 vinix.persist=`). It reached the desktop,
+and the triangle stayed in a window of its own. The report of `gpucheck` was not
+saved: run by the registered user, it could not write to `/root`.
+
 The results were read off the screen and reported by the person at the
 machine; no boot log, fault line or telemetry was captured. Of the acceptance
 sequence below this covers the render node and one triangle. The clear, compute,
-lifecycle, telemetry and recovery steps, and the GPU with the SSD driver on,
-remain untested.
+lifecycle, telemetry and recovery steps remain untested.
 
 The builds of November 29 and 30 before `f63c5ae0d` had hung before the desktop,
 with the GPU on or off: their timer FIQ had a NULL handler. With that commit the
