@@ -99,6 +99,11 @@ for layer in "${LAYERS[@]}"; do
         exit 1
     fi
 done
+if [ ! -x "$NETWORK_TOOLS_STAGING/usr/sbin/sshd" ] ||
+   [ ! -x "$NETWORK_TOOLS_STAGING/usr/lib/ssh/sshd-session" ]; then
+    echo "ERROR: network tools need OpenSSH server; run ./scripts/build-network-tools-amd64.sh first" >&2
+    exit 1
+fi
 
 case "$BUILD_DIR" in
     ''|/|"$SCRIPT_DIR")

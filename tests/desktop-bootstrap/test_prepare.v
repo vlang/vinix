@@ -44,7 +44,7 @@ fn build(root string, label string) ! {
 	if os.getenv('TEST_BROKEN_LAYER') == label { return }
 	stage := root + '/build-aarch64-' + layer_names[label] + '/staging'
 	files := match label {
-		'network' { ['usr/bin/pkg', 'sbin/apk', 'usr/bin/curl'] }
+		'network' { ['usr/bin/pkg', 'sbin/apk', 'usr/bin/curl', 'usr/sbin/sshd', 'usr/lib/ssh/sshd-session'] }
 		else {
 			['usr/bin/Xorg', 'usr/bin/Xvfb', 'usr/bin/startx', 'usr/bin/vinix-xinput',
 				'usr/bin/vinix-wine-host']
@@ -119,7 +119,7 @@ fn check(name string) ! {
 	initial := bt.events(root)!
 	assert initial.map(it.builder) == ['git', 'userland', 'network', 'x11', 'userland']
 	assert initial.map(it.base_only) == ['', '1', '', '', '0']
-	for path in ['./usr/bin/vim', './usr/bin/btop', './usr/bin/Xorg', './usr/bin/Xvfb', './usr/bin/pkg'] {
+	for path in ['./usr/bin/vim', './usr/bin/btop', './usr/bin/Xorg', './usr/bin/Xvfb', './usr/bin/pkg', './usr/sbin/sshd', './usr/lib/ssh/sshd-session'] {
 		assert path in bt.archive_files(image)!
 		contents := hosttest.capture(['tar', '-xOf', image, path], '', 30, os.environ())!
 		assert contents.code == 0 && contents.stdout == 'fixture\n'
@@ -162,6 +162,13 @@ fn check(name string) ! {
 			assert bt.events(root)!.map(it.builder) == ['network', 'userland']
 			assert './usr/bin/pkg' in bt.archive_files(image)!
 		}
+		'client-only-network' {
+			os.rm(root + '/build-aarch64-network-tools/staging/usr/sbin/sshd')!
+			os.rm(root + '/build-aarch64-network-tools/staging/usr/lib/ssh/sshd-session')!
+			bootstrap(root, env)!
+			assert bt.events(root)!.map(it.builder) == ['network', 'userland']
+			assert './usr/sbin/sshd' in bt.archive_files(image)!
+		}
 		else { return error('unknown prepare case: ' + name) }
 	}
 }
@@ -178,7 +185,7 @@ fn main() {
 		return
 	}
 	for name in ['fresh', 'warm', 'missing-btop', 'missing-x11', 'custom-incomplete', 'custom-ui2', 'custom-complete',
-		'missing-network', 'broken-layer'] {
+		'missing-network', 'client-only-network', 'broken-layer'] {
 		check(name)!
 	}
 	println('PASS native desktop preparation checks')

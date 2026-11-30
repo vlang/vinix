@@ -33,7 +33,7 @@ sysroot_ready() {
 }
 
 network_ready() {
-    has_executables "$NETWORK_STAGING" usr/bin/pkg sbin/apk &&
+    has_executables "$NETWORK_STAGING" usr/bin/pkg sbin/apk usr/sbin/sshd usr/lib/ssh/sshd-session &&
         [ -s "$NETWORK_STAGING/etc/vinix-pkg/base-world" ]
 }
 

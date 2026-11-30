@@ -745,6 +745,8 @@ if [ "$WITH_X11" -eq 1 ] || [ -n "$X11_BUNDLE" ]; then
 fi
 if [ ! -x "$NETWORK_TOOLS_STAGING/usr/bin/pkg" ] ||
    [ ! -x "$NETWORK_TOOLS_STAGING/sbin/apk" ] ||
+   [ ! -x "$NETWORK_TOOLS_STAGING/usr/sbin/sshd" ] ||
+   [ ! -x "$NETWORK_TOOLS_STAGING/usr/lib/ssh/sshd-session" ] ||
    [ ! -s "$NETWORK_TOOLS_STAGING/etc/vinix-pkg/base-world" ]; then
     echo "ERROR: desktop needs the package layer in $NETWORK_TOOLS_STAGING" >&2
     echo "Run ./scripts/build-network-tools-aarch64.sh first." >&2
@@ -977,7 +979,10 @@ if [ "$REUSE_STAGING" -eq 0 ]; then
             echo "Run ./scripts/build-userland-aarch64.sh first." >&2
             exit 1
         fi
-        tar xf "$BASE_INITRAMFS" -C "$STAGING" ./bin/busybox
+        # sshd needs the Alpine account database, including its dedicated
+        # privilege-separation user, even on a compact image.
+        tar xf "$BASE_INITRAMFS" -C "$STAGING" ./bin/busybox \
+            ./etc/passwd ./etc/group ./etc/shadow
         tar xf "$DEVTOOLS_ARCHIVE" -C "$STAGING"
 
         # The terminal runs zsh, which the developer-tools archive does not carry.
@@ -1186,21 +1191,6 @@ if [ "$REUSE_STAGING" -eq 0 ]; then
     if [ "$WITH_ANDROID" -eq 1 ]; then
         echo "==> Staging Android Translation Layer"
         merge_staging_tree "$ANDROID_STAGING"
-        # ART initializes java.lang.System through libc's getpwuid_r. Compact
-        # images otherwise omit the account database, which aborts Java before
-        # the APK starts. Preserve any accounts already supplied by the image.
-        mkdir -p "$STAGING/etc"
-        for account_file in passwd group; do
-            if [ ! -e "$STAGING/etc/$account_file" ]; then
-                if [ -f "$SYSROOT/etc/$account_file" ]; then
-                    install -m644 "$SYSROOT/etc/$account_file" "$STAGING/etc/$account_file"
-                elif [ "$account_file" = passwd ]; then
-                    printf '%s\n' 'root:x:0:0:root:/root:/bin/sh' > "$STAGING/etc/passwd"
-                else
-                    printf '%s\n' 'root:x:0:' > "$STAGING/etc/group"
-                fi
-            fi
-        done
     fi
 
     if [ "$WITH_ROBLOX" -eq 1 ]; then

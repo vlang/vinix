@@ -673,6 +673,27 @@ Boot methods that do not use the QEMU runner retain package changes only in the
 running root filesystem. Direct Alpine package names also work, for example
 `pkg install nano`.
 
+### Incoming SSH connections
+
+The network-tools layer includes the OpenSSH server on arm64 and amd64.
+To allow root login, copy your client public key into Vinix as
+`/tmp/client.pub`. Run these commands as root to authorize the key and start
+the server.
+
+```sh
+mkdir -p /root/.ssh
+chmod 700 /root/.ssh
+cat /tmp/client.pub >> /root/.ssh/authorized_keys
+chmod 600 /root/.ssh/authorized_keys
+ssh-keygen -A
+/usr/sbin/sshd -D -e
+```
+
+Connect from the client with `ssh root@VINIX_IP`. Stop the server with Ctrl+C
+in its terminal. `scp` and `sftp` use the same server. On a RAM-root boot,
+`/etc/ssh` is temporary, so keep the generated host keys on persistent storage
+if the machine should present the same identity after reboot.
+
 ### Persistent files in aarch64 QEMU
 
 The QEMU runner keeps the base system in its initramfs-backed tmpfs and mounts

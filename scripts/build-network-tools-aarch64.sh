@@ -49,6 +49,7 @@ ROOT_PACKAGES=(
     git
     openssh-client-default
     openssh-keygen
+    openssh-server
     xbps
 )
 
@@ -74,6 +75,12 @@ while IFS=$'\t' read -r repository filename; do
     rm -f "$STAGING/.PKGINFO" "$STAGING/.SIGN"* "$STAGING/.trigger"* \
         "$STAGING/.pre-"* "$STAGING/.post-"*
 done < "$BUILD_DIR/packages"
+
+# OpenSSH chroots its pre-authentication process here. The package is
+# extracted directly, so create the directory as part of the image.
+install -d -m755 "$STAGING/var/empty"
+install -m644 "$SCRIPT_DIR/build-support/sshd/vinix.conf" \
+    "$STAGING/etc/ssh/sshd_config.d/90-vinix.conf"
 
 mkdir -p "$STAGING/etc/apk" "$STAGING/lib/apk/db" \
     "$STAGING/var/cache/apk" "$STAGING/etc/xbps.d" \
@@ -179,11 +186,18 @@ while IFS= read -r link; do
     fi
 done
 
-for binary in curl git ssh apk pkg xbps-query; do
+for binary in curl git ssh ssh-keygen apk pkg xbps-query; do
     if [ ! -x "$STAGING/usr/bin/$binary" ] \
         && [ ! -x "$STAGING/usr/sbin/$binary" ] \
         && [ ! -x "$STAGING/sbin/$binary" ]; then
         echo "missing staged binary: $binary" >&2
+        exit 1
+    fi
+done
+
+for path in usr/sbin/sshd usr/lib/ssh/sshd-session; do
+    if [ ! -x "$STAGING/$path" ]; then
+        echo "missing staged OpenSSH executable: $path" >&2
         exit 1
     fi
 done
