@@ -117,6 +117,127 @@ fn enabled(node &devicetree.DTNode) bool {
 	return values.len == 1 && (values[0] == 'okay' || values[0] == 'ok')
 }
 
+// Where the SMC is: its mailbox, and the SRAM its buffers and shared memory are in.
+struct Place {
+	mailbox   u64
+	sram      u64
+	sram_size u64
+}
+
+// From the tree m1n1 writes for Linux, whose addresses and names are the M1's.
+fn linux_place() ?Place {
+	node := devicetree.find_compatible('apple,t8103-smc') or {
+		println('apple-smc: no compatible M1 SMC; battery not registered')
+		return none
+	}
+	if !enabled(node) {
+		println('apple-smc: SMC node disabled in the device tree')
+		return none
+	}
+	sram := devicetree.get_named_reg(node, 'sram') or {
+		println('apple-smc: missing translated SRAM resource')
+		return none
+	}
+	channels := devicetree.get_u32_array(node, 'mboxes') or {
+		println('apple-smc: SMC node has no mboxes property')
+		return none
+	}
+	defer { unsafe { channels.free() } }
+	if channels.len != 1 {
+		println('apple-smc: expected one zero-argument mailbox')
+		return none
+	}
+	provider := devicetree.find_phandle(channels[0]) or {
+		println('apple-smc: mailbox phandle resolves to no node')
+		return none
+	}
+	if !enabled(provider) {
+		println('apple-smc: mailbox provider disabled in the device tree')
+		return none
+	}
+	cells := devicetree.get_u32(provider, '#mbox-cells') or {
+		println('apple-smc: mailbox provider has no #mbox-cells')
+		return none
+	}
+	compatible := devicetree.get_string_list(provider, 'compatible') or {
+		println('apple-smc: mailbox provider has no compatible property')
+		return none
+	}
+	defer { unsafe { compatible.free() } }
+	if cells != 0 || 'apple,asc-mailbox-v4' !in compatible {
+		println('apple-smc: unsupported mailbox provider')
+		return none
+	}
+	regs := devicetree.get_translated_reg_ranges(provider) or {
+		println('apple-smc: mailbox registers do not translate to an address')
+		return none
+	}
+	defer { unsafe { regs.free() } }
+	if regs.len != 1 || regs[0].base == 0 || regs[0].size < 0x1000
+		|| regs[0].base > ~u64(0) - 0xfff {
+		println('apple-smc: invalid mailbox register range')
+		return none
+	}
+
+	return Place{
+		mailbox:   regs[0].base
+		sram:      sram.base
+		sram_size: sram.size
+	}
+}
+
+// The mailbox of an ASC of the kind the SMC is, from its first register.
+const asc_mailbox = u64(0x8000)
+
+// From iBoot's own tree, as on the M5. The protocol is the M1's, so this is all
+// there is to it: Linux drives both with one driver (drivers/mfd/macsmc.c). The
+// firmware runs already. Its SRAM is in the nub, as an address of the CPU's.
+fn adt_place() ?Place {
+	chip := devicetree.adt_chip_id()
+	if chip != 0x6050 && chip != 0x8142 {
+		C.kprintf(c'apple-smc: no known SMC in SoC 0x%llx; battery not registered\n', u64(chip))
+		return none
+	}
+	node := devicetree.find_node('/arm-io/smc') or {
+		println('apple-smc: no SMC in the Apple device tree')
+		return none
+	}
+	role := devicetree.get_string_prop(node, 'role') or { '' }
+	kinds := devicetree.get_string_list(node, 'compatible') or {
+		println('apple-smc: SMC node has no compatible property')
+		return none
+	}
+	defer { unsafe { kinds.free() } }
+	if role != 'SMC' || 'iop,ascwrap-v6' !in kinds {
+		println('apple-smc: unsupported SMC node')
+		return none
+	}
+	regs := devicetree.get_translated_reg_ranges(node) or {
+		println('apple-smc: SMC registers do not translate to an address')
+		return none
+	}
+	defer { unsafe { regs.free() } }
+	if regs.len == 0 || regs[0].base == 0 || regs[0].size < asc_mailbox + 0x1000
+		|| regs[0].base > ~u64(0) - regs[0].size {
+		println('apple-smc: invalid SMC register range')
+		return none
+	}
+	for nub in node.children {
+		base := devicetree.get_le_u64(nub, 'region-base') or { continue }
+		size := devicetree.get_le_u64(nub, 'region-size') or { continue }
+		if base == 0 || size < u64(shmem_bytes) || size > 0x1000000 || base > ~u64(0) - size {
+			continue
+		}
+		return Place{
+			mailbox:   regs[0].base + asc_mailbox
+			sram:      base
+			sram_size: size
+		}
+	}
+	println('apple-smc: SMC node gives no SRAM')
+	return none
+}
+
 // Called only after DT parsing, scheduler/timer initialization and /dev mount.
 // Never guess register addresses on a missing or incompatible device tree.
 // Every path out of here says why. A machine that reaches the desktop and
@@ -136,65 +257,17 @@ pub fn initialise() {
 		println('apple-smc: no device tree; battery not registered')
 		return
 	}
-	node := devicetree.find_compatible('apple,t8103-smc') or {
-		println('apple-smc: no compatible M1 SMC; battery not registered')
-		return
+	place := if devicetree.is_apple_adt() {
+		adt_place() or { return }
+	} else {
+		linux_place() or { return }
 	}
-	if !enabled(node) {
-		println('apple-smc: SMC node disabled in the device tree')
-		return
-	}
-	sram := devicetree.get_named_reg(node, 'sram') or {
-		println('apple-smc: missing translated SRAM resource')
-		return
-	}
-	channels := devicetree.get_u32_array(node, 'mboxes') or {
-		println('apple-smc: SMC node has no mboxes property')
-		return
-	}
-	defer { unsafe { channels.free() } }
-	if channels.len != 1 {
-		println('apple-smc: expected one zero-argument mailbox')
-		return
-	}
-	provider := devicetree.find_phandle(channels[0]) or {
-		println('apple-smc: mailbox phandle resolves to no node')
-		return
-	}
-	if !enabled(provider) {
-		println('apple-smc: mailbox provider disabled in the device tree')
-		return
-	}
-	cells := devicetree.get_u32(provider, '#mbox-cells') or {
-		println('apple-smc: mailbox provider has no #mbox-cells')
-		return
-	}
-	compatible := devicetree.get_string_list(provider, 'compatible') or {
-		println('apple-smc: mailbox provider has no compatible property')
-		return
-	}
-	defer { unsafe { compatible.free() } }
-	if cells != 0 || 'apple,asc-mailbox-v4' !in compatible {
-		println('apple-smc: unsupported mailbox provider')
-		return
-	}
-	regs := devicetree.get_translated_reg_ranges(provider) or {
-		println('apple-smc: mailbox registers do not translate to an address')
-		return
-	}
-	defer { unsafe { regs.free() } }
-	if regs.len != 1 || regs[0].base == 0 || regs[0].size < 0x1000
-		|| regs[0].base > ~u64(0) - 0xfff {
-		println('apple-smc: invalid mailbox register range')
-		return
-	}
-
 	mut dev := &Battery{
-		mbox: mailbox.new_mailbox(regs[0].base)
+		mbox: mailbox.new_mailbox(place.mailbox)
 		state: memory.malloc(u64(smccore.vinix_smc_state_size()))
 		snapshots: map[u64]Snapshot{}
 	}
-	start(mut dev, send, recv, sram.base, sram.size, false)
+	start(mut dev, send, recv, place.sram, place.sram_size, false)
 }
 
 // Start the client on a transport and publish what its SMC has. `dev` is

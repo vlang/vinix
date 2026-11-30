@@ -162,6 +162,11 @@ provider must be an enabled `apple,asc-mailbox-v4` with a valid translated
 MMIO range. No physical register addresses are guessed. The existing Apple
 mailbox implementation provides Device mappings and ordering barriers.
 
+On an M5 (`chip-id` 0x6050 or 0x8142) started by iBoot itself the protocol is the same
+and the addresses are in iBoot's tree: the mailbox 0x8000 into the first register range
+of `/arm-io/smc` (`role` SMC, `iop,ascwrap-v6`), the SRAM the `region-base` and
+`region-size` of the nub below it. This has not been run on an M5 yet.
+
 `core/core.v`, which has no kernel in it, negotiates RTKit 11/12, completes
 IOP/AP power-state and endpoint negotiation, starts endpoint 32, and requests
 the address of the SMC's shared memory. Firmware-owned system buffers must

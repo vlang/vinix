@@ -317,6 +317,15 @@ pub fn is_apple_adt() bool {
 	return dt_apple_adt
 }
 
+// The SoC that iBoot's tree is of, 0x6050 for the M5 Pro and Max, or 0.
+pub fn adt_chip_id() u32 {
+	if !dt_apple_adt {
+		return 0
+	}
+	chosen := find_node('/chosen') or { return 0 }
+	return get_le_u32(chosen, 'chip-id') or { u32(0) }
+}
+
 fn has_property(node &DTNode, name string) bool {
 	for prop in node.properties {
 		if prop.name == name {
