@@ -64,9 +64,11 @@ error -6 at stage 12 (chip inventory or OTP), and the kernel died of an SError
 (`esr=0xbe000000`) in the boot thread, just after the SSD's partitions were listed and
 before its volume was mounted.
 
-The error is explained. The driver required an ARM CA7 and a SYSMEM core, and the
-BCM4378 has neither: its firmware programs an MPU (`c6` region registers) and no
-translation tables, so its CPU is an ARM CR4 with tightly coupled memory. The driver
+The probe could not have passed. The driver required an ARM CA7 and a SYSMEM core, and
+the BCM4378 has neither, which is this error. (So is a chip ID that reads wrong, and
+that boot did not say which: whether the chip answered at all is not known yet.) Its
+firmware programs an MPU (`c6` region registers) and no
+translation tables, so the CPU is an ARM CR4 with tightly coupled memory. The driver
 now takes either, finds the size of the memory from the CR4's banks, and reads the core
 table as Linux does, which skips the upper half of 64-bit addresses. It also takes
 firmware that wants more receive buffers than there are.
