@@ -69,6 +69,20 @@ fn enable_mapped(base u64, offset u32) bool {
 // Enable a domain in an explicitly identified PMGR register aperture. Device
 // drivers use this for phandle-resolved power domains instead of relying on
 // whichever of several PMGR nodes happened to initialize the global handle.
+// Whether a domain is fully on and meant to be.
+pub fn region_active(physical_base u64, region_size u64, offset u32) bool {
+	if physical_base == 0 || region_size < 4 || u64(offset) > region_size - 4 {
+		return false
+	}
+	mapped := memory.map_mmio(physical_base, region_size)
+	if mapped == 0 {
+		return false
+	}
+	val := kio.mmin32(unsafe { &u32(mapped + offset) })
+	return val & pmgr_ps_target_mask == pmgr_ps_target_active
+		&& val & pmgr_ps_actual_mask == pmgr_ps_actual_active
+}
+
 pub fn enable_region(physical_base u64, region_size u64, offset u32) bool {
 	if physical_base == 0 || region_size < 4 || u64(offset) > region_size - 4 {
 		return false

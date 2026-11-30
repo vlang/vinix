@@ -84,7 +84,61 @@ fn test_boot_and_rings() {
 	}
 }
 
+// The BCM4378 itself: a CR4 with its memory in banks of two kinds, no SYSMEM, two
+// 802.11 cores and a PCIe core with a window above 4 GiB.
+fn check_cr4() {
+	unsafe {
+		fixture_cr4 = 1
+		fake := fixture()
+		C.assert(start_layout(fake, 0xfafafafa, 0xfafafafa) == 0)
+		C.assert(fake.device.core_count == 6 && fake.device.ram_size == 0x100000)
+		C.assert(fake.device.state == i32(C.BW_READY) && fake.rx_n == 255 && fake.commands >= 9)
+		// Both 802.11 cores are held in reset, the CPU runs, and nothing was done
+		// to the core that is SYSMEM in the other kind of chip.
+		C.assert(le32(fake.bp + 0x103800) == 1 && le32(fake.bp + 0x104800) == 1)
+		C.assert(le32(fake.bp + 0x102800) == 0 && le32(fake.bp + 0x102408) == 1)
+		C.assert(le32(&u8(&fake.regs[0]) + 0x2120) == 0x4e0)
+		destroy(fake)
+		// Its PCIe core reached through the window only.
+		fixture_window = 1
+		windowed := fixture()
+		w32(windowed.bp + 0x1c34, 0x12345678)
+		C.assert(start_layout(windowed, 0xfafafafa, 0xfafafafa) == 0 && windowed.rx_n == 255)
+		C.assert(le32(windowed.bp + 0x1c34) == 0 && le32(windowed.bp + 0x1120) == 0x4e0)
+		fixture_window = 0
+		destroy(windowed)
+		// 640 KiB and 4 banks' worth of nothing: a bank may count in KiB.
+		fixture_bank_info = [u32(79), u32(0x200 | 127), u32(0), u32(0)]!
+		small := fixture()
+		C.assert(C.bw_probe(small.device) == 0)
+		C.assert(C.vinix_bw_core_ram_total(small.device) == 80 * 8192 + 128 * 1024)
+		destroy(small)
+		fixture_bank_info = [u32(63), u32(63), u32(0), u32(0)]!
+		// Neither kind of CPU.
+		fixture_cr4 = 1
+		none_ := fixture()
+		w32(none_.bp + 0xf000 + 4 * 14, (u32(0x83f) << 8) | 1)
+		C.assert(C.bw_probe(none_.device) == i32(C.BW_ENOTSUP))
+		destroy(none_)
+		fixture_cr4 = 0
+	}
+}
+
+// Firmware that takes more receive buffers than there are gets all there are, and
+// the rings it counts need not leave room for every flow.
+fn check_limits() {
+	unsafe {
+		fake := fixture()
+		fake.max_rx = 1024
+		fake.max_flows = 40
+		C.assert(start(fake) == 0 && fake.rx_n == 512 && fake.device.max_rx == 512)
+		destroy(fake)
+	}
+}
+
 fn check_apple_boot_layout() {
+	check_cr4()
+	check_limits()
 	unsafe {
 		// Apple's B1 raw image has 0xfa at the optional RAMS header offset.
 		raw := fixture()

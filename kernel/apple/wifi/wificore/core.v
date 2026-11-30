@@ -399,6 +399,60 @@ pub fn wifi_bp_write(d &C.bw_device, a u32, v u32) {
 	}
 }
 
+// The chip's CPU. A BCM4378 has an ARM CR4, which runs from its own tightly
+// coupled memory. Others of the family have a CA7 and a SYSMEM core.
+@[export: 'vinix_bw_core_arm']
+pub fn wifi_arm(d &C.bw_device) &C.bw_core {
+	unsafe {
+	cr4 := wifi_core(d, 2110)
+	return if is_null(cr4) { wifi_core(d, 2119) } else { cr4 }
+
+	}
+}
+
+// Which of the cores that matter were found, a bit each: CR4, CA7, SYSMEM, PCIe,
+// ChipCommon, GCI, 802.11.
+fn wifi_present(d &C.bw_device) u32 {
+	unsafe {
+	ids := [u32(2110), u32(2119), u32(2121), u32(2108), u32(2048), u32(2112), u32(2066)]!
+	found := u32(0)
+	for i := u32(0); i < u32(7); i++ {
+		if !is_null(wifi_core(d, ids[i])) {
+			found |= u32(1) << i
+		}
+	}
+	return found
+
+	}
+}
+
+// The memory the firmware runs in, by the banks its core has.
+@[export: 'vinix_bw_core_ram_total']
+pub fn wifi_ram_total(d &C.bw_device) u32 {
+	unsafe {
+	total := u32(0)
+	cr4 := wifi_core(d, 2110)
+	if !is_null(cr4) {
+		cap := wifi_bp_read(d, cr4.base + u32(4))
+		banks := (cap & u32(15)) + ((cap >> 4) & u32(15))
+		for i := u32(0); i < banks; i++ {
+			wifi_bp_write(d, cr4.base + u32(64), i)
+			info := wifi_bp_read(d, cr4.base + u32(68))
+			total += ((info & u32(127)) + u32(1)) * (if info & u32(512) { u32(1024) } else { u32(8192) })
+		}
+		return total
+	}
+	ram := wifi_core(d, 2121)
+	banks := (wifi_bp_read(d, ram.base) >> 4) & u32(15)
+	for i := u32(0); i < banks; i++ {
+		wifi_bp_write(d, ram.base + u32(16), i)
+		total += ((wifi_bp_read(d, ram.base + u32(64)) & u32(127)) + u32(1)) * u32(8192)
+	}
+	return total
+
+	}
+}
+
 @[export: 'vinix_bw_core_core']
 pub fn wifi_core(d &C.bw_device, id u32) &C.bw_core {
 	unsafe {
@@ -758,12 +812,16 @@ pub fn bw_init(d &C.bw_device, ops &C.bw_ops, cookie voidptr, cpu voidptr, dma u
 pub fn wifi_inventory(d &C.bw_device) i32 {
 	unsafe {
 	erom := wifi_bp_read(d, 402653436)
+	wifi_step(u32(2), erom, u32(0), u32(0))
 	if !wifi_chip_address(erom) {
 		return i32(i32(Bw_error.bw_eproto))
 	}
 	words := [1024]u32{}
 	for i := u32(0); i < u32(1024); i++ {
 		words[i] = wifi_bp_read(d, erom + u32(4) * i)
+		if (words[i] & u32(15)) == u32(15) {
+			break
+		}
 	}
 	p := u32(0)
 	d.core_count = u32(0)
@@ -802,9 +860,12 @@ pub fn wifi_inventory(d &C.bw_device) i32 {
 				continue
 			}
 			if type_ & u32(8) {
-				if p == u32(1024) || words[p++] != u32(0) {
-					return i32(i32(Bw_error.bw_enotsup))
+				// The upper half of a 64-bit address, as of the window the PCIe
+				// core has on the host. None of them is a core's registers.
+				if p == u32(1024) {
+					return i32(i32(Bw_error.bw_eproto))
 				}
+				p++
 			}
 			sz := (v >> 4) & u32(3)
 			if sz == u32(3) {
@@ -834,11 +895,11 @@ pub fn wifi_inventory(d &C.bw_device) i32 {
 		if !wrapcount && u32(c.id) != 2112 && i32(c.id) != 2087 {
 			continue
 		}
-		if !wifi_chip_address(c.base) || (wrapcount && !wifi_chip_address(c.wrap)) {
-			return i32(i32(Bw_error.bw_eproto))
-		}
-		if d.core_count == 32 {
-			return i32(i32(Bw_error.bw_enospc))
+		wifi_step(u32(3), u32(c.id), c.base, c.wrap)
+		// A core without registers to be reached is of no use. Those the chip
+		// cannot do without are looked for afterwards.
+		if !wifi_chip_address(c.base) || (wrapcount && !wifi_chip_address(c.wrap)) || d.core_count == 32 {
+			continue
 		}
 		d.cores[d.core_count++] = c
 	}
@@ -857,6 +918,7 @@ pub fn bw_probe(d &C.bw_device) i32 {
 		return i32(i32(Bw_error.bw_enotsup))
 	}
 	id := wifi_bp_read(d, u32(402653184))
+	wifi_step(u32(1), id, wifi_rd(d, u32(Bw_space.bw_config), u32(4), u32(4)), wifi_rd(d, u32(Bw_space.bw_config), u32(128), u32(4)))
 	if (id & u32(65535)) != u32(17272) || ((id >> 28) & u32(15)) != u32(1) {
 		return i32(i32(Bw_error.bw_enotsup))
 	}
@@ -868,7 +930,8 @@ pub fn bw_probe(d &C.bw_device) i32 {
 	if e {
 		return e
 	}
-	if is_null(wifi_core(d, 2119)) || is_null(wifi_core(d, 2121)) || is_null(wifi_core(d, 2108)) || is_null(wifi_core(d, 2048)) || is_null(wifi_core(d, 2112)) {
+	wifi_step(u32(4), d.core_count, wifi_present(d), u32(0))
+	if is_null(wifi_arm(d)) || (is_null(wifi_core(d, 2110)) && is_null(wifi_core(d, 2121))) || is_null(wifi_core(d, 2108)) || is_null(wifi_core(d, 2048)) || is_null(wifi_core(d, 2112)) {
 		return i32(i32(Bw_error.bw_enotsup))
 	}
 	d.pcie_revision = wifi_core(d, 2108).rev
@@ -877,6 +940,7 @@ pub fn bw_probe(d &C.bw_device) i32 {
 	for i := u32(0); u64(i) < sizeof([736]u8); i += u32(4) {
 		wifi_s32(voidptr( &otp[0]  + i), wifi_bp_read(d, base + i))
 	}
+	wifi_step(u32(5), wifi_l32(voidptr( &otp[0] )), wifi_l32(voidptr( &otp[0]  + 4)), wifi_l32(voidptr( &otp[0]  + 8)))
 	e = bw_otp_parse( &otp[0] , sizeof([736]u8), &d.otp)
 	if e {
 		return e
@@ -944,7 +1008,7 @@ pub fn wifi_core_reset(d &C.bw_device, c &C.bw_core, pre u32, reset u32, post u3
 @[export: 'vinix_bw_core_passive']
 pub fn wifi_passive(d &C.bw_device) i32 {
 	unsafe {
-	c := wifi_core(d, 2119)
+	c := wifi_arm(d)
 	e := wifi_core_reset(d, c, wifi_bp_read(d, c.wrap + u32(1032)) & u32(32), u32(32), u32(32))
 	if e {
 		return e
@@ -958,7 +1022,7 @@ pub fn wifi_passive(d &C.bw_device) i32 {
 		}
 	}
 	c = wifi_core(d, 2121)
-	if wifi_bp_read(d, c.wrap + u32(2048)) & u32(1) {
+	if !is_null(c) && is_null(wifi_core(d, 2110)) && (wifi_bp_read(d, c.wrap + u32(2048)) & u32(1)) {
 		e = wifi_core_reset(d, c, u32(0), u32(0), u32(0))
 		if e {
 			return e
@@ -972,7 +1036,33 @@ pub fn wifi_passive(d &C.bw_device) i32 {
 @[export: 'vinix_bw_core_pcie_off']
 pub fn wifi_pcie_off(d &C.bw_device, old u32, newer u32) u32 {
 	unsafe {
-	return u32(8192) + (if i32(d.pcie_revision) >= 64 { newer } else { old })
+	return if i32(d.pcie_revision) >= 64 { newer } else { old }
+
+	}
+}
+
+// The PCIe core's registers: 8 KiB into BAR0, where Broadcom's own driver has them,
+// or through the window like every other core's, as Linux does, if they are not there.
+__global bw_pcie_windowed bool
+
+fn wifi_pcie_read(d &C.bw_device, off u32) u32 {
+	unsafe {
+	return if bw_pcie_windowed {
+		wifi_bp_read(d, wifi_core(d, 2108).base + off)
+	} else {
+		wifi_rd(d, u32(Bw_space.bw_regs), u32(8192) + off, u32(4))
+	}
+
+	}
+}
+
+fn wifi_pcie_write(d &C.bw_device, off u32, v u32) {
+	unsafe {
+	if bw_pcie_windowed {
+		wifi_bp_write(d, wifi_core(d, 2108).base + off, v)
+	} else {
+		wifi_wr(d, u32(Bw_space.bw_regs), u32(8192) + off, u32(4), v)
+	}
 
 	}
 }
@@ -980,7 +1070,7 @@ pub fn wifi_pcie_off(d &C.bw_device, old u32, newer u32) u32 {
 @[export: 'vinix_bw_core_bell']
 pub fn wifi_bell(d &C.bw_device) {
 	unsafe {
-	wifi_wr(d, u32(Bw_space.bw_regs), wifi_pcie_off(d, u32(320), u32(2592)), u32(4), u32(1))
+	wifi_pcie_write(d, wifi_pcie_off(d, u32(320), u32(2592)), u32(1))
 
 	}
 }
@@ -988,6 +1078,7 @@ pub fn wifi_bell(d &C.bw_device) {
 @[export: 'vinix_bw_core_firmware_boot']
 pub fn wifi_firmware_boot(d &C.bw_device, f &C.bw_firmware) i32 {
 	unsafe {
+	wifi_step(u32(10), u32(0), u32(0), u32(0))
 	e := wifi_passive(d)
 	if e {
 		return e
@@ -999,6 +1090,7 @@ pub fn wifi_firmware_boot(d &C.bw_device, f &C.bw_firmware) i32 {
 	wifi_wr(d, u32(Bw_space.bw_config), u32(188), u32(4), link & ~3)
 	// no ASPM until suspend/resume exists
 
+	wifi_step(u32(12), link, wifi_bp_read(d, 402653184), u32(0))
 	e = wifi_passive(d)
 	if e {
 		return e
@@ -1007,28 +1099,27 @@ pub fn wifi_firmware_boot(d &C.bw_device, f &C.bw_firmware) i32 {
 	// field after the watchdog reset. Preserve the other register bits.
 	prepare := wifi_core(d, 2108).base + u32(0xe64)
 	wifi_bp_write(d, prepare, (wifi_bp_read(d, prepare) & ~u32(3)) | u32(1))
+	wifi_step(u32(13), prepare, wifi_bp_read(d, prepare), u32(0))
 	if (wifi_bp_read(d, prepare) & u32(3)) != u32(1) {
 		return i32(Bw_error.bw_eio)
 	}
-	wifi_wr(d, u32(Bw_space.bw_regs), wifi_pcie_off(d, u32(76), u32(3124)), u32(4), u32(0))
+	// The address of the configuration register to be read next reads back.
+	bw_pcie_windowed = false
+	wifi_pcie_write(d, u32(288), u32(1248))
+	bw_pcie_windowed = wifi_pcie_read(d, u32(288)) != u32(1248)
+	wifi_pcie_write(d, wifi_pcie_off(d, u32(76), u32(3124)), u32(0))
 	// polled; no MSI
 
-	wifi_wr(d, u32(Bw_space.bw_regs), u32(8480), u32(4), u32(1248))
-	bar2 := wifi_rd(d, u32(Bw_space.bw_regs), u32(8484), u32(4))
-	wifi_wr(d, u32(Bw_space.bw_regs), u32(8484), u32(4), bar2)
-	ram := wifi_core(d, 2121)
-	banks := (wifi_bp_read(d, ram.base) >> 4) & u32(15)
-	total := u32(0)
-
-	for i := u32(0); i < banks; i++ {
-		wifi_bp_write(d, ram.base + u32(16), i)
-		total += ((wifi_bp_read(d, ram.base + u32(64)) & u32(127)) + u32(1)) * u32(8192)
-	}
+	wifi_pcie_write(d, u32(288), u32(1248))
+	bar2 := wifi_pcie_read(d, u32(292))
+	wifi_pcie_write(d, u32(292), bar2)
+	total := wifi_ram_total(d)
+	wifi_step(u32(14), total, bar2, if bw_pcie_windowed { u32(1) } else { u32(0) })
 	if f.code_len < uint(116) {
 		return i32(i32(Bw_error.bw_eproto))
 	}
 	// Apple's raw B1 firmware has no RAMS override. In that case the
-	// SYSMEM banks determine RAM size, as in brcmf_pcie_adjust_ramsize.
+	// core's banks determine RAM size, as in brcmf_pcie_adjust_ramsize.
 	d.ram_size = total
 	if wifi_l32(voidptr(f.code + 108)) == u32(1397571922) {
 		d.ram_size = wifi_l32(voidptr(f.code + 112))
@@ -1036,6 +1127,7 @@ pub fn wifi_firmware_boot(d &C.bw_device, f &C.bw_firmware) i32 {
 	if !total || d.ram_size > total || d.ram_size < u32(131072) || !wifi_range(d.ram_base, uint(d.ram_size), u32(0), d.tcm_size) || (d.ram_size & u32(3)) {
 		return i32(i32(Bw_error.bw_eproto))
 	}
+	wifi_step(u32(15), d.ram_size, u32(f.code_len), u32(f.nvram_len))
 	packed := C.bw_mem{}
 	nvlen := uint(0)
 	e = wifi_alloc_mem(d, uint(65536), &packed)
@@ -1049,6 +1141,7 @@ pub fn wifi_firmware_boot(d &C.bw_device, f &C.bw_firmware) i32 {
 	if nvlen + uint(264) >= uint(d.ram_size) || f.code_len > uint(d.ram_size) - nvlen - uint(264) {
 		return i32(i32(Bw_error.bw_enospc))
 	}
+	wifi_step(u32(16), u32(nvlen), u32(f.code_len), d.ram_size)
 	wifi_tcm_copy(d, d.ram_base, f.code, f.code_len)
 	top := d.ram_base + d.ram_size
 	nv := top - u32(nvlen)
@@ -1059,13 +1152,15 @@ pub fn wifi_firmware_boot(d &C.bw_device, f &C.bw_firmware) i32 {
 	wifi_wr(d, u32(Bw_space.bw_tcm), nv - u32(4), u32(4), u32(4276994270))
 	wifi_tcm_copy(d, nv - u32(264), f.seed, uint(256))
 	wifi_wr(d, u32(Bw_space.bw_tcm), u32(0), u32(4), wifi_l32(voidptr(f.code)))
-	e = wifi_core_reset(d, wifi_core(d, 2119), u32(32), u32(0), u32(0))
+	wifi_step(u32(17), wifi_rd(d, u32(Bw_space.bw_tcm), d.ram_base, u32(4)), wifi_rd(d, u32(Bw_space.bw_tcm), top - u32(4), u32(4)), token)
+	e = wifi_core_reset(d, wifi_arm(d), u32(32), u32(0), u32(0))
 	if e {
 		return e
 	}
 	for i := u32(0); i < u32(500); i++ {
 		d.ops.delay_us(voidptr(d.cookie), u32(10000))
 		shared_ := wifi_rd(d, u32(Bw_space.bw_tcm), top - u32(4), u32(4))
+		wifi_step(u32(18), shared_, token, i)
 		if shared_ && shared_ != token {
 			if (shared_ & u32(3)) || !wifi_ram_address(d, shared_, uint(116)) {
 				return i32(i32(Bw_error.bw_eproto))
@@ -1251,12 +1346,14 @@ pub fn wifi_rings_start(d &C.bw_device) i32 {
 	if !d.max_rx {
 		d.max_rx = u16(255)
 	}
+	// More than there are buffers for is only how many it would take.
 	if u32(d.max_rx) > 512 {
-		return i32(i32(Bw_error.bw_enospc))
+		d.max_rx = u16(512)
 	}
 	d.h2d_mb = wifi_rd(d, u32(Bw_space.bw_tcm), s + u32(40), u32(4))
 	d.d2h_mb = wifi_rd(d, u32(Bw_space.bw_tcm), s + u32(44), u32(4))
 	d.ring_info = wifi_rd(d, u32(Bw_space.bw_tcm), s + u32(48), u32(4))
+	wifi_step(u32(20), d.flags, d.ring_info, s)
 	if (d.ring_info & u32(3)) || !wifi_ram_address(d, d.ring_info, uint(60)) {
 		return i32(i32(Bw_error.bw_eproto))
 	}
@@ -1275,10 +1372,8 @@ pub fn wifi_rings_start(d &C.bw_device) i32 {
 	} else {
 		3
 	})
+	wifi_step(u32(21), flows, u32(d.submission_count), u32(d.completion_count))
 	if i32(d.submission_count) < 3 || i32(d.submission_count) > 1024 || i32(d.completion_count) < 3 || i32(d.completion_count) > 64 || !flows {
-		return i32(i32(Bw_error.bw_eproto))
-	}
-	if i32(d.version) >= 6 && flows > u32(d.submission_count) - 2 {
 		return i32(i32(Bw_error.bw_eproto))
 	}
 	descriptors := wifi_l32(voidptr( &info[0] ))
@@ -1294,6 +1389,7 @@ pub fn wifi_rings_start(d &C.bw_device) i32 {
 	if !d.mb_via_ctl && ((d.h2d_mb & u32(3)) || (d.d2h_mb & u32(3)) || !wifi_ram_address(d, d.h2d_mb, uint(4)) || !wifi_ram_address(d, d.d2h_mb, uint(4))) {
 		return i32(i32(Bw_error.bw_eproto))
 	}
+	wifi_step(u32(22), descriptors, u32(d.index_size), d.h2d_mb)
 	stride := u32(if i32(d.index_size) { i32(d.index_size) } else { 4 })
 	idx := [4]u32{}
 	for i := u32(0); i < u32(4); i++ {
@@ -1380,8 +1476,9 @@ pub fn wifi_rings_start(d &C.bw_device) i32 {
 		wifi_wr(d, u32(Bw_space.bw_tcm), s + u32(84), u32(4), cap)
 		wifi_wr(d, u32(Bw_space.bw_tcm), s + u32(112), u32(4), u32(0))
 	}
+	wifi_step(u32(23), u32(d.version), d.rx_offset, u32(d.max_rx))
 	if d.flags & u32(268435456) {
-		wifi_wr(d, u32(Bw_space.bw_regs), wifi_pcie_off(d, u32(324), u32(2596)), u32(4), u32(1))
+		wifi_pcie_write(d, wifi_pcie_off(d, u32(324), u32(2596)), u32(1))
 	}
 	d.state = i32(Bw_state.bw_ready)
 	return wifi_replenish(d)
@@ -1873,6 +1970,11 @@ pub fn wifi_command(d &C.bw_device, cmd u32, in_ voidptr, inlen uint, out voidpt
 				 *actual = count 
 			}
 			e = if i32(d.reply_status) { i32(Bw_error.bw_eio) } else { 0 }
+			if e {
+				bw_chip_detail[0] = cmd
+				bw_chip_detail[1] = u32(i32(d.reply_status))
+				bw_chip_detail[2] = wifi_l32(voidptr(d.request.cpu))
+			}
 			wifi_erase(voidptr(d.request.cpu), d.request.len)
 			d.ops.sync(voidptr(d.cookie), voidptr(d.request.cpu), d.request.len, 1)
 			wifi_erase(d.reply, sizeof([8192]u8))
@@ -2084,6 +2186,7 @@ pub fn bw_start(d &C.bw_device, f &C.bw_firmware) i32 {
 		return wifi_fail(d, e)
 	}
 	C.memcpy(d.mac, f.mac, u64(6))
+	wifi_step(u32(30), u32(0), u32(0), u32(0))
 	e = wifi_var_set(d, c'cur_etheraddr', f.mac, uint(6))
 	mut __c2v_condition_60 := false
 	mut __c2v_condition_61 := false
@@ -2091,31 +2194,37 @@ pub fn bw_start(d &C.bw_device, f &C.bw_firmware) i32 {
 	__c2v_condition_60 = __c2v_condition_61
 	if !__c2v_condition_60 {
 		mut __c2v_condition_62 := false
+		wifi_step(u32(31), u32(0), u32(0), u32(0))
 		__c2v_condition_62 = wifi_assign_error( &e , i32(wifi_download_blob(d, c'clmload', f.clm, f.clm_len)))
 		__c2v_condition_60 = __c2v_condition_62
 	}
 	if !__c2v_condition_60 {
 		mut __c2v_condition_63 := false
+		wifi_step(u32(32), u32(0), u32(0), u32(0))
 		__c2v_condition_63 = wifi_assign_error( &e , i32(wifi_download_blob(d, c'txcapload', f.txcap, f.txcap_len)))
 		__c2v_condition_60 = __c2v_condition_63
 	}
 	if !__c2v_condition_60 {
 		mut __c2v_condition_64 := false
+		wifi_step(u32(33), u32(0), u32(0), u32(0))
 		__c2v_condition_64 = wifi_assign_error( &e , i32(wifi_download_blob(d, c'calload', f.calibration, f.calibration_len)))
 		__c2v_condition_60 = __c2v_condition_64
 	}
 	if !__c2v_condition_60 {
 		mut __c2v_condition_65 := false
+		wifi_step(u32(34), u32(0), u32(0), u32(0))
 		__c2v_condition_65 = wifi_assign_error( &e , i32(wifi_var_int(d, c'mpc', u32(0))))
 		__c2v_condition_60 = __c2v_condition_65
 	}
 	if !__c2v_condition_60 {
 		mut __c2v_condition_66 := false
+		wifi_step(u32(35), u32(0), u32(0), u32(0))
 		__c2v_condition_66 = wifi_assign_error( &e , i32(wifi_cmd_int(d, u32(86), u32(0))))
 		__c2v_condition_60 = __c2v_condition_66
 	}
 	if !__c2v_condition_60 {
 		mut __c2v_condition_67 := false
+		wifi_step(u32(36), u32(0), u32(0), u32(0))
 		__c2v_condition_67 = wifi_assign_error( &e , i32(wifi_cmd_int(d, u32(20), u32(1))))
 		__c2v_condition_60 = __c2v_condition_67
 	}
@@ -2129,6 +2238,7 @@ pub fn bw_start(d &C.bw_device, f &C.bw_firmware) i32 {
 		events[types[i] / u32(8)] |= i32(u8((1 << (types[i] % u32(8)))))
 	}
 	events[69 / 8] |= i32(u8((1 << (69 % 8))))
+	wifi_step(u32(37), u32(0), u32(0), u32(0))
 	e = wifi_var_set(d, c'event_msgs', voidptr( &events[0] ), sizeof([16]u8))
 	if e || wifi_assign_error( &e , i32(wifi_cmd_int(d, u32(2), u32(1)))) {
 		return wifi_fail(d, e)
@@ -2438,3 +2548,28 @@ pub fn wifi_increment_lines(p &u32, delta u32) u32 {
 }
 
 fn is_null(p voidptr) bool { return uint(p) == 0 }
+
+// How far the last probe or start of the chip got and what it saw there, for the
+// boot log: a radio that does not come up has nothing else to tell by.
+__global bw_chip_step u32
+__global bw_chip_detail [3]u32
+
+fn wifi_step(step u32, a u32, b u32, c u32) {
+	unsafe {
+	bw_chip_step = step
+	bw_chip_detail[0] = a
+	bw_chip_detail[1] = b
+	bw_chip_detail[2] = c
+
+	}
+}
+
+@[export: 'vinix_bw_core_step']
+pub fn wifi_step_reached() u32 {
+	return unsafe { bw_chip_step }
+}
+
+@[export: 'vinix_bw_core_detail']
+pub fn wifi_step_detail(i u32) u32 {
+	return unsafe { if i < u32(3) { bw_chip_detail[i] } else { u32(0) } }
+}

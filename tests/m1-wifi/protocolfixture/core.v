@@ -47,6 +47,8 @@ mut:
 
 struct C.bw_device {
 mut:
+	core_count u32
+	max_rx u16
 	state         i32
 	revision      u8
 	pcie_revision u8
@@ -98,6 +100,7 @@ fn C.fflush(voidptr) i32
 fn C.pause() i32
 fn C.bw_init(&C.bw_device, &C.bw_ops, voidptr, voidptr, u64, usize, u32, u32) i32
 fn C.bw_probe(&C.bw_device) i32
+fn C.vinix_bw_core_ram_total(&C.bw_device) u32
 fn C.bw_start(&C.bw_device, &C.bw_firmware) i32
 fn C.bw_join_wpa2(&C.bw_device, &u8, usize, &u8, usize) i32
 fn C.bw_poll(&C.bw_device, u32) i32
@@ -185,10 +188,18 @@ mut:
 	bad_shared             i32
 	malformed_scan         i32
 	reject_prepare         i32
+	max_rx                 u16
+	max_flows              u16
 	version                i32
 }
 
 __global protocol_tests = u32(0)
+// A chip with a CR4, as the BCM4378 is, in place of the CA7 and its SYSMEM.
+__global fixture_cr4 = i32(0)
+// A chip that has nothing 8 KiB into BAR0.
+__global fixture_window = i32(0)
+// The banks of its memory, what each tells of itself, and the first mailbox's use.
+__global fixture_bank_info = [u32(63), u32(63), u32(0), u32(0)]!
 __global fixture_otp = C.bw_otp{}
 __global fixture_firmware = C.bw_firmware{}
 
@@ -463,10 +474,10 @@ fn boot_firmware(fake &Fake) {
 			fake.shared
 		})
 		w32(fake.tcm + fake.shared, 0x10110000 | u32(fake.version))
-		w16(fake.tcm + fake.shared + 0x22, 255)
+		w16(fake.tcm + fake.shared + 0x22, if fake.max_rx != 0 { fake.max_rx } else { u16(255) })
 		w32(fake.tcm + fake.shared + 0x30, fake.info)
 		w32(fake.tcm + fake.info, fake.desc)
-		w16(fake.tcm + fake.info + 52, 14)
+		w16(fake.tcm + fake.info + 52, if fake.max_flows != 0 { fake.max_flows } else { u16(14) })
 		w16(fake.tcm + fake.info + 54, 16)
 		w16(fake.tcm + fake.info + 56, 3)
 	}
@@ -485,11 +496,15 @@ pub fn read_bus(cookie voidptr, space u32, offset u32, width u32) u32 {
 			pointer = fake.tcm + offset
 		} else {
 			C.assert(offset + width <= 0x3000)
+			if fixture_window != 0 && offset >= 0x2000 { return 0xffffffff }
 			pointer = if offset < 4096 {
 				fake.bp + (fake.cfg[0x80 / 4] - 0x18000000) + offset
 			} else {
 				&u8(&fake.regs[0]) + offset
 			}
+		}
+		if fixture_cr4 != 0 && space == u32(C.BW_REGS) && offset == 0x44 && fake.cfg[0x80 / 4] == 0x18002000 {
+			return fixture_bank_info[le32(fake.bp + 0x2040) & 3]
 		}
 		return if width == 1 {
 			u32(pointer[0])
@@ -533,7 +548,8 @@ pub fn write_bus(cookie voidptr, space u32, offset u32, width u32, value u32) {
 		if space == u32(C.BW_REGS) && offset == 0x408 && fake.cfg[0x80 / 4] == 0x18102000 && value == 1 {
 			boot_firmware(fake)
 		}
-		if space == u32(C.BW_REGS) && offset == 0x2a20 && value == 1 { pump(fake) }
+		if space == u32(C.BW_REGS) && value == 1 && (offset == 0x2a20 || (offset == 0xa20
+			&& fake.cfg[0x80 / 4] == 0x18001000)) { pump(fake) }
 	}
 }
 
@@ -588,7 +604,11 @@ fn fixture() &Fake {
 		w32(&fake.cfg[0], 0x442514e4)
 		w32(fake.bp, 0x10034378)
 		w32(fake.bp + 0xfc, 0x1800f000)
-		ids := [u32(0x800), u32(0x83c), u32(0x847), u32(0x849), u32(0x812), u32(0x840)]!
+		mut ids := [u32(0x800), u32(0x83c), u32(0x847), u32(0x849), u32(0x812), u32(0x840)]!
+		if fixture_cr4 != 0 {
+			ids[2] = 0x83e
+			ids[3] = 0x812
+		}
 		mut position := u32(0)
 		for i := u32(0); i < 6; i++ {
 			erom := fake.bp + 0xf000
@@ -601,10 +621,23 @@ fn fixture() &Fake {
 			position++
 			w32(erom + 4 * position, 0x18100000 + i * 4096 + 0x85)
 			position++
+			if fixture_cr4 != 0 && i == 1 {
+				// The PCIe core's window on the host: 64-bit, of a described size.
+				w32(erom + 4 * position, 0x00000000 + 0x30 + 0x40 + 13)
+				w32(erom + 4 * (position + 1), 8)
+				w32(erom + 4 * (position + 2), 0)
+				position += 3
+				// A core nothing can reach.
+				w32(erom + 4 * position, (u32(0x999) << 8) | 1)
+				w32(erom + 4 * (position + 1), (u32(1) << 24) | (u32(1) << 19) | 1)
+				w32(erom + 4 * (position + 2), 0x28000000 + 5)
+				position += 3
+			}
 		}
 		w32(fake.bp + 0xf000 + 4 * position, 15)
 		w32(fake.bp + 0x3000, u32(2) << 4)
 		w32(fake.bp + 0x3040, 63)
+		if fixture_cr4 != 0 { w32(fake.bp + 0x2004, 0x11) }
 		otp := fake.bp + 0x5000 + 0x1120
 		C.memset(otp, 255, 0x2e0)
 		text := &char(c's=b1 M=module V=vendor m=rev')

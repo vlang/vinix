@@ -54,7 +54,33 @@ reasons found by comparing it with the machine:
   The configuration space, the port, the PHY and the DART are not in that list.
 
 A deployment with Wi-Fi adds a second boot entry, "Vinix without Wi-Fi", and shows
-the menu for five seconds. Neither change has run on an M1 yet.
+the menu for five seconds.
+
+## First run on the M1, November 30, 2026
+
+`7427c449a`, with the GPU and the SSD on. The chip took power through SMC pin 13, the
+link trained, and PCI identity, BARs and DART were set up. The probe then ended with
+error -6 at stage 12 (chip inventory or OTP), and the kernel died of an SError
+(`esr=0xbe000000`) in the boot thread, just after the SSD's partitions were listed and
+before its volume was mounted.
+
+The error is explained. The driver required an ARM CA7 and a SYSMEM core, and the
+BCM4378 has neither: its firmware programs an MPU (`c6` region registers) and no
+translation tables, so its CPU is an ARM CR4 with tightly coupled memory. The driver
+now takes either, finds the size of the memory from the CR4's banks, and reads the core
+table as Linux does, which skips the upper half of 64-bit addresses. It also takes
+firmware that wants more receive buffers than there are.
+
+The SError is not. An identical one ended a boot without Wi-Fi the day before. A fatal
+report now names the CPU, the address its L2 cache recorded as at fault, and the callers
+of the interrupted code. `vinix.serror=report`, which deployments with Wi-Fi set, reports
+the first eight such errors taken in the kernel and carries on. Two things that might
+have caused it are gone: a power domain that is on is left as it is, since the SSD's
+controller shares them, and a chip that cannot be brought up is held in reset and loses
+its power.
+
+A failure now prints how far the chip got and what it answered there (`wifi: chip step`),
+and the state of the link.
 
 ## Capture the running Mac's firmware selection
 

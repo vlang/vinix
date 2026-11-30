@@ -146,6 +146,10 @@ int bw_disconnect(struct bw_device *);
 int bw_poll(struct bw_device *, unsigned budget);
 int bw_transmit(struct bw_device *, BW_CONST uint8_t *ethernet, size_t length);
 void bw_stop(struct bw_device *);
+/* How far the last probe or start got, and three words of what it saw. */
+uint32_t vinix_bw_core_step(void);
+uint32_t vinix_bw_core_detail(uint32_t);
+uint32_t vinix_bw_core_ram_total(struct bw_device *);
 
 /* Bounded, host-testable parsers. NVRAM input is board-specific text; output
  * includes double NUL, padding, and the Broadcom complement length token. */

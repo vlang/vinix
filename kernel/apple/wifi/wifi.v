@@ -76,6 +76,10 @@ fn C.brcm_m1_write(input &u8, count uint) i32
 
 fn C.brcm_m1_stop()
 
+fn C.vinix_bw_core_step() u32
+
+fn C.vinix_bw_core_detail(index u32) u32
+
 __global (
 	wifi_lock klock.Lock
 	wifi_res  = &WifiDevice(unsafe { nil })
@@ -469,6 +473,54 @@ fn power_chip() {
 	}
 }
 
+fn unpower_chip() {
+	failure := smc.set_pin(wifi_power_pin, !wifi_power_on)
+	if failure != 0 {
+		C.kprintf(c'wifi: cannot take the chip\'s power away: error %lld\n', i64(failure))
+	}
+}
+
+// How far the chip got, in words, and what it answered there. A radio that does
+// not come up leaves nothing else to go by.
+fn chip_step_name(step u32) string {
+	return match step {
+		0 { 'not reached' }
+		1 { 'chip id' }
+		2 { 'core table address' }
+		3 { 'core table' }
+		4 { 'cores needed' }
+		5 { 'OTP' }
+		10 { 'halting the CPU' }
+		12 { 'halting it after the reset' }
+		13 { 'PCIe core mode' }
+		14 { 'memory size' }
+		15 { 'NVRAM' }
+		16 { 'uploading firmware' }
+		17 { 'starting the CPU' }
+		18 { 'waiting for the firmware' }
+		20 { 'shared memory' }
+		21 { 'ring counts' }
+		22 { 'ring addresses' }
+		23 { 'rings' }
+		30 { 'MAC address' }
+		31 { 'CLM' }
+		32 { 'TxCap' }
+		33 { 'calibration' }
+		34 { 'mpc' }
+		35 { 'power save' }
+		36 { 'infrastructure mode' }
+		37 { 'events' }
+		else { 'unknown' }
+	}
+}
+
+fn report_chip() {
+	step := C.vinix_bw_core_step()
+	name := chip_step_name(step)
+	C.kprintf(c'wifi: chip step %u (%.*s): 0x%x 0x%x 0x%x\n', step, i32(name.len), name.str,
+		C.vinix_bw_core_detail(0), C.vinix_bw_core_detail(1), C.vinix_bw_core_detail(2))
+}
+
 fn setup(mut p Plan) i32 {
 	pool := alloc_aligned(0x400000)
 	tables := alloc_aligned(0x8000)
@@ -476,7 +528,10 @@ fn setup(mut p Plan) i32 {
 		return -2 // BW_ENOSPC
 	}
 	for power in p.power {
-		if !pmgr.enable_region(power.region.base, power.region.size, power.offset) {
+		// The SSD's controller is behind some of these too, and running: one that
+		// is on stays as it is.
+		if !pmgr.region_active(power.region.base, power.region.size, power.offset)
+			&& !pmgr.enable_region(power.region.base, power.region.size, power.offset) {
 			return -3 // BW_EIO
 		}
 	}
@@ -506,6 +561,7 @@ fn setup(mut p Plan) i32 {
 	}
 	if p.powered {
 		m1core.set_power_hook(power_chip)
+		m1core.set_unpower_hook(unpower_chip)
 	} else {
 		println('wifi: no SMC power pin in the device tree; taking the chip as it is')
 	}
@@ -571,6 +627,10 @@ pub fn initialise() {
 		name := probe_stage_name(stage)
 		C.kprintf(c'wifi: probe failed: error %lld at stage %u (%.*s); /dev/wlan0 exposes diagnostics only\n',
 			i64(result), stage, i32(name.len), name.str)
+		report_chip()
+		C.kprintf(c'wifi: link 0x%x port interrupts 0x%x endpoint 0x%x errors 0x%x\n',
+			m1core.link_report(0), m1core.link_report(1), m1core.link_report(2),
+			m1core.link_report(3))
 	}
 }
 
@@ -746,6 +806,12 @@ fn (mut d WifiDevice) ioctl(_ voidptr, request u64, arg voidptr) ?int {
 			}
 			result = C.brcm_m1_boot(&data[0])
 			take_back_firmware_room()
+			if result == 0 {
+				println('wifi: firmware running')
+			} else {
+				C.kprintf(c'wifi: firmware not started: error %lld\n', i64(result))
+				report_chip()
+			}
 			if result != -1 {
 				unsafe { C.memset(&wifi_seed[0], 0, 256) }
 			}

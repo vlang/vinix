@@ -697,11 +697,27 @@ pub fn m1_platform_start() i32 {
 	bw_m1_probe_stage = 13
 	return 0
 	reset:
+	if bw_m1_host.endpoint_valid {
+		m1_link_report[0] = m1_r32(p.port + u64(520))
+		m1_link_report[1] = m1_r32(p.port + u64(256))
+		m1_link_report[2] = m1_r32(bw_m1_host.endpoint + u64(4))
+		m1_link_report[3] = m1_r32(bw_m1_host.endpoint + u64(260))
+	}
 	m1_stop_dma(voidptr((voidptr(0))))
 	// Do not leave a failed reset sequence halfway asserted. A failed probe
 	//     *is terminal for this boot; no allocator object is released/reused.
 
-	m1_w32(p.gpio, gpio | u32((if p.gpio_active_low { 1 } else { 0 })))
+	if uint(voidptr(m1_unpower_hook)) != 0 {
+		// The chip is not left running with nobody to talk to it: held in
+		// reset, its clock off, and without power. Nothing may touch the link
+		// or the endpoint after this.
+		bw_m1_host.endpoint_valid = 0
+		m1_w32(p.gpio, gpio | u32((if p.gpio_active_low { 0 } else { 1 })))
+		m1_w32(p.port + u64(128), u32(0))
+		m1_unpower_hook()
+	} else {
+		m1_w32(p.gpio, gpio | u32((if p.gpio_active_low { 1 } else { 0 })))
+	}
 	bw_m1_host.dev.error = e
 	bw_m1_host.dev.state = i32(Bw_state.bw_fault)
 	return e
@@ -711,12 +727,26 @@ pub fn m1_platform_start() i32 {
 
 __global bw_m1_probe_stage u32
 
-// What powers the chip, nil where nothing has to.
+// What powers the chip, nil where nothing has to, and what takes its power away
+// again when it cannot be brought up.
 __global m1_power_hook fn ()
+__global m1_unpower_hook fn ()
+
+// The state of the link when a probe failed: the port's, its interrupts, the
+// endpoint's command and status, and its uncorrectable errors.
+__global m1_link_report [4]u32
 
 @[export: 'vinix_m1_core_set_power_hook']
 pub fn set_power_hook(hook fn ()) {
 	m1_power_hook = hook
+}
+
+pub fn set_unpower_hook(hook fn ()) {
+	m1_unpower_hook = hook
+}
+
+pub fn link_report(i u32) u32 {
+	return unsafe { if i < u32(4) { m1_link_report[i] } else { u32(0) } }
 }
 
 // Retained independently of the protocol state, including failures before
