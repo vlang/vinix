@@ -20,9 +20,10 @@ fn test_every_channel_is_scanned() {
 	assert t.chip.scans.len == 2
 	first := t.chip.scans[0]
 	assert !first.directed && first.ssid == ''
-	assert first.channels.filter(it.band == 0).map(it.number) == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
-	assert first.channels.filter(it.band == 1).map(it.number) == [36, 40, 44, 48, 52, 56, 60, 64, 100,
-		104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144, 149, 153, 157, 161, 165]
+	assert first.channels.filter(it.band == 0).map(it.number) == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+		11, 12, 13]
+	assert first.channels.filter(it.band == 1).map(it.number) == [36, 40, 44, 48, 52, 56, 60, 64,
+		100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144, 149, 153, 157, 161, 165]
 	assert first.channels.filter(it.band == 2).len == 0
 	assert first.channels.filter(it.flags == 0x50).len == 16
 	assert first.channels.filter(it.flags == 0x10).map(it.number) == [12, 13]
@@ -89,17 +90,17 @@ fn test_a_list_that_is_shorter_than_it_says() {
 fn test_country() {
 	mut t := rig.booted()
 	t.chip.by_country['FI'] = [u8(2), 1, 0, 0, 0, 36, 1, 0, 0]
-	assert t.radio.country('FI'.str) == 0
+	assert t.radio.country(c'FI') == 0
 	assert t.chip.country == 'FI'
 	assert t.status(212) == 2
-	assert t.radio.country('fi'.str) == -1
-	assert t.radio.country('F1'.str) == -1
+	assert t.radio.country(c'fi') == -1
+	assert t.radio.country(c'F1') == -1
 	assert t.chip.commands.filter(it == 9).len == 1
 	t.chip.refuse[9] = 313
-	assert t.radio.country('SE'.str) == -3
+	assert t.radio.country(c'SE') == -3
 	assert t.status(212) == 2
 	assert t.radio.scan() == 0
-	assert t.radio.country('SE'.str) == -2
+	assert t.radio.country(c'SE') == -2
 	assert t.wait_scan(20000000)
 	assert t.chip.scans.last().channels.len == 2
 	assert t.good()

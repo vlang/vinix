@@ -193,9 +193,14 @@ fn high_efficiency(report &u8, size u32) bool {
 // Where the machine is, two letters: the firmware's list of channels is made of it. The
 // radio has to be on.
 pub fn (mut r Radio) country(code &u8) i32 {
-	if code == unsafe { nil } || !r.alive() || !r.radio_on || unsafe { code[0] < `A` || code[0] > `Z`
-		|| code[1] < `A` || code[1] > `Z` } {
+	if code == unsafe { nil } || !r.alive() || !r.radio_on {
 		return err_invalid
+	}
+	for i in 0 .. 2 {
+		letter := unsafe { code[i] }
+		if letter < `A` || letter > `Z` {
+			return err_invalid
+		}
 	}
 	if r.task != .idle || r.command_busy {
 		return err_again
@@ -261,7 +266,6 @@ fn (mut r Radio) start_scan(for_join bool) i32 {
 	r.scan_status = 0
 	r.scan_for_join = for_join
 	r.scan_phase = 0
-	r.heard = 0
 	for i in 0 .. 59 {
 		r.reported[i] = false
 	}
@@ -414,7 +418,6 @@ fn (mut r Radio) end_scan(result i32) {
 	r.task = .idle
 	r.scanning = false
 	r.scan_error = r.public(result)
-	r.scans++
 	if r.scan_for_join && r.joining {
 		r.scan_for_join = false
 		if result != 0 {
@@ -651,7 +654,6 @@ fn (mut r Radio) beacon(payload &u8, size u32) {
 	if signal >= 0 || signal < -127 {
 		signal = -95
 	}
-	r.heard++
 	place := r.place_of(bssid, band, signal)
 	if place >= bss_max {
 		return

@@ -40,7 +40,7 @@ pub fn new() &Rig {
 	mut r := radio.new(c.bus(), c.mac.data)
 	r.log = log
 	return &Rig{
-		chip: c
+		chip:  c
 		radio: r
 	}
 }
@@ -137,8 +137,14 @@ pub fn (mut t Rig) networks() []Network {
 		}
 		assert e[0] <= 32 && e[1] <= 1 && e[6] == 0 && e[7] == 0 && e[14] == 0 && e[15] == 0
 		assert e[16 + int(e[0])..].all(it == 0)
-		list << Network{ ssid: e[16..16 + int(e[0])].bytestr(), secure: e[1] == 1, channel: int(chip.le(e,
-			2, 2)), rssi: int(i16(chip.le(e, 4, 2))), bssid: e[8..14] }
+		list << Network{
+			ssid:    e[16..16 + int(e[0])].bytestr()
+			secure:  e[1] == 1
+			channel: int(chip.le(e,
+				2, 2))
+			rssi:    int(i16(chip.le(e, 4, 2)))
+			bssid:   e[8..14]
+		}
 		assert list.last().channel >= 1 && list.last().channel <= 233
 		assert list.last().rssi >= -127 && list.last().rssi < 0
 	}

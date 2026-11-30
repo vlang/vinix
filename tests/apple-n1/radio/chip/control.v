@@ -137,7 +137,9 @@ fn (mut c Chip) control_read(offset u32) u32 {
 		return 4
 	}
 	return match offset {
-		0x8000 { if c.booted { c.stage_control } else { c.first_stage } }
+		0x8000 {
+			if c.booted { c.stage_control } else { c.first_stage }
+		}
 		0x8040 { c.response }
 		0x8050 { c.ipc_control }
 		else {

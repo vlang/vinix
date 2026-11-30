@@ -56,7 +56,7 @@ mut:
 	messages bus.Memory
 	index    [4]u32
 	count    [4]u32 // how many indices there are of each
-	mtr      u32 // descriptors of the message ring
+	mtr      u32    // descriptors of the message ring
 	head     u16
 }
 
@@ -75,7 +75,8 @@ fn (mut r Radio) make_context(function int, transfers u16, completions u16, scra
 	c.count[1] = transfers
 	c.count[2] = completions
 	c.count[3] = transfers
-	c.mtr = u32(align(c.index[3] + u32(transfers) * 2, if transfers == 192 { u64(16) } else { u64(2) }))
+	boundary := if transfers == 192 { u64(16) } else { u64(2) }
+	c.mtr = u32(align(c.index[3] + u32(transfers) * 2, boundary))
 	mcr := u32(align(c.mtr + 256, 4))
 	header := &u8(c.page.cpu)
 	address := c.page.address

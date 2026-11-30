@@ -15,7 +15,7 @@ pub mut:
 	band     int
 	channel  int
 	rssi     int = -50
-	rsn      []u8 // the body of the element; none: an open network
+	rsn      []u8   // the body of the element; none: an open network
 	key      string // what it wants to be given: 'psk' or 'sae'
 	password string
 	wmm      bool
@@ -64,15 +64,33 @@ pub fn rsn(akms []int, capabilities int) []u8 {
 }
 
 pub fn wpa2(ssid string, password string, last u8, band int, channel int) Ap {
-	return Ap{ ssid: ssid, bssid: [u8(0x20), 0xaa, 0xbb, 0xcc, u8(band), last], band: band, channel: channel, rsn: rsn([
-		2,
-	], 0x0c), key: 'psk', password: password, wmm: true }
+	return Ap{
+		ssid:     ssid
+		bssid:    [u8(0x20), 0xaa, 0xbb, 0xcc, u8(band), last]
+		band:     band
+		channel:  channel
+		rsn:      rsn([
+			2,
+		], 0x0c)
+		key:      'psk'
+		password: password
+		wmm:      true
+	}
 }
 
 pub fn wpa3(ssid string, password string, last u8, band int, channel int) Ap {
-	return Ap{ ssid: ssid, bssid: [u8(0x20), 0xaa, 0xbb, 0xcc, u8(band), last], band: band, channel: channel, rsn: rsn([
-		8,
-	], 0xcc), key: 'sae', password: password, wmm: true }
+	return Ap{
+		ssid:     ssid
+		bssid:    [u8(0x20), 0xaa, 0xbb, 0xcc, u8(band), last]
+		band:     band
+		channel:  channel
+		rsn:      rsn([
+			8,
+		], 0xcc)
+		key:      'sae'
+		password: password
+		wmm:      true
+	}
 }
 
 // The list of channels: every one of 2.4 GHz, the radar channels of 5 GHz to be listened
@@ -91,7 +109,8 @@ fn default_channels() []u8 {
 	for n := 149; n <= 165; n += 4 {
 		list << [u8(n), 1, 0xff, 0]
 	}
-	list << [u8(42), 1 | 2 << 2, 0, 0, 155, 1 | 2 << 2, 0, 0, 38, 1 | 1 << 2, 0, 0, 169, 1 | 1 << 2, 0, 0]
+	list << [u8(42), 1 | 2 << 2, 0, 0, 155, 1 | 2 << 2, 0, 0, 38, 1 | 1 << 2, 0, 0, 169, 1 | 1 << 2,
+		0, 0]
 	for n := 1; n <= 93; n += 4 {
 		list << [u8(n), 0x12, 0xff, 3]
 	}
@@ -318,7 +337,11 @@ fn (mut c Chip) scan(p []u8) {
 				}
 			}
 			258 {
-				if v.len < 2 || int(v[1]) != v.len - 2 || v[0] != (if v.len > 2 { u8(5) } else { u8(4) })
+				if v.len < 2 || int(v[1]) != v.len - 2 || v[0] != (if v.len > 2 {
+					u8(5)
+				} else {
+					u8(4)
+				})
 					|| request.directed != (v.len > 2) {
 					c.fail('the name of a scan is ${v.hex()}')
 					return
@@ -370,7 +393,11 @@ pub fn beacon(ap Ap, kind u8, named bool) []u8 {
 	b << [u8(0), 0]
 	b << []u8{len: 8, init: 0x42} // when
 	b << [u8(100), 0, if ap.rsn.len > 0 { u8(0x11) } else { u8(1) }, 0]
-	name := if named { ap.ssid.bytes() } else { []u8{len: if ap.ssid.len % 2 == 0 { ap.ssid.len } else { 0 }} }
+	name := if named {
+		ap.ssid.bytes()
+	} else {
+		[]u8{len: if ap.ssid.len % 2 == 0 { ap.ssid.len } else { 0 }}
+	}
 	b << [u8(0), u8(name.len)]
 	b << name
 	b << [u8(1), 4, 0x8c, 0x98, 0xb0, 0xec]
@@ -382,7 +409,8 @@ pub fn beacon(ap Ap, kind u8, named bool) []u8 {
 		b << []u8{len: 21}
 	} else {
 		// HE operation: parameters, the MCS set, and what is there by the parameters.
-		b << [u8(255), 12 + 3, 36, 0, 0x40, 2, 0, 0xfc, 0xff, 9, 9, 9, u8(ap.channel), 0, 0, 0, 6]
+		b << [u8(255), 12 + 3, 36, 0, 0x40, 2, 0, 0xfc, 0xff, 9, 9, 9, u8(ap.channel), 0, 0, 0,
+			6]
 	}
 	if ap.rsn.len > 0 {
 		b << [u8(48), u8(ap.rsn.len)]
@@ -444,7 +472,11 @@ fn (mut c Chip) connect(p []u8) {
 		at += 4 + size
 	}
 	sae := j.akm == 8
-	wanted := if sae { [304, 63763, 342, 48, 313, 316, 376] } else { [304, 63763, 342, 48, 316, 376] }
+	wanted := if sae {
+		[304, 63763, 342, 48, 313, 316, 376]
+	} else {
+		[304, 63763, 342, 48, 316, 376]
+	}
 	if at != p.len || tags != wanted {
 		c.fail('a join has the parts ${tags} and ${p.len - at} bytes more')
 	}
@@ -520,7 +552,11 @@ fn (mut c Chip) handshake(i int, j Join) {
 	}
 	if !right {
 		c.event(90000, 0x80000001, if sae { u16(386) } else { u16(0) })
-		c.event(if sae { u64(91000) } else { u64(2100000) }, 0x80000000, if sae { u16(386) } else { u16(362) })
+		c.event(if sae { u64(91000) } else { u64(2100000) }, 0x80000000, if sae {
+			u16(386)
+		} else {
+			u16(362)
+		})
 		return
 	}
 	c.associated = true

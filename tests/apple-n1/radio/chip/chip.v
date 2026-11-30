@@ -78,11 +78,11 @@ pub mut:
 	base   u64
 	size   u16
 	stride u64
-	cursor u16 // what the device has taken
-	seen   u16 // the head when the driver last made its writes visible
+	cursor u16  // what the device has taken
+	seen   u16  // the head when the driver last made its writes visible
 	copy   []u8 // of the descriptors, then
 	ahead  []u8 // of what the next descriptor points at
-	slot   u16 // which one that is
+	slot   u16  // which one that is
 }
 
 @[heap]
@@ -98,7 +98,7 @@ pub mut:
 
 	// What the machine is like.
 	image    []u8
-	platform u32 = 0x000e6050
+	platform u32  = 0x000e6050
 	mac      []u8 = [u8(0x02), 0x11, 0x22, 0x33, 0x44, 0x55]
 	needs    u32
 	delay    u64 = 200 // of everything the firmware does, in microseconds
@@ -171,29 +171,29 @@ pub mut:
 	doorbells     map[u32]u64
 
 	// The firmware.
-	started    bool
-	addressed  bool
-	interface  bool
-	awake      int
-	lifetimes  int
-	profiles   int
-	power      []u8
-	sequence   u16
-	scans      []ScanRequest
-	scanning   bool
-	scan_stops int
-	scan_number int
-	joins      []Join
-	reading    int // which of them the firmware is at
-	associated bool
-	bss        int = -1
-	leaves     int
-	commands   []u32
-	refuse     map[u32]u16
-	silent     map[u32]bool
-	channels   []u8
-	capability []u8
-	reply_ring int = 2
+	started      bool
+	addressed    bool
+	interface    bool
+	awake        int
+	lifetimes    int
+	profiles     int
+	power        []u8
+	sequence     u16
+	scans        []ScanRequest
+	scanning     bool
+	scan_stops   int
+	scan_number  int
+	joins        []Join
+	reading      int // which of them the firmware is at
+	associated   bool
+	bss          int = -1
+	leaves       int
+	commands     []u32
+	refuse       map[u32]u16
+	silent       map[u32]bool
+	channels     []u8
+	capability   []u8
+	reply_ring   int = 2
 	scan_status  u16
 	scan_silent  bool
 	scan_deaf    bool
@@ -201,17 +201,17 @@ pub mut:
 	overruns     int
 
 	// The air.
-	aps     []Ap
-	air     [][]u8 // frames the driver sent
-	group   int = 1 // transmit completions are of so many frames
-	tx_status u8
-	tx_hold   bool
-	tx_done   u16
-	tx_taken  int
-	country   string
+	aps        []Ap
+	air        [][]u8 // frames the driver sent
+	group      int = 1 // transmit completions are of so many frames
+	tx_status  u8
+	tx_hold    bool
+	tx_done    u16
+	tx_taken   int
+	country    string
 	by_country map[string][]u8
-	strict    bool = true
-	quiet     bool // does nothing by itself, and takes no memory to do it
+	strict     bool = true
+	quiet      bool // does nothing by itself, and takes no memory to do it
 }
 
 pub fn new() &Chip {
@@ -237,18 +237,18 @@ pub fn (mut c Chip) fail(text string) {
 
 pub fn (mut c Chip) bus() bus.Bus {
 	return bus.Bus{
-		context: voidptr(c)
-		config_read32: config_read32
+		context:        voidptr(c)
+		config_read32:  config_read32
 		config_write32: config_write32
-		read32: read32
-		write32: write32
-		allocate: allocate
-		master: master
-		cycle: cycle
-		enumerate: enumerate
-		barrier: barrier
-		now_us: now_us
-		wait_us: wait_us
+		read32:         read32
+		write32:        write32
+		allocate:       allocate
+		master:         master
+		cycle:          cycle
+		enumerate:      enumerate
+		barrier:        barrier
+		now_us:         now_us
+		wait_us:        wait_us
 	}
 }
 

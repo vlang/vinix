@@ -130,8 +130,8 @@ fn test_elements() {
 	// the network also may say what with.
 	element([2, 8], 0x80, [], false, both + '000fac0880000000000fac06')
 	element([8, 2], 0x80, [u8(0), 0, 0, 0x0f, 0xac, 6], false, both + '000fac0880000000000fac06')
-	element([2, 8], 0x80, [u8(1), 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 0, 0x0f, 0xac,
-		6], false, both + '000fac0880000000000fac06')
+	element([2, 8], 0x80, [u8(1), 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 0,
+		0x0f, 0xac, 6], false, both + '000fac0880000000000fac06')
 	element([2, 8], 0, [], false, both + '000fac020000')
 	element([6, 2], 0, [], false, both + '000fac020000')
 	// With a cipher for these frames that cannot be named here, they are not protected.
@@ -224,22 +224,22 @@ fn test_wrong_password() {
 fn test_statuses() {
 	for status, result in {
 		u16(15): u32(6)
-		2:   6
-		14:  6
-		115: 6
-		311: 6
-		316: 6
-		365: 6
-		1:   7
-		101: 7
-		130: 7
-		313: 7
-		305: 8
-		306: 8
-		308: 8
-		352: 8
-		353: 8
-		355: 8
+		2:       6
+		14:      6
+		115:     6
+		311:     6
+		316:     6
+		365:     6
+		1:       7
+		101:     7
+		130:     7
+		313:     7
+		305:     8
+		306:     8
+		308:     8
+		352:     8
+		353:     8
+		355:     8
 	} {
 		mut ap := chip.wpa2('Net', 'password', 1, 1, 36)
 		ap.deny = status

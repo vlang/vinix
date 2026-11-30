@@ -91,17 +91,17 @@ mut:
 	hw  bus.Bus
 	mac [6]u8
 
-	phase    u32 = state_chip
-	failure  i32
+	phase     u32 = state_chip
+	failure   i32
 	attempted bool
-	stopped  bool
-	radio_on bool
+	stopped   bool
+	radio_on  bool
 	// Whether a function reaches memory by now.
 	mastered [3]bool
 	// The boot stage reached, and what was seen there.
-	stage   u32
-	details [3]u32
-	device_id u32
+	stage       u32
+	details     [3]u32
+	device_id   u32
 	alpha_stage u32
 
 	// Memory of the chip.
@@ -117,16 +117,15 @@ mut:
 	pages      [3]bus.Memory
 
 	// The command and event rings (rings.v). Ring 0 is the one of the messages.
-	rings_up   bool
-	main_head  u16
-	data_open  u32
-	data_head  u16 // of the receive completions, as the device last said
-	rx_next    [5]u16
-	rx_head    [5]u16
-	packet     [2048]u8 // the event or answer being looked at
-	message    [512]u8  // the message or command being made
-	entry      [32]u8   // the completion being looked at
-	unknown    u32
+	rings_up  bool
+	data_open u32
+	data_head u16 // of the receive completions, as the device last said
+	rx_next   [5]u16
+	rx_head   [5]u16
+	packet    [2048]u8 // the event or answer being looked at
+	message   [512]u8  // the message or command being made
+	entry     [32]u8   // the completion being looked at
+	unknown   u32
 
 	// The command in flight, of which there is one at most (command.v).
 	command_head     u16
@@ -148,27 +147,23 @@ mut:
 	task_deadline u64
 
 	// What the firmware told of itself at start.
-	capabilities      [2024]u8
-	capabilities_size u32
-	six_ghz           bool
-	channel_count     u32
-	channel_flags     [101]u8 // by the band plan, scan.v
+	six_ghz       bool
+	channel_count u32
+	channel_flags [101]u8 // by the band plan, scan.v
 
 	// The scan.
-	scanning       bool
-	scan_error     i32
-	scan_phase     u32
-	scan_sequence  u8
-	scan_done      bool
-	scan_status    u16
-	scan_channels  u32
-	scan_for_join  bool
-	scan_round     u32
-	scans          u32
-	reported       [59]bool // 6 GHz channels the APs of the other bands tell of
-	bss            [96]Bss
-	bss_count      u32
-	heard          u32
+	scanning      bool
+	scan_error    i32
+	scan_phase    u32
+	scan_sequence u8
+	scan_done     bool
+	scan_status   u16
+	scan_channels u32
+	scan_for_join bool
+	scan_round    u32
+	reported      [59]bool // 6 GHz channels the APs of the other bands tell of
+	bss           [96]Bss
+	bss_count     u32
 
 	// The join.
 	joining         bool

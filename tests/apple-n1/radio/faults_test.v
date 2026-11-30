@@ -27,7 +27,7 @@ fn gone(mut t rig.Rig) {
 	assert t.radio.scan() == -1
 	assert t.join('Net', 'password') == -1
 	assert t.switch_radio(0) == -1 && t.switch_radio(1) == -1
-	assert t.radio.country('FI'.str) == -1
+	assert t.radio.country(c'FI') == -1
 	assert t.send(rig.frame(other, t.chip.mac, 60, 1)) == -7
 	mut b := []u8{len: 1514}
 	assert t.radio.read(b.data, 1514) == -7
@@ -338,7 +338,11 @@ fn test_mutated_frames() {
 			frame := rig.frame(t.chip.mac, other, 60 + source.intn(1400) or { 0 }, done)
 			kind := if source.intn(30) or { 0 } == 0 { u16(source.u32()) } else { u16(12) }
 			cookie := if source.intn(30) or { 0 } == 0 { u16(source.u32()) } else { u16(0) }
-			length := if source.intn(4) or { 0 } == 0 { u32(u16(source.u32())) } else { u32(frame.len) }
+			length := if source.intn(4) or { 0 } == 0 {
+				u32(u16(source.u32()))
+			} else {
+				u32(frame.len)
+			}
 			word := if source.intn(30) or { 0 } == 0 { source.u32() } else { u32(0) }
 			footer := if source.intn(2) or { 0 } == 0 { source.u32() } else { u32(0x80) }
 			mut bytes := frame.clone()
@@ -380,7 +384,11 @@ fn test_mutated_completions_of_sent_frames() {
 		last := t.chip.ring(25).cursor
 		for _ in 0 .. 3 {
 			wild := source.intn(3) or { 0 } == 0
-			cookie := if wild { u16(source.u32()) } else { u16(last - u16(source.intn(3) or { 0 })) }
+			cookie := if wild {
+				u16(source.u32())
+			} else {
+				u16(last - u16(source.intn(3) or { 0 }))
+			}
 			t.chip.complete_frames(cookie, if source.intn(3) or { 0 } == 0 {
 				u16(source.u32())
 			} else {
@@ -411,7 +419,11 @@ fn test_mutated_indices() {
 		if (array == 0 && which in [12, 25]) || (array == 1 && which > 191) {
 			continue
 		}
-		value := if source.intn(2) or { 0 } == 0 { u16(source.u32()) } else { u16(source.intn(2049) or { 0 }) }
+		value := if source.intn(2) or { 0 } == 0 {
+			u16(source.u32())
+		} else {
+			u16(source.intn(2049) or { 0 })
+		}
 		t.chip.set_index(array, which, value)
 		turns := t.chip.turns
 		t.radio.poll()

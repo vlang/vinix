@@ -147,6 +147,21 @@ fn test_receive_ring_wraps() {
 	t.free()
 }
 
+fn test_buffers_come_back_in_any_order() {
+	mut t := up()
+	for i in 0 .. 3000 {
+		one := rig.frame(t.chip.mac, other, 60, 2 * i)
+		two := rig.frame(t.chip.mac, other, 90, 2 * i + 1)
+		assert t.chip.deliver_swapped(one, two)
+		assert t.read() == two
+		assert t.read() == one
+	}
+	assert t.read() == []
+	assert t.chip.buffers() == 2047 && t.chip.distinct()
+	assert t.good()
+	t.free()
+}
+
 fn test_receive_ring_full() {
 	mut t := up()
 	mut sent := 0
@@ -366,8 +381,8 @@ fn test_counted_completions() {
 // to be written to.
 fn test_completions_that_make_no_sense() {
 	for i, bad in [[u16(0), 0, 0]!, [u16(2049), 0, 0]!, [u16(0xffff), 0, 0]!, [u16(4), 0, 0]!,
-		[u16(3), 4, 1]!, [u16(3), 2048, 1]!, [u16(3), 0xffff, 1]!, [u16(3), 0, 1]!, [u16(3), 1, 0]!,
-		[u16(3), 0, 8]!, [u16(3), 1, 10]!] {
+		[u16(3), 4, 1]!, [u16(3), 2048, 1]!, [u16(3), 0xffff, 1]!, [u16(3), 0, 1]!, [u16(3), 1,
+			0]!, [u16(3), 0, 8]!, [u16(3), 1, 10]!] {
 		mut t := up()
 		t.chip.tx_hold = true
 		for j in 0 .. 3 {
@@ -402,7 +417,11 @@ fn test_receive_completions_that_make_no_sense() {
 	short := rig.frame(t.chip.mac, other, 64, 1)
 	for i in 0 .. 64 {
 		if i % 2 == 0 {
-			assert t.chip.complete_received(short, 12, 64, 0, 0x80, if i % 4 == 0 { u16(2048) } else { u16(0xffff) })
+			assert t.chip.complete_received(short, 12, 64, 0, 0x80, if i % 4 == 0 {
+				u16(2048)
+			} else {
+				u16(0xffff)
+			})
 		} else {
 			assert t.chip.complete_received(short, 13, 64, 0, 0x80, 0)
 		}
@@ -412,8 +431,9 @@ fn test_receive_completions_that_make_no_sense() {
 	assert t.read() == short
 	assert t.read() == []
 	assert t.radio.state() == 5 && t.status(232) == 64
-	// Those buffers are gone.
+	// Those buffers are gone, and no other one is there twice for it.
 	assert t.chip.buffers() == 2047 - 64
+	assert t.chip.distinct()
 	assert t.chip.complete_received(short, 13, 64, 0, 0x80, 0)
 	assert t.read() == []
 	assert t.radio.state() == 6 && int(i32(t.status(4))) == -5

@@ -475,7 +475,8 @@ fn (mut r Radio) step() {
 				return
 			}
 			r.leave_pending = false
-			r.left(if r.reply_status == 0 || r.reply_status == status_idle { i32(0) } else { err_refused })
+			done := r.reply_status == 0 || r.reply_status == status_idle
+			r.left(if done { i32(0) } else { err_refused })
 		}
 		.leave_wait {
 			if !r.leave_pending {

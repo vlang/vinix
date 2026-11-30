@@ -246,8 +246,14 @@ fn (mut c Chip) alpha_message(m []u8) {
 		if c.index(3, id) != 0 || c.index(1, id) != 0 {
 			c.fail('ring ${id} is opened with its indices at ${c.index(3, id)} and ${c.index(1, id)}')
 		}
-		c.rings[id] = &Ring{ open: true, base: le(m, 8, 8), size: size, stride: stride, copy: c.bytes(1,
-			le(m, 8, 8), stride * size) }
+		c.rings[id] = &Ring{
+			open:   true
+			base:   le(m, 8, 8)
+			size:   size
+			stride: stride
+			copy:   c.bytes(1,
+				le(m, 8, 8), stride * size)
+		}
 	} else {
 		c.heads[id - 1000] = 0
 	}
@@ -431,6 +437,34 @@ pub fn (mut c Chip) complete_received(bytes []u8, kind u16, length u32, word u32
 	c.store(1, c.window + 0x240000 + 32 * u64(head), e)
 	c.heads[15] = next
 	c.set_index(0, 207, next)
+	return true
+}
+
+// The device is done with two buffers in the other order than it was given them.
+pub fn (mut c Chip) deliver_swapped(first []u8, second []u8) bool {
+	head := c.heads[15]
+	if !c.deliver(first, 0, false) || !c.deliver(second, 0, false) {
+		return false
+	}
+	one := c.bytes(1, c.window + 0x240000 + 32 * u64(head), 32)
+	two := c.bytes(1, c.window + 0x240000 + 32 * u64((head + 1) % 2048), 32)
+	c.store(1, c.window + 0x240000 + 32 * u64(head), two)
+	c.store(1, c.window + 0x240000 + 32 * u64((head + 1) % 2048), one)
+	return true
+}
+
+// Whether no buffer was given to the device twice.
+pub fn (mut c Chip) distinct() bool {
+	mut seen := [2048]bool{}
+	mut slot := c.ring(12).cursor
+	for slot != c.index(3, 12) {
+		cookie := int(le(c.bytes(1, c.ring(12).base + 16 * u64(slot) + 12, 4), 0, 4))
+		if cookie < 1 || cookie > 2047 || seen[cookie] {
+			return false
+		}
+		seen[cookie] = true
+		slot = (slot + 1) % 2048
+	}
 	return true
 }
 
