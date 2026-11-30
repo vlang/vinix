@@ -193,7 +193,7 @@ fn (d &Desktop) face_for(style ui2.TextStyle) &FontFace {
 	// ui2's font_family, honoured for the one family the atlas has a second
 	// set of glyphs for. A terminal that does not line its columns up is not a
 	// terminal, so the match on it outranks both weight and size.
-	want_mono := style.font_family == 'mono'
+	want_mono := style.font_family == 'mono' || style.font_family == terminal_font_family
 	mut best := 0
 	mut best_score := 1 << 30
 	for i, face in d.fonts {
@@ -847,6 +847,11 @@ fn (mut d Desktop) keep_wallpaper_on_gpu(width int, height int) {
 }
 
 fn (mut d Desktop) draw_label(el &ui2.Element, x int, y int, w int, h int) {
+	if el.text_style.font_family == terminal_font_family {
+		face := d.face_for(el.text_style)
+		d.canvas.draw_terminal_label(face, el, x, y, w, h)
+		return
+	}
 	if el.text.len == 0 {
 		return
 	}

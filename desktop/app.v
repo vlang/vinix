@@ -129,8 +129,9 @@ const available_apps = [
 	AppFactory{
 		title: 'Terminal'
 		icon: 'asset:terminal'
-		width: 560
-		height: 340
+		// Leave room for an 80×24 PTY after the title bar and padding.
+		width: 672
+		height: 440
 		process_name: 'vinix-terminal'
 		polling: true
 		// Key input gets one immediate poll. If that races PTY echo, come back

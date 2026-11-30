@@ -110,12 +110,12 @@ struct TerminalApp {
 mut:
 	// When the shell last printed anything; see next_poll_ms.
 	last_output_ms u64
-	// The visible terminal is a fixed grid of code points, one per cell. Keeping
-	// it flat makes scrolling and erasing deterministic and avoids one
-	// allocation per cell.
-	screen          []rune
-	rendered_rows   []string
+	// The flat grid keeps each code point and its rendition together when cells
+	// move. The row cache owns the text and style spans passed to the renderer.
+	screen          []TerminalCell
+	rendered_rows   []TerminalRenderedRow
 	dirty_rows      []bool
+	rendition       TerminalRendition
 	rows            int
 	columns         int
 	cursor_row      int
@@ -131,15 +131,17 @@ mut:
 	scroll_bottom       int
 	saved_cursor_row    int
 	saved_cursor_column int
+	saved_rendition     TerminalRendition
 
 	// Vim uses the alternate screen. Preserve the shell's main screen so leaving
 	// Vim reveals the command that launched it and its prompt again.
 	alternate_screen   bool
-	main_screen        []rune
+	main_screen        []TerminalCell
 	main_rows          int
 	main_columns       int
 	main_cursor_row    int
 	main_cursor_column int
+	main_rendition     TerminalRendition
 
 	// Completed rows pushed off the top of the main screen.
 	lines  []string
@@ -177,6 +179,8 @@ mut:
 	csi_count               int
 	csi_private             u8
 	csi_has_digits          bool
+	csi_colons              u16
+	csi_overflow            bool
 	// The start of an OSC string, enough to recognise the taskbar progress
 	// sequence OSC 9;4. Anything longer is skipped, as before.
 	osc_bytes [terminal_osc_limit]u8
@@ -336,7 +340,7 @@ fn (a &TerminalApp) rebuild_snapshot() string {
 	for row in 0 .. a.rows {
 		start := row * a.columns
 		for column in 0 .. a.columns {
-			if a.screen[start + column] != ` ` {
+			if a.screen[start + column].ch != ` ` {
 				last_row = row
 				break
 			}
@@ -390,11 +394,11 @@ fn terminal_clamp(value int, low int, high int) int {
 	return value
 }
 
-fn terminal_blank_screen(rows int, columns int) []rune {
-	return []rune{len: rows * columns, init: ` `}
+fn terminal_blank_screen(rows int, columns int) []TerminalCell {
+	return []TerminalCell{len: rows * columns, init: TerminalCell{}}
 }
 
-fn terminal_resize_cells(cells []rune, old_rows int, old_columns int, rows int, columns int) []rune {
+fn terminal_resize_cells(cells []TerminalCell, old_rows int, old_columns int, rows int, columns int) []TerminalCell {
 	mut resized := terminal_blank_screen(rows, columns)
 	copy_rows := if old_rows < rows { old_rows } else { rows }
 	copy_columns := if old_columns < columns { old_columns } else { columns }
@@ -409,25 +413,26 @@ fn terminal_resize_cells(cells []rune, old_rows int, old_columns int, rows int, 
 	return resized
 }
 
-// Freeing an array of strings already releases every string it holds. Never
-// release the rows here as well: the extra free hands the same pointers to
-// the allocator twice, and musl aborts the process when it notices. The row
-// cache is rebuilt whenever the grid changes size, so that abort killed the
-// terminal the moment its window was maximised or resized.
 fn (mut a TerminalApp) release_rendered_rows() {
+	for mut row in a.rendered_rows {
+		row.text = replaced_terminal_text(row.text, '')
+		if row.runs.cap > 0 {
+			unsafe { row.runs.free() }
+		}
+	}
 	if a.rendered_rows.cap > 0 {
 		unsafe { a.rendered_rows.free() }
 	}
 	if a.dirty_rows.cap > 0 {
 		unsafe { a.dirty_rows.free() }
 	}
-	a.rendered_rows = []string{}
+	a.rendered_rows = []TerminalRenderedRow{}
 	a.dirty_rows = []bool{}
 }
 
 fn (mut a TerminalApp) reset_row_cache() {
 	a.release_rendered_rows()
-	a.rendered_rows = []string{len: a.rows}
+	a.rendered_rows = []TerminalRenderedRow{len: a.rows}
 	a.dirty_rows = []bool{len: a.rows, init: true}
 }
 
@@ -496,8 +501,9 @@ fn (mut a TerminalApp) move_cursor(row int, column int) {
 fn (mut a TerminalApp) clear_cells(first int, after_last int) {
 	start := terminal_clamp(first, 0, a.screen.len)
 	end := terminal_clamp(after_last, start, a.screen.len)
+	blank := a.rendition.blank_cell()
 	for index in start .. end {
-		a.screen[index] = ` `
+		a.screen[index] = blank
 	}
 	if a.columns > 0 && end > start {
 		first_row := start / a.columns
@@ -514,7 +520,7 @@ fn (a &TerminalApp) row_string(row int) string {
 	}
 	start := row * a.columns
 	mut end := start + a.columns
-	for end > start && a.screen[end - 1] == ` ` {
+	for end > start && a.screen[end - 1].ch == ` ` {
 		end--
 	}
 	return terminal_cells_text(a.screen, start, end, -1)
@@ -555,17 +561,17 @@ fn terminal_append_utf8(mut output []u8, ch rune) {
 
 // terminal_cells_text encodes cells[start..end] as the UTF-8 a label draws.
 // The cell at index `cursor`, if any, is drawn as the cursor instead.
-fn terminal_cells_text(cells []rune, start int, end int, cursor int) string {
+fn terminal_cells_text(cells []TerminalCell, start int, end int, cursor int) string {
 	mut size := 0
 	for index in start .. end {
-		size += if index == cursor { 1 } else { terminal_utf8_len(cells[index]) }
+		size += if index == cursor { 1 } else { terminal_utf8_len(cells[index].ch) }
 	}
 	// Empty rows are common during search and rendering. bytestr() allocates
 	// even for an empty array, while row consumers treat '' as borrowed text.
 	if size == 0 { return '' }
 	mut bytes := []u8{cap: size}
 	for index in start .. end {
-		terminal_append_utf8(mut bytes, if index == cursor { `_` } else { cells[index] })
+		terminal_append_utf8(mut bytes, if index == cursor { `_` } else { cells[index].ch })
 	}
 	next := bytes.bytestr()
 	if bytes.cap > 0 {
@@ -670,7 +676,7 @@ fn (mut a TerminalApp) put_visible_char(ch rune) {
 			a.screen[row_start + column] = a.screen[row_start + column - 1]
 		}
 	}
-	a.screen[row_start + a.cursor_column] = ch
+	a.screen[row_start + a.cursor_column] = TerminalCell{ch: ch, style: a.rendition.display_style()}
 	a.last_printed = ch
 	a.mark_row_dirty(a.cursor_row)
 	if a.cursor_column == a.columns - 1 {
@@ -884,6 +890,8 @@ fn (mut a TerminalApp) begin_csi() {
 	a.csi_count = 1
 	a.csi_private = 0
 	a.csi_has_digits = false
+	a.csi_colons = 0
+	a.csi_overflow = false
 }
 
 fn (mut a TerminalApp) ingest_escape_byte(ch u8) {
@@ -900,10 +908,12 @@ fn (mut a TerminalApp) ingest_escape_byte(ch u8) {
 				`7` {
 					a.saved_cursor_row = a.cursor_row
 					a.saved_cursor_column = a.cursor_column
+					a.saved_rendition = a.rendition
 					a.escape_state = 0
 				}
 				`8` {
 					a.move_cursor(a.saved_cursor_row, a.saved_cursor_column)
+					a.rendition = a.saved_rendition
 					a.escape_state = 0
 				}
 				`D` {
@@ -934,7 +944,7 @@ fn (mut a TerminalApp) ingest_escape_byte(ch u8) {
 		2 {
 			if ch >= `0` && ch <= `9` {
 				index := a.csi_count - 1
-				if index >= 0 && index < terminal_csi_parameter_limit {
+				if !a.csi_overflow && a.csi_params[index] < 100_000 {
 					a.csi_params[index] = a.csi_params[index] * 10 + int(ch - `0`)
 					a.csi_has_digits = true
 				}
@@ -942,7 +952,12 @@ fn (mut a TerminalApp) ingest_escape_byte(ch u8) {
 			}
 			if ch == `;` || ch == `:` {
 				if a.csi_count < terminal_csi_parameter_limit {
+					if ch == `:` {
+						a.csi_colons |= u16(1) << a.csi_count
+					}
 					a.csi_count++
+				} else {
+					a.csi_overflow = true
 				}
 				a.csi_has_digits = false
 				return
@@ -953,7 +968,9 @@ fn (mut a TerminalApp) ingest_escape_byte(ch u8) {
 				return
 			}
 			if ch >= 0x40 && ch <= 0x7e {
-				a.apply_csi(ch)
+				if !a.csi_overflow {
+					a.apply_csi(ch)
+				}
 				a.escape_state = 0
 			}
 		}
@@ -1095,7 +1112,7 @@ fn (mut a TerminalApp) insert_characters(count int) {
 		a.screen[start + column] = a.screen[start + column - amount]
 	}
 	for column in a.cursor_column .. a.cursor_column + amount {
-		a.screen[start + column] = ` `
+		a.screen[start + column] = a.rendition.blank_cell()
 	}
 	a.mark_row_dirty(a.cursor_row)
 }
@@ -1107,7 +1124,7 @@ fn (mut a TerminalApp) delete_characters(count int) {
 		a.screen[start + column] = a.screen[start + column + amount]
 	}
 	for column in a.columns - amount .. a.columns {
-		a.screen[start + column] = ` `
+		a.screen[start + column] = a.rendition.blank_cell()
 	}
 	a.mark_row_dirty(a.cursor_row)
 }
@@ -1122,6 +1139,7 @@ fn (mut a TerminalApp) enter_alternate_screen() {
 	a.main_columns = a.columns
 	a.main_cursor_row = a.cursor_row
 	a.main_cursor_column = a.cursor_column
+	a.main_rendition = a.rendition
 	a.screen = terminal_blank_screen(a.rows, a.columns)
 	a.alternate_screen = true
 	a.cursor_row = 0
@@ -1140,11 +1158,12 @@ fn (mut a TerminalApp) leave_alternate_screen() {
 	a.clear_selection()
 	old_alternate := a.screen
 	a.screen = a.main_screen
-	a.main_screen = []rune{}
+	a.main_screen = []TerminalCell{}
 	if old_alternate.cap > 0 {
 		unsafe { old_alternate.free() }
 	}
 	a.alternate_screen = false
+	a.rendition = a.main_rendition
 	a.cursor_row = terminal_clamp(a.main_cursor_row, 0, a.rows - 1)
 	a.cursor_column = terminal_clamp(a.main_cursor_column, 0, a.columns - 1)
 	a.scroll_top = 0
@@ -1201,6 +1220,11 @@ fn (mut a TerminalApp) apply_csi(command u8) {
 		`X` {
 			start := a.cursor_row * a.columns + a.cursor_column
 			a.clear_cells(start, start + terminal_clamp(amount, 1, a.columns - a.cursor_column))
+		}
+		`m` {
+			if a.csi_private == 0 {
+				a.apply_sgr()
+			}
 		}
 		`L` {
 			if a.cursor_row >= a.scroll_top && a.cursor_row < a.scroll_bottom {
@@ -1265,6 +1289,8 @@ fn (mut a TerminalApp) apply_csi(command u8) {
 
 fn (mut a TerminalApp) reset_active_screen() {
 	a.bracketed_paste = false
+	a.rendition = TerminalRendition{}
+	a.saved_rendition = TerminalRendition{}
 	a.clear_cells(0, a.screen.len)
 	a.cursor_row = 0
 	a.cursor_column = 0
@@ -1284,11 +1310,11 @@ fn (mut a TerminalApp) rendered_row(row int) string {
 		return ''
 	}
 	if !a.dirty_rows[row] {
-		return a.rendered_rows[row]
+		return a.rendered_rows[row].text
 	}
 	start := row * a.columns
 	mut end := start + a.columns
-	for end > start && a.screen[end - 1] == ` ` {
+	for end > start && a.screen[end - 1].is_plain_space() {
 		end--
 	}
 	if a.cursor_visible && row == a.cursor_row {
@@ -1299,9 +1325,11 @@ fn (mut a TerminalApp) rendered_row(row int) string {
 	}
 	cursor := if a.cursor_visible && row == a.cursor_row { start + a.cursor_column } else { -1 }
 	next := terminal_cells_text(a.screen, start, end, cursor)
-	a.rendered_rows[row] = replaced_terminal_text(a.rendered_rows[row], next)
+	mut cached := &a.rendered_rows[row]
+	cached.text = replaced_terminal_text(cached.text, next)
+	cached.update_runs(a.screen, start, end, cursor)
 	a.dirty_rows[row] = false
-	return a.rendered_rows[row]
+	return cached.text
 }
 
 fn replaced_terminal_text(old string, next string) string {
@@ -1365,8 +1393,8 @@ fn (mut a TerminalApp) close_app() {
 	if a.lines.cap > 0 { unsafe { a.lines.free() } }
 	if a.read_buf.cap > 0 { unsafe { a.read_buf.free() } }
 	if a.error.len > 0 { unsafe { a.error.free() } }
-	a.screen = []rune{}
-	a.main_screen = []rune{}
+	a.screen = []TerminalCell{}
+	a.main_screen = []TerminalCell{}
 	a.lines = []string{}
 	a.read_buf = []u8{}
 	a.error = ''
@@ -1440,28 +1468,51 @@ fn (mut a TerminalApp) build(size ui2.Rect) !ui2.Element {
 	}
 	first := a.lines.len - a.scroll
 
-	mut children := frame_elements(a.visible_rows * 2 + 10)
+	selected := a.has_selection()
+	base_capacity := a.visible_rows * 2 + 10
+	mut capacity := base_capacity
+	for row in 0 .. a.visible_rows {
+		index := first + row
+		if a.alternate_screen || index >= a.lines.len {
+			screen_row := if a.alternate_screen { row } else { index - a.lines.len }
+			a.rendered_row(screen_row)
+			highlight := selected || (a.search_open && a.search_match == (if a.alternate_screen { row } else { index }))
+			capacity += a.rendered_rows[screen_row].runs.len * if highlight { 2 } else { 1 }
+		}
+	}
+	// Keep the text visible if a very large grid has more color runs than
+	// the compositor's application protocol can carry as elements.
+	styled := capacity < app_protocol_max_elements
+	mut children := frame_elements(if styled { capacity } else { base_capacity })
 	a.build_search_bar(mut children, width)
 	for row in 0 .. a.visible_rows {
 		index := first + row
-		text := if !a.alternate_screen && index < a.lines.len {
-			a.lines[index]
-		} else {
-			screen_row := if a.alternate_screen { row } else { index - a.lines.len }
-			a.rendered_row(screen_row)
-		}
 		row_y := top + terminal_padding + row * terminal_row_height
-		if a.search_open && a.search_match == (if a.alternate_screen { row } else { index }) {
+		selection_row := if a.alternate_screen { row } else { index }
+		search_match := a.search_open && a.search_match == selection_row
+		mut cached := unsafe { &TerminalRenderedRow(nil) }
+		history := !a.alternate_screen && index < a.lines.len
+		if !history {
+			screen_row := if a.alternate_screen { row } else { index - a.lines.len }
+			cached = &a.rendered_rows[screen_row]
+		}
+		highlight := search_match || selected
+		if styled && highlight && !history {
+			cached.build_backgrounds(mut children, row_y)
+		}
+		if search_match {
 			children << ui2.view('', ui2.rect(f64(terminal_padding), f64(row_y), f64(width - 2 * terminal_padding), f64(terminal_row_height)),
 				ui2.BoxStyle{ bg: terminal_button }, [])
 		}
-		a.build_selection_highlight(mut children, if a.alternate_screen { row } else { index }, row_y, width)
-		if text.len == 0 { continue }
-		children << ui2.label('', text, ui2.rect(f64(terminal_padding), f64(row_y), f64(width - 2 * terminal_padding), f64(terminal_row_height)), ui2.TextStyle{
-			color:       terminal_text
-			font_family: 'mono'
-			size:        13
-		})
+		a.build_selection_highlight(mut children, selection_row, row_y, width)
+		if history || !styled {
+			text := if history { a.lines[index] } else { cached.text }
+			if text.len > 0 {
+				children << terminal_run_label(text, 0, a.columns, row_y, TerminalCellStyle{}, false)
+			}
+		} else {
+			cached.build_text(mut children, row_y, !highlight)
+		}
 	}
 
 	a.build_context_menu(mut children, width, height)
