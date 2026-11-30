@@ -970,6 +970,9 @@ settings.category.date_time
 settings.category.display
 ディスプレイ
 -----
+settings.category.graphics
+グラフィック
+-----
 settings.category.keyboard
 キーボード
 -----
@@ -1110,6 +1113,60 @@ settings.display.unavailable
 -----
 settings.display.unknown
 不明
+-----
+settings.graphics.heading
+デスクトップの表示方法
+-----
+settings.graphics.note
+デスクトップとウインドウはこのいずれかで表示されます。
+-----
+settings.graphics.automatic
+自動
+-----
+settings.graphics.automatic_note
+GPU を優先し、使用できない場合は CPU
+-----
+settings.graphics.gfx
+Vinix gfx
+-----
+settings.graphics.gfx_note
+Mesa を使わない Vinix のグラフィック API
+-----
+settings.graphics.mesa
+Mesa (OpenGL ES)
+-----
+settings.graphics.mesa_note
+Mesa のドライバー。メモリを多く使用
+-----
+settings.graphics.software
+ソフトウェア
+-----
+settings.graphics.software_note
+すべて CPU で表示
+-----
+settings.graphics.restart_desktop
+選択するにはデスクトップを再起動してください。
+-----
+settings.graphics.unknown
+デスクトップの表示方法を確認できません。
+-----
+settings.graphics.now
+現在の方法
+-----
+settings.graphics.device
+デバイス
+-----
+settings.graphics.cpu
+CPU
+-----
+settings.graphics.mesa_restart
+デスクトップの再起動後に Mesa を使用します。ウインドウは閉じます。
+-----
+settings.graphics.restart
+再起動
+-----
+settings.graphics.problem
+選択した方法は使用されていません:
 -----
 settings.keyboard.layout.french
 フランス語

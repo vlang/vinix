@@ -468,6 +468,8 @@ fn test_keyboard_pane_names_layouts_in_the_language() {
 	mut app := SettingsApp{
 		desktop:  &desktop
 		category: .keyboard
+		// Further down the list than a window shows at first.
+		category_reveal: true
 	}
 	set_desktop_language(.ru)
 	mut labels := []string{}

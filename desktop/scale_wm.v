@@ -121,9 +121,8 @@ fn (mut d Desktop) apply_requested_scale() {
 
 	// Cancel reversible manipulation before translating its original frame.
 	d.close_window_actions()
-	old_pixels := d.canvas.pixels
-	d.canvas = new_scaled_canvas(new_width, new_height, desktop_physical_width, desktop_physical_height, target)
-	unsafe { free(voidptr(old_pixels)) }
+	d.canvas.release()
+	d.canvas = new_screen_canvas(new_width, new_height, desktop_physical_width, desktop_physical_height, target)
 	// The pointer's backing was in the old canvas' pixels, and the faces were
 	// rasterised for the old scale.
 	d.cursor_backing.box = DamageRect{}

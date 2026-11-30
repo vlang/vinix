@@ -9,6 +9,8 @@
 // apart.
 module main
 
+import gfx
+
 import ui2
 
 // Action ids are structured so the handler can read them back without a
@@ -111,6 +113,8 @@ mut:
 
 	frames  int
 	running bool = true
+	// Settings wants the desktop to start again (settings_graphics.v).
+	restart_requested bool
 	// What to do once the loop has ended and the session has been torn down.
 	// Only init may set anything but keep_running; reload_desktop returns to the
 	// supervisor without asking the kernel to power-cycle the machine.
@@ -239,6 +243,9 @@ mut:
 	wallpaper_logo_pixels []u32
 	wallpaper_width       int
 	wallpaper_height      int
+	// A photograph a GPU draws: its pixels, in the memory of that device.
+	wallpaper_texture    &gfx.Texture = unsafe { nil }
+	wallpaper_generation int
 	wallpaper_valid       bool
 
 	tz_offset_seconds i64

@@ -71,7 +71,9 @@ const app_extended_controls = u32(32)
 const app_extended_wallpapers = u32(64)
 // The icons of Settings' categories.
 const app_extended_settings_icons = u32(128)
-const app_extended = app_extended_luna | app_extended_taskbar_visibility | app_extended_client_frame | app_extended_toolbar_glyphs | app_extended_pointer_speed | app_extended_controls | app_extended_wallpapers | app_extended_settings_icons
+// What the desktop draws with, above the pointer speed in the same field.
+const app_extended_renderer = u32(256)
+const app_extended = app_extended_luna | app_extended_taskbar_visibility | app_extended_client_frame | app_extended_toolbar_glyphs | app_extended_pointer_speed | app_extended_controls | app_extended_wallpapers | app_extended_settings_icons | app_extended_renderer
 const app_extended_option = '--app-extended='
 const app_extended_mark = [u8(`V`), `E`, `X`, `T`]!
 
@@ -184,6 +186,8 @@ struct AppProcessOptions {
 struct AppWireState {
 	settings        Settings
 	requested_scale int = desktop_scale_100
+	// Settings asks the desktop to start again, to draw with what it chose.
+	restart_desktop bool
 	capture_request CaptureRequest
 	capture_report  CaptureReport
 }
@@ -317,17 +321,34 @@ fn wire_taskbar_valid(value int) bool {
 // app_state_from_peer keeps the speed its answer cannot carry.
 const wire_power_profile_mask = 0xff
 const wire_pointer_speed_shift = 8
+const wire_pointer_speed_mask = 0xfff
+// Above both, what the desktop draws with, and the one request Settings makes
+// of it there: to start again.
+const wire_renderer_shift = 20
+const wire_renderer_mask = 7
+const wire_restart_desktop = 1 << 23
 
 fn wire_power(settings Settings) int {
 	speed := if settings.pointer_speed == pointer_speed_default { 0 } else { settings.pointer_speed }
-	return int(settings.power_profile) | (speed << wire_pointer_speed_shift)
+	return int(settings.power_profile) | (speed << wire_pointer_speed_shift) | (int(settings.renderer) << wire_renderer_shift)
+}
+
+fn wire_pointer_speed(value int) int {
+	return (value >> wire_pointer_speed_shift) & wire_pointer_speed_mask
+}
+
+fn wire_renderer(value int) int {
+	return (value >> wire_renderer_shift) & wire_renderer_mask
 }
 
 fn wire_power_valid(value int) bool {
 	profile := value & wire_power_profile_mask
-	speed := value >> wire_pointer_speed_shift
+	speed := wire_pointer_speed(value)
 	return value >= 0 && profile <= int(PowerProfile.power_saver)
 		&& (speed == 0 || pointer_speed_offered(speed))
+		&& wire_renderer(value) <= int(Renderer.software)
+		&& (value & ~(wire_restart_desktop | (wire_renderer_mask << wire_renderer_shift)
+		| (wire_pointer_speed_mask << wire_pointer_speed_shift) | wire_power_profile_mask)) == 0
 }
 
 fn wire_theme(settings Settings) int {
@@ -354,8 +375,9 @@ fn app_state_for_peer(state AppWireState, peer_features u8, peer_extended u32) A
 	glass := peer_features & app_feature_glass != 0
 	taskbar := peer_extended & app_extended_taskbar_visibility != 0
 	pointer := peer_extended & app_extended_pointer_speed != 0
+	renderer := peer_extended & app_extended_renderer != 0
 	hidden := app_theme_hidden(state.settings.theme, peer_features, peer_extended)
-	if glass && !hidden && taskbar && pointer {
+	if glass && !hidden && taskbar && pointer && renderer {
 		return state
 	}
 	return AppWireState{
@@ -367,6 +389,7 @@ fn app_state_for_peer(state AppWireState, peer_features u8, peer_extended u32) A
 			taskbar_show_overview: taskbar && state.settings.taskbar_show_overview
 			taskbar_show_workspaces: taskbar && state.settings.taskbar_show_workspaces
 			pointer_speed: if pointer { state.settings.pointer_speed } else { pointer_speed_default }
+			renderer: if renderer { state.settings.renderer } else { Renderer.automatic }
 		}
 	}
 }
@@ -377,8 +400,9 @@ fn app_state_from_peer(state AppWireState, peer_features u8, peer_extended u32, 
 	glass := peer_features & app_feature_glass != 0
 	taskbar := peer_extended & app_extended_taskbar_visibility != 0
 	pointer := peer_extended & app_extended_pointer_speed != 0
+	renderer := peer_extended & app_extended_renderer != 0
 	hidden := app_theme_hidden(current.theme, peer_features, peer_extended)
-	if glass && !hidden && taskbar && pointer {
+	if glass && !hidden && taskbar && pointer && renderer {
 		return state
 	}
 	return AppWireState{
@@ -394,6 +418,7 @@ fn app_state_from_peer(state AppWireState, peer_features u8, peer_extended u32, 
 			taskbar_show_overview: if taskbar { state.settings.taskbar_show_overview } else { current.taskbar_show_overview }
 			taskbar_show_workspaces: if taskbar { state.settings.taskbar_show_workspaces } else { current.taskbar_show_workspaces }
 			pointer_speed: if pointer { state.settings.pointer_speed } else { current.pointer_speed }
+			renderer: if renderer { state.settings.renderer } else { current.renderer }
 		}
 	}
 }
@@ -414,7 +439,7 @@ fn wire_put_state(mut out []u8, state AppWireState) {
 	wire_put_i32(mut out, state.settings.display_off_minutes)
 	wire_put_i32(mut out, state.settings.sleep_minutes)
 	wire_put_i32(mut out, int(state.settings.lid_action))
-	wire_put_i32(mut out, wire_power(state.settings))
+	wire_put_i32(mut out, wire_power(state.settings) | (if state.restart_desktop { wire_restart_desktop } else { 0 }))
 	wire_put_i32(mut out, state.requested_scale)
 	wire_put_u32(mut out, state.capture_request.sequence)
 	wire_put_i32(mut out, int(state.capture_request.command))
@@ -510,12 +535,14 @@ fn wire_take_state_flags(mut reader WireReader, state_flags u8) !AppWireState {
 			sleep_minutes:       sleep_minutes
 			lid_action:          unsafe { LidAction(lid_action) }
 			power_profile:       unsafe { PowerProfile(power_profile & wire_power_profile_mask) }
-			pointer_speed:       if power_profile >> wire_pointer_speed_shift == 0 {
+			pointer_speed:       if wire_pointer_speed(power_profile) == 0 {
 				pointer_speed_default
 			} else {
-				power_profile >> wire_pointer_speed_shift
+				wire_pointer_speed(power_profile)
 			}
+			renderer:            unsafe { Renderer(wire_renderer(power_profile)) }
 		}
+		restart_desktop: power_profile & wire_restart_desktop != 0
 		requested_scale: requested_scale
 		capture_request: CaptureRequest{
 			sequence: capture_sequence
@@ -959,6 +986,7 @@ fn app_current_state(desktop &Desktop) AppWireState {
 	return AppWireState{
 		settings:        desktop.settings
 		requested_scale: desktop_requested_scale()
+		restart_desktop: desktop.restart_requested
 		capture_request: desktop.capture.request
 		capture_report:  desktop.capture.report
 	}
@@ -984,6 +1012,11 @@ fn apply_app_state(mut desktop Desktop, state AppWireState) {
 		|| desktop.settings.glass_color != state.settings.glass_color
 	desktop.settings = state.settings
 	desktop.accept_capture_request(state.capture_request)
+	if state.restart_desktop {
+		// The settings just taken are saved before the loop ends.
+		desktop.power = .reload_desktop
+		desktop.running = false
+	}
 	if taskbar_changed {
 		desktop.close_taskbar_preview()
 		desktop.hide_tooltip()

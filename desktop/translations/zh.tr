@@ -970,6 +970,9 @@ settings.category.date_time
 settings.category.display
 显示
 -----
+settings.category.graphics
+图形
+-----
 settings.category.keyboard
 键盘
 -----
@@ -1110,6 +1113,60 @@ settings.display.unavailable
 -----
 settings.display.unknown
 未知
+-----
+settings.graphics.heading
+桌面的显示方式
+-----
+settings.graphics.note
+桌面、窗口和文字由以下方式之一显示。
+-----
+settings.graphics.automatic
+自动
+-----
+settings.graphics.automatic_note
+优先使用 GPU，不可用时使用 CPU
+-----
+settings.graphics.gfx
+Vinix gfx
+-----
+settings.graphics.gfx_note
+Vinix 的图形 API，不使用 Mesa
+-----
+settings.graphics.mesa
+Mesa (OpenGL ES)
+-----
+settings.graphics.mesa_note
+Mesa 的 GPU 程序，使用更多内存
+-----
+settings.graphics.software
+软件
+-----
+settings.graphics.software_note
+全部由 CPU 显示
+-----
+settings.graphics.restart_desktop
+重新启动桌面后可选择。
+-----
+settings.graphics.unknown
+无法获取桌面的显示方式。
+-----
+settings.graphics.now
+当前方式
+-----
+settings.graphics.device
+设备
+-----
+settings.graphics.cpu
+CPU
+-----
+settings.graphics.mesa_restart
+重新启动桌面后使用 Mesa。打开的窗口将关闭。
+-----
+settings.graphics.restart
+重新启动桌面
+-----
+settings.graphics.problem
+所选方式未使用：
 -----
 settings.keyboard.layout.french
 法语

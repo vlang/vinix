@@ -13,7 +13,7 @@ struct SettingsSearchEntry {
 const settings_search_limit = 128
 // Room for every entry below to match at once: SettingsApp keeps the indices
 // of its results inline. An entry added here needs one more.
-const settings_search_capacity = 49
+const settings_search_capacity = 50
 const settings_search_entries = [
 	SettingsSearchEntry{.taskbar, 'settings.appearance.overview', [
 		'desktop.overview.title', '', '', '', '', '',
@@ -140,6 +140,14 @@ const settings_search_entries = [
 		'settings.display.requested_nits',
 		'settings.display.actual_nits',
 		'settings.display.refresh',
+	]!},
+	SettingsSearchEntry{.graphics, 'settings.graphics.heading', [
+		'settings.graphics.note',
+		'settings.graphics.gfx',
+		'settings.graphics.mesa',
+		'settings.graphics.software',
+		'settings.graphics.device',
+		'settings.graphics.automatic',
 	]!},
 	SettingsSearchEntry{.display, 'settings.display.scale', [
 		'',
@@ -314,7 +322,7 @@ const settings_category_actions = ['settings.category.0', 'settings.category.1',
 	'settings.category.11','settings.category.12','settings.category.13','settings.category.14',
 	'settings.category.15','settings.category.16','settings.category.17','settings.category.18',
 	'settings.category.19','settings.category.20','settings.category.21','settings.category.22','settings.category.23',
-	'settings.category.24', 'settings.category.25']!
+	'settings.category.24', 'settings.category.25', 'settings.category.26']!
 const settings_search_actions = ['settings.search.result.0', 'settings.search.result.1',
 	'settings.search.result.2', 'settings.search.result.3', 'settings.search.result.4',
 	'settings.search.result.5', 'settings.search.result.6', 'settings.search.result.7',

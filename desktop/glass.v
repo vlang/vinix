@@ -327,6 +327,8 @@ fn (mut d Desktop) glass_backdrop(key u64, sx int, sy int, sw int, sh int, hx in
 // takes the others from the nearest pixels the clip does hold and reports
 // that as approximate. It also reports whether any cell changed.
 fn (mut d Desktop) glass_capture(mut slot GlassBackdrop, fresh bool) (bool, bool) {
+	// Glass is made of what is behind it, so that has to be drawn by now.
+	d.canvas.sync()
 	width := d.canvas.width
 	height := d.canvas.height
 	clip := d.canvas.clip
@@ -683,6 +685,8 @@ fn (mut d Desktop) glass_fill(slot &GlassBackdrop, tint GlassTint, x int, y int,
 		return
 	}
 	d.glass_prepare_streaks()
+	// Every pixel is worked out here and written below.
+	d.canvas.sync()
 	clip := d.canvas.clip
 	mut x0 := if x > clip.x { x } else { clip.x }
 	mut y0 := if y > clip.y { y } else { clip.y }
@@ -753,7 +757,7 @@ fn (mut d Desktop) glass_fill(slot &GlassBackdrop, tint GlassTint, x int, y int,
 				}
 			}
 			if coverage < 255 || !plain_clip {
-				d.canvas.blend_pixel(px, py, color, coverage)
+				d.canvas.blend_pixel_now(px, py, color, coverage)
 				continue
 			}
 			first := py * scale * stride + px * scale

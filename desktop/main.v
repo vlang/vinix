@@ -208,6 +208,11 @@ fn main() {
 	gpu_present_startup_stage(c'entering command-line parser')
 	options := parse_options(all_args)
 	gpu_present_startup_stage(c'command line parsed')
+	// Before anything is opened: this may become the desktop built with Mesa.
+	gpu_present_startup_stage(c'choosing what to draw with')
+	mut preferences := desktop_load_preferences(desktop_home)
+	desktop_select_renderer(preferences.settings.renderer, true)
+	desktop_log_renderer()
 
 	gpu_present_startup_stage(c'opening framebuffer')
 	mut fb := open_desktop_outputs(options.framebuffer) or {
@@ -218,17 +223,15 @@ fn main() {
 	defer {
 		fb.close()
 	}
-	eprintln('vinix-desktop: drawing with gfx on ${desktop_gfx_name()}')
 
 	gpu_present_startup_stage(c'loading preferences')
-	mut preferences := desktop_load_preferences(desktop_home)
 	set_desktop_language(preferences.settings.language)
 	gpu_present_startup_stage(c'preferences loaded')
 	scale := preferences.configure_scale(fb.width, fb.height)
 	desktop_physical_width=fb.virtual_width(); desktop_physical_height=fb.virtual_height()
 	gpu_present_startup_stage(c'display scale configured')
 	gpu_present_startup_stage(c'allocating canvas')
-	canvas := new_scaled_canvas(desktop_scaled_extent(fb.virtual_width(), scale),
+	canvas := new_screen_canvas(desktop_scaled_extent(fb.virtual_width(), scale),
 		desktop_scaled_extent(fb.virtual_height(), scale), fb.virtual_width(), fb.virtual_height(), scale)
 	gpu_present_startup_stage(c'canvas allocated')
 	gpu_present_startup_stage(c'loading fonts')
@@ -434,6 +437,7 @@ fn main() {
 		// frame and before layout so drawing and hit targets share one space.
 		previous_scale := desktop_current_scale()
 		desktop.apply_requested_scale()
+		desktop.apply_renderer()
 		if previous_scale!=desktop_current_scale() { desktop.capture_shell_session(); desktop.configure_display_outputs(&fb); desktop.apply_session_placements() }
 		if !preferences.save_changes(desktop.settings, previous_scale, desktop_home) {
 			eprintln('vinix-desktop: could not save desktop settings; changes may reset on restart')

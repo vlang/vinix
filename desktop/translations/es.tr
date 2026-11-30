@@ -970,6 +970,9 @@ Fecha y hora
 settings.category.display
 Pantalla
 -----
+settings.category.graphics
+Gráficos
+-----
 settings.category.keyboard
 Teclado
 -----
@@ -1110,6 +1113,60 @@ No disponible
 -----
 settings.display.unknown
 Desconocido
+-----
+settings.graphics.heading
+Qué dibuja el escritorio
+-----
+settings.graphics.note
+El escritorio, las ventanas y el texto se dibujan con uno de estos.
+-----
+settings.graphics.automatic
+Automático
+-----
+settings.graphics.automatic_note
+La GPU si funciona; si no, la CPU
+-----
+settings.graphics.gfx
+Vinix gfx
+-----
+settings.graphics.gfx_note
+La API gráfica de Vinix en la GPU, sin Mesa
+-----
+settings.graphics.mesa
+Mesa (OpenGL ES)
+-----
+settings.graphics.mesa_note
+El controlador de Mesa, más memoria
+-----
+settings.graphics.software
+Software
+-----
+settings.graphics.software_note
+La CPU lo dibuja todo
+-----
+settings.graphics.restart_desktop
+Reinicia el escritorio para elegir esto.
+-----
+settings.graphics.unknown
+El escritorio no indicó con qué dibuja.
+-----
+settings.graphics.now
+Dibuja ahora
+-----
+settings.graphics.device
+Dispositivo
+-----
+settings.graphics.cpu
+CPU
+-----
+settings.graphics.mesa_restart
+Mesa dibujará al reiniciar el escritorio. Se cerrarán las ventanas.
+-----
+settings.graphics.restart
+Reiniciar escritorio
+-----
+settings.graphics.problem
+El modo elegido no está en uso:
 -----
 settings.keyboard.layout.french
 Francés

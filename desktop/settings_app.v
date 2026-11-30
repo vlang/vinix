@@ -43,16 +43,18 @@ enum SettingsCategory {
 	gestures
 	taskbar
 	pointer
+	graphics
 }
 
 // Category IDs remain stable when the sidebar order changes: running desktops
 // also send these selectors to a newer Settings process.
 const settings_categories = [SettingsCategory.appearance, .date_time, .language, .theme, .wallpaper,
 	.wifi, .display, .battery, .power, .keyboard, .about, .sound, .bluetooth, .printers,
-	.users, .network, .privacy, .storage, .updates, .accessibility, .clock, .session, .shortcuts, .gestures, .taskbar, .pointer]
+	.users, .network, .privacy, .storage, .updates, .accessibility, .clock, .session, .shortcuts, .gestures, .taskbar, .pointer,
+	.graphics]
 
 const settings_sidebar_categories = [SettingsCategory.appearance, .taskbar, .date_time, .language,
-	.theme, .wallpaper, .wifi, .display, .battery, .power, .keyboard, .pointer, .about, .sound,
+	.theme, .wallpaper, .wifi, .display, .graphics, .battery, .power, .keyboard, .pointer, .about, .sound,
 	.bluetooth, .printers, .users, .network, .privacy, .storage, .updates, .accessibility, .clock, .session,
 	.shortcuts, .gestures]
 
@@ -70,6 +72,7 @@ fn (c SettingsCategory) title() string {
 		.power { tr('settings.category.power') }
 		.keyboard { tr('settings.category.keyboard') }
 		.pointer { tr('settings.category.pointer') }
+		.graphics { tr('settings.category.graphics') }
 		.about { tr('settings.category.about') }
 		.sound { 'Sound' }
 		.bluetooth { 'Bluetooth' }
@@ -168,6 +171,11 @@ mut:
 	pointer_speed  int
 	pointer_read   fn () ?int = read_pointer_speed
 	pointer_set    fn (int) bool = set_pointer_speed
+	// What the desktop draws with, as it last said.
+	graphics              RendererStatus
+	graphics_initialized  bool
+	graphics_last_poll_ms u64
+	graphics_read         fn () RendererStatus = read_renderer_status
 	// Owned, cached labels. Replaced only when a readback changes, never per
 	// frame: the framebuffer renderer frees child arrays, not strings.
 	level_text     string
@@ -255,6 +263,14 @@ fn (mut a SettingsApp) build(size ui2.Rect) !ui2.Element {
 			a.refresh_power()
 		}
 	}
+	// Graphics follows what the desktop does with a choice.
+	if !a.searching() && a.category == .graphics {
+		now := desktop_monotonic_ms()
+		if !a.graphics_initialized || (now != ~u64(0) && (now < a.graphics_last_poll_ms
+			|| now - a.graphics_last_poll_ms >= 500)) {
+			a.refresh_graphics()
+		}
+	}
 	if !a.searching() && a.category == .about && !a.about.initialized { a.about.refresh() }
 	content := if a.searching() { a.search_pane(pane_width, height) } else { a.pane(pane_width, height) }
 
@@ -301,6 +317,7 @@ fn (a &SettingsApp) pane(width int, height int) []ui2.Element {
 		.wallpaper { a.wallpaper_pane(width) }
 		.keyboard { a.keyboard_pane(width) }
 		.pointer { a.pointer_pane(width) }
+		.graphics { a.graphics_pane(width) }
 		else { []ui2.Element{} }
 	}
 }
@@ -702,6 +719,9 @@ fn (mut a SettingsApp) handle(event_id string) ! {
 		return
 	}
 	if a.handle_pointer(event_id) {
+		return
+	}
+	if a.handle_graphics(event_id) {
 		return
 	}
 	if event_id.starts_with(settings_action_side) {

@@ -20,7 +20,7 @@ const settings_category_icons = ['asset:settings_appearance', 'asset:settings_da
 	'asset:settings_network', 'asset:settings_privacy', 'asset:settings_storage',
 	'asset:settings_updates', 'asset:settings_accessibility', 'asset:settings_clock',
 	'asset:settings_session', 'asset:settings_shortcuts', 'asset:settings_gestures',
-	'asset:settings_taskbar', 'asset:settings_pointer']!
+	'asset:settings_taskbar', 'asset:settings_pointer', 'asset:settings_graphics']!
 
 // Their artwork is a multiple of this size, so they are sharp at 1x and 2x.
 const settings_icon_size = 20

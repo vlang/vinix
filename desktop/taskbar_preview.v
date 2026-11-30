@@ -477,6 +477,7 @@ fn (mut d Desktop) capture_window_thumbnail(index int) {
 	source_y := d.windows[index].y * scale
 	source_width := d.windows[index].width * scale
 	source_height := d.windows[index].height * scale
+	d.canvas.sync()
 	stride := d.canvas.stride
 	limit_x := d.canvas.physical_width - 1
 	limit_y := d.canvas.physical_height - 1

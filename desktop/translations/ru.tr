@@ -970,6 +970,9 @@ settings.category.date_time
 settings.category.display
 Дисплей
 -----
+settings.category.graphics
+Графика
+-----
 settings.category.keyboard
 Клавиатура
 -----
@@ -1110,6 +1113,60 @@ settings.display.unavailable
 -----
 settings.display.unknown
 Неизвестно
+-----
+settings.graphics.heading
+Чем рисуется рабочий стол
+-----
+settings.graphics.note
+Одним из этих способов рисуются рабочий стол, окна и текст.
+-----
+settings.graphics.automatic
+Автоматически
+-----
+settings.graphics.automatic_note
+Видеокарта, если работает, иначе процессор
+-----
+settings.graphics.gfx
+Vinix gfx
+-----
+settings.graphics.gfx_note
+Графический API Vinix на видеокарте, без Mesa
+-----
+settings.graphics.mesa
+Mesa (OpenGL ES)
+-----
+settings.graphics.mesa_note
+Драйвер Mesa, больше памяти
+-----
+settings.graphics.software
+Программно
+-----
+settings.graphics.software_note
+Всё рисует процессор
+-----
+settings.graphics.restart_desktop
+Перезапустите рабочий стол, чтобы выбрать.
+-----
+settings.graphics.unknown
+Рабочий стол не сообщил, чем он рисует.
+-----
+settings.graphics.now
+Сейчас рисует
+-----
+settings.graphics.device
+Устройство
+-----
+settings.graphics.cpu
+Процессор
+-----
+settings.graphics.mesa_restart
+Mesa начнёт рисовать после перезапуска рабочего стола. Окна закроются.
+-----
+settings.graphics.restart
+Перезапустить
+-----
+settings.graphics.problem
+Выбранный способ не используется:
 -----
 settings.keyboard.layout.french
 Французская

@@ -126,7 +126,7 @@ fn test_pointer_speed_defaults_and_is_saved() {
 			}
 		}
 		record := desktop_encode_preferences(p)?
-		assert record.ends_with('pointer_speed=${speed}\n')
+		assert record.ends_with('pointer_speed=${speed}\nrenderer=auto\n')
 		assert desktop_parse_preferences(record)? == p
 	}
 	// A record from before the speed was saved keeps the default.

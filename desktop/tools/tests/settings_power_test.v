@@ -567,5 +567,5 @@ fn test_power_settings_cross_the_process_boundary_and_are_saved() {
 	restored := desktop_load_preferences(home)
 	assert restored.settings == desktop.settings
 	record := os.read_file(desktop_preferences_path(home))!
-	assert record.ends_with('display_off_after=2\nsleep_after=15\nlid_action=ignore\npower_profile=power_saver\npointer_speed=100\n')
+	assert record.ends_with('display_off_after=2\nsleep_after=15\nlid_action=ignore\npower_profile=power_saver\npointer_speed=100\nrenderer=auto\n')
 }

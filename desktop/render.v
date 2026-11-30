@@ -339,6 +339,7 @@ fn (mut d Desktop) render_scene_clipped(root ui2.Element, clip Clip, desktop_ove
 	d.walk = ChromeWalk{
 		kind: d.theme().chrome
 	}
+	d.canvas.begin_scene()
 	d.paint_wallpaper()
 	d.render_element(&root, 0, 0, 0)
 	// Only a complete frame shows every window as it is now.
@@ -350,6 +351,7 @@ fn (mut d Desktop) render_scene_clipped(root ui2.Element, clip Clip, desktop_ove
 	if desktop_overlays && !d.window_overlay_active() {
 		d.render_create_context_overlays()
 	}
+	d.canvas.end_scene()
 	// A partial frame must not leak its clip into the next full one.
 	d.canvas.clip = Clip{
 		x: 0
@@ -734,8 +736,13 @@ fn (mut d Desktop) draw_surface(el &ui2.Element, x int, y int, w int, h int, dep
 fn (mut d Desktop) paint_wallpaper() {
 	width := d.canvas.width
 	height := d.canvas.height
-	if !d.wallpaper_valid || d.wallpaper_width != width || d.wallpaper_height != height {
+	if !d.wallpaper_valid || d.wallpaper_width != width || d.wallpaper_height != height
+		|| (d.wallpaper_texture != unsafe { nil } && d.wallpaper_generation != desktop_gfx_generation) {
 		d.build_wallpaper(width, height)
+	}
+	if d.wallpaper_texture != unsafe { nil } {
+		d.canvas.copy_logical_image(d.wallpaper_texture, 0, 0)
+		return
 	}
 	if d.wallpaper.len > 0 {
 		d.canvas.copy_logical_pixels(d.wallpaper)
@@ -766,6 +773,7 @@ fn (mut d Desktop) build_wallpaper(width int, height int) {
 		}
 		free_wallpaper_list(images)
 		if d.wallpaper.len > 0 {
+			d.keep_wallpaper_on_gpu(width, height)
 			return
 		}
 	}
@@ -809,6 +817,33 @@ fn (mut d Desktop) free_wallpaper() {
 	d.wallpaper_rows = []u32{}
 	d.wallpaper_logo_pixels = []u32{}
 	d.wallpaper_logo = LogoBox{}
+	if d.wallpaper_texture != unsafe { nil } {
+		// One of a device that has since been closed went with it.
+		if d.wallpaper_generation == desktop_gfx_generation {
+			mut texture := d.wallpaper_texture
+			desktop_gfx_device.free_texture(mut texture)
+		}
+		d.wallpaper_texture = unsafe { nil }
+	}
+}
+
+// keep_wallpaper_on_gpu moves a scaled photograph to the GPU's memory, so that
+// a frame reads it there instead of copying it there first.
+fn (mut d Desktop) keep_wallpaper_on_gpu(width int, height int) {
+	if d.canvas.gpu_address == 0 {
+		return
+	}
+	texture := desktop_gfx_device.new_texture(width, height, .xrgb8888) or {
+		unsafe { err.free() }
+		return
+	}
+	for y in 0 .. height {
+		unsafe { vmemcpy(texture.row(y), &d.wallpaper[y * width], width * 4) }
+	}
+	unsafe { d.wallpaper.free() }
+	d.wallpaper = []u32{}
+	d.wallpaper_texture = texture
+	d.wallpaper_generation = desktop_gfx_generation
 }
 
 fn (mut d Desktop) draw_label(el &ui2.Element, x int, y int, w int, h int) {

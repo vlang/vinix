@@ -48,6 +48,10 @@ mut:
 	stride          int
 	pixels          &u32 = unsafe { nil }
 	clip            Clip
+	// Where the GPU sees the pixels, when one draws this canvas; see
+	// canvas_gfx.v. An application's own canvas has none.
+	gpu_address u64
+	gpu_texture &gfx.Texture = unsafe { nil }
 }
 
 fn new_canvas(width int, height int) Canvas {
@@ -215,6 +219,10 @@ fn (mut c Canvas) blend_pixel(x int, y int, color u32, coverage u32) {
 		return
 	}
 	a := if clip == 255 { coverage } else { coverage * clip / 255 }
+	if c.is_recording() {
+		c.record_block(x * c.scale, y * c.scale, color, a)
+		return
+	}
 	physical_x := x * c.scale
 	physical_y := y * c.scale
 	for offset_y := 0; offset_y < c.scale && physical_y + offset_y < c.physical_height; offset_y++ {
@@ -223,6 +231,28 @@ fn (mut c Canvas) blend_pixel(x int, y int, color u32, coverage u32) {
 			unsafe {
 				idx := row + physical_x + offset_x
 				c.pixels[idx] = blend(c.pixels[idx], color, a)
+			}
+		}
+	}
+}
+
+// blend_pixel_now writes the canvas itself even while a frame is recorded, for
+// code that has synced and draws every pixel of an area.
+fn (mut c Canvas) blend_pixel_now(x int, y int, color u32, coverage u32) {
+	clip := c.clip_coverage(x, y)
+	a := if clip == 255 { coverage } else { coverage * clip / 255 }
+	if a == 0 {
+		return
+	}
+	for offset_y in 0 .. c.scale {
+		for offset_x in 0 .. c.scale {
+			physical_x := x * c.scale + offset_x
+			physical_y := y * c.scale + offset_y
+			if physical_x < c.physical_width && physical_y < c.physical_height {
+				unsafe {
+					index := physical_y * c.stride + physical_x
+					c.pixels[index] = blend(c.pixels[index], color, a)
+				}
 			}
 		}
 	}
@@ -276,6 +306,10 @@ fn (mut c Canvas) blend_physical_pixel(x int, y int, color u32, coverage u32) {
 		return
 	}
 	a := if clip == 255 { coverage } else { coverage * clip / 255 }
+	if c.is_recording() {
+		c.record_pixel(x, y, color, a)
+		return
+	}
 	unsafe {
 		index := y * c.stride + x
 		c.pixels[index] = blend(c.pixels[index], color, a)
@@ -284,13 +318,14 @@ fn (mut c Canvas) blend_physical_pixel(x int, y int, color u32, coverage u32) {
 
 @[inline]
 fn (c &Canvas) logical_pixel(x int, y int) u32 {
+	c.sync()
 	return unsafe { c.pixels[y * c.scale * c.stride + x * c.scale] }
 }
 
 fn (mut c Canvas) clear(color u32) {
 	mut commands := desktop_gfx()
 	// The whole backing store, the padding at the end of each row included.
-	whole := gfx.wrap(c.pixels, c.stride, c.physical_height, c.stride, .xrgb8888)
+	whole := gfx.view(c.pixels, c.gpu_address, c.stride, c.physical_height, c.stride, .xrgb8888)
 	commands.fill(&whole, whole.bounds(), color)
 	desktop_gfx_run(mut commands)
 }
@@ -308,6 +343,15 @@ fn (mut c Canvas) copy_logical_patch(source []u32, x int, y int, w int, h int) {
 	if source.len < w * h {
 		return
 	}
+	image := gfx.wrap(source.data, w, h, w, .xrgb8888)
+	c.copy_logical_image(&image, x, y)
+}
+
+// copy_logical_image is copy_logical_patch for an image gfx already knows,
+// such as one kept in the GPU's memory.
+fn (mut c Canvas) copy_logical_image(image &gfx.Texture, x int, y int) {
+	w := image.width
+	h := image.height
 	mut x0 := if c.clip.x > x { c.clip.x } else { x }
 	mut y0 := if c.clip.y > y { c.clip.y } else { y }
 	x1 := if c.clip.x + c.clip.w < x + w { c.clip.x + c.clip.w } else { x + w }
@@ -323,14 +367,13 @@ fn (mut c Canvas) copy_logical_patch(source []u32, x int, y int, w int, h int) {
 	}
 	mut commands := desktop_gfx()
 	target := c.texture()
-	image := gfx.wrap(source.data, w, h, w, .xrgb8888)
 	scale := c.scale
 	commands.set_scissor(gfx.Rect{x0 * scale, y0 * scale, (x1 - x0) * scale, (y1 - y0) * scale})
 	if scale == 1 {
-		commands.copy(&image, image.bounds(), &target, x, y)
+		commands.copy(image, image.bounds(), &target, x, y)
 	} else {
 		// Each logical pixel becomes a scale x scale block of backing pixels.
-		commands.scale(&image, image.bounds(), &target, gfx.Rect{x * scale, y * scale, w * scale, h * scale},
+		commands.scale(image, image.bounds(), &target, gfx.Rect{x * scale, y * scale, w * scale, h * scale},
 			.nearest)
 	}
 	commands.clear_scissor()
@@ -352,6 +395,15 @@ fn (mut c Canvas) fill_logical_rows(colors []u32) {
 	}
 	mut commands := desktop_gfx()
 	target := c.texture()
+	if c.is_recording() {
+		// One command for a GPU: the colours are an image one pixel wide.
+		column := gfx.wrap(colors.data, 1, colors.len, 1, .xrgb8888)
+		commands.set_scissor(gfx.Rect{x0 * c.scale, y0 * c.scale, (x1 - x0) * c.scale, (y1 - y0) * c.scale})
+		commands.scale(&column, column.bounds(), &target, gfx.Rect{0, 0, c.width * c.scale, colors.len * c.scale},
+			.nearest)
+		commands.clear_scissor()
+		return
+	}
 	for ly := y0; ly < y1; ly++ {
 		commands.fill(&target, gfx.Rect{x0 * c.scale, ly * c.scale, (x1 - x0) * c.scale, c.scale},
 			colors[ly])

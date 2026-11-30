@@ -230,26 +230,21 @@ fn (mut cache VinixPreviewCache) draw(mut canvas Canvas, path string, x int, y i
 		cache.height = height
 		cache.pixels = scaled.pixels
 	}
-	for row := y0; row < y1; row++ {
-		source := unsafe { &cache.pixels[(row - y) * width + x0 - x] }
-		if canvas.clip_is_plain(x0, row, x1 - x0, 1) {
-			if canvas.scale == 1 {
-				unsafe { C.memcpy(&canvas.pixels[row * canvas.stride + x0], source, uint((x1 - x0) * 4)) }
-				continue
-			}
-			if canvas.scale == 2 && x1 * 2 <= canvas.physical_width
-				&& (row + 1) * 2 <= canvas.physical_height {
-				destination := row * 2 * canvas.stride + x0 * 2
-				for column := 0; column < x1 - x0; column++ {
-					color := unsafe { source[column] }
-					unsafe {
-						canvas.pixels[destination + column * 2] = color
-						canvas.pixels[destination + column * 2 + 1] = color
-					}
-				}
-				unsafe { C.memcpy(&canvas.pixels[destination + canvas.stride], &canvas.pixels[destination], uint((x1 - x0) * 8)) }
-				continue
-			}
+	image := gfx.wrap(cache.pixels, width, height, width, .xrgb8888)
+	mut run_start := y0
+	for row := y0; row <= y1; row++ {
+		if row < y1 && canvas.clip_is_plain(x0, row, x1 - x0, 1) {
+			continue
+		}
+		// The plain rows so far are one copy.
+		if row > run_start {
+			saved := canvas.push_clip_rect(x0, run_start, x1 - x0, row - run_start)
+			canvas.copy_logical_image(&image, x, y)
+			canvas.restore_clip(saved)
+		}
+		run_start = row + 1
+		if row == y1 {
+			break
 		}
 		for column := x0; column < x1; column++ {
 			canvas.blend_pixel(column, row, unsafe { cache.pixels[(row - y) * width + column - x] }, 255)

@@ -970,6 +970,9 @@ Date et heure
 settings.category.display
 Écran
 -----
+settings.category.graphics
+Graphismes
+-----
 settings.category.keyboard
 Clavier
 -----
@@ -1110,6 +1113,60 @@ Indisponible
 -----
 settings.display.unknown
 Inconnu
+-----
+settings.graphics.heading
+Ce qui dessine le bureau
+-----
+settings.graphics.note
+Le bureau, les fenêtres et le texte sont dessinés par l’un de ceux-ci.
+-----
+settings.graphics.automatic
+Automatique
+-----
+settings.graphics.automatic_note
+Le GPU s’il fonctionne, sinon le CPU
+-----
+settings.graphics.gfx
+Vinix gfx
+-----
+settings.graphics.gfx_note
+L’API graphique de Vinix sur le GPU, sans Mesa
+-----
+settings.graphics.mesa
+Mesa (OpenGL ES)
+-----
+settings.graphics.mesa_note
+Le pilote de Mesa, plus de mémoire
+-----
+settings.graphics.software
+Logiciel
+-----
+settings.graphics.software_note
+Le CPU dessine tout
+-----
+settings.graphics.restart_desktop
+Redémarrez le bureau pour choisir ceci.
+-----
+settings.graphics.unknown
+Le bureau n’a pas indiqué ce qui le dessine.
+-----
+settings.graphics.now
+Dessine
+-----
+settings.graphics.device
+Appareil
+-----
+settings.graphics.cpu
+CPU
+-----
+settings.graphics.mesa_restart
+Mesa dessinera après le redémarrage du bureau, qui ferme les fenêtres.
+-----
+settings.graphics.restart
+Redémarrer le bureau
+-----
+settings.graphics.problem
+Le mode choisi n’est pas utilisé :
 -----
 settings.keyboard.layout.french
 Français

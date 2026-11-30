@@ -132,6 +132,7 @@ fn test_settings_category_icons_are_the_drawn_artwork() {
 		'settings_power': u32(0x70ae99f3)
 		'settings_keyboard': u32(0xefe531cc)
 		'settings_pointer': u32(0xc948693d)
+		'settings_graphics': u32(0xcd41decb)
 		'settings_about': u32(0x368450ef)
 		'settings_sound': u32(0xb33a671)
 		'settings_bluetooth': u32(0x5e4784bf)

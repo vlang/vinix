@@ -8,9 +8,11 @@ A small desktop environment for Vinix, written in V and built on
 It maps `/dev/fb0`, reads the pointer from `/dev/pointer` and the keyboard from
 its controlling terminal, and composes every frame itself without a display
 server or toolkit underneath it. It draws and presents through gfx, Vinix's
-own graphics API ([gfx/README.md](../gfx/README.md)): one static executable on
-every machine, with no Mesa, EGL or LLVM in it. gfx runs its command buffers
-on the CPU today; its Apple GPU backend is where AGX execution comes next.
+own graphics API ([gfx/README.md](../gfx/README.md)), on the GPU of an M1 and on
+the CPU elsewhere: one static executable on every machine, with no Mesa, EGL or
+LLVM in it. An image with Mesa also has `vinix-desktop-mesa`, the same desktop
+drawing through Mesa, which the ordinary one becomes when Settings asks for it
+([Graphics](SETTINGS.md#graphics)).
 
 The app-by-app comparison with macOS, implemented utility improvements and
 the proposed missing utility applications are in [UTILITIES.md](UTILITIES.md).
@@ -247,7 +249,8 @@ typing any word with a q in it drop the user back to the console.
     platform.c.v   V POSIX bindings, terminal state, mmap, clocks and directories
     render.v       a ui2 backend that draws an element tree into a framebuffer
     canvas.v       the renderer: spans, rounded rects, clipping, blend
-    canvas_gfx.v   the gfx device and command buffer the canvas draws through
+    canvas_gfx.v   the gfx command buffer the canvas draws through; scenes recorded for a GPU
+    renderer.v     what draws: gfx on the GPU, Mesa or the CPU, and what to do when one fails
     font.v         text, from the coverage atlases in font_data.v
     framebuffer.v  /dev/fb0: geometry over ioctl, pixels over mmap, frames by gfx copy
     gpu_present.v / gpucore/core.v  console mode switch and startup trace
@@ -273,7 +276,7 @@ the target has no `gg` or Sokol, so `-d ui2_headless` compiles ui2's
 declarative core without its renderer, and this program supplies the renderer
 instead. Its rectangles, image patches, glyphs and window surfaces are recorded
 into gfx command buffers; rounded corners and shadows are still computed a
-pixel at a time.
+pixel at a time, and recorded as small images when a GPU draws.
 
 Two conventions extend ui2 for this backend, both documented at the top of
 `render.v`: an `image_path` of `builtin:<name>` draws a vector glyph the

@@ -124,12 +124,11 @@ fn (mut d Desktop) configure_display_outputs(fb &Framebuffer) {
 
 fn (mut d Desktop) recover_display_outputs(fb &Framebuffer) {
 	d.capture_shell_session()
-	old := d.canvas.pixels
 	desktop_physical_width = fb.virtual_width()
 	desktop_physical_height = fb.virtual_height()
 	scale := desktop_current_scale()
-	d.canvas = new_scaled_canvas(desktop_scaled_extent(fb.virtual_width(), scale), desktop_scaled_extent(fb.virtual_height(), scale), fb.virtual_width(), fb.virtual_height(), scale)
-	unsafe { free(voidptr(old)) }
+	d.canvas.release()
+	d.canvas = new_screen_canvas(desktop_scaled_extent(fb.virtual_width(), scale), desktop_scaled_extent(fb.virtual_height(), scale), fb.virtual_width(), fb.virtual_height(), scale)
 	d.configure_display_outputs(fb)
 	d.apply_session_placements()
 	d.pointer_x = d.canvas.width / 2

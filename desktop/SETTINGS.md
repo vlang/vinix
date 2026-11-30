@@ -31,6 +31,7 @@ sleep_after=never
 lid_action=suspend
 power_profile=auto
 pointer_speed=100
+renderer=auto
 ```
 
 `scale` is `auto`, `1` (100%) or `2` (200%). The other choices are `right`/`left`,
@@ -53,7 +54,8 @@ the display's may not be the later. `lid_action` is `suspend` (the default) or
 `ignore`, and `power_profile` is `auto` (the default), `performance`,
 `balanced` or `power_saver`. See [Power](#power). `pointer_speed` is one of
 `50`, `75`, `100` (the default), `150`, `200`, `300` and `400`; see
-[Mouse & trackpad](#mouse--trackpad).
+[Mouse & trackpad](#mouse--trackpad). `renderer` is `auto`, `gfx`, `mesa` or
+`software`. See [Graphics](#graphics).
 
 The compositor loads the snapshot before allocating its canvas or launching
 applications. After accepting Settings changes and applying any scale change,
@@ -332,6 +334,37 @@ responses and I/O failures are displayed; none causes a default brightness
 write. Every action rereads status and bounds, including when an old hit target
 was clicked after device loss. Writes are one whole decimal nit command; a
 positive short write is an error and its suffix is never retried as a command.
+
+## Graphics
+
+**What draws the desktop** offers four choices, saved as `renderer`:
+
+| Choice | `renderer=` | What draws |
+| --- | --- | --- |
+| Automatic | `auto` | The first of the three below that works. |
+| Vinix gfx | `gfx` | gfx on the GPU, with no Mesa: the M1's G13 for now. |
+| Mesa (OpenGL ES) | `mesa` | gfx through Mesa's driver for the GPU. |
+| Software | `software` | The CPU. |
+
+The page also says what draws now and on which device, and why when that is not
+what was chosen. A choice applies at once, except Mesa: it is another executable,
+`/usr/bin/vinix-desktop-mesa`, so the page offers to restart the desktop, which
+closes the open windows. Mesa cannot be chosen where that executable is not
+installed; images built with `--with-asahi-gpu` have it.
+
+A GPU draws a test picture first, and the desktop compares every pixel of it with
+what the CPU draws. One that gets it wrong, reports an error or does not answer in
+two seconds is not used. One that fails later hands the screen back to the CPU,
+and the page shows what it reported. While a GPU is started, and until it has
+drawn three frames, its name is in `.vinix-renderer-starting` in the home
+directory, so a machine that stops there does not try the same again at its next
+start; choosing it again in Settings does.
+
+The desktop publishes its state for this page in
+`/run/user/<uid>/vinix-desktop-renderer` (`/run/vinix-desktop-renderer` for root).
+`VINIX_GFX=cpu`, `agx`, `mesa` or `record` in the desktop's environment overrides
+the choice. `tools/tests/renderer_test.v` checks the choice, the page, and that a
+scene recorded for a GPU has the pixels it has drawn at once.
 
 ## Power
 

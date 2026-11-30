@@ -49,6 +49,8 @@ fn desktop_preferences_valid(p DesktopPreferences) bool {
 		&& int(p.settings.power_profile) >= int(PowerProfile.automatic)
 		&& int(p.settings.power_profile) <= int(PowerProfile.power_saver)
 		&& pointer_speed_offered(p.settings.pointer_speed)
+		&& int(p.settings.renderer) >= int(Renderer.automatic)
+		&& int(p.settings.renderer) <= int(Renderer.software)
 }
 
 // An idle timeout is saved as its minutes, or `never`.
@@ -132,7 +134,8 @@ fn desktop_encode_preferences(p DesktopPreferences) ?string {
 	lid_action := p.settings.lid_action.code()
 	power_profile := p.settings.power_profile.code()
 	pointer_speed := p.settings.pointer_speed
-	record := 'version=1\nscale=${scale}\nbutton_side=${side}\ntaskbar_mode=${taskbar}\ntaskbar_show_overview=${show_overview}\ntaskbar_show_workspaces=${show_workspaces}\ntheme=${theme}\nglass_color=${p.settings.glass_color}\nlanguage=${language}\nclock_24_hour=${clock_24_hour}\nclock_show_seconds=${clock_show_seconds}\nclock_show_date=${clock_show_date}\nclock_show_weekday=${clock_show_weekday}\nwallpaper_color=${p.settings.wallpaper_color}\nwallpaper_image=${p.settings.wallpaper_image}\nkeyboard_layouts=${keyboard_sources}\nkeyboard_layout=${keyboard_layout}\ndisplay_off_after=${display_off}\nsleep_after=${sleep}\nlid_action=${lid_action}\npower_profile=${power_profile}\npointer_speed=${pointer_speed}\n'
+	renderer := p.settings.renderer.code()
+	record := 'version=1\nscale=${scale}\nbutton_side=${side}\ntaskbar_mode=${taskbar}\ntaskbar_show_overview=${show_overview}\ntaskbar_show_workspaces=${show_workspaces}\ntheme=${theme}\nglass_color=${p.settings.glass_color}\nlanguage=${language}\nclock_24_hour=${clock_24_hour}\nclock_show_seconds=${clock_show_seconds}\nclock_show_date=${clock_show_date}\nclock_show_weekday=${clock_show_weekday}\nwallpaper_color=${p.settings.wallpaper_color}\nwallpaper_image=${p.settings.wallpaper_image}\nkeyboard_layouts=${keyboard_sources}\nkeyboard_layout=${keyboard_layout}\ndisplay_off_after=${display_off}\nsleep_after=${sleep}\nlid_action=${lid_action}\npower_profile=${power_profile}\npointer_speed=${pointer_speed}\nrenderer=${renderer}\n'
 	unsafe {
 		display_off.free()
 		sleep.free()
@@ -214,6 +217,7 @@ fn desktop_parse_preferences(record string) ?DesktopPreferences {
 			'taskbar_show_overview' { u32(524288) }
 			'taskbar_show_workspaces' { u32(1048576) }
 			'pointer_speed' { u32(2097152) }
+			'renderer' { u32(4194304) }
 			else { u32(0) }
 		}
 		if seen & bit != 0 {
@@ -310,6 +314,7 @@ fn desktop_parse_preferences(record string) ?DesktopPreferences {
 			'lid_action' { p.settings.lid_action = lid_action_from_code(value)? }
 			'power_profile' { p.settings.power_profile = power_profile_from_code(value)? }
 			'pointer_speed' { p.settings.pointer_speed = desktop_preference_index(value)? }
+			'renderer' { p.settings.renderer = renderer_from_code(value)? }
 			else {}
 		}
 	}

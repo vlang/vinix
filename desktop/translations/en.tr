@@ -970,6 +970,9 @@ Date & Time
 settings.category.display
 Display
 -----
+settings.category.graphics
+Graphics
+-----
 settings.category.keyboard
 Keyboard
 -----
@@ -1110,6 +1113,60 @@ Unavailable
 -----
 settings.display.unknown
 Unknown
+-----
+settings.graphics.heading
+What draws the desktop
+-----
+settings.graphics.note
+The desktop, its windows and their text are drawn by one of these.
+-----
+settings.graphics.automatic
+Automatic
+-----
+settings.graphics.automatic_note
+The GPU when it works, otherwise the CPU
+-----
+settings.graphics.gfx
+Vinix gfx
+-----
+settings.graphics.gfx_note
+Vinix's own graphics API on the GPU, no Mesa
+-----
+settings.graphics.mesa
+Mesa (OpenGL ES)
+-----
+settings.graphics.mesa_note
+Mesa's driver for the GPU, more memory
+-----
+settings.graphics.software
+Software
+-----
+settings.graphics.software_note
+The CPU draws everything
+-----
+settings.graphics.restart_desktop
+Restart the desktop to choose this.
+-----
+settings.graphics.unknown
+The desktop did not say what it draws with.
+-----
+settings.graphics.now
+Drawing now
+-----
+settings.graphics.device
+Device
+-----
+settings.graphics.cpu
+CPU
+-----
+settings.graphics.mesa_restart
+Mesa draws once the desktop has restarted. That closes open windows.
+-----
+settings.graphics.restart
+Restart desktop
+-----
+settings.graphics.problem
+The chosen renderer is not in use:
 -----
 settings.keyboard.layout.french
 French

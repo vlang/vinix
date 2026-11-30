@@ -39,6 +39,9 @@ fn main() {
 	wanted := os.args[2..]
 	gallery_make_home(desktop_home) or { panic(err) }
 	desktop_use_user_home(desktop_home)
+	// VINIX_GFX draws with another device: `record` shows what a GPU would be
+	// given, and must come out the same as without it.
+	desktop_select_renderer(.software, false)
 	mut failed := 0
 	for name in ['desktop', 'start-menu'] {
 		if wanted.len > 0 && name !in wanted {
@@ -59,8 +62,26 @@ fn main() {
 			failed++
 		}
 	}
+	if wanted.len == 0 || gallery_graphics in wanted {
+		gallery_app_shot(output, 'Settings', gallery_graphics) or {
+			eprintln('gallery: ${gallery_graphics}: ${err}')
+			failed++
+		}
+	}
 	if failed > 0 {
 		exit(1)
+	}
+}
+
+// Settings again, at its Graphics page and as an M1 would show it.
+const gallery_graphics = 'settings-graphics'
+
+fn gallery_renderer_status() RendererStatus {
+	return RendererStatus{
+		known:     true
+		active:    .gfx
+		device:    'Apple G13G (M1)'.clone()
+		installed: true
 	}
 }
 
@@ -71,9 +92,15 @@ fn gallery_slug(title string) string {
 
 fn gallery_new_desktop() Desktop {
 	mut d := Desktop{
-		canvas: new_scaled_canvas(gallery_width, gallery_height, gallery_width * gallery_scale,
+		canvas: new_screen_canvas(gallery_width, gallery_height, gallery_width * gallery_scale,
 			gallery_height * gallery_scale, gallery_scale)
 		fonts:  load_fonts_for_scale(gallery_scale)
+	}
+	d.settings.theme = match os.getenv('VINIX_GALLERY_THEME') {
+		'macos' { ThemeKind.macos }
+		'windows7' { ThemeKind.windows7 }
+		'windowsxp' { ThemeKind.windows_xp }
+		else { ThemeKind.default_ }
 	}
 	d.tray.preferences_loaded = true
 	d.update_taskbar_clock_at(gallery_epoch)
@@ -120,6 +147,14 @@ fn gallery_app_shot(output string, title string, name string) ! {
 		NativeApp(gallery_activity_app())
 	} else {
 		factory.open(mut d)!
+	}
+	if name == gallery_graphics {
+		mut settings := unsafe { &SettingsApp(nil) }
+		if app is SettingsApp {
+			settings = unsafe { &SettingsApp(app) }
+		}
+		settings.category = .graphics
+		settings.graphics_read = gallery_renderer_status
 	}
 	d.apps << app
 	bar := d.taskbar_height()

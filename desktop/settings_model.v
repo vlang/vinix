@@ -149,6 +149,40 @@ mut:
 	// the kernel's drivers do by themselves; one of pointer_speed_choices.
 	// The kernel holds it only while it runs, as it does the two above.
 	pointer_speed int = pointer_speed_default
+	// What the desktop draws with. See renderer.v.
+	renderer Renderer
+}
+
+// ── Graphics ───────────────────────────────────────────────────────
+
+// What draws the desktop. Automatic is the first of the others that works.
+enum Renderer {
+	automatic
+	gfx
+	mesa
+	software
+}
+
+// In the order Settings offers them.
+const renderers = [Renderer.automatic, .gfx, .mesa, .software]!
+
+// code names the renderer in the preference file.
+fn (r Renderer) code() string {
+	return match r {
+		.automatic { 'auto' }
+		.gfx { 'gfx' }
+		.mesa { 'mesa' }
+		.software { 'software' }
+	}
+}
+
+fn renderer_from_code(code string) ?Renderer {
+	for renderer in renderers {
+		if renderer.code() == code {
+			return renderer
+		}
+	}
+	return none
 }
 
 // ── Pointer ────────────────────────────────────────────────────────
