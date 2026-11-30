@@ -46,17 +46,31 @@ if "$checker" --triangle-source "$work/changed-core.v" "$work/v-gpu.tar" \
     exit 1
 fi
 
-# A desktop image needs the gfx desktop and its GPU check, not Firefox or X11,
-# which are installed on demand. The Mesa-linked desktop must be gone.
+# A desktop image needs the gfx desktop, the one with Mesa and the GPU check, not
+# Firefox or X11, which are installed on demand. vinix-desktop-gpu must be gone.
 : > "$root/usr/bin/vinix-desktop"
+: > "$root/usr/bin/vinix-desktop-mesa"
+: > "$root/usr/bin/gl-show-frame"
+: > "$root/usr/bin/gpucheck"
+mkdir -p "$root/usr/share/vinix/actions"
+: > "$root/usr/share/vinix/actions/gpu-check"
 tar --format=ustar -cf "$work/no-gfx-check.tar" -C "$root" .
 if "$checker" --desktop "$work/no-gfx-check.tar" >/dev/null 2>&1; then
     echo "M1 image test: checker accepted a desktop image without gfx-agxcheck" >&2
     exit 1
 fi
 : > "$root/usr/bin/gfx-agxcheck"
+: > "$root/usr/bin/gfx-gpucheck"
+: > "$root/usr/bin/gfx-gpucheck-mesa"
 tar --format=ustar -cf "$work/desktop.tar" -C "$root" .
 "$checker" --desktop "$work/desktop.tar" | grep -q '(desktop, Mesa'
+rm "$root/usr/bin/vinix-desktop-mesa"
+tar --format=ustar -cf "$work/no-mesa-desktop.tar" -C "$root" .
+if "$checker" --desktop "$work/no-mesa-desktop.tar" >/dev/null 2>&1; then
+    echo "M1 image test: checker accepted a desktop image without vinix-desktop-mesa" >&2
+    exit 1
+fi
+: > "$root/usr/bin/vinix-desktop-mesa"
 : > "$root/usr/bin/vinix-desktop-gpu"
 tar --format=ustar -cf "$work/stale-desktop.tar" -C "$root" .
 if "$checker" --desktop "$work/stale-desktop.tar" >/dev/null 2>&1; then

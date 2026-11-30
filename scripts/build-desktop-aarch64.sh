@@ -586,7 +586,7 @@ mkdir -p "$DESKTOP_CACHE_DIR"
 V_REAL="$("$SCRIPT_DIR/build-support/android/native-tool" resolve "$V")"
 LLD_FOR_CACHE="$(command -v "${LD_LLD:-ld.lld}" || true)"
 DESKTOP_CACHE_ARGS=(
-    --state "$DESKTOP_CACHE_DIR/.build-key" --staging "$DESKTOP_CACHE_DIR"
+    --staging "$DESKTOP_CACHE_DIR"
     --value desktop-aarch64-command-v2
     --source "$APP_SRC" --source "$UI2_MODULES/ui2"
     --source "$V_REAL" --vlib "$(dirname "$V_REAL")/vlib"
@@ -602,14 +602,15 @@ DESKTOP_CACHE_ARGS=(
     --metadata "$SYSROOT/usr/lib/libm.a" --metadata "$GCCLIB/crtbeginT.o"
     --metadata "$GCCLIB/crtend.o" --metadata "$GCCLIB/libgcc.a"
     --metadata "$GCCLIB/libgcc_eh.a"
-    --executable vinix-desktop
 )
 if [ -n "$LLD_FOR_CACHE" ]; then
     DESKTOP_CACHE_ARGS+=(--metadata "$LLD_FOR_CACHE")
 fi
-# The Asahi Mesa runtime is for applications that use OpenGL. The desktop
-# itself draws and presents with gfx (gfx/README.md), so there is one static
-# desktop executable and it links no Mesa, EGL or LLVM.
+# The Asahi Mesa runtime is for applications that use OpenGL, and for drawing
+# the desktop through it when Settings asks for that. The desktop draws and
+# presents with gfx (gfx/README.md): vinix-desktop is static and links no Mesa,
+# EGL or LLVM, and vinix-desktop-mesa, built below for an image with Mesa, is the
+# same program with gfx's Mesa backend, which the first one becomes.
 ASAHI_MESA_AVAILABLE=0
 if [ -f "$ASAHI_STAGING/usr/lib/libEGL.so" ] &&
    [ -f "$ASAHI_STAGING/usr/lib/libGLESv2.so" ] &&
@@ -617,6 +618,17 @@ if [ -f "$ASAHI_STAGING/usr/lib/libEGL.so" ] &&
     ASAHI_MESA_AVAILABLE=1
 fi
 DESKTOP_CACHE_ARGS+=(--value gfx-presentation --value "startup-trace=$DESKTOP_STARTUP_TRACE")
+MESA_DESKTOP=0
+if [ "$ASAHI_MESA_AVAILABLE" -eq 1 ] && [ "$WITH_ASAHI_GPU" -eq 1 ]; then
+    MESA_DESKTOP=1
+fi
+MESA_DESKTOP_CACHE_ARGS=(
+    "${DESKTOP_CACHE_ARGS[@]}" --state "$DESKTOP_CACHE_DIR/.mesa-build-key"
+    --value mesa-v1 --executable vinix-desktop-mesa
+    --metadata "$ASAHI_STAGING/usr/include" --metadata "$ASAHI_STAGING/usr/lib"
+    --metadata "$GPU_SYSROOT/usr/include" --metadata "$GPU_SYSROOT/usr/lib"
+)
+DESKTOP_CACHE_ARGS+=(--state "$DESKTOP_CACHE_DIR/.build-key" --executable vinix-desktop)
 DESKTOP_CACHE_HIT=0
 if "$SCRIPT_DIR/build-support/staging-cache" check "${DESKTOP_CACHE_ARGS[@]}"; then
     DESKTOP_CACHE_HIT=1
@@ -663,6 +675,42 @@ if [ "$DESKTOP_CACHE_HIT" -eq 0 ]; then
     cp -a "$BUILD_DIR/vinix-desktop" "$DESKTOP_CACHE_DIR/vinix-desktop.tmp"
     mv -f "$DESKTOP_CACHE_DIR/vinix-desktop.tmp" "$DESKTOP_CACHE_DIR/vinix-desktop"
     "$SCRIPT_DIR/build-support/staging-cache" record "${DESKTOP_CACHE_ARGS[@]}"
+fi
+
+# ── The desktop with Mesa ──
+if [ "$MESA_DESKTOP" -eq 1 ]; then
+    if "$SCRIPT_DIR/build-support/staging-cache" check "${MESA_DESKTOP_CACHE_ARGS[@]}"; then
+        cp -a "$DESKTOP_CACHE_DIR/vinix-desktop-mesa" "$BUILD_DIR/vinix-desktop-mesa"
+        echo "==> Reusing cached AArch64 desktop executable with Mesa"
+    else
+        echo "==> Building the desktop with Mesa..."
+        "$V" -no-memory-limit -os linux -arch arm64 -gc none -manualfree -enable-globals -prod \
+            -d glibc \
+            -d ui2_headless -d gfx_mesa \
+            -path "@vlib|$UI2_MODULES|@vmodules|$SCRIPT_DIR|$SCRIPT_DIR/third_party|$SCRIPT_DIR/tools/accounts" \
+            -o "$BUILD_DIR/desktop-mesa.c" "$APP_SRC"
+        # A fixed-address executable: as PIE it would have thousands of relative
+        # relocations, which musl writes before main().
+        "$LLVM_BIN/clang" --target=aarch64-linux-musl \
+            --sysroot="$GPU_SYSROOT" --gcc-install-dir="$GCCLIB" -static-libgcc \
+            -isystem "$CC_SHIM" \
+            -I "$APP_SRC" -I "$BUILD_DIR/v-runtime" -I "$ASAHI_STAGING/usr/include" \
+            -DEGL_NO_X11 -D_GNU_SOURCE -O2 -fno-pie -no-pie -fno-stack-protector -w \
+            "$BUILD_DIR/desktop-mesa.c" "$BUILD_DIR/execinfo.c" "$BUILD_DIR/gpu-present-soft.c" \
+            "$BUILD_DIR/v-runtime/segfault_handler_nix.c" \
+            "$BUILD_DIR/v-runtime/execute_capture_nix.c" \
+            "$BUILD_DIR/v-runtime/fontstash_impl.c" \
+            -L"$ASAHI_STAGING/usr/lib" -Wl,-rpath-link,"$ASAHI_STAGING/usr/lib" \
+            -Wl,-dynamic-linker,/lib/ld-musl-aarch64.so.1 \
+            -lEGL -lGLESv2 -ldl -lpthread -lgcc_eh -lm \
+            -fuse-ld=lld -B"$LLVM_BIN" \
+            -o "$BUILD_DIR/vinix-desktop-mesa"
+        "$LLVM_BIN/llvm-strip" "$BUILD_DIR/vinix-desktop-mesa"
+        echo "    $BUILD_DIR/vinix-desktop-mesa ($(file_size "$BUILD_DIR/vinix-desktop-mesa") bytes)"
+        cp -a "$BUILD_DIR/vinix-desktop-mesa" "$DESKTOP_CACHE_DIR/vinix-desktop-mesa.tmp"
+        mv -f "$DESKTOP_CACHE_DIR/vinix-desktop-mesa.tmp" "$DESKTOP_CACHE_DIR/vinix-desktop-mesa"
+        "$SCRIPT_DIR/build-support/staging-cache" record "${MESA_DESKTOP_CACHE_ARGS[@]}"
+    fi
 fi
 
 VFLAGS="${VFLAGS:-} -nocache" V="$V" "$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/desktop/tools/build-services.v" \
@@ -1357,6 +1405,34 @@ if [ "$WITH_ASAHI_GPU" -eq 1 ]; then
         "$GCCLIB/crtend.o" "$SYSROOT/usr/lib/crtn.o" \
         -fuse-ld=lld -B"$LLVM_BIN" -o "$STAGING/usr/bin/gfx-agxcheck"
     "$LLVM_BIN/llvm-strip" "$STAGING/usr/bin/gfx-agxcheck"
+    # gfx/tools/gpucheck.v draws random pictures on the GPU, through gfx's own
+    # backend and through Mesa, compares every pixel and times both.
+    echo "==> Building gfx-gpucheck..."
+    "$V" -os linux -arch arm64 -gc none -manualfree -d no_backtrace -d no_segfault_handler \
+        -path "@vlib|@vmodules|$SCRIPT_DIR" -o "$BUILD_DIR/gfx-gpucheck.c" \
+        "$SCRIPT_DIR/gfx/tools/gpucheck.v"
+    "$LLVM_BIN/clang" --target=aarch64-linux-musl -static -nostdinc -nostdlib \
+        -isystem "$CC_SHIM" -isystem "$GCCLIB/include" -isystem "$SYSROOT/usr/include" \
+        -D_GNU_SOURCE -O2 -fno-stack-protector -w \
+        "$SYSROOT/usr/lib/crt1.o" "$SYSROOT/usr/lib/crti.o" "$GCCLIB/crtbeginT.o" \
+        "$BUILD_DIR/gfx-gpucheck.c" \
+        -L"$SYSROOT/usr/lib" -L"$GCCLIB" -lgcc_eh -lc -lgcc -lm \
+        "$GCCLIB/crtend.o" "$SYSROOT/usr/lib/crtn.o" \
+        -fuse-ld=lld -B"$LLVM_BIN" -o "$STAGING/usr/bin/gfx-gpucheck"
+    "$LLVM_BIN/llvm-strip" "$STAGING/usr/bin/gfx-gpucheck"
+    "$V" -os linux -arch arm64 -gc none -manualfree -d no_backtrace -d no_segfault_handler \
+        -d gfx_mesa -path "@vlib|@vmodules|$SCRIPT_DIR" -o "$BUILD_DIR/gfx-gpucheck-mesa.c" \
+        "$SCRIPT_DIR/gfx/tools/gpucheck.v"
+    "$LLVM_BIN/clang" --target=aarch64-linux-musl \
+        --sysroot="$GPU_SYSROOT" --gcc-install-dir="$GCCLIB" -static-libgcc \
+        -isystem "$CC_SHIM" -I"$ASAHI_STAGING/usr/include" -DEGL_NO_X11 \
+        -D_GNU_SOURCE -O2 -fno-pie -no-pie -fno-stack-protector -w \
+        "$BUILD_DIR/gfx-gpucheck-mesa.c" \
+        -L"$ASAHI_STAGING/usr/lib" -Wl,-rpath-link,"$ASAHI_STAGING/usr/lib" \
+        -Wl,-dynamic-linker,/lib/ld-musl-aarch64.so.1 \
+        -lEGL -lGLESv2 -ldl -lpthread -lgcc_eh -lm -fuse-ld=lld -B"$LLVM_BIN" \
+        -o "$STAGING/usr/bin/gfx-gpucheck-mesa"
+    "$LLVM_BIN/llvm-strip" "$STAGING/usr/bin/gfx-gpucheck-mesa"
     # gl-triangle-agx shows its frame with this, in a window of the desktop.
     echo "==> Building gl-show-frame..."
     "$V" -os linux -arch arm64 -gc none -manualfree -d no_backtrace -d no_segfault_handler \
@@ -1390,7 +1466,8 @@ if [ "$WITH_ASAHI_GPU" -eq 1 ]; then
         "$STAGING/usr/share/vinix/actions/gpu-check"
 else
     rm -f "$STAGING/usr/bin/gfx-agxcheck" "$STAGING/usr/bin/gl-show-frame" \
-        "$STAGING/usr/bin/gpucheck" "$STAGING/usr/share/vinix/actions/gpu-check"
+        "$STAGING/usr/bin/gpucheck" "$STAGING/usr/share/vinix/actions/gpu-check" \
+        "$STAGING/usr/bin/gfx-gpucheck" "$STAGING/usr/bin/gfx-gpucheck-mesa"
 fi
 mkdir -p "$STAGING/sbin" "$STAGING/usr/bin" "$STAGING/usr/share/vinix" \
     "$STAGING/root" "$STAGING/dev" "$STAGING/proc" "$STAGING/sys" "$STAGING/tmp" \
@@ -1759,6 +1836,11 @@ rm -rf "$STAGING/usr/bin/assets" "$STAGING/usr/bin/translations"
 # The desktop used to have a second, Mesa-linked executable. A staging tree
 # reused from an older build may still carry it; init would prefer it.
 rm -f "$STAGING/usr/bin/vinix-desktop-gpu"
+if [ "$MESA_DESKTOP" -eq 1 ]; then
+    install -m755 "$BUILD_DIR/vinix-desktop-mesa" "$STAGING/usr/bin/vinix-desktop-mesa"
+else
+    rm -f "$STAGING/usr/bin/vinix-desktop-mesa"
+fi
 cp "$BUILD_DIR/wifi-ctl" "$STAGING/usr/bin/wifi-ctl"
 chmod +x "$STAGING/sbin/init" "$STAGING/usr/bin/vinix-desktop" \
     "$STAGING/usr/bin/wifi-ctl"
@@ -1878,10 +1960,15 @@ fi
 # only this comparatively small mutable set; layer changes are already covered
 # by the generation manifest above.
 CONTENT_KEY_EXPECTED="$(mktemp "$BUILD_DIR/.initramfs-root.content-key.XXXXXX")"
+MESA_DESKTOP_CONTENT="$BUILD_DIR/.vinix-desktop-mesa-not-built"
+if [ "$MESA_DESKTOP" -eq 1 ]; then
+    MESA_DESKTOP_CONTENT="$BUILD_DIR/vinix-desktop-mesa"
+fi
 CONTENT_KEY_INPUTS=(
     "$BUILD_DIR/services"
     "$BUILD_DIR/desktop-init"
     "$BUILD_DIR/vinix-desktop"
+    "$MESA_DESKTOP_CONTENT"
     "$BUILD_DIR/wifi-ctl"
     "$BUILD_DIR/wallpapers"
     "$SCRIPT_DIR/desktop"

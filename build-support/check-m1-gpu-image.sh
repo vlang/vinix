@@ -162,14 +162,17 @@ if [ "$DESKTOP" -eq 1 ]; then
     # `pkg install` fetches them on demand, so they are not required here.
     for path in \
         usr/bin/vinix-desktop \
+        usr/bin/vinix-desktop-mesa \
         usr/bin/gl-show-frame \
         usr/bin/gpucheck \
         usr/share/vinix/actions/gpu-check \
-        usr/bin/gfx-agxcheck; do
+        usr/bin/gfx-agxcheck \
+        usr/bin/gfx-gpucheck \
+        usr/bin/gfx-gpucheck-mesa; do
         require_path "$path"
     done
     if grep -Fqx "usr/bin/vinix-desktop-gpu" "$MANIFEST"; then
-        echo "error: M1 desktop image still carries the Mesa-linked vinix-desktop-gpu" >&2
+        echo "error: M1 desktop image still carries the old vinix-desktop-gpu" >&2
         missing=1
     fi
 fi

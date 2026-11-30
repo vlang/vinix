@@ -45,14 +45,14 @@ trap - EXIT HUP INT TERM
 
 echo "vinix-desktop-reload: installed $destination; reloading the desktop"
 # Every multicall application runs the ordinary desktop executable, and pidof
-# also matches /proc/<pid>/exe, so it reports Files and Terminal too. A GPU
-# boot runs vinix-desktop-gpu instead. Check comm to keep only the compositor;
-# Linux-style comm can truncate the GPU name to vinix-desktop-g.
+# also matches /proc/<pid>/exe, so it reports Files and Terminal too. A desktop
+# drawn through Mesa runs vinix-desktop-mesa instead. Check comm to keep only the
+# compositor; Linux-style comm truncates that name to vinix-desktop-m.
 desktop_pids=
-for desktop_name in vinix-desktop vinix-desktop-gpu; do
+for desktop_name in vinix-desktop vinix-desktop-mesa; do
 	for pid in $(/bin/busybox pidof "$desktop_name" 2>/dev/null || true); do
 		case "$(cat "/proc/$pid/comm" 2>/dev/null)" in
-			vinix-desktop|vinix-desktop-g*) ;;
+			vinix-desktop|vinix-desktop-m*) ;;
 			*) continue ;;
 		esac
 		case " $desktop_pids " in
