@@ -75,7 +75,7 @@ fn test_battery_zero_full_and_unavailable_states() {
 	for sample in [0, 100, battery_unavailable, battery_permission, battery_invalid, battery_io,
 		101] {
 		battery_fixture_value = sample
-		root := app.build(ui2.rect(0, 0, 620, 376)) or { panic(err) }
+		root := app.build(ui2.rect(0, 0, 696, 376)) or { panic(err) }
 		value := element_named(root, 'settings.battery.percent') or { panic('missing percentage') }
 		if sample >= 0 && sample <= 100 {
 			assert value.text == battery_percentage_text(sample)

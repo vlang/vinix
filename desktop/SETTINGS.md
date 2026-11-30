@@ -432,6 +432,11 @@ starts. A refused write is reported under the control and changes no setting.
 translation and the taskbar's input menu, and `settings_keyboard.v` the
 Keyboard pane; the input-source names and preference codes are in
 `settings_model.v`.
+`settings_sidebar.v` owns the sidebar: the scrolling list of categories, and
+beside each its icon, drawn by `tools/genicons.v` and carried by the compositor.
+A Settings published to an older running desktop sees that it lacks them
+(`app_extended_settings_icons`) and lists text alone. A new category needs an
+icon there, in `assets/` and in `app_icon_test.v`.
 `settings_app.v` implements `NativeApp`; its categories and controls are ui2
 elements (`ui2.view`, `ui2.label`, `ui2.button` and friends). `app.v` registers
 the launcher, and `settings_model.v` holds the shared preference data while

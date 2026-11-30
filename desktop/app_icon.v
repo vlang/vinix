@@ -320,7 +320,7 @@ const bundled_icon_paths = ['asset:firefox', 'asset:chromium', 'asset:blender', 
 
 // How many scaled icons are kept. The desktop draws each icon at a handful of
 // sizes; the limit only matters if something keeps asking for new ones.
-const sized_icon_limit = 128
+const sized_icon_limit = 192
 
 // SizedIcon is bundled artwork scaled to one size it is drawn at. The artwork
 // is 512px and the desktop never draws it larger than a few dozen, so each
@@ -334,7 +334,8 @@ struct SizedIcon {
 }
 
 fn bundled_icon_path(path string) bool {
-	return path.starts_with('asset:') && path in bundled_icon_paths
+	return path.starts_with('asset:') && (path in bundled_icon_paths
+		|| path in settings_category_icons)
 }
 
 // sized_bundled_icon returns the bundled icon at exactly width x height

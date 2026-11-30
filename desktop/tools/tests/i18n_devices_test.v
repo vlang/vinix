@@ -58,7 +58,7 @@ fn devices_battery_reading() BatteryReading {
 }
 
 fn devices_rect() ui2.Rect {
-	return ui2.rect(0, 0, 620, 376)
+	return ui2.rect(0, 0, 696, 376)
 }
 
 // devices_networks is a strong secured network and a hidden open one, then

@@ -2596,6 +2596,7 @@ fn check_settings_search_client(mut desktop Desktop) {
 	last := settings_category_actions[settings_categories.index(.gestures)]
 	initial := app.build(size) or { panic(err) }
 	assert !tree_has_id(initial, last)
+	assert integration_tree_has_image(initial, SettingsCategory.appearance.icon())
 	free_tree(initial)
 	if mut app is RemoteApp {
 		assert app.pid > 0 && app.keyboard && app.polling && app.pointer
@@ -2637,6 +2638,18 @@ fn check_settings_search_client(mut desktop Desktop) {
 	assert tree_has_id(keyboard, 'settings.keyboard.enable.3')
 	free_tree(keyboard)
 	println('IPC Settings sidebar scrolling, search and keyboard pane navigation passed')
+}
+
+fn integration_tree_has_image(element ui2.Element, path string) bool {
+	if element.kind == .image && element.image_path == path {
+		return true
+	}
+	for child in element.children {
+		if integration_tree_has_image(child, path) {
+			return true
+		}
+	}
+	return false
 }
 
 fn integration_tree_background(element ui2.Element, id string) ?u32 {

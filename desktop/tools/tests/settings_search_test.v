@@ -305,7 +305,7 @@ fn test_settings_search_sidebar_fits_default_content_and_keeps_pane_control_ids(
 	assert field.children[1].text == tr('settings.search.placeholder')
 	assert field.box.bg == body_rule
 	assert tree.children[0].children.last().frame.y + tree.children[0].children.last().frame.height <= 376
-	assert tree.children[2].frame.x == 133 && tree.children[2].frame.y == 0
+	assert tree.children[2].frame.x == settings_sidebar_span(620) + 1 && tree.children[2].frame.y == 0
 	free_tree(tree)
 	app.handle('settings.search.field')!
 	app.paste_input('brightness')
@@ -338,7 +338,7 @@ fn test_settings_sidebar_scrolls_to_the_last_category_and_keeps_search_pinned() 
 	field := initial.children[0].children[0].frame
 	free_tree(initial)
 
-	app.pointer_event(.scroll, .no_button, -1, settings_sidebar_width + 10, 80, width, height)
+	app.pointer_event(.scroll, .no_button, -1, settings_sidebar_span(width) + 10, 80, width, height)
 	assert app.category_offset == 0
 	app.pointer_event(.scroll, .no_button, -1, 30, 80, width, height)
 	assert app.category_offset > 0 && app.category_offset < settings_category_visible_rows(height)
@@ -351,7 +351,7 @@ fn test_settings_sidebar_scrolls_to_the_last_category_and_keeps_search_pinned() 
 	assert app.category == .appearance
 	free_tree(bottom)
 
-	x := settings_sidebar_width - 4
+	x := settings_sidebar_span(width) - 4
 	app.pointer_event(.down, .left, 0, x, height - 4, width, height)
 	assert app.pointer_moves_matter()
 	app.pointer_event(.move, .no_button, 0, x, settings_category_top, width, height)

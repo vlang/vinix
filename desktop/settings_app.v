@@ -111,7 +111,6 @@ const settings_action_image = 'settings.image.'
 const settings_language_actions = ['settings.language.0', 'settings.language.1', 'settings.language.2',
 	'settings.language.3', 'settings.language.4', 'settings.language.5']!
 
-const settings_sidebar_width = 132
 const settings_padding = 16
 const settings_row_gap = 8
 
@@ -221,14 +220,15 @@ fn (mut a SettingsApp) build(size ui2.Rect) !ui2.Element {
 	mut children := frame_elements(3)
 
 	// The sidebar, and a hairline between it and the pane.
-	children << ui2.view('', ui2.rect(0, 0, f64(settings_sidebar_width), f64(height)), ui2.BoxStyle{
+	span := settings_sidebar_span(width)
+	children << ui2.view('', ui2.rect(0, 0, f64(span), f64(height)), ui2.BoxStyle{
 		bg: settings_sidebar_bg
-	}, a.category_rows(height))
-	children << ui2.view('', ui2.rect(f64(settings_sidebar_width), 0, 1, f64(height)), ui2.BoxStyle{
+	}, a.category_rows(span, height))
+	children << ui2.view('', ui2.rect(f64(span), 0, 1, f64(height)), ui2.BoxStyle{
 		bg: body_rule
 	}, [])
 
-	pane_x := settings_sidebar_width + 1
+	pane_x := span + 1
 	pane_width := width - pane_x
 	// Display polls the panel no more often than the desktop redraws for its
 	// clock, and picks up a change another Settings window made.

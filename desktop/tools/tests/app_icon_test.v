@@ -117,6 +117,49 @@ fn test_app_icons_keep_original_artwork_without_an_installed_directory() {
 	}
 }
 
+// The icons of Settings' categories, drawn by tools/genicons.v.
+fn test_settings_category_icons_are_the_drawn_artwork() {
+	expected := {
+		'settings_appearance': u32(0xc1dcb509)
+		'settings_taskbar': u32(0xac8f0165)
+		'settings_date_time': u32(0xfdfa7927)
+		'settings_language': u32(0x61be67f5)
+		'settings_theme': u32(0xa35cb104)
+		'settings_wallpaper': u32(0xe907a8c2)
+		'settings_wifi': u32(0xf6bfebd5)
+		'settings_display': u32(0xf33cb0e4)
+		'settings_battery': u32(0x943642b)
+		'settings_power': u32(0x70ae99f3)
+		'settings_keyboard': u32(0xefe531cc)
+		'settings_pointer': u32(0xc948693d)
+		'settings_about': u32(0x368450ef)
+		'settings_sound': u32(0xb33a671)
+		'settings_bluetooth': u32(0x5e4784bf)
+		'settings_printers': u32(0xbca43d9)
+		'settings_users': u32(0xd358cc7f)
+		'settings_network': u32(0x60c12373)
+		'settings_privacy': u32(0x52163011)
+		'settings_storage': u32(0x1386bb35)
+		'settings_updates': u32(0x857bbd7a)
+		'settings_accessibility': u32(0x314e6575)
+		'settings_clock': u32(0x361b4a59)
+		'settings_session': u32(0x58ebd161)
+		'settings_shortcuts': u32(0x9b869e53)
+		'settings_gestures': u32(0x93cbccd)
+	}
+	assert expected.len == settings_category_icons.len
+	for path in settings_category_icons {
+		name := path['asset:'.len..]
+		icon := embedded_app_icon(name)
+		assert icon.width == 160 && icon.height == 160, name
+		assert icon_test_hash(icon.pixels) == expected[name], name
+		unsafe {
+			name.free()
+			icon.pixels.free()
+		}
+	}
+}
+
 fn test_app_icon_valid_installed_artwork_overrides_the_embedded_fallback() {
 	root := icon_test_directory('override')
 	path := os.join_path(root, 'terminal.qoi')

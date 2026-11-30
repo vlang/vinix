@@ -236,6 +236,7 @@ typing any word with a q in it drop the user back to the console.
     notification_area.c.v  the tray: network, battery, display and Capture
     settings.v     preferences shared by the desktop and Settings application
     settings_app.v the settings application
+    settings_sidebar.v its scrolling categories and their icons
     settings_wifi.v the Wi-Fi pane: radio control, scan and network list
     settings_power.v the Power pane: idle timeouts, lid action, profile
     idle_timer.v   the idle timer's state machine, with no clock of its own
@@ -286,7 +287,8 @@ Terminal and Files artwork: solid shapes in the desktop's blue, white and steel
 with green, cyan and orange accents, lit from above and resting on a soft
 shadow. Those without supplied artwork are drawn
 in that style by `tools/genicons.v` (`v run desktop/tools/genicons.v`), which
-writes them to `assets/` like the rest.
+writes them to `assets/` like the rest. It draws the icons of Settings'
+categories too, as smaller images: they are only shown in Settings.
 
 ## Native ui2 applications
 

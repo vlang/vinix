@@ -95,7 +95,7 @@ fn power_pane_find(root ui2.Element, id string) ?ui2.Element {
 }
 
 fn power_pane_build(mut app SettingsApp) ui2.Element {
-	return app.build(ui2.rect(0, 0, 620, 376)) or { panic(err) }
+	return app.build(ui2.rect(0, 0, 696, 376)) or { panic(err) }
 }
 
 fn power_pane_get(mut app SettingsApp, id string) ui2.Element {
@@ -131,17 +131,15 @@ fn test_power_is_a_category_between_battery_and_keyboard() {
 	assert settings_categories.index(SettingsCategory.power) == battery + 1
 	assert settings_categories.index(SettingsCategory.keyboard) == battery + 2
 	assert settings_category_actions.len == settings_categories.len
-	// Eleven categories still end inside the window Settings opens at.
+	// It is in the sidebar between the same two, inside the window.
 	mut app := &SettingsApp{}
 	root := power_pane_build(mut app)
-	for index, action in settings_category_actions {
-		row := power_pane_find(root, action) or { panic('missing category ${index}') }
-		assert row.frame.y + row.frame.height <= 376, 'category ${index} ends at ${row.frame.y +
-			row.frame.height}'
-		if index > 0 {
-			above := power_pane_find(root, settings_category_actions[index - 1]) or { panic('row') }
-			assert row.frame.y >= above.frame.y + above.frame.height
-		}
+	mut bottom := 0.0
+	for category in [SettingsCategory.battery, .power]! {
+		row := power_pane_find(root, settings_category_actions[int(category)]) or { panic('missing category') }
+		assert row.frame.y >= bottom
+		bottom = row.frame.y + row.frame.height
+		assert bottom <= 376, 'category ends at ${bottom}'
 	}
 }
 
@@ -458,7 +456,7 @@ fn test_power_pane_fits_the_window_in_every_language() {
 				for action in actions {
 					choice := power_pane_find(root, action) or { continue }
 					assert choice.frame.x >= right, '${language} ${action}'
-					assert choice.frame.x + choice.frame.width <= 620 - settings_sidebar_width - 1 - settings_padding
+					assert choice.frame.x + choice.frame.width <= 696 - settings_sidebar_span(696) - 1 - settings_padding
 					assert choice.frame.y + choice.frame.height <= 376
 					right = choice.frame.x + choice.frame.width
 				}

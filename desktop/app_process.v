@@ -67,7 +67,9 @@ const app_extended_pointer_speed = u32(16)
 // The shared controls (controls.v): edged native push buttons with hover and
 // press states, segmented choices, and the rest of the builtin:toolbar_* set.
 const app_extended_controls = u32(32)
-const app_extended = app_extended_luna | app_extended_taskbar_visibility | app_extended_client_frame | app_extended_toolbar_glyphs | app_extended_pointer_speed | app_extended_controls
+// The icons of Settings' categories.
+const app_extended_settings_icons = u32(128)
+const app_extended = app_extended_luna | app_extended_taskbar_visibility | app_extended_client_frame | app_extended_toolbar_glyphs | app_extended_pointer_speed | app_extended_controls | app_extended_settings_icons
 const app_extended_option = '--app-extended='
 const app_extended_mark = [u8(`V`), `E`, `X`, `T`]!
 

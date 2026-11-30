@@ -144,7 +144,7 @@ const available_apps = [
 	AppFactory{
 		title: 'Settings'
 		icon: 'asset:settings'
-		width: 620
+		width: 696
 		height: 410
 		process_name: 'vinix-settings'
 		keyboard: true
