@@ -12,9 +12,10 @@ void halt_forever(void);
 void apple_mmio_write32(uint64_t, uint32_t);
 #ifdef APPLE_BOOT_FREESTANDING
 /* Declarations for unused V assertion printers, discarded by --gc-sections. */
-struct apple_v_file;
-extern struct apple_v_file *stderr;
-int fprintf(struct apple_v_file *, const char *, ...);
+typedef struct apple_v_file FILE;
+extern FILE *stdout, *stderr;
+int fprintf(FILE *, const char *, ...);
+int fflush(FILE *);
 #else
 #include <stdio.h>
 #endif
