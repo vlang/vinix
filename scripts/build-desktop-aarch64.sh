@@ -295,6 +295,7 @@ REFRESH_STAGING="${VINIX_REFRESH_DESKTOP_STAGING:-0}"
 # below for why its mere presence on disk must not select it.
 WITH_ASAHI_GPU="${VINIX_WITH_ASAHI_GPU:-0}"
 WIFI_BUNDLE="${VINIX_WIFI_BUNDLE:-}"
+N1_FIRMWARE="${VINIX_N1_FIRMWARE:-}"
 for arg in "$@"; do
     case "$arg" in
         --no-initramfs) MAKE_INITRAMFS=0 ;;
@@ -318,8 +319,9 @@ for arg in "$@"; do
         --without-firefox) WITH_FIREFOX=0 ;;
         --with-asahi-gpu) WITH_ASAHI_GPU=1 ;;
         --wifi-bundle=*) WIFI_BUNDLE="${arg#*=}" ;;
+        --n1-firmware=*) N1_FIRMWARE="${arg#*=}" ;;
         --help|-h)
-            echo "usage: $0 [--no-initramfs] [--compact-initramfs] [--with-firefox] [--with-chromium] [--with-libreoffice] [--with-minecraft] [--with-opengothic] [--with-dota2] [--with-asahi-gpu] [--with-x86-translation] [--with-steam] [--with-qemu-system] [--with-android] [--with-roblox] [--wifi-bundle=DIR] [--with-python] [--with-v] [--with-oh-my-zsh]"
+            echo "usage: $0 [--no-initramfs] [--compact-initramfs] [--with-firefox] [--with-chromium] [--with-libreoffice] [--with-minecraft] [--with-opengothic] [--with-dota2] [--with-asahi-gpu] [--with-x86-translation] [--with-steam] [--with-qemu-system] [--with-android] [--with-roblox] [--wifi-bundle=DIR] [--n1-firmware=FILE] [--with-python] [--with-v] [--with-oh-my-zsh]"
             echo "  --compact-initramfs stages the desktop, pkg and GCC"
             echo "  --with-python adds Python 3 to a compact image; otherwise pkg install python3"
             echo "  --with-v adds the V compiler with TCC to a compact image, with the desktop"
@@ -342,6 +344,7 @@ for arg in "$@"; do
             echo "  --with-android adds Android Translation Layer and any staged APKs"
             echo "  --with-roblox adds native ATL/ART and the Roblox launchers; supply your own ARM64 APK"
             echo "  --wifi-bundle stages a tools/m1-wifi/package output and loads it before the desktop"
+            echo "  --n1-firmware stages a tools/apple-n1/firmware output, the Wi-Fi firmware of an M5"
             echo "  VINIX_REFRESH_DESKTOP_STAGING=1 discards the cached assembled layers"
             echo "  VINIX_AARCH64_APP_CACHE changes the persistent desktop binary cache"
             exit 0
@@ -384,8 +387,8 @@ case "$REFRESH_STAGING" in
 esac
 
 if [ "$MAKE_INITRAMFS" -eq 0 ] &&
-   { [ -n "$WIFI_BUNDLE" ] || [ "$WITH_X86_TRANSLATION" -eq 1 ] || [ "$WITH_STEAM" -eq 1 ] || [ "$WITH_DOTA2" -eq 1 ] || [ "$WITH_QEMU_SYSTEM" -eq 1 ] || [ "$WITH_ANDROID" -eq 1 ] || [ "$WITH_ROBLOX" -eq 1 ]; }; then
-    echo "ERROR: --wifi-bundle, --with-x86-translation, --with-steam, --with-dota2, --with-qemu-system, --with-android and --with-roblox require initramfs generation" >&2
+   { [ -n "$WIFI_BUNDLE" ] || [ -n "$N1_FIRMWARE" ] || [ "$WITH_X86_TRANSLATION" -eq 1 ] || [ "$WITH_STEAM" -eq 1 ] || [ "$WITH_DOTA2" -eq 1 ] || [ "$WITH_QEMU_SYSTEM" -eq 1 ] || [ "$WITH_ANDROID" -eq 1 ] || [ "$WITH_ROBLOX" -eq 1 ]; }; then
+    echo "ERROR: --wifi-bundle, --n1-firmware, --with-x86-translation, --with-steam, --with-dota2, --with-qemu-system, --with-android and --with-roblox require initramfs generation" >&2
     exit 1
 fi
 
@@ -396,6 +399,17 @@ if [ -n "$WIFI_BUNDLE" ]; then
             exit 1
         fi
     done
+fi
+
+if [ -n "$N1_FIRMWARE" ]; then
+    case "${N1_FIRMWARE##*/}" in
+        [jk][0-9]*-ftab.bin) ;;
+        *) echo "ERROR: $N1_FIRMWARE is not named <model>-ftab.bin, as tools/apple-n1/firmware names it" >&2; exit 1 ;;
+    esac
+    if [ ! -f "$N1_FIRMWARE" ]; then
+        echo "ERROR: there is no $N1_FIRMWARE" >&2
+        exit 1
+    fi
 fi
 
 # Every desktop variant uses the same generated C, compiled binaries, assembled
@@ -1870,6 +1884,13 @@ if [ -n "$WIFI_BUNDLE" ]; then
     fi
 fi
 
+rm -rf "$STAGING/lib/firmware/apple/centauri"
+if [ -n "$N1_FIRMWARE" ]; then
+    echo "==> Staging the selected N1 firmware..."
+    mkdir -p "$STAGING/lib/firmware/apple/centauri"
+    cp "$N1_FIRMWARE" "$STAGING/lib/firmware/apple/centauri/${N1_FIRMWARE##*/}"
+fi
+
 # ── Wallpapers ──
 # Vinix has no JPEG decoder, so the photographs are downloaded and decoded here
 # and shipped as raw pixels. Downloads are cached, so this costs nothing after
@@ -2071,6 +2092,9 @@ CONTENT_KEY_INPUTS=(
 )
 if [ -n "$WIFI_BUNDLE" ]; then
     CONTENT_KEY_INPUTS+=("$WIFI_BUNDLE")
+fi
+if [ -n "$N1_FIRMWARE" ]; then
+    CONTENT_KEY_INPUTS+=("$N1_FIRMWARE")
 fi
 "$SCRIPT_DIR/build-support/content-key" \
     "${CONTENT_KEY_INPUTS[@]}" > "$CONTENT_KEY_EXPECTED"

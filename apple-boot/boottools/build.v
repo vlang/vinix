@@ -35,7 +35,8 @@ pub fn command(argv []string) !sourcecommand.Output {
 	return result
 }
 
-pub fn build_initramfs(work string) !string {
+// `firmware` is a file of tools/apple-n1/firmware's, or nothing.
+pub fn build_initramfs(work string, firmware string) !string {
 	sysroot := path_env('VINIX_AARCH64_SYSROOT', repo() + '/build-aarch64-userland/sysroot')
 	root := work + '/rootfs'
 	for path in ['sbin', 'dev', 'proc'] { os.mkdir_all(root + '/' + path)! }
@@ -46,6 +47,11 @@ pub fn build_initramfs(work string) !string {
 		'-O2', '-Wall', '-Wextra', '-Werror', '-fuse-ld=lld', '-Wno-unused-function',
 		'-Wno-unused-label', '-Wno-unused-parameter', '-L' + sysroot + '/lib', generated, '-o',
 		root + '/sbin/init'])!
+	if firmware != '' {
+		directory := root + '/lib/firmware/apple/centauri'
+		os.mkdir_all(directory)!
+		os.cp(firmware, directory + '/' + os.file_name(firmware))!
+	}
 	archive := work + '/initramfs.tar'
 	mut environment := os.environ()
 	environment['COPYFILE_DISABLE'] = '1'
@@ -75,7 +81,7 @@ fn newer_sources(directory string, built i64, mut found []string) ! {
 }
 
 pub fn build_cli(argv []string) int {
-	args := cachecli.arguments(output_option(argv), ['--kernel', '--initramfs', '--cmdline', '--output'], []string{}, []string{}, 0, 0, 'usage: build [--kernel ELF --initramfs TAR --cmdline TEXT -o IMAGE]') or {
+	args := cachecli.arguments(output_option(argv), ['--kernel', '--initramfs', '--cmdline', '--n1-firmware', '--output'], []string{}, []string{}, 0, 0, 'usage: build [--kernel ELF --initramfs TAR --cmdline TEXT --n1-firmware FILE -o IMAGE]') or {
 		eprintln(err)
 		return 2
 	}
@@ -105,7 +111,7 @@ fn build_options(args cachecli.Arguments) ! {
 	initramfs := if '--initramfs' in args.options {
 		path_option(args, '--initramfs', '')
 	} else {
-		build_initramfs(work)!
+		build_initramfs(work, path_option(args, '--n1-firmware', ''))!
 	}
 	// Nothing of this has run on the machine: a refused register read is told of
 	// and the boot goes on.

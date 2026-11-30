@@ -63,6 +63,11 @@ pub fn desktop_prepare(root_path string, compiler_path string, env map[string]st
 		if wifi.contains('\x00') { return error('embedded null byte') }
 		sources << resolve_path(expand_user(wifi)!)!
 	}
+	firmware := env['VINIX_N1_FIRMWARE'] or { '' }
+	if firmware != '' {
+		if firmware.contains('\x00') { return error('embedded null byte') }
+		sources << resolve_path(expand_user(firmware)!)!
+	}
 	sources << package_image_paths('aarch64', env)!
 	llvm_input := env['LLVM_BIN'] or { '/opt/homebrew/opt/llvm/bin' }
 	mut llvm := expand_user(llvm_input)!

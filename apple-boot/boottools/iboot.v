@@ -386,7 +386,7 @@ pub fn retain_work(work string, destination string) ! {
 
 fn boot_work(work string, options BootOptions) !int {
 	if options.real_adt && options.no_aic { return error('--real-adt has an AIC') }
-	initramfs := if options.initramfs != '' { options.initramfs } else { build_initramfs(work)! }
+	initramfs := if options.initramfs != '' { options.initramfs } else { build_initramfs(work, '')! }
 	data := packed_image(options.kernel, initramfs, options.cmdline, 1, u64(time.now().unix()))!
 	adt := if options.real_adt { ioreg(true)!.data } else { []u8{} }
 	preparation := prepare(data, adt, !options.no_aic)!
