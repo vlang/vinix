@@ -6,6 +6,8 @@ import fs
 import resource
 import stat
 import file
+import memory
+import memory.mmap
 import klock
 import katomic
 import errno
@@ -305,8 +307,48 @@ fn (mut this AnsDataResource) ioctl(handle voidptr, request u64, argp voidptr) ?
 	return resource.default_ioctl(handle, request, argp)
 }
 
-fn (mut this AnsDataResource) mmap(_handle voidptr, _page u64, _flags int) voidptr {
-	return unsafe { nil }
+fn (mut this AnsDataResource) admit_mapping_range(_handle voidptr, _offset u64, _length u64,
+	mut request resource.MappingAdmission) bool {
+	// Private mappings own their pages. A shared mapping would need to stay
+	// coherent with ordinary writes and write modified pages back to disk.
+	if request.flags & mmap.map_shared != 0 {
+		errno.set(errno.enodev)
+		return false
+	}
+	return true
+}
+
+fn (mut this AnsDataResource) mapping_can_grow() bool {
+	return true
+}
+
+fn (mut this AnsDataResource) mmap(handle voidptr, page u64, _flags int) voidptr {
+	if page > ~u64(0) / memory.page_size {
+		return resource.mapping_eof
+	}
+	offset := page * memory.page_size
+	this.l.acquire()
+	defer { this.l.release() }
+	if offset >= u64(this.stat.size) {
+		return resource.mapping_eof
+	}
+	physical := memory.pmm_alloc_user(1)
+	if physical == unsafe { nil } {
+		errno.set(errno.enomem)
+		return unsafe { nil }
+	}
+	// The page is zeroed, including any bytes after EOF in the last page.
+	buffer := voidptr(u64(physical) + memory.get_hhdm_offset())
+	this.read(handle, buffer, offset, memory.page_size) or {
+		memory.pmm_free(physical, 1)
+		return unsafe { nil }
+	}
+	return physical
+}
+
+fn (mut this AnsDataResource) release_mapping(_handle voidptr, _page u64,
+	physical voidptr, _flags int) {
+	memory.pmm_free(physical, 1)
 }
 
 fn (mut this AnsDataFS) instantiate() &fs.FileSystem {
@@ -359,6 +401,7 @@ fn (mut this AnsDataFS) make_node(parent &fs.VFSNode, name string, ino u32) ?&fs
 	if !res.load() {
 		return none
 	}
+	res.can_mmap = stat.isreg(res.stat.mode)
 	mut node := fs.create_node(this, parent, name, stat.isdir(res.stat.mode))
 	node.resource = res
 	if stat.islnk(res.stat.mode) {
