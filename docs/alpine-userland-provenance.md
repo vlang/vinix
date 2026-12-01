@@ -119,6 +119,30 @@ v -cc cc -path '@vlib|@vmodules|build-support' \
 The fixture checks the staged Ruby and Rake files against their APK entries,
 then replaces Rake in a small ISO and verifies the final match list.
 
+## Go toolchain
+
+The AArch64 Go builder stages `/usr/share/vinix/provenance/alpine-go.json`
+from the selected Go compiler, standard library and dependency APKs. The
+receipt records archive hashes, declared licenses, available aports metadata
+and regular payload file digests. The full AArch64 userland carries the receipt
+when it merges the Go stage.
+
+The ISO manifest's optional `alpine_go` field binds the receipt and lists
+regular paths whose final bytes match their source APK. Rebuild the Go stage
+before rebuilding the full userland to include the receipt. Earlier manifests
+continue to verify.
+
+```sh
+v -cc cc -path '@vlib|@vmodules|.|build-support|tools/accounts' \
+  -o /tmp/vinix-image-manifest build-support/isoboot/imagemanifest/main.v
+v -cc cc -path '@vlib|@vmodules|build-support' \
+  run tests/iso-go-provenance/main.v /tmp/vinix-image-manifest \
+  build-aarch64-go/staging /path/to/new-state
+```
+
+The fixture checks the staged `go` and `gofmt` binaries against their APK,
+then replaces `gofmt` in a small ISO and checks the final match list.
+
 ## Verification
 
 Both userland build scripts completed with development tools enabled. The
