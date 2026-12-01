@@ -8,6 +8,7 @@ session, use `ssh -t` when a command needs an interactive password prompt.
 | Group | Commands | Access |
 | --- | --- | --- |
 | `services` | `list`, `status`, `start NAME`, `stop NAME`, `enable NAME`, `disable NAME` | Running desktop session for the calling UID. Changes require the ordinary account's own password |
+| `services` | `ssh-status`, `ssh-start`, `ssh-stop` manage the packaged OpenSSH listener | Administrator password or root through `vinix-authd` |
 | `users` | `list`, `check`, `add`, `remove`, `rename`, `password`, `lock`, `admin` | Administrator password or root through `vinix-authd` |
 | `storage` | `mounts`, `status DEVICE`, `health DEVICE` | Mount table and existing `vinix-volume` device permissions |
 | `network` | `status` reads interface traffic counters. `hostname NAME` changes and saves the hostname. `hosts` and `hosts-review-*` inspect local resolver mappings. `hosts-apply-*` apply reviewed edits | Counter and mapping reads are public. Changes require an administrator password or root |
@@ -26,14 +27,23 @@ with `REQUESTED` set to `1` waits for its dependencies when they are down.
 Lifecycle commands authenticate through `vinix-authd`, which records the
 operation, calling account, and result in its audit log. The broker receives only
 a named operation for an existing user service. The desktop remains responsible
-for importing or removing service definitions. System services use their existing
-desktop or boot controls.
+for importing or removing service definitions.
 
 `services list` retains the broker's `vinix-service-status` version 1 format.
 After the header, each tab-delimited row contains `service`, index, hex-encoded
 name, state, PID, exit status, configured enable flag and failure count. State
 values 0 through 5 correspond to stopped, starting, running, stopping, backoff
 and failed.
+
+Run `ssh-keygen -A` as root once to prepare host keys. Use
+`vinix-admin services ssh-start` to start the managed listener on the addresses
+and ports in `/etc/ssh/sshd_config`. Start checks the configuration and host keys
+before launching. `ssh-status` reports whether the managed process is running.
+`ssh-stop` stops that listener, so new connections cannot use it. OpenSSH's
+per-connection processes handle established sessions. Start is explicit after
+each boot and changes no authentication settings. Start and stop commands target
+the supervisor's own child and leave separately started SSH listeners alone.
+The daemon uses its standard syslog facility. [OpenSSH daemon options](https://man.openbsd.org/sshd)
 
 `vinix-admin diagnostics inspect PID` prints one JSON snapshot of the process.
 Use `vinix-diagnostics inspect PID --thread TID` to inspect a specific thread.

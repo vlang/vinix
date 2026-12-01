@@ -1,0 +1,297 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+module sshservice
+
+import authclient
+import os
+import time
+
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <sys/file.h>
+#include <sys/prctl.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+fn C.flock(int, int) int
+fn C.fstat(int, &C.stat) int
+fn C.fork() int
+fn C.setsid() int
+fn C.dup2(int, int) int
+fn C.pipe(&i32) int
+fn C._exit(int)
+fn C.waitpid(int, &i32, int) int
+fn C.execv(&char, &&char) int
+fn C.kill(int, int) int
+fn C.prctl(int, ...) int
+fn C.getppid() int
+fn C.signal(int, voidptr) voidptr
+fn C.socket(int, int, int) int
+fn C.bind(int, voidptr, u32) int
+fn C.connect(int, voidptr, u32) int
+fn C.accept(int, voidptr, voidptr) int
+fn C.listen(int, int) int
+fn C.send(int, voidptr, uint, int) int
+fn C.recv(int, voidptr, uint, int) int
+fn C.poll(voidptr, u64, int) int
+fn C.umask(u32) u32
+
+const daemon = '/usr/sbin/sshd'
+const service_dir = '/run/vinix'
+const socket_path = service_dir + '/ssh-service.sock'
+const lock_path = service_dir + '/ssh-service.lock'
+const status_request = u8(1)
+const stop_request = u8(2)
+
+struct SocketAddress {
+mut:
+	family u16
+	path   [108]u8
+}
+
+struct PollFd {
+mut:
+	fd      i32
+	events  i16
+	revents i16
+}
+
+fn address() SocketAddress {
+	mut result := SocketAddress{ family: u16(C.AF_UNIX) }
+	unsafe { vmemcpy(&result.path[0], socket_path.str, socket_path.len) }
+	return result
+}
+
+fn check_directory(path string) ! {
+	info := os.lstat(path)!
+	if info.get_filetype() != .directory || info.uid != 0 || info.mode & 0o022 != 0 {
+		return error('the SSH service runtime directory is not controlled by root')
+	}
+}
+
+fn lock() !int {
+	fd := C.open(&char(lock_path.str), C.O_CREAT | C.O_RDWR | C.O_CLOEXEC | C.O_NOFOLLOW, 0o600)
+	if fd < 0 { return error('cannot open the SSH service lock') }
+	mut info := C.stat{}
+	if C.fstat(fd, &info) != 0 || info.st_uid != 0 || info.st_nlink != 1
+		|| info.st_mode & 0o170777 != 0o100600 || C.flock(fd, C.LOCK_EX | C.LOCK_NB) != 0 {
+		C.close(fd)
+		return error('the SSH service is already starting or running, or its lock is unsafe')
+	}
+	return fd
+}
+
+fn listen() !int {
+	if info := os.lstat(socket_path) {
+		if info.get_filetype() != .socket || info.uid != 0 {
+			return error('unexpected file at the SSH service socket')
+		}
+		os.rm(socket_path)!
+	}
+	fd := C.socket(C.AF_UNIX, C.SOCK_STREAM | C.SOCK_CLOEXEC | C.SOCK_NONBLOCK, 0)
+	if fd < 0 { return error('cannot create the SSH service socket') }
+	local := address()
+	mask := C.umask(0o177)
+	bound := C.bind(fd, unsafe { &local }, u32(sizeof(SocketAddress)))
+	C.umask(mask)
+	if bound != 0 || C.listen(fd, 8) != 0 {
+		C.close(fd)
+		if bound == 0 { os.rm(socket_path) or {} }
+		return error('cannot listen on the SSH service socket')
+	}
+	return fd
+}
+
+fn readable(fd int, timeout int) bool {
+	mut entry := PollFd{ fd: fd, events: C.POLLIN }
+	return C.poll(&entry, 1, timeout) == 1 && entry.revents & C.POLLIN != 0
+}
+
+fn send_byte(fd int, byte u8) bool {
+	return C.send(fd, unsafe { &byte }, 1, C.MSG_NOSIGNAL) == 1
+}
+
+fn receive_byte(fd int, timeout int) u8 {
+	mut byte := u8(0)
+	if readable(fd, timeout) && C.recv(fd, &byte, 1, C.MSG_DONTWAIT) == 1 { return byte }
+	return 0
+}
+
+fn request(operation u8) !bool {
+	fd := C.socket(C.AF_UNIX, C.SOCK_STREAM | C.SOCK_CLOEXEC | C.SOCK_NONBLOCK, 0)
+	if fd < 0 { return error('cannot connect to the SSH service') }
+	defer { C.close(fd) }
+	local := address()
+	if C.connect(fd, unsafe { &local }, u32(sizeof(SocketAddress))) != 0 {
+		if C.errno in [C.ENOENT, C.ECONNREFUSED] { return false }
+		return error('SSH service control is unavailable')
+	}
+	authclient.require_root_peer(fd)!
+	if !send_byte(fd, operation) || receive_byte(fd, 7000) != operation {
+		return error('SSH service did not confirm the request')
+	}
+	return true
+}
+
+fn verify_configuration() ! {
+	mut child := os.new_process(daemon)
+	defer { child.close() }
+	child.set_args(['-t'])
+	child.wait()
+	if child.pid <= 0 || child.code != 0 {
+		return error('OpenSSH configuration or host keys failed validation')
+	}
+}
+
+fn null_stdio() bool {
+	fd := C.open(c'/dev/null', C.O_RDWR, 0)
+	if fd < 0 { return false }
+	defer { if fd > 2 { C.close(fd) } }
+	return C.dup2(fd, 0) == 0 && C.dup2(fd, 1) == 1 && C.dup2(fd, 2) == 2
+}
+
+fn launch_daemon() int {
+	parent := os.getpid()
+	mut argv := [&char(daemon.str), c'-D', c'-o', c'PidFile=none', &char(unsafe { nil })]!
+	pid := C.fork()
+	if pid == 0 {
+		C.signal(C.SIGPIPE, unsafe { nil })
+		if C.prctl(C.PR_SET_PDEATHSIG, u64(C.SIGTERM), u64(0), u64(0), u64(0)) != 0
+			|| C.getppid() != parent {
+			C._exit(126)
+		}
+		C.execv(argv[0], &argv[0])
+		C._exit(127)
+	}
+	return pid
+}
+
+fn daemon_running(pid int) bool {
+	mut status := i32(0)
+	for {
+		waited := C.waitpid(pid, &status, C.WNOHANG)
+		if waited >= 0 || C.errno != C.EINTR { return waited == 0 }
+	}
+	return false
+}
+
+fn stop_daemon(pid int) {
+	if !daemon_running(pid) { return }
+	C.kill(pid, C.SIGTERM)
+	for _ in 0 .. 40 {
+		if !daemon_running(pid) { return }
+		time.sleep(100 * time.millisecond)
+	}
+	C.kill(pid, C.SIGKILL)
+	for {
+		waited := C.waitpid(pid, unsafe { nil }, 0)
+		if waited >= 0 || C.errno != C.EINTR { return }
+	}
+}
+
+fn serve(listener int, ready int) {
+	// Run exactly one child in the foreground. Its parent alone can stop it,
+	// so a stale PID file can never select an unrelated process.
+	pid := launch_daemon()
+	if pid <= 0 { return }
+	defer { stop_daemon(pid) }
+	// Give immediate startup errors such as a busy port time to exit.
+	time.sleep(400 * time.millisecond)
+	mut status := i32(0)
+	result := C.waitpid(pid, &status, C.WNOHANG)
+	mut startup := [if result == 0 { u8(1) } else { u8(0) }, u8(status >> 8)]!
+	if C.write(ready, &startup[0], startup.len) != startup.len || result != 0 { return }
+	C.close(ready)
+	for daemon_running(pid) {
+		if !readable(listener, 250) { continue }
+		connection := C.accept(listener, unsafe { nil }, unsafe { nil })
+		if connection < 0 { continue }
+		operation := if _ := authclient.require_root_peer(connection) {
+			receive_byte(connection, 300)
+		} else {
+			unsafe { err.free() }
+			u8(0)
+		}
+		if operation == stop_request {
+			stop_daemon(pid)
+			os.rm(socket_path) or {}
+			_ = send_byte(connection, operation)
+			C.close(connection)
+			break
+		}
+		if operation == status_request && daemon_running(pid) {
+			_ = send_byte(connection, operation)
+		}
+		C.close(connection)
+	}
+}
+
+fn start() ! {
+	if request(status_request)! { return }
+	fd := lock()!
+	defer { C.close(fd) }
+	verify_configuration()!
+	listener := listen()!
+	defer { C.close(listener) }
+	mut channel := [2]i32{}
+	if C.pipe(&channel[0]) != 0 {
+		os.rm(socket_path) or {}
+		return error('cannot create the SSH service startup channel')
+	}
+	if C.fcntl(channel[1], C.F_SETFD, C.FD_CLOEXEC) != 0 {
+		C.close(channel[0])
+		C.close(channel[1])
+		os.rm(socket_path) or {}
+		return error('cannot protect the SSH service startup channel')
+	}
+	worker := C.fork()
+	if worker == 0 {
+		C.close(channel[0])
+		C.signal(C.SIGPIPE, voidptr(1))
+		if C.setsid() >= 0 && null_stdio() { serve(listener, channel[1]) }
+		os.rm(socket_path) or {}
+		C._exit(0)
+	}
+	C.close(channel[1])
+	defer { C.close(channel[0]) }
+	if worker < 0 {
+		os.rm(socket_path) or {}
+		return error('cannot start the SSH service supervisor')
+	}
+	mut startup := [2]u8{}
+	if !readable(channel[0], 3000) || C.read(channel[0], &startup[0], startup.len) != startup.len {
+		// Closing the read end makes a delayed startup fail its acknowledgement.
+		return error('the SSH service failed to report startup')
+	}
+	if startup[0] == 0 { return error('OpenSSH exited during startup (status ${startup[1]})') }
+}
+
+pub fn run(args []string) ! {
+	if args.len != 1 || args[0] !in ['status', 'start', 'stop'] {
+		return error('usage: vinix-system ssh status|start|stop')
+	}
+	check_directory('/run')!
+	if !os.exists(service_dir) && args[0] == 'start' {
+		os.mkdir(service_dir, mode: 0o755) or { if !os.exists(service_dir) { return err } }
+	}
+	if os.exists(service_dir) { check_directory(service_dir)! }
+	match args[0] {
+		'start' {
+			start()!
+			println('Managed OpenSSH listener running')
+		}
+		'stop' {
+			request(stop_request)!
+			println('Managed OpenSSH listener stopped')
+		}
+		else {
+			if request(status_request)! {
+				println('Managed OpenSSH listener running')
+			} else {
+				println('Managed OpenSSH listener stopped')
+			}
+		}
+	}
+}

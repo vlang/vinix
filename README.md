@@ -708,6 +708,10 @@ in its terminal. `scp` and `sftp` use the same server. On a RAM-root boot,
 `/etc/ssh` is temporary, so keep the generated host keys on persistent storage
 if the machine should present the same identity after reboot.
 
+For an audited background listener, use `vinix-admin services ssh-start`
+after generating the host keys. The same service group provides `ssh-status`
+and `ssh-stop`. [Manage the OpenSSH listener](docs/administration.md#administer-vinix-from-a-terminal)
+
 ### Persistent files in aarch64 QEMU
 
 The QEMU runner keeps the base system in its initramfs-backed tmpfs and mounts

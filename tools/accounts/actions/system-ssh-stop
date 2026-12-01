@@ -1,0 +1,5 @@
+description = Stop the managed OpenSSH listener
+auth = admin
+exec = /usr/sbin/vinix-system
+arg = ssh
+arg = stop

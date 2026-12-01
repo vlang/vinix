@@ -1,0 +1,5 @@
+description = Start the managed OpenSSH listener
+auth = admin
+exec = /usr/sbin/vinix-system
+arg = ssh
+arg = start

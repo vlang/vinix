@@ -9,10 +9,12 @@
 //
 //	vinix-system power off|restart|suspend
 //	vinix-system hostname NAME
+//	vinix-system ssh status|start|stop
 module main
 
 import networkhosts
 import os
+import sshservice
 
 #include <unistd.h>
 #include <sys/reboot.h>
@@ -74,6 +76,10 @@ fn main() {
 	if C.geteuid() != 0 {
 		fail('only root may do this; ask through vinix-auth')
 	}
+	if args.len > 0 && args[0] == 'ssh' {
+		sshservice.run(args[1..]) or { fail(err.msg()) }
+		return
+	}
 	if args.len == 2 && args[0] == 'power' {
 		match args[1] {
 			'off' {
@@ -122,6 +128,6 @@ fn main() {
 		C.sync()
 		return
 	}
-	eprintln('usage: vinix-system power off|restart|suspend | hostname NAME | hosts COMMAND')
+	eprintln('usage: vinix-system power off|restart|suspend | hostname NAME | hosts COMMAND | ssh status|start|stop')
 	exit(2)
 }
