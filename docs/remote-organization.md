@@ -94,6 +94,10 @@ apply time. A deployment lock pins the complete application and runtime
 set, including updates, and exposes removals during review.
 [Package policy and deployment](application-distribution.md#offline-and-organization-deployment)
 
+For additions across several named hosts, collect their individual proposals
+and apply each reviewed transaction through a pinned SSH connection.
+[Fleet deployment](fleet-deployment.md)
+
 ## Qualification
 
 The account-store tests check fingerprint pinning, malformed input, protected
