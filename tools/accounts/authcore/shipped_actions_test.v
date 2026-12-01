@@ -22,10 +22,15 @@ fn test_shipped_actions_parse() ! {
 		if action.exec == '/usr/bin/vinix-package' {
 			assert name == 'packages-change' && action.auth == .admin && action.args == ['admin-authorize'] && action.input && action.params.len == 0
 		}
-		// Nothing that changes accounts or the machine's name is open to
-		// someone who merely sits at it.
-		if action.exec == '/usr/sbin/vinix-account' || name == 'hostname-set' {
+		// Account and network configuration actions require an administrator.
+		if action.exec == '/usr/sbin/vinix-account' || name == 'hostname-set' || name.starts_with('network-hosts-') {
 			assert action.auth == .admin, name
+		}
+		if name in ['network-hosts-set', 'network-hosts-remove'] {
+			assert action.exec == '/usr/sbin/vinix-system', name
+			assert action.args == ['hosts', 'apply-' + name.all_after('network-hosts-')], name
+			assert !action.input, name
+			assert action.params.len == if name == 'network-hosts-set' { 3 } else { 2 }, name
 		}
 	}
 }

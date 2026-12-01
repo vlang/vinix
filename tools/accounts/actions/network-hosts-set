@@ -1,0 +1,8 @@
+description = Apply a reviewed managed host address
+auth = admin
+exec = /usr/sbin/vinix-system
+arg = hosts
+arg = apply-set
+param = text
+param = text
+param = text

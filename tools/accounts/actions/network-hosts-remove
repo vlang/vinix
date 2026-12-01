@@ -1,0 +1,7 @@
+description = Remove a reviewed managed host address
+auth = admin
+exec = /usr/sbin/vinix-system
+arg = hosts
+arg = apply-remove
+param = text
+param = text

@@ -11,6 +11,7 @@
 //	vinix-system hostname NAME
 module main
 
+import networkhosts
 import os
 
 #include <unistd.h>
@@ -40,8 +41,36 @@ fn valid_hostname(name string) bool {
 	return true
 }
 
+fn hosts(args []string) ! {
+	if args == ['list'] {
+		print(networkhosts.list()!)
+		return
+	}
+	if args.len == 3 && args[0] == 'review-set' && args[2] != '' {
+		print(networkhosts.review(args[1], args[2])!.text())
+		return
+	}
+	if args.len == 2 && args[0] == 'review-remove' {
+		print(networkhosts.review(args[1], '')!.text())
+		return
+	}
+	if args.len == 4 && args[0] == 'apply-set' && args[3] != '' {
+		networkhosts.apply(args[1], args[2], args[3])!
+		return
+	}
+	if args.len == 3 && args[0] == 'apply-remove' {
+		networkhosts.apply(args[1], args[2], '')!
+		return
+	}
+	return error('usage: vinix-system hosts list | review-set HOST ADDRESS | review-remove HOST | apply-set FINGERPRINT HOST ADDRESS | apply-remove FINGERPRINT HOST')
+}
+
 fn main() {
 	args := os.args[1..]
+	if args.len > 0 && args[0] == 'hosts' {
+		hosts(args[1..]) or { fail(err.msg()) }
+		return
+	}
 	if C.geteuid() != 0 {
 		fail('only root may do this; ask through vinix-auth')
 	}
@@ -93,6 +122,6 @@ fn main() {
 		C.sync()
 		return
 	}
-	eprintln('usage: vinix-system power off|restart|suspend | hostname NAME')
+	eprintln('usage: vinix-system power off|restart|suspend | hostname NAME | hosts COMMAND')
 	exit(2)
 }
