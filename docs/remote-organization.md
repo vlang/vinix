@@ -249,6 +249,16 @@ match, duplicate accounts, a shared principal, multiple or missing mail
 values, and a missing account. The parser tests also cover malformed framing
 and unsolicited referrals.
 
+The ten live cases passed on macOS with the packaged OpenLDAP server using
+revision `65103efd1`. Four parser checks passed with AddressSanitizer and
+UndefinedBehaviorSanitizer, and the existing organization enrollment and
+certificate test files passed.
+
+The checked archive at `~/.local/state/vinix/section18-live-ldap/ldap-workspace.tar.gz`
+contains the tested binaries, source patch, public test certificates and
+logs. Its SHA-256 is
+`4b98e624c276d79b088438c901b90a71884f9b5f34fce8bdb22d97889100d00e`.
+
 Use reviewed local hostname mappings for managed static name resolution.
 [Managed host mappings](managed-hosts.md)
 
