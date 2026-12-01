@@ -104,9 +104,9 @@ the tool scripts and project programs, retaining Vinix's default executable
 memory policy. The guest controller pins the Node executable, both tool
 scripts and their SDK closure, and checks compiled JavaScript, offline npm
 package archive/lock/install artifacts and `42` readbacks across two fresh
-workspaces. Node and TypeScript passed on both architectures. Offline npm
-passed on x86_64 and remains open on AArch64 after a reproduced install abort.
-See the [native JavaScript gate](../../tests/development/node.md).
+workspaces. All three profiles passed on both architectures. The AArch64
+kernel's CPU-frequency sysfs fix resolved an install-time libuv abort. See
+the [native JavaScript gate](../../tests/development/node.md).
 
 [stage-java.v](stage-java.v) imports an existing native OpenJDK installation,
 its ELF runtime dependencies and the supplied overlay's standard Java trust

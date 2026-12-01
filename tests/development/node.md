@@ -65,3 +65,26 @@ The host ran all three profiles successfully. The complete pass and failure
 receipts, serial transcripts, fixture/ISO inputs and SDK pins are retained in
 `~/.local/state/vinix/section17-node-20261201/reference-gate.tar` with
 `reference-gate.tar.sha256` beside it.
+
+### AArch64 npm regression
+
+The original kernel's `cpu-power` fixture read `<unknown>` from
+`scaling_cur_freq` on a CPU without a frequency source. The abort's saved
+return address `0x19a924c` places the call at `0x19a9248` inside libuv's
+`uv_cpu_info`. That function scans `scaling_cur_freq` as an unsigned integer
+when the attribute opens. Linux omits the policy attribute when it has no
+driver and emits a decimal rate for a published attribute. The Vinix fallback
+now omits `scaling_cur_freq` when neither a current-rate provider nor a fixed
+nominal rate is available. A published attribute emits a decimal rate and can
+report zero while a driver has no measurement. [libuv CPU enumeration](https://github.com/nodejs/node/blob/v24.22.3/deps/uv/src/unix/linux.c#L1640-L1811), [Linux CPU frequency sysfs](https://github.com/torvalds/linux/blob/v6.12/drivers/cpufreq/cpufreq.c#L687-L699), [Linux CPU policy registration](https://github.com/torvalds/linux/blob/v6.12/drivers/cpufreq/cpufreq.c#L1273-L1351)
+
+The isolated AArch64 and x86_64 production builds used source revision
+`d4b381a890d1b6ed9637c2084ce97bfecb944131` with the CPU frequency change.
+Default and simulated `cpu-power` passed on both architectures. The AArch64
+HVF guest then passed all three Node, TypeScript and offline npm workflows
+in both UID/GID-1000 workspaces using the original SDK and qualifier, with 19
+validated native receipts. The corrected run used a single active CPU. The
+kernel build logs, baseline and corrected CPU fixtures, exact native gate and
+their inputs are in
+`~/.local/state/vinix/section17-node-20261201/cpu-frequency-fix.tar` with the
+SHA-256 checksum beside it.

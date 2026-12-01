@@ -17,11 +17,10 @@
 //	    thermal_limit      percent of top performance thermal management allows
 //	    profile            performance, balanced or power_saver, for all CPUs
 //
-// Without a driver the same files are there and say what is true: driver
-// "none", one governor, a frequency that does not change -- 0, and
-// "<unknown>" for the current one as Linux prints it, where the machine gives
-// no way to learn it. Nothing can be written then: the files are read-only and
-// a write fails with EPERM instead of appearing to work. With a driver a
+// Without a driver the policy files report driver "none", one governor and
+// the fixed nominal frequency if known. scaling_cur_freq is absent when no
+// current or nominal rate is available. The policy files are read-only and
+// a write fails with EPERM. With a driver a
 // write that names no governor or is not a number is EINVAL, and a frequency
 // outside the hardware's range is brought inside it, as on Linux.
 module cpufreq
@@ -97,10 +96,8 @@ fn show_current(context voidptr, mut text lib.Text) {
 			khz = policy.limits.nominal_khz
 		}
 	}
-	if khz == 0 {
-		text.add('<unknown>\n')
-		return
-	}
+	// Linux scaling_cur_freq is numeric. A driver may report zero while it
+	// has no measurement, which still lets userspace parse the attribute.
 	text.add_unsigned(khz)
 	text.add_byte(`\n`)
 }
@@ -252,7 +249,10 @@ pub fn publish() {
 			unsafe { nil })
 		publish_file(cpu_number, 'scaling_min_freq', show_min, store_min)
 		publish_file(cpu_number, 'scaling_max_freq', show_max, store_max)
-		publish_file(cpu_number, 'scaling_cur_freq', show_current, unsafe { nil })
+		policy, _ := policy_for(u64(cpu_number))
+		if cpufreq_driver.current != unsafe { nil } || policy.limits.nominal_khz != 0 {
+			publish_file(cpu_number, 'scaling_cur_freq', show_current, unsafe { nil })
+		}
 		publish_file(cpu_number, 'cpuinfo_min_freq', show_hardware_min, unsafe { nil })
 		publish_file(cpu_number, 'cpuinfo_max_freq', show_hardware_max, unsafe { nil })
 		if cpufreq_driver.has_preference {

@@ -191,7 +191,14 @@ fn scenario_cpu_power(mut t Test) {
 	freq := '${cpu_root}/cpu0/cpufreq/'
 	t.check(read_word(freq + 'scaling_driver') == 'none', 'scaling_driver is "${read_word(freq +
 		'scaling_driver')}" in a machine with nothing to drive')
-	t.check(read_word(freq + 'scaling_min_freq') == read_word(freq + 'scaling_max_freq'), 'min and max differ with no driver')
+	nominal := read_word(freq + 'scaling_min_freq')
+	t.check(nominal == read_word(freq + 'scaling_max_freq'), 'min and max differ with no driver')
+	current_path := freq + 'scaling_cur_freq'
+	if nominal == '0' {
+		t.check(!os.exists(current_path), 'scaling_cur_freq is present without a frequency source: ${read_word(current_path)}')
+	} else {
+		t.check(nominal != '' && read_word(current_path) == nominal, 'scaling_cur_freq differs from the fixed nominal frequency')
+	}
 	if _ := write_text(freq + 'scaling_governor', 'performance') {
 		t.check(false, 'a governor was accepted with no driver')
 	}

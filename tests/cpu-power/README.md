@@ -43,7 +43,9 @@ like the rest of that suite (`guest/cpu_power.v`):
   wake-up the idle path lost stops one of them for good, and the scenario
   ends by its deadline instead of passing;
 - checks that a machine with nothing to set says its frequency driver is
-  `none` and refuses a governor and a profile.
+  `none` and refuses a governor and a profile. `scaling_cur_freq` reports the
+  fixed nominal frequency when known and is absent when the machine provides
+  no rate.
 
 `cpu-power-simulated` boots with `vinix.cpufreq=simulate` and checks that
 `performance`, `powersave` and a profile each reach every CPU.

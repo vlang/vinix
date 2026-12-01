@@ -27,8 +27,8 @@
 // which this kernel also boots from, has none of the properties above, and
 // then nothing is found.
 //
-// Everywhere else -- every virtual machine -- there is no driver, and nothing
-// that says what the frequency is: the files in /sys read 0 and "<unknown>".
+// Without a driver, the sysfs policy reports zero frequency limits and omits
+// scaling_cur_freq because the machine has no source for its frequency.
 //
 // What can be run in a virtual machine is everything but the registers.
 // vinix.cpufreq=simulate starts the same driver, under the name "simulated",
