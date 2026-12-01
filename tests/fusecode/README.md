@@ -17,6 +17,9 @@ after the guest emits `FUSECODE_SMOKE_PASS`.
 The tests use QEMU's bundled UEFI by default. Set `VINIX_AARCH64_FIRMWARE` or
 `VINIX_OVMF_CODE` if your firmware is installed elsewhere.
 
+Pass `--desktop` after an ISO path to start the compositor with
+`--open=FuseCode` and check that the desktop launcher serves the browser page.
+
 ## 2026-12-01 result
 
 The amd64 and arm64 desktop ISOs both passed the QEMU smoke test. Both archives
@@ -29,3 +32,18 @@ The ISO builders used the kernel and desktop initramfs inputs from Vinix
 input identities are in `~/.local/state/vinix/fusecode-iso.cIMnKE/`. The
 `SHA256SUMS` file was verified and has SHA-256
 `4c1e69d34dea81ef88a80a1c79d5a7010553f77f40699ec591c9660c265620fa`.
+
+## Desktop launcher result
+
+Start menu search, taskbar pinning, and package-terminal regression tests passed
+on the build host. QEMU started the compositor from each test ISO and served
+the FuseCode browser page through the desktop launcher. The amd64 emulator
+timed out inflating the compressed boot archive, then passed with the same
+archive extracted from its ISO and loaded uncompressed.
+
+The rebuilt desktops used Vinix source snapshot
+`ae138fe5f73cb9c59553f86136061d6ed9f4a1d5` with kernels and base desktop userlands
+from `c34a6707e1d8d3a23d0b1bfe6e6dbb16290e4f75`. The test images, receipts,
+and logs are in `~/.local/state/vinix/fusecode-desktop.7nT0kR/`. The verified
+`SHA256SUMS` file has SHA-256
+`ba58091d5238a351858d0a3650b561c0854af48d22b97bbd7a9212bb4489b073`.

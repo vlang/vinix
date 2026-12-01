@@ -42,7 +42,7 @@ fn test_package_terminal_uses_literal_arguments_and_releases_screen_history_and_
 		for _ in 0 .. 50 {
 			mut app := &SoftwareApp{ service_path: '/missing-fixture-package-service'.clone() }
 			app.open_terminal_request(packagecore.Request{ id: 'org.sqlite.cli', document: '/home/alex/a space; \$literal.txt' })!
-			assert app.terminal_app.package_argv == expected
+			assert app.terminal_app.command_argv == expected
 			app.terminal_app.started = true // exercise rendering without spawning a host application
 			app.terminal_app.set_geometry(3, 40)
 			for _ in 0 .. 10 { app.terminal_app.ingest_output(input) }
@@ -127,7 +127,7 @@ fn test_software_launch_options_render_parse_refuse_and_terminal_retirement_keep
 			}
 			app.handle('software.launch.terminal')!
 			assert app.terminal_app != unsafe { nil } && !app.launch_mode
-			assert app.terminal_app.package_argv == expected
+			assert app.terminal_app.command_argv == expected
 			app.terminal_app.started = true; app.terminal_app.exited = true
 			app.handle('software.terminal-back')!
 			app.close_app(); unsafe { free(app) }

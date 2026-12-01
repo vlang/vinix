@@ -24,12 +24,50 @@ fn main() {
 		println('{"result":"provider fixture passed","session_id":"fixture"}')
 		return
 	}
-	smoke() or {
+	run_smoke() or {
 		report('FUSECODE_SMOKE_FAIL ${err}')
 		for { time.sleep(time.second) }
 	}
 	report('FUSECODE_SMOKE_PASS')
 	for { time.sleep(time.second) }
+}
+
+fn run_smoke() ! {
+	$if fusecode_desktop_smoke ? {
+		desktop_smoke()!
+	} $else {
+		smoke()!
+	}
+}
+
+fn desktop_smoke() ! {
+	os.mkdir_all('/run')!
+	os.mkdir_all('/root/.config')!
+	os.write_file('/root/.vinix-user', 'version=1\nname=46757365436f64652054657374\nkdf=scrypt\n' +
+		'n=16384\nr=8\np=1\nsalt=00112233445566778899aabbccddeeff\n' +
+		'hash=00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\n')!
+	os.chmod('/root/.vinix-user', 0o600)!
+	os.setenv('VINIX_SYSTEM_SESSION', '1', true)
+	mut desktop := os.new_process('/usr/bin/vinix-desktop')
+	desktop.set_args(['--open=FuseCode'])
+	desktop.run()
+	defer {
+		desktop.signal_kill()
+		desktop.wait()
+		desktop.close()
+	}
+	deadline := time.now().add(60 * time.second)
+	for time.now() < deadline && desktop.is_alive() {
+		page := request(.get, '/pair', '') or {
+			time.sleep(250 * time.millisecond)
+			continue
+		}
+		if page.status_code == 200 && page.body.contains('<title>FuseCode Headless</title>') {
+			return
+		}
+		return error('The FuseCode desktop launcher served an unexpected page')
+	}
+	return error('The FuseCode desktop launcher did not start a server')
 }
 
 fn report(message string) {

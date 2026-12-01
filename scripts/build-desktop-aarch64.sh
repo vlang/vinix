@@ -1864,7 +1864,7 @@ VFLAGS="${VFLAGS:-} -nocache" "$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT
 # Vinix records the path passed to execve, so these relative symlinks produce
 # distinct names and truthful per-app accounting without storing a copy of the
 # same static executable for every native application in the initramfs.
-for app_name in vinix-files vinix-calculator vinix-terminal vinix-settings \
+for app_name in vinix-files vinix-calculator vinix-terminal vinix-fusecode vinix-settings \
     vinix-opengothic vinix-android-calculator vinix-roblox vinix-dota2 \
     vinix-activity vinix-editor vinix-calendar vinix-clock \
     vinix-disk-usage vinix-preview vinix-console vinix-system-information \
@@ -1874,6 +1874,8 @@ for app_name in vinix-files vinix-calculator vinix-terminal vinix-settings \
     vinix-wine-word2013 vinix-blender vinix-capture vinix-obs vinix-qemu-window vinix-steam; do
     ln -sf vinix-desktop "$STAGING/usr/bin/$app_name"
 done
+"$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/fusecode/stage.v" \
+    aarch64 "$STAGING"
 
 # Images carry no dictionary data (29 MiB); the Dictionary app says so.
 rm -rf "$STAGING/usr/share/vinix/dictionary"
@@ -2000,6 +2002,9 @@ CONTENT_KEY_INPUTS=(
     "$STAGING/usr/share/applications/vinix-packages"
     "$STAGING/usr/bin/vinix-package"
     "$STAGING/usr/bin/vinix-software"
+    "$STAGING/usr/bin/fusecode"
+    "$STAGING/usr/bin/vinix-fusecode"
+    "$STAGING/usr/share/licenses/fusecode/LICENSE"
     "$STAGING/usr/sbin/vinix-session"
     "$STAGING/usr/libexec/vinix/vinix-linux-runner"
     "$SCRIPT_DIR/build-support/stage-uname.sh"

@@ -59,6 +59,30 @@ fn test_start_menu_page_geometry_bounds_and_preserves_readable_rows() {
 	assert page.capacity * start_menu_row_height <= page.rows_bottom - 40
 }
 
+fn test_start_menu_finds_the_fusecode_launcher() {
+	mut d := Desktop{ canvas: Canvas{ width: 1024, height: 768 } }
+	index := shortcut_app_index_named('vinix-fusecode')
+	assert index >= 0
+	factory := available_apps[index]
+	assert factory.single_instance && factory.clipboard_copy && factory.polling
+	assert factory.shortcut_available() == shortcut_executable(fusecode_executable)
+	d.toggle_start_menu()
+	d.start_menu_key_input('FuseCode')
+	assert d.start_menu_result_count() == 1
+	begin_frame_elements()
+	tree := d.start_menu_element()
+	defer { free_tree(tree) }
+	assert start_paging_element(tree, app_start_actions[index]) != none
+	mut app := factory.open(mut d)!
+	if mut app is TerminalApp {
+		assert app.command_argv == ['/usr/bin/fusecode']
+		assert !app.package_session
+		app.close_app()
+	} else {
+		assert false, 'FuseCode did not create a command terminal'
+	}
+}
+
 fn test_start_menu_all_program_pages_reach_every_app_at_readable_size() {
 	for screen_height in [300, 480, 768]! {
 		mut d := Desktop{ canvas: Canvas{ width: 640, height: screen_height } }

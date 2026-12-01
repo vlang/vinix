@@ -205,7 +205,7 @@ mut:
 	exited   bool
 	error    string
 	package_session bool
-	package_argv []string // owned literal service arguments, no shell command
+	command_argv []string // owned executable path and literal arguments
 
 	terminal_rows    int
 	terminal_columns int
@@ -213,10 +213,18 @@ mut:
 }
 
 const terminal_osc_limit = 32
+const fusecode_executable = '/usr/bin/fusecode'
 
 fn open_terminal(mut _ Desktop) !NativeApp {
 	return &TerminalApp{
 		read_buf: []u8{len: terminal_read_chunk}
+	}
+}
+
+fn open_fusecode(mut _ Desktop) !NativeApp {
+	return &TerminalApp{
+		read_buf: []u8{len: terminal_read_chunk}
+		command_argv: [fusecode_executable.clone()]
 	}
 }
 
@@ -361,7 +369,7 @@ fn (a &TerminalApp) rebuild_snapshot() string {
 }
 
 fn (mut a TerminalApp) preserve_rebuild_snapshot() {
-	if a.pid <= 0 {
+	if a.pid <= 0 || a.command_argv.len > 0 {
 		return
 	}
 	mut data := []u8{len: 96}
@@ -688,9 +696,11 @@ fn (mut a TerminalApp) put_visible_char(ch rune) {
 
 fn (mut a TerminalApp) start_shell(rows int, columns int, width int, height int) {
 	a.started = true
-	if a.package_session {
-		child := desktop_spawn_terminal_command(a.package_argv, rows, columns, width, height) or {
-			a.error = 'Cannot start the package service terminal.'.clone()
+	if a.command_argv.len > 0 {
+		child := desktop_spawn_terminal_command(a.command_argv, rows, columns, width, height) or {
+			a.error = if a.package_session { 'Cannot start the package service terminal.'.clone() } else {
+				tr_fill('terminal.cannot_start', a.command_argv[0])
+			}
 			bytes := a.error.bytes()
 			a.ingest_output(bytes)
 			unsafe { bytes.free() }
@@ -749,7 +759,7 @@ fn (mut a TerminalApp) poll() bool {
 	}
 
 	if !a.exited && a.pid >= 0 && desktop_child_exited(a.pid) {
-		message := if a.package_session { '\r\n[Application exited]'.clone() } else { '\r\n[${terminal_shell} exited]' }
+		message := if a.command_argv.len > 0 { '\r\n[Application exited]'.clone() } else { '\r\n[${terminal_shell} exited]' }
 		bytes := message.bytes()
 		a.ingest_output(bytes)
 		unsafe { bytes.free(); message.free() }
@@ -1398,32 +1408,32 @@ fn (mut a TerminalApp) close_app() {
 	a.lines = []string{}
 	a.read_buf = []u8{}
 	a.error = ''
-	for argument in a.package_argv { unsafe { argument.free() } }
-	unsafe { (&array(&a.package_argv)).free() }
-	a.package_argv = []string{}
+	for argument in a.command_argv { unsafe { argument.free() } }
+	unsafe { (&array(&a.command_argv)).free() }
+	a.command_argv = []string{}
 }
 
 fn (mut a TerminalApp) configure_package(request packagecore.Request, service string) ! {
 	request.validate()!
-	if a.started || a.package_argv.len > 0 || !service.starts_with('/') || service.contains('\x00') {
+	if a.started || a.command_argv.len > 0 || !service.starts_with('/') || service.contains('\x00') {
 		return error('package terminal must be configured before it starts')
 	}
-	a.package_argv = [service.clone(), 'run-terminal'.clone(), request.id.clone()]
-	unsafe { a.package_argv.flags |= .noslices }
-	if request.document.len > 0 { a.package_argv << request.document.clone() }
+	a.command_argv = [service.clone(), 'run-terminal'.clone(), request.id.clone()]
+	unsafe { a.command_argv.flags |= .noslices }
+	if request.document.len > 0 { a.command_argv << request.document.clone() }
 	a.package_session = true
 }
 
 fn (mut a TerminalApp) configure_package_command(id string, arguments []string, documents []string, data_cwd bool, service string) ! {
-	if a.started || a.package_argv.len > 0 || !service.starts_with('/') || service.contains('\x00') {
+	if a.started || a.command_argv.len > 0 || !service.starts_with('/') || service.contains('\x00') {
 		return error('package terminal must be configured before it starts')
 	}
 	mut vector := pkgprotocol.command_vector(id, arguments, documents, data_cwd, true)!
 	defer { pkgprotocol.free_command_values(mut vector) }
-	a.package_argv = []string{cap: vector.len + 1}
-	unsafe { a.package_argv.flags |= .noslices }
-	a.package_argv << service.clone()
-	for argument in vector { a.package_argv << argument.clone() }
+	a.command_argv = []string{cap: vector.len + 1}
+	unsafe { a.command_argv.flags |= .noslices }
+	a.command_argv << service.clone()
+	for argument in vector { a.command_argv << argument.clone() }
 	a.package_session = true
 }
 

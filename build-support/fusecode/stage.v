@@ -5,17 +5,24 @@ import cachekey
 import os
 
 fn main() {
-	if os.args.len != 4 || os.args[1] !in ['x86_64', 'aarch64'] {
-		eprintln('usage: stage.v x86_64|aarch64 STAGING INITRAMFS')
+	if os.args.len !in [3, 4] || os.args[1] !in ['x86_64', 'aarch64'] {
+		eprintln('usage: stage.v x86_64|aarch64 STAGING [INITRAMFS]')
 		exit(2)
 	}
-	stage(os.args[1], os.abs_path(os.args[2]), os.abs_path(os.args[3])) or {
+	archive := if os.args.len == 4 { os.abs_path(os.args[3]) } else { '' }
+	stage(os.args[1], os.abs_path(os.args[2]), archive) or {
 		eprintln('FuseCode: ${err}')
 		exit(1)
 	}
 }
 
 fn stage(arch string, staging string, archive string) ! {
+	// Desktop builders stage FuseCode before writing their own initramfs. ISO
+	// assembly also accepts a base userland archive without desktop apps.
+	if archive != '' && os.exec(['tar', '-tf', archive, './usr/bin/fusecode',
+		'./usr/share/licenses/fusecode/LICENSE']).exit_code == 0 {
+		return
+	}
 	source := os.join_path(os.dir(@FILE), 'source')
 	v := os.getenv_opt('V') or { return error('V compiler path is unset') }
 	compiler_setting := 'VINIX_MUSL_CC_${arch.to_upper()}'
@@ -51,9 +58,11 @@ fn stage(arch string, staging string, archive string) ! {
 	for path in [executable, license, licenses] {
 		os.utime(path, 0, 0)!
 	}
-	os.setenv('COPYFILE_DISABLE', '1', true)
-	run(['tar', '--format=ustar', '-rf', archive, '-C', staging, './usr/bin/fusecode',
-		'./usr/share/licenses/fusecode'])!
+	if archive != '' {
+		os.setenv('COPYFILE_DISABLE', '1', true)
+		run(['tar', '--format=ustar', '-rf', archive, '-C', staging, './usr/bin/fusecode',
+			'./usr/share/licenses/fusecode'])!
+	}
 }
 
 fn run(args []string) ! {

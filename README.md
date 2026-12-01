@@ -51,11 +51,12 @@ machine options are required. Without a disk, changes are lost on restart.
 
 ### Run FuseCode
 
-The amd64 and arm64 ISOs include FuseCode's browser client. In Terminal, change
-to the directory you want to work in and run `fusecode`. Open the one-time
-pairing URL it prints in a browser running in Vinix. You can install Firefox
-from Software. Keep Terminal open while using FuseCode, and install and sign in
-to a supported provider CLI, such as Codex or Claude Code, to send prompts.
+Open **FuseCode** from the desktop or Start menu to start a session in your home
+folder. To use a specific repository, open Terminal in that folder and run
+`fusecode`. Select the one-time pairing URL, right-click and choose **Copy**,
+then open it in a browser running in Vinix. You can install Firefox from
+Software. Keep the FuseCode window open while using it, and sign in to a
+supported provider CLI, such as Codex or Claude Code, to send prompts.
 
 ### Install Vinix on a disk
 

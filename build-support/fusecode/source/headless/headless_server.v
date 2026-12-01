@@ -104,7 +104,7 @@ fn main() {
 	public_url := if public_env.len > 0 { public_env } else { 'http://${bind_host}:${port}' }
 	pairing_url := '${public_url}/pair#${pairing_token}'
 	println('[headless] repository: ${workdir}')
-	println('[headless] pairing URL (one use, ${pairing_minutes}m): ${pairing_url}')
+	println('[headless] pairing URL (one use, ${pairing_minutes}m):\n${pairing_url}')
 	print_headless_qr_if_available(pairing_url)
 	mut server := http.Server{
 		addr:       '${bind_host}:${port}'

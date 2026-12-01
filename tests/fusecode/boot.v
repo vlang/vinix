@@ -6,25 +6,28 @@ import rand
 import time
 
 fn main() {
-	if os.args.len != 3 || os.args[1] !in ['x86_64', 'aarch64'] {
-		eprintln('usage: boot.v x86_64|aarch64 ISO')
+	if os.args.len !in [3, 4] || os.args[1] !in ['x86_64', 'aarch64']
+		|| (os.args.len == 4 && os.args[3] != '--desktop') {
+		eprintln('usage: boot.v x86_64|aarch64 ISO [--desktop]')
 		exit(2)
 	}
-	boot(os.args[1], os.abs_path(os.args[2])) or {
+	boot(os.args[1], os.abs_path(os.args[2]), os.args.len == 4) or {
 		eprintln('FuseCode smoke test: ${err}')
 		exit(1)
 	}
 }
 
-fn boot(arch string, iso string) ! {
+fn boot(arch string, iso string, desktop bool) ! {
 	work := os.join_path(os.temp_dir(), 'vinix-fusecode-smoke-${rand.uuid_v4()}')
 	println('FuseCode smoke artifacts: ${work}')
 	os.mkdir_all('${work}/overlay/sbin')!
 	guest := os.join_path(os.dir(@FILE), 'guest.v')
 	target := if arch == 'aarch64' { 'arm64' } else { 'amd64' }
 	v := os.getenv_opt('V') or { return error('V compiler path is unset') }
-	os.exec_opt([v, '-os', 'linux', '-arch', target, '-cc', '${arch}-linux-musl-gcc', '-gc', 'none',
-		'-prod', '-cflags', '-static -s -fno-lto', '-o', '${work}/overlay/sbin/init', guest])!
+	mut flags := ['-os', 'linux', '-arch', target, '-cc', '${arch}-linux-musl-gcc', '-gc', 'none',
+		'-prod', '-cflags', '-static -s -fno-lto']
+	if desktop { flags << ['-d', 'fusecode_desktop_smoke'] }
+	os.exec_opt([v, ...flags, '-o', '${work}/overlay/sbin/init', guest])!
 	os.setenv('COPYFILE_DISABLE', '1', true)
 	os.exec_opt(['tar', '--format=ustar', '-cf', '${work}/smoke.tar', '-C', '${work}/overlay',
 		'./sbin/init'])!
@@ -71,11 +74,12 @@ fn boot(arch string, iso string) ! {
 		vm.wait()
 		vm.close()
 	}
-	deadline := time.now().add(300 * time.second)
+	// The amd64 guest uses software emulation and inflates the full CD payload.
+	deadline := time.now().add(if arch == 'x86_64' { 900 * time.second } else { 300 * time.second })
 	for time.now() < deadline && vm.is_alive() {
 		log := os.read_file(serial) or { '' }
 		if log.contains('FUSECODE_SMOKE_PASS') {
-			println('FUSECODE_SMOKE_PASS ${arch}')
+			println('FUSECODE_SMOKE_PASS ${arch}${if desktop { ' desktop' } else { '' }}')
 			return
 		}
 		if log.contains('FUSECODE_SMOKE_FAIL') { break }
