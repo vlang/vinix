@@ -30,6 +30,7 @@ fn C.WEXITSTATUS(i32) i32
 fn C.setgroups(uint, voidptr) i32
 fn C.setgid(u32) i32
 fn C.setuid(u32) i32
+fn C.setresuid(u32, u32, u32) i32
 fn C.getpid() i32
 fn C.prctl(i32, ...) i32
 fn C.syscall(i64, ...) i64
@@ -45,6 +46,8 @@ fn C.puts(&char) i32
 fn C.fflush(voidptr) i32
 fn C.usleep(u32) i32
 fn C.pause() i32
+fn C.__builtin_frame_address(i32) voidptr
+fn C.__builtin_return_address(i32) voidptr
 
 const command_fd = 40
 const report_fd = 41
@@ -58,8 +61,15 @@ struct BlockTarget {
 }
 
 struct BlockReport {
-	addr u64
-	tid  i32
+	addr  u64
+	frame u64
+	pc    u64
+	tid   i32
+}
+
+struct FrameWrite {
+	base u64
+	len  u64
 }
 
 fn fail(stage i32) {
@@ -70,10 +80,16 @@ fn fail(stage i32) {
 	}
 }
 
+@[noinline]
 fn block_in_read(gate i32, report i32) u8 {
 	unsafe {
 		mut command := u8(0)
-		ready := BlockReport{ addr: u64(&command), tid: i32(C.syscall(C.SYS_gettid)) }
+		ready := BlockReport{
+			addr:  u64(&command)
+			frame: u64(C.__builtin_frame_address(0))
+			pc:    u64(C.__builtin_return_address(0))
+			tid:   i32(C.syscall(C.SYS_gettid))
+		}
 		if C.write(report, &ready, sizeof(BlockReport)) != sizeof(BlockReport) { fail(1) }
 		if C.syscall(C.SYS_read, i64(gate), &command, u64(1), arg4, arg5, arg6) != 1 { fail(2) }
 		return command
@@ -91,13 +107,13 @@ fn run_target() {
 	fail(6)
 }
 
-fn open_snapshot(pid i32, tid i32) i32 {
+fn open_sample(pid i32, tid i32, name &char) i32 {
 	unsafe {
 		mut path := [100]char{}
 		if tid == 0 {
-			C.snprintf(&path[0], sizeof(path), c'/proc/%d/syscall', pid)
+			C.snprintf(&path[0], sizeof(path), c'/proc/%d/%s', pid, name)
 		} else {
-			C.snprintf(&path[0], sizeof(path), c'/proc/%d/task/%d/syscall', pid, tid)
+			C.snprintf(&path[0], sizeof(path), c'/proc/%d/task/%d/%s', pid, tid, name)
 		}
 		fd := C.open(&path[0], C.O_RDONLY)
 		if fd < 0 { fail(7) }
@@ -157,9 +173,52 @@ fn sample(fd i32, gate i32, addr u64, own bool) bool {
 	return false
 }
 
+fn sample_stack(fd i32, pc u64, want_pc bool) bool {
+	unsafe {
+		for _ in 0 .. 1000 {
+			mut data := [320]char{}
+			n := C.pread(fd, &data[0], sizeof(data) - 1, 0)
+			if n <= 0 { return false }
+			if C.strcmp(&data[0], c'running\n') == 0 {
+				C.usleep(1000)
+				continue
+			}
+			mut cursor := &data[0]
+			mut end := &char(nil)
+			mut frames := 0
+			mut found := false
+			for *cursor != 0 {
+				if frames == 16 || u8(cursor[0]) != u8(`0`) || u8(cursor[1]) != u8(`x`) {
+					return false
+				}
+				address := C.strtoull(cursor, &end, 16)
+				if end == cursor || u8(*end) != u8(`\n`) || address == 0 || address >= u64(1) << 56 {
+					return false
+				}
+				found = found || address == pc
+				cursor = end + 1
+				frames++
+			}
+			return frames > 0 && found == want_pc
+		}
+	}
+	return false
+}
+
+fn write_return_address(pid i32, frame u64, address u64) {
+	unsafe {
+		local := FrameWrite{ base: u64(&address), len: 8 }
+		remote := FrameWrite{ base: frame + 8, len: 8 }
+		if C.syscall(i64(C.SYS_process_vm_writev), i64(pid), &local, u64(1), &remote, u64(1), u64(0)) != 8 {
+			fail(30)
+		}
+	}
+}
+
 fn read_ready(report i32) BlockReport {
 	mut ready := BlockReport{}
-	if C.read(report, &ready, sizeof(BlockReport)) != sizeof(BlockReport) || ready.addr == 0 || ready.tid <= 0 {
+	if C.read(report, &ready, sizeof(BlockReport)) != sizeof(BlockReport) || ready.addr == 0
+		|| ready.tid <= 0 || ready.frame == 0 || ready.pc == 0 {
 		fail(8)
 	}
 	return ready
@@ -196,20 +255,31 @@ fn process_sample() {
 		C.close(report[1])
 		ready := read_ready(report[0])
 		if ready.tid != pid { fail(13) }
-		fd := open_snapshot(pid, 0)
+		fd := open_sample(pid, 0, c'syscall')
+		stack := open_sample(pid, 0, c'user_stack')
 		if !sample(fd, command_fd, ready.addr, false) { fail(14) }
+		if !sample_stack(stack, ready.pc, true) { fail(31) }
+		// The child is blocked while its return slot is temporarily malformed.
+		// A kernel-range address must truncate the walk without being emitted.
+		write_return_address(pid, ready.frame, ~u64(0) - 15)
+		if !sample_stack(stack, ready.pc, false) { fail(32) }
+		write_return_address(pid, ready.frame, ready.pc)
 		send(gate[1], `d`)
 		read_ready(report[0])
-		if !denied(fd, C.EPERM) { fail(15) }
+		if !denied(fd, C.EPERM) || !denied(stack, C.EPERM) { fail(15) }
 		send(gate[1], `e`)
 		new_ready := read_ready(report[0])
-		if !denied(fd, C.ESRCH) { fail(16) }
-		new_fd := open_snapshot(pid, 0)
+		if !denied(fd, C.ESRCH) || !denied(stack, C.ESRCH) { fail(16) }
+		new_fd := open_sample(pid, 0, c'syscall')
+		new_stack := open_sample(pid, 0, c'user_stack')
 		if new_ready.tid != pid || !sample(new_fd, command_fd, new_ready.addr, false) { fail(17) }
+		if !sample_stack(new_stack, new_ready.pc, true) { fail(33) }
 		send(gate[1], `x`)
-		if !wait_ok(pid) || !denied(new_fd, C.ESRCH) { fail(18) }
+		if !wait_ok(pid) || !denied(new_fd, C.ESRCH) || !denied(new_stack, C.ESRCH) { fail(18) }
 		C.close(fd)
 		C.close(new_fd)
+		C.close(stack)
+		C.close(new_stack)
 		C.close(gate[1])
 		C.close(report[0])
 	}
@@ -233,11 +303,57 @@ fn worker_sample() {
 		if C.pthread_create(&worker_thread, nil, worker, &state) != 0 { fail(21) }
 		ready := read_ready(report[0])
 		if ready.tid == C.getpid() { fail(22) }
-		fd := open_snapshot(C.getpid(), ready.tid)
+		fd := open_sample(C.getpid(), ready.tid, c'syscall')
+		stack := open_sample(C.getpid(), ready.tid, c'user_stack')
 		if !sample(fd, gate[0], ready.addr, false) { fail(23) }
+		if !sample_stack(stack, ready.pc, true) { fail(34) }
 		send(gate[1], `x`)
-		if C.pthread_join(worker_thread, nil) != 0 || !denied(fd, C.ESRCH) { fail(24) }
+		if C.pthread_join(worker_thread, nil) != 0 || !denied(fd, C.ESRCH) || !denied(stack, C.ESRCH) {
+			fail(24)
+		}
 		C.close(fd)
+		C.close(stack)
+		for owned in [gate[0], gate[1], report[0], report[1]]! { C.close(owned) }
+	}
+}
+
+fn credentials_sample() {
+	unsafe {
+		mut gate := [2]i32{}
+		mut report := [2]i32{}
+		if C.pipe(&gate[0]) != 0 || C.pipe(&report[0]) != 0 { fail(35) }
+		target := C.fork()
+		if target < 0 { fail(36) }
+		if target == 0 {
+			if C.setgroups(0, nil) != 0 || C.setgid(1000) != 0 || C.setuid(1000) != 0
+				|| C.prctl(C.PR_SET_DUMPABLE, u64(1), u64(0), u64(0), u64(0)) != 0 {
+				fail(37)
+			}
+			C._exit(if block_in_read(gate[0], report[1]) == `x` { i32(0) } else { i32(1) })
+		}
+		ready := read_ready(report[0])
+		reader := C.fork()
+		if reader < 0 { fail(38) }
+		if reader == 0 {
+			if C.setgroups(0, nil) != 0 || C.setgid(1000) != 0 || C.setresuid(1001, 1000, 1000) != 0 {
+				fail(39)
+			}
+			fd := open_sample(target, 0, c'syscall')
+			stack := open_sample(target, 0, c'user_stack')
+			if !sample(fd, gate[0], ready.addr, false) || !denied(stack, C.EPERM) { fail(40) }
+			if C.setresuid(1000, 1000, 1000) != 0 || !sample_stack(stack, ready.pc, true) {
+				fail(41)
+			}
+			pledge_number := $if arm64 { i64(248) } $else { i64(501) }
+			if C.syscall(pledge_number, c'stdio rpath error', voidptr(nil)) != 0
+				|| !sample(fd, gate[0], ready.addr, false) || !denied(stack, C.EPERM) {
+				fail(44)
+			}
+			C._exit(0)
+		}
+		if !wait_ok(reader) { fail(42) }
+		send(gate[1], `x`)
+		if !wait_ok(target) { fail(43) }
 		for owned in [gate[0], gate[1], report[0], report[1]]! { C.close(owned) }
 	}
 }
@@ -266,7 +382,9 @@ pub fn run(argc i32, argv &&char) i32 {
 			C._exit(0)
 		}
 		if !wait_ok(pid) { fail(28) }
+		credentials_sample()
 		C.puts(c'VINIX SYSCALL SNAPSHOT: PASS')
+		C.puts(c'VINIX USER STACK SAMPLE: PASS')
 		C.fflush(nil)
 		for { C.pause() }
 	}

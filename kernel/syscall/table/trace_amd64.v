@@ -44,7 +44,7 @@ pub fn syscall_trace(frame &cpulocal.GPRState) u64 {
 	t.syscall_x2 = frame.rdx
 	t.syscall_x3 = frame.r10
 	t.begin_syscall_sample(nr, [frame.rdi, frame.rsi, frame.rdx, frame.r10, frame.r8, frame.r9]!,
-		frame.rsp, frame.rip)
+		frame.rsp, frame.rip, frame.rbp)
 	mut process := t.process
 	if !proc.syscall_stack_allowed(mut process, frame.rsp) {
 		userland.exit_with_fatal_signal(u8(11))
