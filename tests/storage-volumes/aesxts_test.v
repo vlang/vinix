@@ -31,8 +31,9 @@ fn test_aes256_fips197_block_and_complete_nist_xts_prefixes_in_both_directions()
 }
 
 // Independent table-based library AES plus a scalar polynomial tweak oracle.
-fn oracle(key []u8, data []u8, sector int, first u64, decrypt bool) []u8 {
-	data_cipher := aes.new_cipher(key[..32]); tweak_cipher := aes.new_cipher(key[32..])
+fn oracle(key []u8, data []u8, sector int, first u64, decrypt bool) ![]u8 {
+	data_cipher := aes.new_cipher(key[..32])!
+	tweak_cipher := aes.new_cipher(key[32..])!
 	mut result := data.clone()
 	for at := 0; at < data.len; at += sector {
 		mut number := []u8{len: 16}; unit := first + u64(at / sector)
@@ -53,10 +54,10 @@ fn test_sector_units_offsets_chunking_canaries_bounds_and_rejected_initializatio
 	for sector in [512, 4096] { for first in [u64(0), 1, 0x1020304050607080, u64(-1) - 1] {
 		mut data := [8194]u8{init: 0x91}; bytes := sector * 2
 		for i in 0 .. bytes { data[i + 1] = u8(i * 13 + 7) }; original := data
-		expected := oracle(key[..], data[1 .. bytes + 1], sector, first, false)
+		expected := oracle(key[..], data[1 .. bytes + 1], sector, first, false)!
 		assert crypt(&cipher, &data[1], u64(bytes), u64(sector), first, false)
 		assert data[0] == 0x91 && data[bytes + 1] == 0x91; for i in 0 .. bytes { assert data[i + 1] == expected[i] }
-		assert oracle(key[..], expected, sector, first, true) == original[1 .. bytes + 1]
+		assert oracle(key[..], expected, sector, first, true)! == original[1 .. bytes + 1]
 		assert crypt(&cipher, &data[1], u64(sector), u64(sector), first, true)
 		assert crypt(&cipher, &data[sector + 1], u64(sector), u64(sector), first + 1, true) && data == original
 	} }
