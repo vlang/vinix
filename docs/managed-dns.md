@@ -83,3 +83,14 @@ after fresh DHCP publication, then applies a reviewed return to DHCP. A third
 boot checks that the active resolver still shares the live DHCP source inode
 and that both authorization log records survived. This fixture uses QEMU's
 IPv4 DHCP server. Physical IPv6 qualification remains open.
+
+Fixture revision `dfeda1ab0` passed on AArch64 HVF and x86-64 TCG with the
+retained managed DNS kernels. Each run ended with three guest-initiated
+shutdowns and the on-disk VJFS signature. All 14 V test files in the
+hardware-platform host harness passed.
+
+The complete workspaces, including both sparse system disks, are archived
+under `~/.local/state/vinix/section18-managed-dns-installed-reboot`. Both
+archives passed comparison against their original workspaces. The verified
+sibling `.inventory.json` has SHA-256
+`322a8fd8c2f51f0ac1b2183f8d8cef763fc8fe39b3ef1d5258b02dad41086a6f`.
