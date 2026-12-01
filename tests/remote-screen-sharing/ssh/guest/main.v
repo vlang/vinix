@@ -249,8 +249,6 @@ fn smoke() ! {
 	other_uid := setup_user(other)!
 	if uid == other_uid { return error('test accounts must have distinct UIDs') }
 	os.mkdir_all('/run/user', mode: 0o755)!
-	os.mkdir(runtime(uid), mode: 0o700)!
-	os.chown(runtime(uid), int(uid), int(uid))!
 	checked(['/usr/bin/ssh-keygen', '-A'])!
 	host_key := '/etc/ssh/ssh_host_ed25519_key'
 	public_key := os.read_file(host_key + '.pub')!.trim_space()
@@ -291,6 +289,16 @@ fn smoke() ! {
 			return error('SSH login did not establish ordinary UID ${uid_value}: ${result.output}')
 		}
 	}
+	$if graphical_ssh ? {
+		graphical_share(uid)!
+	} $else {
+		transport_share(uid)!
+	}
+}
+
+fn transport_share(uid u32) ! {
+	os.mkdir(runtime(uid), mode: 0o700)!
+	os.chown(runtime(uid), int(uid), int(uid))!
 	child := C.fork()
 	if child < 0 { return error('could not start the ordinary provider') }
 	if child == 0 {

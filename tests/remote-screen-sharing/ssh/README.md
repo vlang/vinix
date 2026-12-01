@@ -24,8 +24,31 @@ the share stops.
 
 The production RFB server runs under the owner's UID. This fixture supplies
 a deterministic framebuffer and drives consent, control revocation and stop
-from the guest test controller. The compositor UI, Super+L, clipboard and a
-viewer on a separate machine require their own end-to-end checks.
+from the guest test controller.
+
+## Graphical consent and lock
+
+The AArch64 check uses a built Vinix desktop and an account services root with
+`vinix-session`, `vinix-authd` and `vinix-system` under `usr/sbin`. It starts
+the normal session manager and drives a local QEMU keyboard and tablet at
+1024 × 768. The runner signs in at the greeter, invites an SSH viewer from
+Capture, and clicks **Share screen**. The RFB viewer checks for silence
+before approval and reads a nonblank composed desktop rectangle. After
+**Super+L**, the viewer sees EOF, the guest checks that the seat is inactive
+and the invitation is gone, and the runner verifies the greeter has painted.
+The check uses view-only access with the viewer inside the guest.
+
+```sh
+v -path '@vlib|@vmodules|tests/hardware-platform|tools' run tests/remote-screen-sharing/ssh/graphical.v \
+  /path/to/vinix-kernel /path/to/staged-root /path/to/account-services \
+  /path/to/vinix-desktop /path/to/new-state-dir
+```
+
+Both fixtures opt the test accounts into `AllowStreamLocalForwarding local`
+and `AllowTcpForwarding local`. The latter also permits client-initiated TCP
+forwarding for those accounts. In the packaged OpenSSH version, disabling
+local TCP forwarding or setting `PermitOpen none` blocks the Unix channel
+too. [OpenSSH 9.9p2 session permissions](https://github.com/openssh/openssh-portable/blob/V_9_9_P2/session.c#L332-L345), [OpenSSH 9.9p2 Unix channel permissions](https://github.com/openssh/openssh-portable/blob/V_9_9_P2/channels.c#L4604-L4639)
 
 ## Retained results
 
@@ -43,3 +66,13 @@ The workspaces and verified `.inventory.json` receipts are under
 | --- | --- | --- |
 | AArch64 | `s18-live-ssh-arm3` | `64adb30710c9861368c8d74dcb0432d1df4502db7cd80509af4d1baee980f8ea` |
 | x86-64 | `s18-live-ssh-x863` | `7c00942f09cdaa870c0b157cacca22731b57ba8d373446d89ef177ba7ee39841` |
+
+The AArch64 graphical check also passed on 2026-12-01. It used test base
+revision `c717b1d025e9781897773e9414f062e0e3f148a6` with the fixture here,
+and a retained compositor from `f2cfd1d2e676c85ded3e6ef26453300dc1673d1f`
+with SHA-256 `cab0e801ad1e313ee37779f64715fc5aa8c1a65488ffbe9cb512b6af600b6cb6`.
+The compositor predates the clipboard changes. The boot inputs, exact
+executables, screenshots from invitation through locked greeter, guest C,
+and serial log are under `~/.local/state/vinix/s18-live-gui-final`. The
+verified `s18-live-gui-final.inventory.json` receipt has SHA-256
+`6e26f4a330e63e0aee09390e61592de5d87e10c01e881322d9fe424aeb27ce5e`.
