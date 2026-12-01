@@ -150,6 +150,12 @@ release kernel and runtime pins, configuration, package inventory and boot
 transcript. Its `SHA256SUMS` hash is
 `e2218fbd5470c7e70ecee1982c44a95a5d8d79c7d7d565f17d7d43ddd3c74431`.
 
+The two host initramfs inputs were restored byte for byte from the boot ISO
+and a Zstandard delta. The ISO, delta and restoration instructions are retained
+at `/Users/alex/.local/state/vinix/section17-arm-vm-initramfs-archive-20261201`.
+The archive's `SHA256SUMS` hash is
+`dab2aa0e9c1d4dc9119cc490e4e13fa7fa0d05919b16a5d7eaec3ddd81bd3176`.
+
 The disk-install fixture supplies a signed Alpine package repository through
 a read-only 9p mount. The installer serves that mount on its own loopback
 interface so Alpine's target-root APK transaction can fetch packages with
