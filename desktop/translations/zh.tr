@@ -2425,6 +2425,15 @@ activity.history.clear
 activity.history.cleared
 资源历史记录已清除
 -----
+activity.history.keep
+保留资源历史
+-----
+activity.history.stop
+停止保留历史
+-----
+activity.history.unavailable
+私人资源历史不可用
+-----
 activity.filter.inactive
 非活动进程
 -----

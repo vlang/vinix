@@ -2426,6 +2426,15 @@ Clear history (Ctrl-L)
 activity.history.cleared
 Resource history cleared
 -----
+activity.history.keep
+Keep resource history
+-----
+activity.history.stop
+Stop keeping history
+-----
+activity.history.unavailable
+Private resource history is unavailable
+-----
 activity.filter.inactive
 Inactive Processes
 -----

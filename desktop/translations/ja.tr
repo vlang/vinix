@@ -2425,6 +2425,15 @@ activity.history.clear
 activity.history.cleared
 リソース履歴を消去しました
 -----
+activity.history.keep
+リソース履歴を保存
+-----
+activity.history.stop
+履歴の保存を停止
+-----
+activity.history.unavailable
+プライベートなリソース履歴を利用できません
+-----
 activity.filter.inactive
 非アクティブなプロセス
 -----

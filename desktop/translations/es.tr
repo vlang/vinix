@@ -2426,6 +2426,15 @@ Borrar historial (Ctrl-L)
 activity.history.cleared
 Historial de recursos borrado
 -----
+activity.history.keep
+Guardar historial
+-----
+activity.history.stop
+Dejar de guardar
+-----
+activity.history.unavailable
+El historial privado de recursos no está disponible
+-----
 activity.filter.inactive
 Procesos inactivos
 -----

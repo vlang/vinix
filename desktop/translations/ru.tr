@@ -2426,6 +2426,15 @@ activity.history.clear
 activity.history.cleared
 История ресурсов очищена
 -----
+activity.history.keep
+Сохранять историю
+-----
+activity.history.stop
+Не сохранять историю
+-----
+activity.history.unavailable
+Личная история ресурсов недоступна
+-----
 activity.filter.inactive
 Неактивные процессы
 -----

@@ -2425,6 +2425,15 @@ Effacer l'historique (Ctrl-L)
 activity.history.cleared
 Historique des ressources effacé
 -----
+activity.history.keep
+Garder l’historique
+-----
+activity.history.stop
+Arrêter la sauvegarde
+-----
+activity.history.unavailable
+L’historique privé des ressources est indisponible
+-----
 activity.filter.inactive
 Processus inactifs
 -----
