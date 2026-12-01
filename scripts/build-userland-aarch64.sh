@@ -98,8 +98,8 @@ fetch_alpine_indexes() {
 }
 
 stage_alpine_packages() {
-    local destination="$1" repository filename package_archive
-    shift
+    local destination="$1" layer="$2" repository filename package_archive
+    shift 2
 
     fetch_alpine_indexes
     "$SCRIPT_DIR/build-support/alpine-resolve" \
@@ -125,6 +125,9 @@ stage_alpine_packages() {
         rm -f "$destination/.PKGINFO" "$destination/.SIGN"* \
             "$destination/.trigger"* "$destination/.pre-"* "$destination/.post-"*
     done < "$BUILD_DIR/packages"
+
+    "$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/alpine-provenance.v" \
+        stage "$layer" "$destination" "$ALPINE_ARCH" "$REPOSITORY_ROOT" "$BUILD_DIR/packages" "$DOWNLOADS"
 }
 
 mkdir -p "$DOWNLOADS"
@@ -154,7 +157,7 @@ if [ "$ALPINE_DEVTOOLS" = 1 ]; then
     mkdir -p "$DEVTOOLS_STAGING"
     # The compact desktop extracts this archive instead of the complete base
     # image, so include Vim and btop with their runtime dependencies.
-    stage_alpine_packages "$DEVTOOLS_STAGING" build-base vim btop
+    stage_alpine_packages "$DEVTOOLS_STAGING" toolchain build-base vim btop
     merge_staging_tree "$DEVTOOLS_STAGING"
     DEVTOOLS_ARCHIVE_TMP="$(mktemp "$BUILD_DIR/.alpine-devtools.tar.XXXXXX")"
     if ! COPYFILE_DISABLE=1 tar --format=ustar -cf "$DEVTOOLS_ARCHIVE_TMP" \
@@ -170,7 +173,7 @@ else
 fi
 
 echo "==> Staging Zsh, Vim, btop, and Oh My Zsh..."
-stage_alpine_packages "$STAGING" zsh vim btop
+stage_alpine_packages "$STAGING" utilities zsh vim btop
 "$SCRIPT_DIR/build-support/stage-oh-my-zsh.sh" "$STAGING" "$DOWNLOADS"
 
 # Vinix starts /sbin/init directly. Keep the base userland entirely Alpine:

@@ -11,6 +11,8 @@ import tools.packages.pkgcore
 fn C.mkdtemp(&char) &char
 
 const inventory_entry_limit = 32 * 1024
+const alpine_receipt_paths = [apkprovenance.network_receipt_path, apkprovenance.toolchain_receipt_path,
+	apkprovenance.utilities_receipt_path]!
 
 struct Source {
 	repository               string
@@ -52,6 +54,8 @@ struct Image {
 	license_notices        []string
 	signed_package_receipt ?Artifact @[omitempty]
 	alpine_network        ?apkprovenance.Layer @[omitempty]
+	alpine_toolchain      ?apkprovenance.Layer @[omitempty]
+	alpine_utilities      ?apkprovenance.Layer @[omitempty]
 	members                []Member
 }
 
@@ -139,6 +143,10 @@ fn artifact(path string) !Artifact {
 	}
 }
 
+fn alpine_layer(layers map[string]apkprovenance.Layer, path string) ?apkprovenance.Layer {
+	return layers[path] or { return none }
+}
+
 fn capture_archive(path string, iso Artifact, architecture string, receipt ?Artifact) !Image {
 	initramfs := artifact(path)!
 	mut reader := tarstream.open_boot_ustar(path)!
@@ -148,7 +156,7 @@ fn capture_archive(path string, iso Artifact, architecture string, receipt ?Arti
 	mut notice_paths := []string{}
 	mut alpine_release := ''
 	mut installed_release := ''
-	mut alpine_receipt := []u8{}
+	mut alpine_receipts := map[string]string{}
 	mut buffer := []u8{len: 64 * 1024}
 	for {
 		item := reader.next() or {
@@ -166,11 +174,12 @@ fn capture_archive(path string, iso Artifact, architecture string, receipt ?Arti
 		}
 		names[name] = true
 		mut digest := ''
-		is_alpine_receipt := name == apkprovenance.network_receipt_path
+		is_alpine_receipt := name in alpine_receipt_paths
 		if is_alpine_receipt && (!item.regular() || item.size == 0 || item.size > apkprovenance.max_receipt_bytes) {
-			return error('invalid Alpine network provenance member')
+			return error('invalid Alpine provenance member: ${name}')
 		}
 		if item.regular() {
+			mut receipt_bytes := []u8{}
 			is_marker := name in ['/etc/alpine-release', '/etc/vinix-release']!
 			if is_marker && item.size > 256 {
 				return error('unexpected release metadata length: ${name}')
@@ -182,7 +191,7 @@ fn capture_archive(path string, iso Artifact, architecture string, receipt ?Arti
 					break
 				}
 				hash.write(buffer[..n])!
-				if is_alpine_receipt { alpine_receipt << buffer[..n] }
+				if is_alpine_receipt { receipt_bytes << buffer[..n] }
 				if is_marker {
 					value := buffer[..n].bytestr()
 					if name == '/etc/alpine-release' {
@@ -193,6 +202,9 @@ fn capture_archive(path string, iso Artifact, architecture string, receipt ?Arti
 				}
 			}
 			digest = hash.sum([]u8{}).hex()
+			if is_alpine_receipt {
+				alpine_receipts[name] = receipt_bytes.bytestr()
+			}
 			if name.starts_with('/usr/share/licenses/') {
 				notice_paths << name
 			}
@@ -220,14 +232,19 @@ fn capture_archive(path string, iso Artifact, architecture string, receipt ?Arti
 	}
 	members.sort(a.path < b.path)
 	notice_paths.sort()
-	alpine_network := if alpine_receipt.len > 0 {
+	mut alpine_layers := map[string]apkprovenance.Layer{}
+	if alpine_receipts.len > 0 {
 		mut files := map[string]string{}
 		for member in members {
 			if member.type == 'file' { files[member.path] = member.sha256 }
 		}
-		?apkprovenance.Layer(apkprovenance.match_image(alpine_receipt.bytestr(), architecture, files)!)
-	} else {
-		none
+		for receipt_path in alpine_receipt_paths {
+			if content := alpine_receipts[receipt_path] {
+				alpine_layers[receipt_path] = apkprovenance.match_image(content, architecture, files) or {
+					return error('${receipt_path}: ${err}')
+				}
+			}
+		}
 	}
 	return Image{
 		iso:                    iso
@@ -236,7 +253,9 @@ fn capture_archive(path string, iso Artifact, architecture string, receipt ?Arti
 		alpine_release:         alpine_release.trim_space()
 		license_notices:        notice_paths
 		signed_package_receipt: receipt
-		alpine_network:          alpine_network
+		alpine_network:         alpine_layer(alpine_layers, apkprovenance.network_receipt_path)
+		alpine_toolchain:       alpine_layer(alpine_layers, apkprovenance.toolchain_receipt_path)
+		alpine_utilities:       alpine_layer(alpine_layers, apkprovenance.utilities_receipt_path)
 		members:                members
 	}
 }

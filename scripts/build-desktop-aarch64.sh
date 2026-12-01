@@ -34,6 +34,7 @@ APP_CACHE_DIR="${VINIX_AARCH64_APP_CACHE:-$SCRIPT_DIR/build-aarch64-desktop-apps
 USERLAND_BUILD_DIR="${VINIX_AARCH64_USERLAND_BUILD_DIR:-$SCRIPT_DIR/build-aarch64-userland}"
 SYSROOT="${VINIX_AARCH64_SYSROOT:-$USERLAND_BUILD_DIR/staging}"
 DEVTOOLS_ARCHIVE="${VINIX_AARCH64_DEVTOOLS_ARCHIVE:-$USERLAND_BUILD_DIR/alpine-devtools.tar}"
+ALPINE_UTILITIES_RECEIPT="usr/share/vinix/provenance/alpine-utilities.json"
 LLVM_BIN="${LLVM_BIN:-/opt/homebrew/opt/llvm/bin}"
 if [ ! -x "$LLVM_BIN/clang" ]; then
     LLVM_CLANG="$(command -v clang || true)"
@@ -152,6 +153,7 @@ write_staging_cache_manifest() {
     printf 'package-image=%s\n' "$package_key"
     for input in \
         "$BASE_INITRAMFS" "$DEVTOOLS_ARCHIVE" "$SYSROOT" \
+        "$SYSROOT/$ALPINE_UTILITIES_RECEIPT" \
         "$PYTHON_STAGING" "$NETWORK_TOOLS_STAGING" "$X11_STAGING" \
         "$VLANG_STAGING" \
         "$FIREFOX_STAGING" "$CHROMIUM_STAGING" "$LIBREOFFICE_STAGING" \
@@ -1031,10 +1033,11 @@ if [ "$REUSE_STAGING" -eq 0 ]; then
         # so without it the terminal only ever printed a loader error. V probes
         # `ldd --version` to select its musl builtins; keep that tiny helper too,
         # otherwise ordinary debug builds incorrectly emit glibc backtrace calls.
+        # The utilities receipt follows these files from the same sysroot.
         for zsh_path in bin/zsh bin/zsh-* etc/zsh usr/lib/zsh usr/share/zsh \
             usr/lib/libcap.so.2 usr/lib/libcap.so.2.* \
             usr/bin/ldd \
-            root/.zshrc root/.oh-my-zsh; do
+            root/.zshrc root/.oh-my-zsh "$ALPINE_UTILITIES_RECEIPT"; do
             for zsh_source in "$SYSROOT"/$zsh_path; do
                 [ -e "$zsh_source" ] || continue
                 zsh_relative="${zsh_source#"$SYSROOT/"}"

@@ -56,7 +56,8 @@ fetch_alpine_indexes() {
 }
 
 stage_alpine_packages() {
-    local repository filename package_archive
+    local layer="$1" repository filename package_archive
+    shift
 
     fetch_alpine_indexes
     "$SCRIPT_DIR/build-support/alpine-resolve" \
@@ -82,6 +83,9 @@ stage_alpine_packages() {
         rm -f "$STAGING/.PKGINFO" "$STAGING/.SIGN"* \
             "$STAGING/.trigger"* "$STAGING/.pre-"* "$STAGING/.post-"*
     done < "$BUILD_DIR/packages"
+
+    "$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/alpine-provenance.v" \
+        stage "$layer" "$STAGING" "$ALPINE_ARCH" "$REPOSITORY_ROOT" "$BUILD_DIR/packages" "$DOWNLOADS"
 }
 
 mkdir -p "$BUILD_DIR" "$DOWNLOADS"
@@ -106,7 +110,7 @@ tar -xzf "$ARCHIVE_PATH" -C "$STAGING"
 
 if [ "$ALPINE_DEVTOOLS" = 1 ]; then
     echo "==> Staging Alpine's prebuilt C/C++ toolchain..."
-    stage_alpine_packages build-base
+    stage_alpine_packages toolchain build-base
 else
     echo "==> Skipping guest development tools (VINIX_ALPINE_DEVTOOLS=0)"
     : > "$BUILD_DIR/packages"
@@ -115,7 +119,7 @@ fi
 echo "==> Staging Zsh, Vim, btop, and Oh My Zsh..."
 # libuuid is libSM's, which the X11 layer's clients link against; the arm64
 # userland gets it from its fuller package set.
-stage_alpine_packages zsh vim btop libuuid
+stage_alpine_packages utilities zsh vim btop libuuid
 "$SCRIPT_DIR/build-support/stage-oh-my-zsh.sh" "$STAGING" "$DOWNLOADS"
 
 # Vinix starts /sbin/init itself. Use Alpine's unmodified /bin/busybox through

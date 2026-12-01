@@ -7,24 +7,22 @@ import json2
 import os
 import tarcore
 
-fn provenance_archive(path string, receipt string, symlink bool) ! {
+fn provenance_archive(path string, receipts map[string]string, symlink string) ! {
 	mut archive := tarcore.create_gzip(path)!
 	defer { archive.close() }
 	file := 'network binary'
 	archive.add(tarcore.Member{ name: 'usr/bin/example', size: file.len }, file.bytes())!
-	if symlink {
-		archive.add(tarcore.Member{ name: apkprovenance.network_receipt_path[1..], kind: `2`, linkname: 'elsewhere' }, []u8{})!
-	} else if receipt != '' {
-		archive.add(tarcore.Member{ name: apkprovenance.network_receipt_path[1..], size: receipt.len }, receipt.bytes())!
+	for receipt_path, receipt in receipts {
+		archive.add(tarcore.Member{ name: receipt_path[1..], size: receipt.len }, receipt.bytes())!
+	}
+	if symlink != '' {
+		archive.add(tarcore.Member{ name: symlink[1..], kind: `2`, linkname: 'elsewhere' }, []u8{})!
 	}
 	archive.finish()!
 	archive.close_checked()!
 }
 
-fn test_image_receipt_matches_payload_and_preserves_legacy_manifest() ! {
-	work := workspace()!
-	defer { os.rmdir_all(work) or {} }
-	path := work + '/initramfs.tar.gz'
+fn provenance_receipt(payload_sha256 string) string {
 	package := apkprovenance.Package{
 		name:           'example'
 		version:        '1-r0'
@@ -36,22 +34,67 @@ fn test_image_receipt_matches_payload_and_preserves_legacy_manifest() ! {
 		archive:        'example-1-r0.apk'
 		archive_sha256: 'b'.repeat(64)
 	}
-	payload := apkprovenance.PayloadFile{ path: '/usr/bin/example', sha256: sha256.hexhash('network binary') }
-	receipt := '{"format":1,"architecture":"x86_64","packages":[{"info":${json2.encode(package)},' +
+	payload := apkprovenance.PayloadFile{ path: '/usr/bin/example', sha256: payload_sha256 }
+	return '{"format":1,"architecture":"x86_64","packages":[{"info":${json2.encode(package)},' +
 		'"files":[${json2.encode(payload)}]}]}\n'
-	provenance_archive(path, receipt, false)!
+}
+
+fn test_image_receipts_match_payload_independently() ! {
+	work := workspace()!
+	defer { os.rmdir_all(work) or {} }
+	path := work + '/initramfs.tar.gz'
+	matching := provenance_receipt(sha256.hexhash('network binary'))
+	overwritten := provenance_receipt(sha256.hexhash('previous package content'))
+	provenance_archive(path, {
+		apkprovenance.network_receipt_path:   matching
+		apkprovenance.toolchain_receipt_path: overwritten
+		apkprovenance.utilities_receipt_path: matching
+	}, '')!
 	image := capture_archive(path, Artifact{}, 'x86_64', none)!
-	layer := image.alpine_network or { return error('missing ISO Alpine provenance') }
-	assert layer.receipt_sha256 == sha256.hexhash(receipt)
-	assert layer.packages[0].matching_files == ['/usr/bin/example']
+	network := image.alpine_network or { return error('missing Alpine network provenance') }
+	toolchain := image.alpine_toolchain or { return error('missing Alpine toolchain provenance') }
+	utilities := image.alpine_utilities or { return error('missing Alpine utilities provenance') }
+	assert network.receipt_sha256 == sha256.hexhash(matching)
+	assert network.packages[0].matching_files == ['/usr/bin/example']
+	assert toolchain.receipt_sha256 == sha256.hexhash(overwritten)
+	assert toolchain.packages[0].matching_files.len == 0
+	assert utilities.packages[0].matching_files == ['/usr/bin/example']
+}
+
+fn test_image_rejects_invalid_alpine_receipts() ! {
+	work := workspace()!
+	defer { os.rmdir_all(work) or {} }
+	path := work + '/initramfs.tar.gz'
+	provenance_archive(path, {
+		apkprovenance.utilities_receipt_path: provenance_receipt(sha256.hexhash('network binary'))
+	}, '')!
 	mut refused := false
 	capture_archive(path, Artifact{}, 'aarch64', none) or { refused = true }
 	assert refused
-	provenance_archive(path, '', false)!
+	for receipt_path in alpine_receipt_paths {
+		provenance_archive(path, map[string]string{}, receipt_path)!
+		refused = false
+		capture_archive(path, Artifact{}, 'x86_64', none) or { refused = true }
+		assert refused
+	}
+}
+
+fn test_image_preserves_legacy_manifests() ! {
+	work := workspace()!
+	defer { os.rmdir_all(work) or {} }
+	path := work + '/initramfs.tar.gz'
+	provenance_archive(path, map[string]string{}, '')!
 	legacy := capture_archive(path, Artifact{}, 'x86_64', none)!
-	assert !json2.encode(legacy).contains('alpine_network')
-	provenance_archive(path, '', true)!
-	refused = false
-	capture_archive(path, Artifact{}, 'x86_64', none) or { refused = true }
-	assert refused
+	legacy_text := json2.encode(legacy)
+	assert !legacy_text.contains('alpine_network')
+	assert !legacy_text.contains('alpine_toolchain')
+	assert !legacy_text.contains('alpine_utilities')
+	provenance_archive(path, {
+		apkprovenance.network_receipt_path: provenance_receipt(sha256.hexhash('network binary'))
+	}, '')!
+	network := capture_archive(path, Artifact{}, 'x86_64', none)!
+	network_text := json2.encode(network)
+	assert network_text.contains('alpine_network')
+	assert !network_text.contains('alpine_toolchain')
+	assert !network_text.contains('alpine_utilities')
 }

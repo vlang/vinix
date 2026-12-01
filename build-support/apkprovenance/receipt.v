@@ -9,6 +9,8 @@ import os
 import tarstream
 
 pub const network_receipt_path = '/usr/share/vinix/provenance/alpine-network.json'
+pub const toolchain_receipt_path = '/usr/share/vinix/provenance/alpine-toolchain.json'
+pub const utilities_receipt_path = '/usr/share/vinix/provenance/alpine-utilities.json'
 pub const max_receipt_bytes = 2 * 1024 * 1024
 const max_packages = 256
 const max_payload_files = 16 * 1024
