@@ -39,6 +39,25 @@ v -enable-globals -path '@vlib|@vmodules|.' test desktop/remoteshare
 The socket tests exercise the permission mode, one-shot listener, approval,
 denial and consent expiration, fragmented RFB handshake and commands,
 view-only input handling, pixel format negotiation, display-size revocation
-and stalled connections. A full guest qualification also exercises SSH through
-the installed server, the taskbar consent and stop controls, and Super+L with
-a viewer connected.
+and stalled connections.
+
+Run the socket and credential integration check with a built Vinix kernel.
+The suite accepts `aarch64` and `x86_64` and uses the hardware-platform suite's
+cross-compiler configuration.
+
+```sh
+v -path '@vlib|@vmodules|tests/hardware-platform' run tests/remote-screen-sharing/run.v \
+  --arch aarch64 --kernel /path/to/kernel/bin/vinix --state-dir /path/to/results
+```
+
+The guest runs the production sharing server as UID 1000. It verifies that a
+UID 0 socket peer is refused even when it can reach the endpoint. It then
+approves a same-account peer, checks the RFB framebuffer bytes and verifies
+that revocation closes the stream. End-to-end qualification still requires an
+installed SSH server and the graphical consent, stop and Super+L controls.
+
+On 2026-12-01 the host tests passed with manual memory management, the
+AArch64 desktop built as a static executable, and the QEMU socket checks
+passed on both architectures. The implementation revision, kernel inputs,
+guest build receipts, serial logs and `SHA256SUMS` are in
+`~/.local/state/vinix/section18-screen-sharing.mh69sA`.
