@@ -328,6 +328,20 @@ contains the tested commands, source patch, public test certificates and
 logs. Its SHA-256 is
 `4a8fa690158d1f3fd776c429743c134862193e9b36745bf35dd1d0f965a10fd1`.
 
+The installed-account reconciliation fixture at `76f6e6c38` passed on
+AArch64 and x86-64 Vinix QEMU guests with the retained November 28 release
+kernels and packaged OpenSSH. Both guests refused an absence report for an
+identically restaged enrollment and refused replay after applying a current
+report. The organization certificate lost access. A fresh SSH connection
+using the independent authorized key still reached the local account's home,
+and the account database files retained their original bytes.
+
+The checked archive at
+`~/.local/state/vinix/section18-ldap-vinix-guests/ldap-guest.tar.gz`
+contains the tested account binaries, fixture and runner, QEMU arguments,
+serial logs and input digests. Its SHA-256 is
+`71ebf64578d4e02e7d109959ef92ca26d1653e68c8dc691b8606afdbcc9daac0`.
+
 Use reviewed local hostname mappings for managed static name resolution.
 [Managed host mappings](managed-hosts.md)
 
