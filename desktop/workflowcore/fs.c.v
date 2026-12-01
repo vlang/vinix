@@ -180,6 +180,7 @@ pub struct SaveOptions {
 pub:
 	expected ?Identity
 	create_only bool
+	directory_owner ?u32
 }
 
 // Write on the destination filesystem, sync, then publish a whole new inode.
@@ -212,6 +213,11 @@ pub fn begin_atomic_save(path string, options SaveOptions) !AtomicWriter {
 	mut ready := false
 	defer { if !ready { C.close(parent); unsafe { leaf.free() } } }
 	root := identify_fd(parent)!
+	if owner := options.directory_owner {
+		if root.uid != owner || root.mode & 0o022 != 0 {
+			return error('destination folder must be writable only by its owner')
+		}
+	}
 	mut original := ?Identity(none)
 	if old := identify_at(parent, leaf) {
 		if !old.regular() { return error('destination is not a regular file') }

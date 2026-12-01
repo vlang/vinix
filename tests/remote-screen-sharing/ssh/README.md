@@ -28,6 +28,12 @@ session owner receives the exact binary contents with curl through an
 OpenSSH Unix-to-Unix local forward. It also checks that the guest socket
 disappears after the one-shot download.
 
+The local controller then enables a separate one-shot upload socket. The
+other SSH account receives a permission error. The owner uploads binary data
+with curl through a Unix-to-Unix forward. The test checks that the original
+file stays intact, the new file appears only after a separate local save,
+and the new file contains the exact bytes the owner sent.
+
 The production RFB server runs under the owner's UID. This fixture supplies
 a deterministic framebuffer and drives consent, control revocation and stop
 from the guest test controller.

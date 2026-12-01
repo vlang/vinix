@@ -68,6 +68,7 @@ mut:
 	cut_remaining int
 	clipboard     ClipboardTransfer
 	file          FileOffer
+	upload        FileUpload
 	output        []u8
 	length        int
 	sent          int
@@ -91,6 +92,7 @@ pub fn (s &Server) input_pending() bool { return s.input_count != 0 }
 pub fn (mut s Server) revoke_control() {
 	s.revoke_clipboard()
 	s.cancel_file()
+	s.cancel_upload()
 	s.access = .view_only
 	s.inputs = [input_capacity]InputEvent{}
 	s.input_head = 0
@@ -143,6 +145,7 @@ pub fn (mut s Server) stop() {
 	s.listener.close()
 	if s.peer_fd >= 0 { sessionipc.desktop_close(s.peer_fd) }
 	s.cancel_file()
+	s.cancel_upload()
 	s.clear_clipboard_packet()
 	if s.output.cap > 0 { unsafe { s.output.free() } }
 	s = Server{}
@@ -402,7 +405,10 @@ pub fn (mut s Server) tick(frame Frame, presented bool, now i64) {
 		}
 	}
 	defer {
-		if s.file_available() { s.file.tick(now) }
+		if s.file_available() {
+			s.file.tick(now)
+			s.upload.tick(now)
+		}
 	}
 	if s.clipboard.deadline != 0 && now >= s.clipboard.deadline { s.discard_received_clipboard() }
 	if s.clipboard.output_deadline != 0 && now >= s.clipboard.output_deadline {

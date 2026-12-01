@@ -88,6 +88,38 @@ viewer, locking, or stopping the share closes both the offer and any
 in-progress download. A failed or interrupted attempt requires a fresh local
 offer. [OpenSSH local forwarding](https://man.openbsd.org/ssh#L) · [curl download options](https://curl.se/docs/manpage.html#--unix-socket)
 
+## Receive a file
+
+During a view-only share, open the red badge and select **Receive a file**.
+The viewer can send one file up to 8 MiB over a second SSH forward to the
+upload socket. Keep the viewer connected and use the same account and UID
+as the desktop. In the example, the desktop UID is `1000`.
+
+```sh
+send=$(mktemp -d)
+echo "$send"
+ssh -N -L "$send/upload.sock:/run/user/1000/vinix-session.1000/screen-share-upload" user@vinix
+```
+
+In another terminal on the viewer's machine, use the printed directory and
+the path of the regular file to send.
+
+```sh
+send=/path/printed/by/mktemp
+curl -q --fail --http1.0 --max-time 60 --noproxy '*' \
+    --unix-socket "$send/upload.sock" --header 'Expect:' \
+    --data-binary '@/path/to/file' http://localhost/file
+```
+
+The upload socket accepts one request within 60 seconds. The file stays in
+memory until the local user selects **Save received file**, opens a folder
+that only they can write to and enters a new filename. Vinix publishes the
+file with owner-only permissions and refuses existing destinations. The
+remote side supplies the bytes. The local picker supplies the path and name.
+
+An unsaved file expires after 60 more seconds. Canceling the incoming file or
+save picker, locking, disconnecting the viewer, or stopping the share discards it.
+
 ## Verification
 
 ```sh
@@ -107,6 +139,8 @@ check application dispatch, release of mouse capture, local-only shell and
 sharing controls, explicit installation of sensitive clipboard text, and the
 local file picker confirmation and display-off revocation. They also verify
 each file-transfer label and its bundled font glyphs in all six languages.
+The receiving tests cover actual curl uploads, fragmented and invalid HTTP
+headers, expiry, discard, local-only save and refusal to overwrite a file.
 
 Run the socket and credential integration check with a built Vinix kernel.
 The suite accepts `aarch64` and `x86_64` and uses the hardware-platform suite's

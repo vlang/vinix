@@ -46,6 +46,18 @@ pub fn desktop_realtime() (i64, i64) {
 
 pub fn desktop_close(fd int) int { return C.close(fd) }
 
+// Check a nonblocking socket without consuming a queued message.
+pub fn desktop_peer_connected(fd int) bool {
+	if fd < 0 { return false }
+	mut p := C.pollfd{ fd: fd, events: C.POLLIN }
+	if C.poll(&p, 1, 0) < 0 || p.revents & (C.POLLHUP | C.POLLERR | C.POLLNVAL) != 0 {
+		return false
+	}
+	mut byte := u8(0)
+	n := unsafe { C.recv(fd, &byte, 1, C.MSG_PEEK) }
+	return n > 0 || (n < 0 && C.errno in [C.EINTR, C.EAGAIN, C.EWOULDBLOCK]!)
+}
+
 pub fn desktop_open_rw(path string) int {
 	return C.open(&char(path.str), C.O_RDWR | C.O_CLOEXEC, 0)
 }

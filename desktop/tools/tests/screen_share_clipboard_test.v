@@ -7,8 +7,12 @@ import desktop.sessionipc
 import desktop.windowfb
 import os
 
+fn screen_share_test_root() string {
+	return os.getenv_opt('VINIX_SCREEN_SHARE_TEST_ROOT') or { os.temp_dir() }
+}
+
 fn share_clipboard_test_peer(mut desktop Desktop, now i64) !&windowfb.Connection {
-	base := os.join_path(os.temp_dir(), 'vinix-clip-${os.getpid()}')
+	base := os.join_path(screen_share_test_root(), 'vinix-clip-${os.getpid()}')
 	previous := os.getenv_opt('VINIX_SESSION_RUNTIME')
 	os.mkdir(base)!
 	os.setenv('VINIX_SESSION_RUNTIME', base, true)
@@ -135,7 +139,7 @@ fn test_screen_share_clipboard_changes_only_on_local_panel_actions() ! {
 
 fn test_file_offer_requires_local_selection_and_stops_with_the_share() ! {
 	pixels := [u32(0), 0, 0, 0]!
-	base := os.join_path(os.temp_dir(), 'vinix-offer-${os.getpid()}')
+	base := os.join_path(screen_share_test_root(), 'vinix-offer-${os.getpid()}')
 	os.mkdir(base)!
 	outgoing := base + '/outgoing.bin'
 	os.write_file(outgoing, 'selected file')!
@@ -156,8 +160,8 @@ fn test_file_offer_requires_local_selection_and_stops_with_the_share() ! {
 		else { os.unsetenv('VINIX_SESSION_RUNTIME') }
 		os.rmdir_all(base) or { panic(err) }
 	}
-	desktop.open_screen_share_file_dialog()
-	assert !desktop.hub.dialog.share_file
+	desktop.open_screen_share_file_dialog(.offer)
+	assert desktop.hub.dialog.transfer == .none_
 	desktop.tray.flyout = .share
 	desktop.targets << HitTarget{
 		action_id: action_screen_share_offer_file
@@ -167,10 +171,10 @@ fn test_file_offer_requires_local_selection_and_stops_with_the_share() ! {
 	}
 	desktop.screen_share_pointer(remoteshare.InputEvent{ kind: .pointer, buttons: 1 })
 	desktop.screen_share_pointer(remoteshare.InputEvent{ kind: .pointer })
-	assert !desktop.hub.dialog.share_file
+	assert desktop.hub.dialog.transfer == .none_
 	endpoint := sessionipc.session_runtime_directory() + '/screen-share-file'
-	desktop.open_screen_share_file_dialog()
-	assert desktop.hub.dialog.share_file
+	desktop.open_screen_share_file_dialog(.offer)
+	assert desktop.hub.dialog.transfer == .offer
 	assert desktop.windows.len == 1
 	assert !os.exists(endpoint)
 	for row in 0 .. desktop.hub.dialog.count {
@@ -182,7 +186,7 @@ fn test_file_offer_requires_local_selection_and_stops_with_the_share() ! {
 	assert desktop.hub.dialog.selected >= 0
 	assert !os.exists(endpoint)
 	assert desktop.handle_shell_dialog('dialog.accept')
-	assert !desktop.hub.dialog.share_file
+	assert desktop.hub.dialog.transfer == .none_
 	assert desktop.windows.len == 0
 	assert desktop.screen_share.file_phase() == .offered
 	assert os.exists(endpoint)
@@ -209,4 +213,110 @@ fn test_file_offer_labels_are_translated_and_renderable() {
 			}
 		}
 	}
+}
+
+fn test_incoming_file_needs_local_receive_and_save_actions() ! {
+	pixels := [u32(0), 0, 0, 0]!
+	base := os.join_path(screen_share_test_root(), 'vix-up-${os.getpid()}')
+	os.mkdir(base, mode: 0o700)!
+	mut desktop := Desktop{
+		running: true
+		next_id: 1
+		home: os.real_path(base)
+		canvas: Canvas{ width: 2, height: 2, physical_width: 2, physical_height: 2, stride: 2,
+			pixels: unsafe { &pixels[0] } }
+	}
+	mut rfb := share_clipboard_test_peer(mut desktop, monotonic_millis())!
+	previous := os.getenv_opt('VINIX_SESSION_RUNTIME')
+	os.setenv('VINIX_SESSION_RUNTIME', base, true)
+	defer {
+		desktop.stop_screen_share()
+		rfb.close()
+		if value := previous { os.setenv('VINIX_SESSION_RUNTIME', value, true) }
+		else { os.unsetenv('VINIX_SESSION_RUNTIME') }
+		os.rmdir_all(base) or { panic(err) }
+	}
+	endpoint := sessionipc.session_runtime_directory() + '/screen-share-upload'
+	desktop.screen_share_upload_action(action_screen_share_receive_file, monotonic_millis())
+	assert !os.exists(endpoint)
+	desktop.tray.flyout = .share
+	desktop.open_screen_share_file_dialog(.receive)
+	assert desktop.hub.dialog.transfer == .none_
+	desktop.targets << HitTarget{
+		action_id: action_screen_share_receive_file
+		world: .desktop
+		width: 2
+		height: 2
+	}
+	desktop.screen_share_pointer(remoteshare.InputEvent{ kind: .pointer, buttons: 1 })
+	desktop.screen_share_pointer(remoteshare.InputEvent{ kind: .pointer })
+	assert desktop.screen_share.upload_phase() == .idle
+
+	desktop.screen_share_upload_action(action_screen_share_receive_file, monotonic_millis())
+	assert desktop.screen_share.upload_phase() == .waiting
+	mut upload := windowfb.connect(endpoint)!
+	packet := 'POST /file HTTP/1.0\r\nContent-Disposition: attachment; filename=remote.bin\r\nContent-Length: 4\r\n\r\nx\x00yz'
+	assert desktop_write_all(upload.fd, packet.str, u64(packet.len))
+	desktop.tick_screen_share(false)
+	desktop.tick_screen_share(false)
+	upload.close()
+	assert desktop.screen_share.upload_phase() == .ready
+	assert !os.exists(endpoint)
+	assert !os.exists(base + '/remote.bin')
+	assert desktop.windows.len == 0
+	desktop.screen_share_upload_action(action_screen_share_save_upload, monotonic_millis())
+	assert desktop.hub.dialog.transfer == .receive
+	assert desktop.hub.dialog.filename.len == 0
+	assert desktop.windows.len == 1
+	assert desktop.shell_dialog_keys('local.bin')
+	assert !os.exists(base + '/local.bin')
+	os.write_file(base + '/local.bin', 'existing file')!
+	assert desktop.handle_shell_dialog('dialog.accept')
+	assert os.read_file(base + '/local.bin')! == 'existing file'
+	assert desktop.hub.dialog.transfer == .receive
+	assert desktop.screen_share.upload_phase() == .ready
+	desktop.hub.dialog.filename.set('saved.bin')!
+	assert desktop.shell_dialog_keys('\n')
+	assert os.read_file(base + '/saved.bin')! == 'x\x00yz'
+	assert desktop.screen_share.upload_phase() == .saved
+	assert desktop.hub.dialog.transfer == .none_
+
+	desktop.screen_share_upload_action(action_screen_share_receive_file, monotonic_millis())
+	mut second := windowfb.connect(endpoint)!
+	assert desktop_write_all(second.fd, packet.str, u64(packet.len))
+	desktop.tick_screen_share(false)
+	desktop.tick_screen_share(false)
+	second.close()
+	assert desktop.screen_share.upload_phase() == .ready
+	desktop.screen_share_upload_action(action_screen_share_save_upload, monotonic_millis())
+	assert desktop.hub.dialog.transfer == .receive
+	desktop.idle.display_off = true
+	desktop.tick_screen_share(false)
+	assert desktop.hub.dialog.transfer == .none_
+	assert desktop.screen_share.phase() == .off
+	assert desktop.screen_share.upload_phase() == .idle
+}
+
+fn test_incoming_file_labels_are_translated_and_renderable() {
+	fonts := load_fonts()
+	mut missing := []string{}
+	for language in desktop_languages {
+		for key in ['tray.share.upload.receive', 'tray.share.upload.cancel', 'tray.share.upload.waiting',
+			'tray.share.upload.ready', 'tray.share.upload.save', 'tray.share.upload.invalid',
+			'tray.share.upload.failed', 'tray.share.upload.saved']! {
+			text := desktop_translations[language.code()][key]
+			assert text.len > 0, '${language.code()} ${key} lacks a label'
+			for point in text.runes() {
+				if point == ` ` { continue }
+				for font in fonts {
+					glyph := font.glyph_for(u32(point))
+					if glyph.width <= 0 || glyph.height <= 0 {
+						missing << '${language.code()} ${key} cannot render ${point}'
+						break
+					}
+				}
+			}
+		}
+	}
+	assert missing.len == 0, missing.join(', ')
 }

@@ -451,3 +451,154 @@ fn test_local_file_offer_is_bounded_and_one_shot() ! {
 	count := C.recv(pending.fd, &byte, 1, 0)
 	assert count == 0 || (count < 0 && C.errno == C.ECONNRESET)
 }
+
+fn test_incoming_file_curl_requires_explicit_no_replace_save() ! {
+	mut server := Server{}
+	defer { server.stop() }
+	mut rfb := connect_test_peer(mut server, 100)!
+	defer { rfb.close() }
+	pixels := [u32(0), 0, 0, 0]!
+	frame := Frame{ pixels: unsafe { &pixels[0] }, width: 2, height: 2, stride: 2 }
+	finish_handshake(mut server, rfb.fd, frame, 200, .view_only)!
+	base := os.join_path(os.real_path(os.temp_dir()), 'vinix-upload-${os.getpid()}')
+	previous := os.getenv_opt('VINIX_SESSION_RUNTIME')
+	os.mkdir(base, mode: 0o700)!
+	os.setenv('VINIX_SESSION_RUNTIME', base, true)
+	defer {
+		server.stop()
+		if value := previous { os.setenv('VINIX_SESSION_RUNTIME', value, true) }
+		else { os.unsetenv('VINIX_SESSION_RUNTIME') }
+		os.rmdir_all(base) or { panic(err) }
+	}
+	endpoint := sessionipc.session_runtime_directory() + '/' + upload_socket_name
+	assert !os.exists(endpoint)
+	assert server.arm_upload(210)
+	assert !server.arm_upload(211)
+	assert os.lstat(endpoint)!.mode & 0o777 == 0o600
+	payload := '0123456789abcdef'.repeat(file_chunk_size / 8) + '\x00end'
+	source := base + '/from-viewer'
+	os.write_file(source, payload)!
+	mut sender := os.new_process(os.find_abs_path_of_executable('curl')!)
+	defer { sender.close() }
+	sender.set_args(['-q', '--fail', '--silent', '--show-error', '--http1.0', '--max-time', '5',
+		'--noproxy', '*', '--unix-socket', endpoint, '--header', 'Content-Type: application/octet-stream',
+		'--header', 'Expect:', '--data-binary', '@' + source, 'http://localhost/file'])
+	output := base + '/saved-by-owner'
+	assert !server.save_upload(output, 211)
+	sender.run()
+	for tick in 0 .. 3500 {
+		server.tick(frame, false, 212 + tick)
+		if !sender.is_alive() { break }
+		time.sleep(time.millisecond)
+	}
+	sender.wait()
+	assert sender.code == 0
+	assert server.upload_phase() == .ready
+	assert server.upload_poll_fd() < 0
+	assert !os.exists(endpoint)
+	assert !os.exists(output)
+	assert !server.save_upload(source, 3800)
+	assert os.read_file(source)! == payload
+	os.symlink(source, base + '/link')!
+	assert !server.save_upload(base + '/link', 3801)
+	os.mkdir(base + '/public')!
+	os.chmod(base + '/public', 0o777)!
+	assert !server.save_upload(base + '/public/target', 3802)
+	assert !os.exists(base + '/public/target')
+	assert !server.save_upload(base + '/public/../escape', 3803)
+	assert server.save_upload(output, 3804)
+	assert os.read_file(output)! == payload
+	assert os.lstat(output)!.mode & 0o777 == 0o600
+	assert server.upload_phase() == .saved
+	assert server.upload.body.cap == 0
+	assert !server.save_upload(base + '/second', 3805)
+	assert !os.exists(base + '/second')
+
+	assert server.arm_upload(3806)
+	mut pending := windowfb.connect(endpoint)!
+	send_bytes(pending.fd, (upload_request_line + 'Content-Length: 1\r\n\r\nx').bytes())
+	server.tick(frame, false, 3807)
+	server.tick(frame, false, 3808)
+	assert read_bytes(pending.fd, upload_response.len)!.bytestr() == upload_response
+	pending.close()
+	assert server.upload_phase() == .ready
+	send_bytes(rfb.fd, [u8(3), 0, 0, 0, 0, 0, 0, 2, 0, 2])
+	rfb.close()
+	assert !server.save_upload(base + '/disconnected', 3809)
+	assert !os.exists(base + '/disconnected')
+	assert server.upload_phase() == .failed
+	assert server.upload.body.cap == 0
+}
+
+fn test_incoming_file_rejects_ambiguous_requests_and_revokes_pending_bytes() ! {
+	mut server := Server{}
+	defer { server.stop() }
+	mut rfb := connect_test_peer(mut server, 100)!
+	defer { rfb.close() }
+	pixels := [u32(0)]!
+	frame := Frame{ pixels: unsafe { &pixels[0] }, width: 1, height: 1, stride: 1 }
+	base := os.join_path(os.real_path(os.temp_dir()), 'vinix-upload-gate-${os.getpid()}')
+	previous := os.getenv_opt('VINIX_SESSION_RUNTIME')
+	os.mkdir(base, mode: 0o700)!
+	os.setenv('VINIX_SESSION_RUNTIME', base, true)
+	defer {
+		server.stop()
+		if value := previous { os.setenv('VINIX_SESSION_RUNTIME', value, true) }
+		else { os.unsetenv('VINIX_SESSION_RUNTIME') }
+		os.rmdir_all(base) or { panic(err) }
+	}
+	assert !server.arm_upload(100)
+	finish_handshake(mut server, rfb.fd, frame, 200, .view_only)!
+	endpoint := sessionipc.session_runtime_directory() + '/' + upload_socket_name
+	for headers in ['Content-Length: 9999999999\r\n', 'Content-Length: -1\r\n',
+		'Content-Length: 0\r\nContent-length: 0\r\n', 'Transfer-Encoding: chunked\r\n',
+		'Content-Length: 0\r\nContent-Encoding: gzip\r\n', 'Content-Length: 0\r\nExpect: 100-continue\r\n',
+		'Content-Length: 0\r\n\r\na', 'Accept: ' + 'x'.repeat(2048)] {
+		assert server.arm_upload(210)
+		mut peer := windowfb.connect(endpoint)!
+		send_bytes(peer.fd, (upload_request_line + headers + '\r\n').bytes())
+		server.tick(frame, false, 211)
+		assert server.upload_phase() == .failed
+		assert server.upload.body.cap == 0
+		assert !os.exists(endpoint)
+		peer.close()
+		assert server.phase() == .sharing
+	}
+	assert server.arm_upload(220)
+	mut partial := windowfb.connect(endpoint)!
+	send_bytes(partial.fd, 'POST /fi'.bytes())
+	server.tick(frame, false, 221)
+	assert server.upload_phase() == .waiting
+	send_bytes(partial.fd, 'le HTTP/1.0\r\nContent-Length: 5\r\n\r\nab'.bytes())
+	server.tick(frame, false, 222)
+	assert server.upload_phase() == .receiving
+	assert server.upload.received == 2
+	server.tick(frame, false, 220 + file_offer_ms)
+	assert server.upload_phase() == .failed
+	assert server.upload.body.cap == 0
+	partial.close()
+	assert server.arm_upload(62_000)
+	mut complete := windowfb.connect(endpoint)!
+	send_bytes(complete.fd, (upload_request_line + 'Content-Length: 0\r\n\r\n').bytes())
+	server.tick(frame, false, 62_001)
+	server.tick(frame, false, 62_002)
+	assert read_bytes(complete.fd, upload_response.len)!.bytestr() == upload_response
+	complete.close()
+	assert server.upload_phase() == .ready
+	server.revoke_control()
+	assert server.upload_phase() == .idle
+	assert !server.save_upload(base + '/revoked', 62_003)
+	assert server.arm_upload(62_004)
+	mut abandoned := windowfb.connect(endpoint)!
+	send_bytes(abandoned.fd, (upload_request_line + 'Content-Length: 4\r\n\r\nhad').bytes())
+	server.tick(frame, false, 62_005)
+	assert server.upload.received == 3
+	rfb.close()
+	server.tick(frame, false, 62_006)
+	assert server.phase() == .off
+	assert server.upload_phase() == .idle
+	assert server.upload.body.cap == 0
+	mut byte := u8(0)
+	assert C.recv(abandoned.fd, &byte, 1, 0) == 0
+	abandoned.close()
+}

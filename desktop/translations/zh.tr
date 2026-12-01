@@ -5251,7 +5251,7 @@ tray.share.upload.save
 保存收到的文件
 -----
 tray.share.upload.invalid
-请选择自己的文件夹并使用新名称。
+请选择文件夹和新文件名。
 -----
 tray.share.upload.failed
 文件上传失败或已超时。

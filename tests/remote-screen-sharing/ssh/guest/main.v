@@ -179,10 +179,11 @@ fn provider(uid u32) ! {
 	server.invite(sessionipc.monotonic_millis())!
 	pixels := [u32(0x123456), 0x6789ab]!
 	frame := remoteshare.Frame{ pixels: unsafe { &pixels[0] }, width: 2, height: 1, stride: 2 }
-	deadline := sessionipc.monotonic_millis() + 35000
+	deadline := sessionipc.monotonic_millis() + 60000
 	mut accepted := false
 	mut revoked := false
 	mut offered := false
+	mut armed := false
 	for sessionipc.monotonic_millis() < deadline {
 		now := sessionipc.monotonic_millis()
 		server.tick(frame, true, now)
@@ -208,6 +209,18 @@ fn provider(uid u32) ! {
 			os.write_file(source, file_fixture)!
 			if !server.offer_file(source, now) { return error('local file offer failed') }
 			offered = true
+		}
+		if revoked && !armed && os.exists(control + '/receive-file') {
+			if !server.arm_upload(now) { return error('could not arm local file receive') }
+			armed = true
+		}
+		if server.upload_phase() == .ready && os.exists(control + '/save-file') {
+			if server.save_upload('/home/${owner}/share-fixture', now) {
+				return error('upload replaced the offered file')
+			}
+			if !server.save_upload('/home/${owner}/incoming-fixture', now) {
+				return error('local save of the received file failed')
+			}
 		}
 		if revoked && os.exists(control + '/stop') {
 			server.stop()
@@ -244,6 +257,40 @@ fn verify_file_forward(uid u32) ! {
 	report('HWTEST INFO screen-sharing-ssh selected file downloaded once through OpenSSH')
 }
 
+fn verify_upload_forward(uid u32) ! {
+	remote := socket_path(uid) + '-upload'
+	if os.exists(remote) { return error('upload socket appeared before local consent') }
+	os.write_file(control + '/receive-file', '')!
+	wait_path(remote, true, sessionipc.monotonic_millis() + 5000)!
+	mut denied := start_forward(other, 22246, remote)
+	defer { stop_child(mut denied) }
+	mut foreign := connect_viewer(mut denied, 22246)!
+	defer { foreign.close() or {} }
+	disconnected(foreign)!
+	if !os.exists(remote) { return error('another SSH account consumed the upload') }
+	local := work + '/upload.sock'
+	mut allowed := os.new_process('/usr/bin/ssh')
+	allowed.set_args([...ssh_args(owner), '-N', '-L', '${local}:${remote}', '${owner}@127.0.0.1'])
+	allowed.run()
+	defer { stop_child(mut allowed) }
+	wait_path(local, true, sessionipc.monotonic_millis() + 5000)!
+	source := work + '/upload-bytes'
+	payload := '\x00upload\xff' + file_fixture
+	os.write_file(source, payload)!
+	checked(['/usr/bin/curl', '-q', '--fail', '--silent', '--show-error', '--http1.0', '--max-time',
+		'10', '--noproxy', '*', '--unix-socket', local, '--header', 'Expect:', '--data-binary',
+		'@' + source, 'http://localhost/file'])!
+	wait_path(remote, false, sessionipc.monotonic_millis() + 5000)!
+	destination := '/home/${owner}/incoming-fixture'
+	if os.exists(destination) { return error('peer upload wrote a file before local save') }
+	os.write_file(control + '/save-file', '')!
+	wait_path(destination, true, sessionipc.monotonic_millis() + 5000)!
+	if os.read_file(destination)! != payload || os.read_file('/home/${owner}/share-fixture')! != file_fixture {
+		return error('local save changed the incoming bytes or the preexisting file')
+	}
+	report('HWTEST INFO screen-sharing-ssh uploaded file saved only after local approval')
+}
+
 fn forward_and_view(uid u32) ! {
 	path := socket_path(uid)
 	mut denied := start_forward(other, 22243, path)
@@ -271,6 +318,7 @@ fn forward_and_view(uid u32) ! {
 	verify_frame(mut viewer)!
 	report('HWTEST INFO screen-sharing-ssh framebuffer and control verified')
 	verify_file_forward(uid)!
+	verify_upload_forward(uid)!
 	os.write_file(control + '/stop', '')!
 	disconnected(viewer)!
 	report('HWTEST INFO screen-sharing-ssh consent revoked and viewer disconnected')

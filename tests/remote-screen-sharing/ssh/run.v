@@ -42,6 +42,8 @@ fn run() ! {
 			'HWTEST INFO screen-sharing-ssh viewer silent before consent',
 			'HWTEST INFO screen-sharing-ssh framebuffer and control verified',
 			'HWTEST INFO screen-sharing-ssh selected file downloaded once through OpenSSH',
+			'screen-share-upload port -2 failed: Permission denied',
+			'HWTEST INFO screen-sharing-ssh uploaded file saved only after local approval',
 			'HWTEST INFO screen-sharing-ssh consent revoked and viewer disconnected',
 			'HWTEST PASS screen-sharing-ssh']
 		forbidden: ['HWTEST FAIL screen-sharing-ssh']
