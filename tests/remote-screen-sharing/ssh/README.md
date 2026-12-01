@@ -137,3 +137,18 @@ archive checks and host test logs are under
 `~/.local/state/vinix/section18-inbound-share-final`. The verified sibling
 `.inventory.json` receipt has SHA-256
 `560bd7d570f99a26f8e9dff63276f29cfda0ab721096230d616bded8cf9ea075`.
+
+The host-viewer check and the original guest-viewer check both passed on
+AArch64 QEMU HVF on 2026-12-01 with fixture revision `0644d7b90` and a
+fresh compositor built from `640d61ccd`. The unmodified LibVNCClient 0.9.15
+example negotiated RFB 3.8 from the macOS host. All 307,200 pixels in its
+640 × 480 capture matched the downsampled QEMU frame. Local Super+L
+returned to the greeter and closed the RFB channel while SSH stayed
+connected. The host and Vinix guest ran on the same physical machine.
+
+The complete boot workspaces, source patch, compiled viewer, viewer source
+archive, compositor build inputs and recordings are under
+`~/.local/state/vinix/section18-third-party-viewer`. Both compressed
+workspaces were verified against their original byte and file metadata
+inventories. The verified sibling `.inventory.json` receipt has SHA-256
+`afe2295fd8161ca4de5cee333373c04feeca83cad854e78820056ed0d0037b41`.
