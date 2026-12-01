@@ -127,10 +127,10 @@ __global (
 	socket_inode_counter = u64(1)
 	network_ready        = false
 	last_address         = u32(0)
-	// Whether the resolver file has actually reached the root init will see,
-	// and the text waiting to be written there.
-	resolver_published   = false
-	pending_resolver     = ''
+	// A lease observation, copied by the writeback thread under net_lock.
+	resolver_servers    [3]u32
+	resolver_generation = u64(0)
+	published_generation = u64(0)
 	last_poll_ms         = u32(0)
 	// Resolvers the boot command line lists after the ones DHCP gives.
 	extra_nameservers    [max_extra_nameservers]u32
@@ -295,13 +295,7 @@ pub fn poll() {
 	C.vinix_net_poll(now_ms)
 	has_configuration := C.vinix_net_config(&address, &netmask, &gateway, &dns[0]) != 0
 	refresh_registered_sockets()
-	net_lock.release()
-
-	// Built once per address and kept until publish_resolver() writes it.
-	// Rebuilt at every poll until then, each copy was lost: a millisecond at
-	// a time for as long as the root had no /etc.
-	if has_configuration && (address != last_address
-		|| (!resolver_published && pending_resolver.len == 0)) {
+	if has_configuration && (!network_ready || address != last_address || dns != resolver_servers) {
 		// kprintf(), not the C printf this used: that one is compiled out of a
 		// PROD kernel, so the one line that says whether the machine has an
 		// address was invisible in exactly the builds anyone debugs.
@@ -310,30 +304,11 @@ pub fn poll() {
 				u64((address >> 8) & 0xff), u64((address >> 16) & 0xff), u64(address >> 24))
 		}
 		network_ready = true
-		mut contents := lib.new_text(160)
-		mut listed := 0
-		for server in dns {
-			if server != 0 {
-				add_nameserver(mut contents, server)
-				listed++
-			}
-		}
-		for server in extra_nameservers {
-			if server == 0 || listed >= 3 || server == dns[0] || server == dns[1]
-				|| server == dns[2] {
-				continue
-			}
-			add_nameserver(mut contents, server)
-			listed++
-		}
-		contents.add('options attempts:2 timeout:2\n')
-		// This runs from the scheduler's poll callback, which is no place to
-		// walk the VFS and write to a disk-backed root. Leave the text for
-		// publish_resolver(), which a kernel thread calls. The text it replaces
-		// is not freed: publish_resolver() may be writing it out right now.
-		pending_resolver = contents.str()
 		last_address = address
+		resolver_servers = dns
+		resolver_generation++
 	}
+	net_lock.release()
 }
 
 fn add_nameserver(mut contents lib.Text, server u32) {
@@ -436,20 +411,43 @@ fn parse_nameservers(value &u8) {
 	}
 }
 
-// Write out the resolver list DHCP produced, from a context that is allowed to
-// touch the filesystem. DHCP finishes long before the system volume is mounted,
-// so the first attempts land on a root that has no /etc and is about to be
-// replaced; the text is kept until a write succeeds. Publishing it once and
-// latching left the machine with no resolver at all after the root moved to
-// disk, and every package operation failed with "DHCP did not create
-// /etc/resolv.conf" on a machine whose network was working.
+// Publish outside the idle and packet paths. A failed filesystem write or a
+// newer lease leaves a generation to publish on the next writeback cycle.
 pub fn publish_resolver() {
-	if resolver_published || pending_resolver.len == 0 {
+	net_lock.acquire()
+	if !network_ready || published_generation == resolver_generation {
+		net_lock.release()
 		return
 	}
-	contents := pending_resolver
-	if fs.write_kernel_file('/etc/resolv.conf', contents.str, u64(contents.len)) {
-		resolver_published = true
+	dns := resolver_servers
+	generation := resolver_generation
+	net_lock.release()
+	mut contents := unsafe { &lib.Text(C.vinix_stack_alloc(sizeof(lib.Text))) }
+	unsafe { *contents = lib.new_text(176) }
+	contents.add('# Vinix DHCP resolver v1\n')
+	mut listed := 0
+	for server in dns {
+		if server != 0 {
+			add_nameserver(mut contents, server)
+			listed++
+		}
+	}
+	for server in extra_nameservers {
+		if server == 0 || listed >= 3 || server == dns[0] || server == dns[1]
+			|| server == dns[2] {
+			continue
+		}
+		add_nameserver(mut contents, server)
+		listed++
+	}
+	contents.add('options attempts:2 timeout:2\n')
+	config := lib.finish_text(*contents) @[freed]
+	success := fs.publish_dns_config(config)
+	unsafe { config.free() }
+	if success {
+		net_lock.acquire()
+		published_generation = generation
+		net_lock.release()
 	}
 }
 
@@ -458,9 +456,6 @@ pub fn attach(mac &[6]u8, driver int) bool {
 	ret := unsafe { C.vinix_net_attach(&mac[0], driver) }
 	if ret == 0 {
 		network_ready = false
-		last_address = 0
-		resolver_published = false
-		pending_resolver = ''
 	}
 	net_lock.release()
 	return ret == 0
@@ -469,7 +464,7 @@ pub fn attach(mac &[6]u8, driver int) bool {
 pub fn attach_if_idle(mac &[6]u8, driver int) bool {
 	net_lock.acquire()
 	ret := if C.vinix_net_owner() == driver_none { unsafe { C.vinix_net_attach(&mac[0], driver) } } else { -16 }
-	if ret == 0 { network_ready = false; last_address = 0; resolver_published = false; pending_resolver = '' }
+	if ret == 0 { network_ready = false }
 	net_lock.release()
 	return ret == 0
 }
@@ -491,11 +486,8 @@ pub fn carrier() bool {
 pub fn detach() {
 	net_lock.acquire()
 	C.vinix_net_detach()
-	net_lock.release()
 	network_ready = false
-	last_address = 0
-	resolver_published = false
-	pending_resolver = ''
+	net_lock.release()
 }
 
 pub fn owner() int {
@@ -511,9 +503,6 @@ pub fn detach_owned(driver int) {
 	if C.vinix_net_owner() == driver {
 		C.vinix_net_detach()
 		network_ready = false
-		last_address = 0
-		resolver_published = false
-		pending_resolver = ''
 	}
 	net_lock.release()
 }

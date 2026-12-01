@@ -1,0 +1,6 @@
+description = Restore the reviewed DHCP DNS resolver profile
+auth = admin
+exec = /usr/sbin/vinix-system
+arg = dns
+arg = apply-dhcp
+param = text

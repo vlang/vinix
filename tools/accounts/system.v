@@ -9,9 +9,11 @@
 //
 //	vinix-system power off|restart|suspend
 //	vinix-system hostname NAME
+//	vinix-system dns status|review-static|review-dhcp|apply-static|apply-dhcp
 //	vinix-system ssh status|start|stop
 module main
 
+import networkdns
 import networkhosts
 import os
 import sshservice
@@ -67,10 +69,38 @@ fn hosts(args []string) ! {
 	return error('usage: vinix-system hosts list | review-set HOST ADDRESS | review-remove HOST | apply-set FINGERPRINT HOST ADDRESS | apply-remove FINGERPRINT HOST')
 }
 
+fn dns(args []string) ! {
+	if args == ['status'] {
+		print(networkdns.status()!)
+		return
+	}
+	if args == ['review-dhcp'] {
+		print(networkdns.review(none)!)
+		return
+	}
+	if args.len == 2 && args[0] == 'review-static' {
+		print(networkdns.review(args[1])!)
+		return
+	}
+	if args.len == 2 && args[0] == 'apply-dhcp' {
+		networkdns.apply(args[1], none)!
+		return
+	}
+	if args.len == 3 && args[0] == 'apply-static' {
+		networkdns.apply(args[1], args[2])!
+		return
+	}
+	return error('usage: vinix-system dns status | review-static SERVERS | review-dhcp | apply-static FINGERPRINT SERVERS | apply-dhcp FINGERPRINT')
+}
+
 fn main() {
 	args := os.args[1..]
 	if args.len > 0 && args[0] == 'hosts' {
 		hosts(args[1..]) or { fail(err.msg()) }
+		return
+	}
+	if args.len > 0 && args[0] == 'dns' {
+		dns(args[1..]) or { fail(err.msg()) }
 		return
 	}
 	if C.geteuid() != 0 {
@@ -128,6 +158,6 @@ fn main() {
 		C.sync()
 		return
 	}
-	eprintln('usage: vinix-system power off|restart|suspend | hostname NAME | hosts COMMAND | ssh status|start|stop')
+	eprintln('usage: vinix-system power off|restart|suspend | hostname NAME | hosts COMMAND | dns COMMAND | ssh status|start|stop')
 	exit(2)
 }

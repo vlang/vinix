@@ -1,0 +1,7 @@
+description = Apply a reviewed static DNS resolver profile
+auth = admin
+exec = /usr/sbin/vinix-system
+arg = dns
+arg = apply-static
+param = text
+param = text

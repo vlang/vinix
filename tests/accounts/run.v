@@ -150,6 +150,11 @@ scrypt_ln = 10
 			scenario('admin', 'administrative CLI routing, account and hostname changes, and authenticated audit records'),
 			scenario('service-admin', 'ordinary account service lifecycle, durable policy and authorization logs'),
 			scenario('managed-hosts', 'local hostname mappings, stale review refusal, resolver behavior and authenticated audit records'),
+			hwhost.Scenario{
+				...scenario('managed-dns', 'reviewed DNS profiles, retained static settings, libc lookups and DHCP restoration')
+				qemu_aarch64: ['-netdev', 'user,id=dnsnet', '-device', 'virtio-net-device,netdev=dnsnet']
+				qemu_x86_64: ['-nic', 'user,model=e1000']
+			},
 			scenario('packages', 'signed application installation and an isolated account handoff from the root package frontend'),
 			scenario('elevation', 'the authentication service: passwords, throttling, actions and who may run them'),
 			scenario('sudo', 'administrator command execution, stream handoff and denial'),

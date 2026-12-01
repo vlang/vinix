@@ -34,8 +34,8 @@ last map removes the managed section. The mappings survive a reboot on an
 installed, persistent root filesystem. Preserve the file with other machine
 configuration when replacing the root volume.
 
-DHCP continues to manage interface addresses, routes and DNS servers. These
-mappings affect name lookup only.
+These mappings affect name lookup only. Set the upstream resolver independently
+through [managed DNS profiles](managed-dns.md).
 
 ## Qualification
 

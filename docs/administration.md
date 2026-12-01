@@ -11,7 +11,7 @@ session, use `ssh -t` when a command needs an interactive password prompt.
 | `services` | `ssh-status`, `ssh-start`, `ssh-stop` manage the packaged OpenSSH listener | Administrator password or root through `vinix-authd` |
 | `users` | `list`, `check`, `add`, `remove`, `rename`, `password`, `lock`, `admin` | Administrator password or root through `vinix-authd` |
 | `storage` | `mounts`, `status DEVICE`, `health DEVICE`, and reviewed mapping creation, growth and removal | Read access follows the device permissions. Applying a reviewed change requires an administrator password or root |
-| `network` | `status` reads interface traffic counters. `hostname NAME` changes and saves the hostname. `hosts` and `hosts-review-*` inspect local resolver mappings. `hosts-apply-*` apply reviewed edits | Counter and mapping reads are public. Changes require an administrator password or root |
+| `network` | `status` reads interface traffic counters. `hostname NAME` changes and saves the hostname. `hosts` manages local mappings. `dns` shows the active resolver profile. The `hosts-*` and `dns-*` commands review and apply changes | Counter, mapping and profile reads are public. Changes require an administrator password or root |
 | `updates` | `status` shows the installed image and any cached release notice. `list`, `review-upgrade`, `apply-upgrade FINGERPRINT` manage application updates | Package service read permissions. Applying a reviewed change requires an administrator password or root |
 | `policy` | `show`, `review FILE`, `apply FINGERPRINT FILE` manage application policy | Package service read permissions. Applying a reviewed change requires an administrator password or root |
 | `diagnostics` | `show` and `export` read logs. `inspect PID` samples a process and `stack PID` reads a bounded user stack on images with `vinix-diagnostics` | Own session logs for ordinary users, system logs for root, and kernel process-inspection permissions for snapshots and stacks |
@@ -79,4 +79,4 @@ security event stream. `users add` and `users password` prompt separately for th
 new account's password. `users remove` preserves the home directory. Running the
 CLI never grants access beyond the underlying tool. The authentication client
 checks the server's root peer credentials before sending a request.
-[Accounts and privilege boundaries](accounts.md), [managed host mappings](managed-hosts.md).
+[Accounts and privilege boundaries](accounts.md), [managed host mappings](managed-hosts.md), [managed DNS profiles](managed-dns.md).
