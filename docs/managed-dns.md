@@ -56,11 +56,30 @@ static file before DHCP publication to exercise the preservation path.
 Revision `7af35debc` passed the managed DNS fixture on AArch64 HVF and x86-64
 TCG. Four native V test files passed, covering the resolver store, managed
 hosts, CLI dispatch and named authorization actions. The guest used an
-initramfs and a loopback IPv4 resolver. Installed-root reboot and physical
-IPv6 remain unverified.
+initramfs and a loopback IPv4 resolver.
 
 The build inputs, kernels, generated C, guest workspaces and logs are in
 `~/.local/state/vinix/section18-managed-dns-final`. The runner used
 `--failures-only` for boot-media retention. Its verified sibling
 `.inventory.json` has SHA-256
 `2e33389e8334a786fe9e3d26dde127e6835bcf94985931abfc071472f695bb04`.
+
+### Installed-root reboots
+
+```sh
+v -path '@vlib|@vmodules|tests/hardware-platform' run tests/managed-dns-reboot/run.v \
+    --arch aarch64 --kernel /path/to/vinix --state-dir /path/to/empty-state
+```
+
+Use `--arch x86_64` with the matching kernel for x86-64. The controller attaches
+a new sparse disk to QEMU. Vinix provisions a VJFS system on the disk and
+uses it as the writable root for all three boots. The test media supplies the
+kernel and boot options. A different fallback address on each boot establishes
+that the DHCP publisher wrote fresh state to the installed root.
+
+An ordinary administrator applies a reviewed static resolver and powers off.
+On the second boot, the fixture checks the original static bytes and inode
+after fresh DHCP publication, then applies a reviewed return to DHCP. A third
+boot checks that the active resolver still shares the live DHCP source inode
+and that both authorization log records survived. This fixture uses QEMU's
+IPv4 DHCP server. Physical IPv6 qualification remains open.
