@@ -150,6 +150,9 @@ and distribute its trusted public key.
 Check your exact platform, boot mode and storage requirements before installing.
 [Hardware qualification matrix](hardware-qualification.md) · [Disk installation guide](../README.md#install-vinix-on-a-disk)
 
+Review a downloaded signed release against the target architecture and installed
+tag before preparing installation media. [Signed system image review](system-update-review.md)
+
 Save a restorable backup of personal data and keep the old ISO before replacing
 an installed system.
 Test the new image on the intended machine in a live session or on a spare

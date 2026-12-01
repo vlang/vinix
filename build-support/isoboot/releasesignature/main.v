@@ -1,30 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 module main
 
-import crypto.sha256
 import os
 import tools.packages.pkgcore
 import tools.releasechecksums
+import tools.releasesignature
 import tools.sourcecommand
 
-const signature_name = 'SHA256SUMS.sig'
-const signature_namespace = 'release@vinix-os.org'
-
-fn signing_message(repo string, tag string, commit string, content string) !string {
-	parts := repo.split('/')
-	if parts.len != 2 || parts[0] == '' || !parts[0][0].is_alnum()
-		|| parts[0].bytes().any(!it.is_alnum() && it !in [u8(`_`), `-`]!)
-		|| parts[1] in ['', '.', '..']! || parts[1].bytes().any(!it.is_alnum() && it !in [
-		u8(`_`),
-		`-`,
-		`.`,
-	]!)
-		|| tag.len == 0 || tag.bytes().any(it < 33 || it == 127)
-		|| commit.len != 40 || commit.bytes().any(it !in '0123456789abcdef'.bytes()) {
-		return error('expected a release repository, tag and full commit ID')
-	}
-	return 'Vinix release checksums v1\nrepository ${repo}\ntag ${tag}\ncommit ${commit}\n\n${content}'
-}
+const signature_name = releasesignature.signature_name
+const signature_namespace = releasesignature.signature_namespace
 
 fn sign(repo string, tag string, commit string, checksums string, key string, destination string) ! {
 	unsigned := pkgcore.read_metadata(checksums)!
@@ -32,7 +16,7 @@ fn sign(repo string, tag string, commit string, checksums string, key string, de
 	if entries.len == 0 || signature_name in entries {
 		return error('expected a non-empty unsigned release checksum list')
 	}
-	message := signing_message(repo, tag, commit, unsigned)!
+	message := releasesignature.signing_message(repo, tag, commit, unsigned)!
 	work := sourcecommand.temporary('vinix-release-sign')!
 	defer { os.rmdir_all(work) or {} }
 	path := os.join_path(work, 'release')
@@ -51,36 +35,9 @@ fn sign(repo string, tag string, commit string, checksums string, key string, de
 }
 
 fn verify(repo string, tag string, commit string, checksums string, signature string, signers string, assets []string) ! {
-	content := pkgcore.read_metadata(checksums)!
-	entries := releasechecksums.parse(content, checksums)!
-	armor := pkgcore.read_metadata(signature)!
-	if armor.len == 0 || armor.len > 32 * 1024 { return error('invalid release signature length') }
-	digest_line := '${sha256.hexhash(armor)}  ${signature_name}\n'
-	if entries.len < 2 || !content.ends_with(digest_line) {
-		return error('release signature does not match the final checksum entry')
-	}
-	unsigned := content[..content.len - digest_line.len]
-	message := signing_message(repo, tag, commit, unsigned)!
-	trusted := pkgcore.read_metadata(signers)!
-	if trusted == '' { return error('trusted signer file is empty') }
-	work := sourcecommand.temporary('vinix-release-verify')!
-	defer { os.rmdir_all(work) or {} }
-	path := os.join_path(work, 'release')
-	proof := os.join_path(work, 'release.sig')
-	trust := os.join_path(work, 'signers')
-	os.write_file(path, message)!
-	os.write_file(proof, armor)!
-	os.write_file(trust, trusted)!
-	mut input := os.open(path)!
-	defer { input.close() }
-	executable := os.find_abs_path_of_executable('ssh-keygen')!
-	result := sourcecommand.capture_input([executable, '-Y', 'verify', '-f', trust, '-I', repo,
-		'-n', signature_namespace, '-s', proof], os.environ(), input.fd, 30, 8192)!
-	if result.status != 0 {
-		return error('release signature is invalid for the expected identity and trusted signers')
-	}
+	verified := releasesignature.verify_checksums(repo, tag, commit, checksums, signature, signers)!
 	for asset in assets {
-		digest := entries[os.file_name(asset)] or { return error('asset is missing from the signed checksum list: ${asset}') }
+		digest := verified.digest(os.file_name(asset)) or { return error('asset is missing from the signed checksum list: ${asset}') }
 		if pkgcore.hash_file(asset)! != digest {
 			return error('asset differs from the signed checksum: ${asset}')
 		}
