@@ -119,8 +119,8 @@ on either disk boot. The x86_64 guest confirmed a read-only ISO mount and a
 visible virtio target disk. The host regression also checks bad disk sizes,
 pinned media, refusal of altered or symlinked media, QMP read-only attachment,
 and preservation of occupied consoles across starts and snapshots. Linux
-ELF64 cross-staging passed for both architectures. Full guest installation
-inside a Vinix host and x86_64 installed-disk boot remain open.
+ELF64 cross-staging passed for both architectures. The x86_64 installed-disk
+boot remains open.
 [Alpine AArch64 releases](https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/aarch64/),
 [Alpine x86_64 releases](https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/x86_64/)
 
@@ -141,8 +141,8 @@ the emulator directory. The ordinary account ran `vinix-vm init` to create
 the private 2 GiB disk and `start-install` to boot Alpine 3.22.2. The fixture
 logged in on the serial socket, verified the target disk and ISO content, and
 stopped QEMU through `vinix-vm stop`. This check covers the installer boot
-inside an initramfs-booted Vinix host. Installed Vinix hosting, a completed
-nested disk installation and native hardware acceleration remain open.
+inside an initramfs-booted Vinix host. Hosting from an installed Vinix system
+and native hardware acceleration remain open.
 [QEMU system layer](../../docs/qemu-nested.md)
 
 The retained bundle at `/Users/alex/.cache/vinix-vm-native-20261201` has the
@@ -153,18 +153,23 @@ transcript. Its `SHA256SUMS` hash is
 The disk-install fixture supplies a signed Alpine package repository through
 a read-only 9p mount. The installer serves that mount on its own loopback
 interface so Alpine's target-root APK transaction can fetch packages with
-both QEMU network adapters disabled. On 1 December 2026, the fixture created
-the ext4 root and installed the ARM64 EFI bootloader. Alpine generated the
-installed initramfs and GRUB entry, then the installer returned an error
-because the staged repository lacked `openssl-3.5.9-r2`. The closure now
-explicitly stages that package alongside `ssl_client` from the live package
-world. The two media-free boots still require qualification.
+both QEMU network adapters disabled. The first attempt created the ext4
+root, installed ARM64 EFI GRUB and generated the installed initramfs, then
+reported that the staged repository lacked `openssl-3.5.9-r2`. The stager
+now includes `openssl` and `ssl_client` from the live package world.
 
-The run used source base `b065a3c0c0ad3d5d2b1cfbf993019d0512604f82` with the
-disk-install fixture and configuration. Package pins, launch inputs and
-serial transcripts are retained at `/Users/alex/.cache/vinix-vm-native-disk-20261201`.
-The `SHA256SUMS` hash is
-`debcda6c0f26114d03a9f43ebde9fe3307b7763d1e99dc7b12caccc15069c238`.
+On 1 December 2026, UID/GID 1000 installed Alpine on the 2 GiB qcow2 with the
+corrected closure and let the installer power down. Both subsequent starts
+mounted `/dev/vda2` as writable ext4 and confirmed the optical drive was
+absent. The first start wrote a receipt and powered down. The second found
+the receipt and powered down, then `qemu-img check` passed. The live installer
+reported a RAM-root remount warning during its poweroff.
+
+The retry used fixture revision `1b47dfcb9b46442a89e122129f052e9e157535d6`.
+The boot media, package pins and serial transcripts for both runs are retained
+at `/Users/alex/.cache/vinix-vm-native-disk-20261201`. The retry's
+`delta-result.sha256` hash is
+`665909e36089f91fd2c72a3b37a99120835a6bbee3b9267242c91c747d62dbf9`.
 
 To run the installer and disk-boot check, provide a fresh directory in
 `VM_CHECK`, a built AArch64 Vinix kernel directory in `VM_CHECK_KERNEL`, a
