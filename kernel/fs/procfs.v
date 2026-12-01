@@ -63,6 +63,7 @@ enum ProcFSKind {
 	process_stat
 	statm
 	status
+	task_syscall
 	meminfo
 	kernel_resources
 	slabinfo
@@ -127,6 +128,8 @@ pub mut:
 	// files and the static ones under /proc/sys.
 	pid  int
 	tid  int
+	// The exact task incarnation described by a syscall snapshot file.
+	syscall_identity u64
 	// For an entry of /proc/<pid>/fdinfo, the descriptor it describes.
 	fdnum int
 	text string
@@ -979,7 +982,11 @@ fn (mut this ProcFSResource) read(_handle voidptr, buf voidptr, loc u64, count u
 		return this.snapshot_read(_handle, buf, loc, count)
 	}
 
-	text := this.contents()
+	text := if this.kind == .task_syscall {
+		proc.syscall_sample_text(this.pid, this.tid, this.syscall_identity)?
+	} else {
+		this.contents()
+	}
 	// Every kind but the stored ones makes its text afresh for each read, and
 	// it is only needed until copied out.
 	defer {
@@ -991,7 +998,7 @@ fn (mut this ProcFSResource) read(_handle voidptr, buf voidptr, loc u64, count u
 		return i64(0)
 	}
 	mut actual_count := count
-	if loc + actual_count > u64(text.len) {
+	if actual_count > u64(text.len) - loc {
 		actual_count = u64(text.len) - loc
 	}
 	unsafe { C.memcpy(buf, &u8(text.str) + loc, actual_count) }
@@ -1701,6 +1708,15 @@ fn procfs_lookup_refresh_locked(node &VFSNode, name string) {
 		procfs_refresh_named_locked(node, '')
 		return
 	}
+	if directory.pid != 0 && name == 'syscall' && name in node.children {
+		child := unsafe { node.children[name] }
+		entry := unsafe { &ProcFSResource(child.resource) }
+		if entry.syscall_identity != proc.syscall_sample_identity(directory.pid, directory.tid) {
+			drop_procfs_directory(mut unsafe { node }, child)
+			add_process_file(mut unsafe { node }, 'syscall', .task_syscall, directory.pid)
+		}
+		return
+	}
 	// A process directory is filled in as it is used; do that before looking
 	// at what it holds.
 	if name !in node.children {
@@ -1867,7 +1883,7 @@ fn populate_process_directory(mut node VFSNode, pid int) {
 // What /proc/<pid> and /proc/<pid>/task/<tid> both hold. A thread's
 // descriptors, namespaces and mounts are its process', since Vinix threads
 // share all three.
-const process_entry_names = ['cmdline', 'comm', 'stat', 'statm', 'status', 'io', 'cgroup', 'environ',
+const process_entry_names = ['cmdline', 'comm', 'stat', 'statm', 'status', 'syscall', 'io', 'cgroup', 'environ',
 	'mountinfo', 'mounts', 'mountstats', 'maps', 'smaps', 'auxv', 'limits', 'loginuid', 'sessionid',
 	'oom_score_adj', 'uid_map', 'gid_map', 'setgroups', 'root', 'cwd', 'exe', 'fd', 'fdinfo', 'ns', 'attr']
 
@@ -1894,6 +1910,7 @@ fn add_process_entry(mut node VFSNode, pid int, name string, is_process bool) bo
 		'stat' { add_process_file(mut node, 'stat', .process_stat, pid) }
 		'statm' { add_process_file(mut node, 'statm', .statm, pid) }
 		'status' { add_process_file(mut node, 'status', .status, pid) }
+		'syscall' { add_process_file(mut node, 'syscall', .task_syscall, pid) }
 		'io' { add_process_file(mut node, 'io', .process_io, pid) }
 		'cgroup' { add_process_file(mut node, 'cgroup', .process_cgroup, pid) }
 		'environ' { add_process_file(mut node, 'environ', .environ, pid) }
@@ -2353,6 +2370,7 @@ fn add_process_file(mut parent VFSNode, name string, kind ProcFSKind, pid int) {
 	mut pfile := new_procfs_resource(kind, stat.ifreg | 0o444, pid,
 		unsafe { &ProcFSResource(parent.resource) }.tid)
 	pfile.view = unsafe { &ProcFSResource(parent.resource) }.view
+	if kind == .task_syscall { pfile.syscall_identity = proc.syscall_sample_identity(pid, pfile.tid) }
 	node.resource = pfile.box
 	unsafe {
 		parent.children[name] = node
@@ -2465,7 +2483,10 @@ fn drop_procfs_directory(mut parent VFSNode, child &VFSNode) {
 	node.magic_target = unsafe { nil }
 	parent.children.delete(node.name)
 	unsafe {
-		if parent.resource.stat.nlink > 2 { parent.resource.stat.nlink-- }
+		if node.resource != unsafe { nil } && stat.isdir(node.resource.stat.mode)
+			&& parent.resource.stat.nlink > 2 {
+			parent.resource.stat.nlink--
+		}
 	}
 	mut node_resource := node.resource
 	if node_resource != unsafe { nil } {

@@ -161,6 +161,8 @@ pub fn syscall_trace(gpr_state voidptr) u64 {
 	current_thread.syscall_x1 = gpr.x1
 	current_thread.syscall_x2 = gpr.x2
 	current_thread.syscall_x3 = gpr.x3
+	current_thread.begin_syscall_sample(nr, [gpr.x0, gpr.x1, gpr.x2, gpr.x3, gpr.x4, gpr.x5]!,
+		gpr.sp, gpr.pc)
 	pid := u64(current_thread.process.pid)
 	// Debug: detect x30=0x220000 corruption at syscall entry
 	if pid == 3 && gpr.x30 == u64(0x220000) {
@@ -208,6 +210,7 @@ pub fn syscall_trace_ret(ret u64, err u64) {
 	security.audit_complete(current_thread.audit_sequence, ret, err)
 	current_thread.audit_sequence = 0
 	current_thread.syscall_nr = -1
+	current_thread.end_syscall_sample()
 	if !sc_trace_active {
 		return
 	}

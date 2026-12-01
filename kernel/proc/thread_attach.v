@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (c) 2026 Alexander Medvednikov
+@[has_globals]
 module proc
 
 import errno
 import katomic
+
+// Serialize allocation with PID/TID publication under the table lock.
+__global next_inspection_id u64
 
 // Publish a fully numbered thread in its process. Process inspection takes
 // the table lock before the thread-list lock, so attachment must use that
@@ -28,6 +32,8 @@ pub fn attach_thread(mut process Process, mut t Thread) ?int {
 		// handler installed by another CPU cannot be lost during creation.
 		t.sigactions = process.threads[0].sigactions
 	}
+	next_inspection_id++
+	t.inspection_id = next_inspection_id
 	// Snapshot the caller at publication, serialized with TSYNC. The caller's
 	// task state remains intact while exec replaces its Process association.
 	seccomp_inherit(mut t, current_thread())

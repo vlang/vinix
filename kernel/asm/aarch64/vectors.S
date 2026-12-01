@@ -421,6 +421,9 @@ handle_svc:
     RESTORE_REGS_TO_EL0
 
 .svc_invalid:
+    movn x0, #0                // Trace the rejected call like a normal return.
+    mov x1, #38
+    bl syscall_trace_ret
     movn x0, #37               // x0 = -38 = -ENOSYS
     str x0, [sp, #0]
     HVF_SYNC_BARRIER

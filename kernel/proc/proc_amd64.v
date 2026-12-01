@@ -83,6 +83,8 @@ pub mut:
 	linuxkpi_task [8]u64
 	tid           int
 	ns_tid        int
+	inspection_id u64
+	syscall_sample SyscallSample
 	// Correlates a selected seccomp action with this syscall's result.
 	audit_sequence u64
 	// Only the synchronous executable loader consults the staged domain.

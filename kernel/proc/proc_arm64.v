@@ -42,6 +42,8 @@ pub mut:
 	tid int
 	// The tid as the thread's pid namespace numbers it; see Process.ns_pid.
 	ns_tid      int
+	inspection_id u64
+	syscall_sample SyscallSample
 	// Correlates a selected seccomp action with this syscall's result.
 	audit_sequence u64
 	// Only the synchronous executable loader consults the staged domain.
