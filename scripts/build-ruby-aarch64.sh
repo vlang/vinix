@@ -6,11 +6,15 @@ SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD_DIR="${VINIX_RUBY_BUILD_DIR:-$SCRIPT_DIR/build-aarch64-ruby}"
 DOWNLOADS="$BUILD_DIR/downloads"
 STAGING="$BUILD_DIR/staging"
+SELECTION="$BUILD_DIR/packages"
+RECEIPT="$STAGING/usr/share/vinix/provenance/alpine-ruby.json"
 
 ALPINE_MIRROR="${ALPINE_MIRROR:-https://dl-cdn.alpinelinux.org/alpine/v3.21}"
 ALPINE_ARCH=aarch64
 
 mkdir -p "$DOWNLOADS" "$STAGING"
+rm -f "$RECEIPT"
+: > "$SELECTION"
 
 download_apk() {
     local repo="$1" pkg="$2"
@@ -45,6 +49,7 @@ download_apk() {
     echo "  extracting ${filename}"
     tar xzf "$local_file" -C "$STAGING" 2>/dev/null || true
     rm -f "$STAGING/.PKGINFO" "$STAGING/.SIGN"* "$STAGING/.trigger"*
+    printf '%s\t%s\n' "$repo" "$filename" >> "$SELECTION"
 }
 
 # Ruby itself, common developer tools, and the libraries used by its native
@@ -93,6 +98,8 @@ done
 echo
 echo "staged: $(du -sh "$STAGING" | cut -f1)"
 if [ -x "$STAGING/usr/bin/ruby" ]; then
+    "$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/alpine-provenance.v" \
+        stage ruby "$STAGING" "$ALPINE_ARCH" "$ALPINE_MIRROR" "$SELECTION" "$DOWNLOADS"
     echo "interpreter: $(ls -l "$STAGING"/usr/bin/ruby* | head -3)"
 else
     echo "WARNING: no Ruby binary in the staging tree"

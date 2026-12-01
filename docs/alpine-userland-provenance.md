@@ -94,6 +94,31 @@ Use `x86_64` and `build-amd64-x11/staging` to check amd64 staging. The
 fixture embeds both receipts, `xauth` and the staged `libGL.so.1.2.0` in an
 ISO and deliberately replaces `xclock` to exercise the content check.
 
+## Ruby runtime
+
+The AArch64 Ruby builder stages `/usr/share/vinix/provenance/alpine-ruby.json`
+from the APKs selected for Ruby, Bundler, Rake and their packaged libraries.
+The receipt gives each archive's SHA-256, declared license, available aports
+metadata and regular payload file digests. When the full AArch64 userland
+merges the staged Ruby runtime, it carries this receipt with the layer.
+
+The ISO manifest's optional `alpine_ruby` field binds the receipt by SHA-256.
+It reports regular files whose final path and contents match the source APK.
+Rebuild the Ruby stage with `./scripts/build-ruby-aarch64.sh` before rebuilding
+the full userland to add the receipt. Earlier manifests and images with no
+Ruby receipt continue to verify.
+
+```sh
+v -cc cc -path '@vlib|@vmodules|.|build-support|tools/accounts' \
+  -o /tmp/vinix-image-manifest build-support/isoboot/imagemanifest/main.v
+v -cc cc -path '@vlib|@vmodules|build-support' \
+  run tests/iso-ruby-provenance/main.v /tmp/vinix-image-manifest \
+  build-aarch64-ruby/staging /path/to/new-state
+```
+
+The fixture checks the staged Ruby and Rake files against their APK entries,
+then replaces Rake in a small ISO and verifies the final match list.
+
 ## Verification
 
 Both userland build scripts completed with development tools enabled. The

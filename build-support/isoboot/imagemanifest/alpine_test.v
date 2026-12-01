@@ -51,6 +51,7 @@ fn test_image_receipts_match_payload_independently() ! {
 		apkprovenance.utilities_receipt_path:      matching
 		apkprovenance.x11_receipt_path:            matching
 		apkprovenance.x11_legacy_glx_receipt_path: overwritten
+		apkprovenance.ruby_receipt_path:           matching
 	}, '')!
 	image := capture_archive(path, Artifact{}, 'x86_64', none)!
 	network := image.alpine_network or { return error('missing Alpine network provenance') }
@@ -58,6 +59,7 @@ fn test_image_receipts_match_payload_independently() ! {
 	utilities := image.alpine_utilities or { return error('missing Alpine utilities provenance') }
 	x11 := image.alpine_x11 or { return error('missing Alpine X11 provenance') }
 	legacy_glx := image.alpine_x11_legacy_glx or { return error('missing Alpine legacy GLX provenance') }
+	ruby := image.alpine_ruby or { return error('missing Alpine Ruby provenance') }
 	assert network.receipt_sha256 == sha256.hexhash(matching)
 	assert network.packages[0].matching_files == ['/usr/bin/example']
 	assert toolchain.receipt_sha256 == sha256.hexhash(overwritten)
@@ -67,6 +69,8 @@ fn test_image_receipts_match_payload_independently() ! {
 	assert x11.packages[0].matching_files == ['/usr/bin/example']
 	assert legacy_glx.receipt_sha256 == sha256.hexhash(overwritten)
 	assert legacy_glx.packages[0].matching_files.len == 0
+	assert ruby.receipt_sha256 == sha256.hexhash(matching)
+	assert ruby.packages[0].matching_files == ['/usr/bin/example']
 }
 
 fn test_image_rejects_invalid_alpine_receipts() ! {
@@ -99,6 +103,7 @@ fn test_image_preserves_legacy_manifests() ! {
 	assert !legacy_text.contains('alpine_utilities')
 	assert !legacy_text.contains('alpine_minirootfs')
 	assert !legacy_text.contains('alpine_x11')
+	assert !legacy_text.contains('alpine_ruby')
 	provenance_archive(path, {
 		apkprovenance.network_receipt_path: provenance_receipt(sha256.hexhash('network binary'))
 	}, '')!
@@ -109,6 +114,7 @@ fn test_image_preserves_legacy_manifests() ! {
 	assert !network_text.contains('alpine_utilities')
 	assert !network_text.contains('alpine_minirootfs')
 	assert !network_text.contains('alpine_x11')
+	assert !network_text.contains('alpine_ruby')
 }
 
 fn test_image_binds_minirootfs_receipt_to_the_matches() ! {

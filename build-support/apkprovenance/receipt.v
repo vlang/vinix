@@ -13,6 +13,7 @@ pub const toolchain_receipt_path = '/usr/share/vinix/provenance/alpine-toolchain
 pub const utilities_receipt_path = '/usr/share/vinix/provenance/alpine-utilities.json'
 pub const x11_receipt_path = '/usr/share/vinix/provenance/alpine-x11.json'
 pub const x11_legacy_glx_receipt_path = '/usr/share/vinix/provenance/alpine-x11-legacy-glx.json'
+pub const ruby_receipt_path = '/usr/share/vinix/provenance/alpine-ruby.json'
 pub const max_receipt_bytes = 2 * 1024 * 1024
 const max_packages = 256
 const max_payload_files = 16 * 1024
