@@ -83,3 +83,17 @@ toolchain for the selected target. It builds a PIE with frame pointers,
 captures maps around a real pipe-blocked stack sample, and checks the
 function name and refusal of changed evidence digests.
 [Hardware test setup](../tests/hardware-platform/README.md)
+
+Revision `0274e296a` passed on AArch64 HVF and x86-64 TCG. Each guest
+captured the production stack report and stable maps for a pipe-blocked
+PIE process. The host resolved the saved instruction to
+`stack_fixture_block` at its link-time address and refused a changed pin
+for each input. Six native cases passed with AddressSanitizer and
+UndefinedBehaviorSanitizer. The command also linked as an x86-64 musl
+executable.
+
+The complete workspaces and tool binaries are in
+`~/.local/state/vinix/section18-stack-symbols`. The boot kernels are
+retained in `~/.local/state/vinix/section18-managed-dns-final` and pinned
+in the stack workspace. The verified sibling `.inventory.json` has SHA-256
+`753552fd96acc6d85181babbe3c55645b16bda5519bd2e78c400ba23b2576c20`.
