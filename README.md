@@ -49,15 +49,6 @@ qemu-system-x86_64 -m 2048 -cdrom vinix-amd64.iso
 Click inside the QEMU window to capture the mouse. No USB tablet or custom
 machine options are required. Without a disk, changes are lost on restart.
 
-### Run FuseCode
-
-Open **FuseCode** from the desktop or Start menu to start a session in your home
-folder. To use a specific repository, open Terminal in that folder and run
-`fusecode`. Select the one-time pairing URL, right-click and choose **Copy**,
-then open it in a browser running in Vinix. You can install Firefox from
-Software. Keep the FuseCode window open while using it, and sign in to a
-supported provider CLI, such as Codex or Claude Code, to send prompts.
-
 ### Install Vinix on a disk
 
 1. Boot the ISO or USB installer with one writable disk of at least
@@ -162,10 +153,6 @@ Skip to a paragraph for your host distro if there is any.
 `GNU make`, `findutils`, `curl`, `git`, `file`, `xz`, `rsync`, `xorriso`, `mtools`,
 `qemu` to test it, Python 3, Clang/LLVM/LLD, and a current V compiler need to
 be present.
-
-Building an ISO uses `x86_64-linux-musl-gcc` or `aarch64-linux-musl-gcc` for
-the target userland and FuseCode. Use `VINIX_MUSL_CC_X86_64` or
-`VINIX_MUSL_CC_AARCH64` to select a different compiler for that target.
 
 ### Selecting the V compiler
 

@@ -388,7 +388,7 @@ fi
 
 # One immutable multicall image, with the same per-application process names as
 # the aarch64 desktop image.
-for app_name in vinix-files vinix-calculator vinix-terminal vinix-fusecode vinix-settings vinix-dota2 \
+for app_name in vinix-files vinix-calculator vinix-terminal vinix-settings vinix-dota2 \
     vinix-activity vinix-editor vinix-calendar vinix-clock \
     vinix-disk-usage vinix-preview vinix-console vinix-system-information \
     vinix-archive vinix-disk-utility vinix-backup \
@@ -398,8 +398,6 @@ for app_name in vinix-files vinix-calculator vinix-terminal vinix-fusecode vinix
     vinix-capture; do
     ln -sf vinix-desktop "$STAGING/usr/bin/$app_name"
 done
-"$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/fusecode/stage.v" \
-    x86_64 "$STAGING"
 
 # Images carry no dictionary data (29 MiB); the Dictionary app says so.
 

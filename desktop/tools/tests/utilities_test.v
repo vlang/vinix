@@ -944,10 +944,10 @@ fn test_available_utility_applications_and_shortcut_layouts() {
 	assert available_apps[28].keyboard && available_apps[28].pointer
 	assert available_apps[28].polling && available_apps[28].poll_interval_ms == 50
 	assert available_apps[28].hide_body_cursor && available_apps[28].us_keys
-	assert app_start_actions.len >= available_apps.len
-	assert app_start_jump_actions.len >= available_apps.len
-	assert app_shortcut_actions.len >= available_apps.len
-	assert taskbar_pin_actions.len >= available_apps.len
+	assert app_start_actions.len == available_apps.len
+	assert app_start_jump_actions.len == available_apps.len
+	assert app_shortcut_actions.len == available_apps.len
+	assert taskbar_pin_actions.len == available_apps.len
 	assert shortcut_rows_for_height(720, taskbar_height) == 8
 	assert shortcut_rows_for_height(600, taskbar_height) == 6
 }

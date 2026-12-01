@@ -8,7 +8,7 @@ module main
 import os
 
 fn test_taskbar_pin_persists_and_stays_after_window_closes() {
-	assert taskbar_pin_actions.len >= available_apps.len
+	assert taskbar_pin_actions.len == available_apps.len
 	home := os.join_path(os.temp_dir(), 'vinix-taskbar-pin-test-${os.getpid()}')
 	os.mkdir_all(home) or { panic(err) }
 	defer { os.rmdir_all(home) or {} }
@@ -83,7 +83,7 @@ fn test_taskbar_right_click_opens_pin_menu_for_app() {
 	desktop.close_create_context_menu()
 }
 
-fn test_fusecode_can_be_pinned_and_persists_its_identity() {
+fn test_last_catalog_application_can_be_pinned_and_persists_its_identity() {
 	temporary := os.temp_dir()
 	home := os.join_path(temporary, 'vinix-last-app-pin-${os.getpid()}')
 	unsafe { temporary.free() }
@@ -93,12 +93,12 @@ fn test_fusecode_can_be_pinned_and_persists_its_identity() {
 		os.rmdir_all(home) or {}
 		unsafe { home.free(); desktop.pinned_apps.free(); desktop.native_asset_icons.free() }
 	}
-	index := shortcut_app_index_named('vinix-fusecode')
-	assert index >= 0
+	index := available_apps.len - 1
+	process_name := available_apps[index].process_name
 	assert desktop.pin_taskbar_app_in(home, index)
 	path := taskbar_pins_path(home)
 	record := os.read_file(path)!
-	assert record == 'vinix-fusecode\n'
+	assert record == '${process_name}\n'
 	unsafe { path.free(); record.free() }
 	loaded := load_taskbar_pins(home)
 	assert loaded.len == 1 && loaded[0] == index

@@ -31,7 +31,6 @@ fn (factory &AppFactory) shortcut_available() bool {
 		return shortcut_executable(path)
 	}
 	return match factory.process_name {
-		'vinix-fusecode' { shortcut_executable(fusecode_executable) }
 		'vinix-firefox' {
 			shortcut_hosted('/usr/bin/run-firefox') && (shortcut_executable('/usr/lib/firefox-esr/firefox-esr') || shortcut_executable('/usr/lib/firefox/firefox'))
 		}
