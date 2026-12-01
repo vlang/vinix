@@ -111,6 +111,7 @@ fn C.munmap(voidptr, uint) i32
 fn C.fcntl(i32, i32, ...) i32
 fn C.read(int, voidptr, uint) int
 fn C.write(int, voidptr, uint) int
+fn C.send(i32, voidptr, uint, i32) i32
 fn C.rename(&char,&char) i32
 fn C.XOpenDisplay(&char) &C.Display
 fn C.XCloseDisplay(voidptr) i32
@@ -768,13 +769,13 @@ fn wait_signed_application(pid i32) {
 	}
 }
 
-// The desktop owns the read end. Do not give the descriptor or its name to
-// Xvfb or the launcher, and tolerate desktop builds without the status pipe.
-fn application_status_channel() i32 {
+// Do not give a desktop channel or its environment entry to Xvfb or the
+// launcher. Bridges started by older desktops have neither channel.
+fn inherited_channel(name &char, access i32) i32 {
 	unsafe {
-		raw := C.getenv(c'VINIX_X11_STATUS_FD')
+		raw := C.getenv(name)
 		if is_null(raw) { return -1 }
-		defer { C.unsetenv(c'VINIX_X11_STATUS_FD') }
+		defer { C.unsetenv(name) }
 		mut fd := i32(0)
 		for i := 0; raw[i] != 0; i++ {
 			if i == 9 || raw[i] < `0` || raw[i] > `9` { return -1 }
@@ -782,11 +783,40 @@ fn application_status_channel() i32 {
 		}
 		if fd <= 2 { return -1 }
 		flags := C.fcntl(fd, C.F_GETFL)
-		if flags < 0 || flags & C.O_ACCMODE != C.O_WRONLY || flags & C.O_NONBLOCK == 0 {
+		if flags < 0 || flags & C.O_ACCMODE != access || flags & C.O_NONBLOCK == 0 {
 			return -1
 		}
 		if C.fcntl(fd, C.F_SETFD, C.FD_CLOEXEC) != 0 { return -1 }
 		return fd
+	}
+}
+
+fn application_status_channel() i32 {
+	return inherited_channel(c'VINIX_X11_STATUS_FD', C.O_WRONLY)
+}
+
+fn health_channel() i32 {
+	return inherited_channel(c'VINIX_X11_HEALTH_FD', C.O_RDWR)
+}
+
+fn send_health(fd i32, message u8) bool {
+	unsafe {
+		return C.send(fd, &message, 1, C.MSG_NOSIGNAL) == 1
+	}
+}
+
+fn poll_health(display &C.Display, fd i32) bool {
+	unsafe {
+		mut request := u8(0)
+		count := C.read(fd, &request, 1)
+		if count < 0 {
+			return C.vwh_errno() == C.EINTR || C.vwh_errno() == C.EAGAIN || C.vwh_errno() == C.EWOULDBLOCK
+		}
+		if count != 1 || request != `P` { return false }
+		// Acknowledge only after Xvfb processes the round trip. A static or
+		// idle X11 client can still have a responsive display server.
+		C.XSync(display, 0)
+		return send_health(fd, `A`)
 	}
 }
 
@@ -851,6 +881,8 @@ pub fn host_main(argc i32, argv &&char) i32 {
 		if signed_application { fill_surface = true }
 		status_channel := application_status_channel()
 		defer { if status_channel >= 0 { C.close(status_channel) } }
+		mut health := health_channel()
+		defer { if health >= 0 { C.close(health) } }
 		legacy_arguments[0] = command
 		command_arguments := if literal_arguments { argv + 5 } else { &legacy_arguments[0] }
 		hold_game_keys = game_input && C.strcmp(command, c'/usr/bin/run-roblox-client') != 0
@@ -916,6 +948,10 @@ pub fn host_main(argc i32, argv &&char) i32 {
 		wine_pid = spawn_wine(display_name, &authority[0], command, command_arguments)
 		if wine_pid > 1 && C.strcmp(command, c'/usr/bin/run-roblox-client') == 0 { application_group = wine_pid }
 		if wine_pid < 0 { C.perror(c'vinix-wine-host: fork Wine'); C.vwh_set_running(0) }
+		if health >= 0 && (wine_pid <= 0 || !send_health(health, `H`)) {
+			C.close(health)
+			health = -1
+		}
 		stdin_flags := C.fcntl(0, C.F_GETFL)
 		if stdin_flags >= 0 { C.fcntl(0, C.F_SETFL, stdin_flags | C.O_NONBLOCK) }
 		// Reuse event buffers for the whole bridge loop; their pointers never
@@ -923,6 +959,10 @@ pub fn host_main(argc i32, argv &&char) i32 {
 		host_event := &HostEvent(C.__builtin_alloca(sizeof(HostEvent)))
 		x_event := &C.XEvent(C.__builtin_alloca(sizeof(C.XEvent)))
 		for C.vwh_running() != 0 {
+			if health >= 0 && !poll_health(display, health) {
+				C.close(health)
+				health = -1
+			}
 			count := C.read(0, &input[0] + used, sizeof(input) - used)
 			if count > 0 { used += uint(count) }
 			else if count == 0 { C.vwh_set_running(0) }

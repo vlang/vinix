@@ -7,6 +7,7 @@ import os
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -15,6 +16,7 @@ fn C.dlsym(voidptr, &char) voidptr
 fn C.dlclose(voidptr) int
 fn C.dlerror() &char
 fn C.pipe(&i32) int
+fn C.socketpair(i32, i32, i32, &i32) i32
 fn C.fcntl(int, int, ...) int
 fn C.fork() int
 fn C.getpid() int
@@ -25,8 +27,19 @@ fn C._exit(int)
 type StatusChannel = fn () i32
 
 type StatusWriter = fn (i32, i32, i32)
+type HealthPoll = fn (voidptr, i32) bool
 
 const status_env = 'VINIX_X11_STATUS_FD'
+const health_env = 'VINIX_X11_HEALTH_FD'
+
+// The generated bridge fixture resolves XSync to this test implementation.
+// Its Display pointer carries a local counter that records round trips.
+@[export: 'XSync']
+fn record_round_trip(counter &i32, discard i32) i32 {
+	assert discard == 0
+	unsafe { *counter = *counter + 1 }
+	return 1
+}
 
 fn check_channel(channel StatusChannel, writer StatusWriter) ! {
 	mut pipe := [2]i32{}
@@ -69,6 +82,40 @@ fn check_channel(channel StatusChannel, writer StatusWriter) ! {
 	writer(pipe[1], owner_pid, 9 << 8)
 }
 
+fn check_health(channel StatusChannel, poll HealthPoll) ! {
+	mut sockets := [2]i32{}
+	if C.socketpair(C.AF_UNIX, C.SOCK_STREAM, 0, unsafe { &sockets[0] }) != 0 {
+		return os.error_posix()
+	}
+	mut peer_open := true
+	defer {
+		if peer_open { C.close(sockets[0]) }
+		C.close(sockets[1])
+	}
+	assert os.setenv(health_env, sockets[1].str(), true) == 0
+	assert channel() == -1 && os.getenv(health_env) == '', 'accepted a blocking probe channel'
+	for fd in sockets {
+		flags := C.fcntl(fd, C.F_GETFL)
+		assert flags >= 0 && C.fcntl(fd, C.F_SETFL, flags | C.O_NONBLOCK) == 0
+	}
+	assert os.setenv(health_env, sockets[1].str(), true) == 0
+	assert channel() == sockets[1] && os.getenv(health_env) == ''
+	assert C.fcntl(sockets[1], C.F_GETFD) & C.FD_CLOEXEC != 0
+	mut round_trips := i32(0)
+	mut reply := u8(0)
+	assert poll(unsafe { &round_trips }, sockets[1]) && round_trips == 0
+	assert C.read(sockets[0], unsafe { &reply }, 1) < 0 && C.errno == C.EAGAIN
+	assert C.write(sockets[0], c'P', 1) == 1
+	assert poll(unsafe { &round_trips }, sockets[1]) && round_trips == 1
+	assert C.read(sockets[0], unsafe { &reply }, 1) == 1 && reply == `A`
+	assert C.write(sockets[0], c'?', 1) == 1
+	assert !poll(unsafe { &round_trips }, sockets[1]) && round_trips == 1
+	assert C.write(sockets[0], c'P', 1) == 1
+	C.close(sockets[0])
+	peer_open = false
+	assert !poll(unsafe { &round_trips }, sockets[1]) && round_trips == 2
+}
+
 fn check() ! {
 	if os.args.len != 2 { return error('usage: status-check GENERATED_HOST_LIBRARY') }
 	library := C.dlopen(os.args[1].str, C.RTLD_LAZY | C.RTLD_LOCAL)
@@ -84,6 +131,13 @@ fn check() ! {
 	}
 	unsafe { check_channel(StatusChannel(channel), StatusWriter(writer))! }
 	println('HOSTED STATUS PASS: private close-on-exec channel delivered real child outcomes and tolerated reader departure')
+	health_channel := C.dlsym(library, c'winehost__health_channel')
+	health_poll := C.dlsym(library, c'winehost__poll_health')
+	if health_channel == unsafe { nil } || health_poll == unsafe { nil } {
+		return error('generated bridge health functions are unavailable')
+	}
+	unsafe { check_health(StatusChannel(health_channel), HealthPoll(health_poll))! }
+	println('HOSTED BRIDGE HEALTH PASS: nonblocking private channel, round trip before acknowledgement and malformed request refusal')
 }
 
 fn main() {

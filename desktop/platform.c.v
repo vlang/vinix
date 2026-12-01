@@ -33,6 +33,8 @@ import loginchannel
 
 #include <sys/reboot.h>
 
+#include <sys/socket.h>
+
 #include <sys/stat.h>
 
 #include <sys/wait.h>
@@ -93,6 +95,10 @@ pub mut:
 }
 
 fn C.poll(fds &C.pollfd, count uint, timeout int) int
+
+fn C.socketpair(domain i32, kind i32, protocol i32, fds &i32) i32
+
+fn C.send(sockfd i32, buf voidptr, len uint, flags i32) i32
 
 // Match vlib/net's declaration if a native application also imports it.
 fn C.fcntl(fd int, cmd int, arg ...voidptr) int
@@ -1249,6 +1255,7 @@ struct SpawnedWineHost {
 	pid    int
 	input  int
 	status int
+	health int = -1
 }
 
 struct SpawnedNativeSurface {
@@ -1388,6 +1395,17 @@ fn desktop_spawn_x11_program(host string, directory string, width int, height in
 	}
 	report_entry := 'VINIX_X11_STATUS_FD=${report[1]}'
 	defer { unsafe { report_entry.free() } }
+	mut health := [i32(-1), -1]!
+	if C.socketpair(C.AF_UNIX, C.SOCK_STREAM, 0, unsafe { &health[0] }) == 0 {
+		if !desktop_set_cloexec(health[0], true) || !desktop_set_cloexec(health[1], true)
+			|| !desktop_set_nonblocking(health[0], true) || !desktop_set_nonblocking(health[1], true) {
+			C.close(health[0])
+			C.close(health[1])
+			health = [i32(-1), -1]!
+		}
+	}
+	health_entry := 'VINIX_X11_HEALTH_FD=${health[1]}'
+	defer { unsafe { health_entry.free() } }
 
 	display_name := ':${1000 + C.getpid() % 60000}'
 	geometry := '${width}x${height}x24'
@@ -1420,6 +1438,7 @@ fn desktop_spawn_x11_program(host string, directory string, width int, height in
 		&char(desktop_shell_entry.str), &char(desktop_runtime_entry.str), &char(desktop_config_entry.str), &char(desktop_cache_entry.str), &char(desktop_data_entry.str), &char(desktop_state_entry.str), c'LD_LIBRARY_PATH=/usr/lib:/usr/lib/xorg/modules',
 		c'LIBGL_DRIVERS_PATH=/usr/lib/xorg/modules/dri:/usr/lib/dri']
 	if report[1] >= 0 { envp << &char(report_entry.str) }
+	if health[1] >= 0 { envp << &char(health_entry.str) }
 	if roblox_apk_env.len > 0 {
 		envp << &char(roblox_apk_env.str)
 	}
@@ -1433,6 +1452,7 @@ fn desktop_spawn_x11_program(host string, directory string, width int, height in
 		C.close(input[0])
 		C.close(input[1])
 		if report[0] >= 0 { C.close(report[0]); C.close(report[1]) }
+		if health[0] >= 0 { C.close(health[0]); C.close(health[1]) }
 		unsafe {
 			display_name.free()
 			geometry.free()
@@ -1451,6 +1471,10 @@ fn desktop_spawn_x11_program(host string, directory string, width int, height in
 		if report[0] >= 0 {
 			C.close(report[0])
 			desktop_set_cloexec(report[1], false)
+		}
+		if health[0] >= 0 {
+			C.close(health[0])
+			desktop_set_cloexec(health[1], false)
 		}
 		// A hosted application's diagnostics belong in a file beside its
 		// framebuffer, not on the system console: the desktop owns the screen
@@ -1472,6 +1496,7 @@ fn desktop_spawn_x11_program(host string, directory string, width int, height in
 	}
 	C.close(input[0])
 	if report[1] >= 0 { C.close(report[1]) }
+	if health[1] >= 0 { C.close(health[1]) }
 	unsafe {
 		display_name.free()
 		geometry.free()
@@ -1485,6 +1510,7 @@ fn desktop_spawn_x11_program(host string, directory string, width int, height in
 		pid: pid
 		input: int(input[1])
 		status: int(report[0])
+		health: int(health[0])
 	}
 }
 

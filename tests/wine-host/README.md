@@ -31,13 +31,13 @@ module tests cover exact unveil/environment grants, forged or missing pairs,
 short embedded-NUL display strings, literal argument preservation and refusal
 without mutation. `desktop-check.v` stages the real desktop and runs an
 AddressSanitizer/UndefinedBehaviorSanitizer fixture for literal child arguments,
-request ownership, Software routing, hosted exit diagnostics and translations/font
-coverage.
+request ownership, Software routing, hosted exit and health diagnostics, and
+translation and font coverage.
 
-`status-check.v` exercises the production bridge's compiled status-channel
-functions with real child exits and a closed reader. On macOS, point `X11_HEADERS`
-at a directory that contains the X11 headers and use a fresh external `WORK`
-directory.
+`status-check.v` exercises the production bridge's compiled status and health
+functions with real child exits, a closed reader, a nonblocking socket, and an
+instrumented `XSync`. On macOS, point `X11_HEADERS` at a directory that contains
+the X11 headers and use a fresh external `WORK` directory.
 
 ```sh
 mkdir "$WORK/include"
@@ -45,7 +45,7 @@ ln -s "$X11_HEADERS/X11" "$WORK/include/X11"
 build-support/xorg-server/compile-v-host winehost "$WORK/bridge.c" --arch arm64 --no-main
 clang -dynamiclib -Wl,-undefined,dynamic_lookup -I "$WORK/include" \
   -I build-support/xorg-server "$WORK/bridge.c" -o "$WORK/bridge.dylib"
-v -cc clang run tests/wine-host/status-check.v "$WORK/bridge.dylib"
+v -cc clang -cflags -Wl,-export_dynamic run tests/wine-host/status-check.v "$WORK/bridge.dylib"
 ```
 
 Build V tools with the C backend, `-gc none -manualfree`, and an explicit module

@@ -109,6 +109,7 @@ mut:
 	host_pid        int = -1
 	input_fd        int = -1
 	host_status_fd  int = -1
+	health          HostedHealth
 	diagnostic_component string
 	directory       string
 	xwd_path        string
@@ -502,6 +503,7 @@ fn open_hosted_x11_command(name string, command string, arguments []string, pack
 	app.host_pid = host.pid
 	app.input_fd = host.input
 	app.host_status_fd = host.status
+	app.health = HostedHealth{fd: host.health, probe_at: monotonic_millis() + hosted_health_announcement_ms}
 	return app
 }
 
@@ -539,6 +541,7 @@ fn (mut app HostedX11App) reap_host(home string) bool {
 	child := desktop_poll_app_child(pid, 0)
 	if child.running { return false }
 	app.host_pid = -1
+	app.health.close()
 	if app.input_fd >= 0 {
 		desktop_close(app.input_fd)
 		app.input_fd = -1
@@ -570,8 +573,22 @@ fn (mut app HostedX11App) reap_host(home string) bool {
 	return true
 }
 
+fn (mut app HostedX11App) poll_host(home string, now i64) bool {
+	if app.reap_host(home) { return true }
+	if !app.health.poll(now) { return false }
+	// Observe a real exit before attributing a missing reply to a live host.
+	if app.reap_host(home) { return true }
+	journal := diagnosticlog.session(home) or {
+		unsafe { err.free() }
+		return false
+	}
+	journal.report(diagnosticlog.event(.application_response_timeout, 'x11-host', app.host_pid,
+		int(hosted_health_deadline_ms)))
+	return false
+}
+
 fn (mut app HostedX11App) poll() bool {
-	if app.reap_host(desktop_home) {
+	if app.poll_host(desktop_home, monotonic_millis()) {
 		app.ready = false
 		app.failed = true
 		app.failure = app.exited
@@ -759,6 +776,7 @@ fn (mut app HostedX11App) paste_data(kind sessioncore.DataKind,data string) {
 
 fn (mut app HostedX11App) close_app() {
 	app.reap_host(desktop_home)
+	app.health.close()
 	if app.input_fd >= 0 {
 		// The host treats EOF as its shutdown request and owns the Wine and Xvfb
 		// process tree. Do not synchronously wait for that cleanup here: under

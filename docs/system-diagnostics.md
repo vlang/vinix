@@ -49,6 +49,18 @@ arguments, document paths, or X11 authority data. Older bridges can still
 launch apps. They provide only their own exit status. A quiet X11 surface
 alone is insufficient to determine whether an application has hung.
 
+A bridge with health reporting enabled announces a private nonblocking
+request channel after startup. The desktop sends one probe at a time. The
+bridge acknowledges it after an `XSync` round trip on its authenticated X
+server connection. If the bridge is still alive and the reply is absent
+after five seconds, the session journal records `application_response_timeout`
+with component `x11-host`, the bridge PID, and `5000` as the detail. A delayed
+reply permits the next probe ten seconds later. An unannounced older bridge,
+normal window closure, or a vanished channel starts no new deadline.
+This measures the bridge and its X server connection. A hosted application
+can stall while the server continues to respond.
+[Xlib output buffer and synchronization](https://xorg.freedesktop.org/archive/current/doc/libX11/libX11/libX11.html#Handling_the_Output_Buffer)
+
 Each scope keeps at most two 256 KiB journal files. The directories are
 mode `0700` and the files are mode `0600`, with owner and link checks on
 open. Interrupted records are skipped. A read uses a bounded snapshot of
@@ -138,10 +150,12 @@ above. The guest requires the app-process assertions to pass as UID 1000.
 
 The hosted desktop fixture in `tests/wine-host/desktop-check.v` launches real
 bridge stand-ins through the production launcher and checks crash, nonzero
-exit, malformed status, explicit close and redacted aggregation. Rebuild
-`vinix-wine-host` along with the desktop to use hosted client status reporting.
+exit, malformed status, explicit close, missing and delayed probe replies,
+older bridges and redacted aggregation. Rebuild `vinix-wine-host` along with
+the desktop to use hosted client status and bridge health reporting.
 The [Wine host status check](../tests/wine-host/README.md) also exercises the
-generated bridge functions with real wait statuses and a closed reader.
+generated bridge functions with real wait statuses, a closed reader, and an
+instrumented Xlib round trip.
 
 On 2026-12-01, both bridge architectures built and the native status check
 passed. An isolated desktop fixture linked without sanitizers passed the
@@ -151,6 +165,15 @@ code, ELF files and logs are in
 `~/.local/state/vinix/section18-hosted-diagnostics.7FofYi`. The verified adjacent
 `.inventory.json` has SHA-256
 `536f47fc6df8fc6919d53ab07062877d1366cca6f126c1b0f45e09f1bae13454`.
+
+The bridge health fixture passed on 2026-12-01 with the updated hosted
+desktop test under AddressSanitizer and UndefinedBehaviorSanitizer. The
+generated bridge check verified the synchronization call and a peer closing
+before the reply. Both target bridge binaries built. The retained results
+cover host fixtures, with guest X11 execution still open. The generated
+code, binaries, and logs are in `~/.local/state/vinix/section18-x11-health.mbHkXX`.
+The verified adjacent `.inventory.json` has SHA-256
+`aec4cf9c92f17651932eb977ad6d671246d8adf2088a31b0ed2451e1f647d846`.
 
 The native journal tests passed on 2026-12-01, including zero retained
 bytes across 100 repeated reports. The desktop service integration suite
