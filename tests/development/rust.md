@@ -82,13 +82,14 @@ tool version checks passed, and both builds asked for `cc`. The passing run
 restaged the development tools from the current checkout.
 [Alpine x86-64 Rust package](https://pkgs.alpinelinux.org/package/v3.21/main/x86_64/rust)
 
-The receipts, serial transcripts, tool binaries, package and ISO pins, and
-build context are preserved at
+The receipts, serial transcripts, tool binaries, completed boot ISO, and
+32 original Alpine package archives are preserved at
 `/Users/alex/.local/state/vinix/section17-rust-x86-20261201`. `versions.txt`
 and `build-worktree.patch` identify the tool source and local build context.
-The SHA-256 of `SHA256SUMS` is
+The original receipt manifest `SHA256SUMS` retains its SHA-256
 `32df47c10dac8d4b2ed2f9d60bce8719719897990e76c79ec406dc678e564108`.
-The ISO and package archives were staged on a private RAM volume.
+`complete-inputs.sha256` binds that manifest to the boot ISO and package archives.
+Its SHA-256 is `8ad5921ea52dc2636ae0ad74a4050375ccd68633e002cc54f6216134a28561ce`.
 
 Broader Cargo registry, procedural macro, build-script and C FFI workflows
 remain open on both architectures.
