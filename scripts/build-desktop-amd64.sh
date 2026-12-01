@@ -103,8 +103,9 @@ for layer in "${LAYERS[@]}"; do
     fi
 done
 if [ ! -x "$NETWORK_TOOLS_STAGING/usr/sbin/sshd" ] ||
-   [ ! -x "$NETWORK_TOOLS_STAGING/usr/lib/ssh/sshd-session" ]; then
-    echo "ERROR: network tools need OpenSSH server; run ./scripts/build-network-tools-amd64.sh first" >&2
+   [ ! -x "$NETWORK_TOOLS_STAGING/usr/lib/ssh/sshd-session.pam" ] ||
+   [ ! -s "$NETWORK_TOOLS_STAGING/etc/pam.d/vinix-sshd" ]; then
+    echo "ERROR: network tools need the PAM-enabled OpenSSH server; run ./scripts/build-network-tools-amd64.sh first" >&2
     exit 1
 fi
 

@@ -782,7 +782,8 @@ fi
 if [ ! -x "$NETWORK_TOOLS_STAGING/usr/bin/pkg" ] ||
    [ ! -x "$NETWORK_TOOLS_STAGING/sbin/apk" ] ||
    [ ! -x "$NETWORK_TOOLS_STAGING/usr/sbin/sshd" ] ||
-   [ ! -x "$NETWORK_TOOLS_STAGING/usr/lib/ssh/sshd-session" ] ||
+   [ ! -x "$NETWORK_TOOLS_STAGING/usr/lib/ssh/sshd-session.pam" ] ||
+   [ ! -s "$NETWORK_TOOLS_STAGING/etc/pam.d/vinix-sshd" ] ||
    [ ! -s "$NETWORK_TOOLS_STAGING/etc/vinix-pkg/base-world" ]; then
     echo "ERROR: desktop needs the package layer in $NETWORK_TOOLS_STAGING" >&2
     echo "Run ./scripts/build-network-tools-aarch64.sh first." >&2

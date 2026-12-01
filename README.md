@@ -682,6 +682,14 @@ running root filesystem. Direct Alpine package names also work, for example
 ### Incoming SSH connections
 
 The network-tools layer includes the OpenSSH server on arm64 and amd64.
+Run `ssh-keygen -A` as root before starting the server for the first time.
+Password login is disabled by default. To let ordinary users sign in with
+their Vinix account password, set `PasswordAuthentication yes` in
+`/etc/ssh/sshd_config.d/90-vinix.conf` and start or restart `sshd`. The
+server uses the desktop's authentication service (`vinix-authd`), including
+its password retry limits. On a system without a graphical session, run
+`vinix-account init` and start `vinix-authd` as root first.
+
 To allow root login, copy your client public key into Vinix as
 `/tmp/client.pub`. Run these commands as root to authorize the key and start
 the server.

@@ -44,14 +44,17 @@ fn build(root string, label string) ! {
 	if os.getenv('TEST_BROKEN_LAYER') == label { return }
 	stage := root + '/build-aarch64-' + layer_names[label] + '/staging'
 	files := match label {
-		'network' { ['usr/bin/pkg', 'sbin/apk', 'usr/bin/curl', 'usr/sbin/sshd', 'usr/lib/ssh/sshd-session'] }
+		'network' { ['usr/bin/pkg', 'sbin/apk', 'usr/bin/curl', 'usr/sbin/sshd', 'usr/lib/ssh/sshd-session.pam'] }
 		else {
 			['usr/bin/Xorg', 'usr/bin/Xvfb', 'usr/bin/startx', 'usr/bin/vinix-xinput',
 				'usr/bin/vinix-wine-host']
 		}
 	}
 	for name in files { bt.write(stage + '/' + name, 'fixture\n', true)! }
-	if label == 'network' { bt.write(stage + '/etc/vinix-pkg/base-world', 'fixture\n', false)! }
+	if label == 'network' {
+		bt.write(stage + '/etc/vinix-pkg/base-world', 'fixture\n', false)!
+		bt.write(stage + '/etc/pam.d/vinix-sshd', 'fixture\n', false)!
+	}
 }
 
 fn fixture(root string) !map[string]string {
@@ -119,7 +122,8 @@ fn check(name string) ! {
 	initial := bt.events(root)!
 	assert initial.map(it.builder) == ['git', 'userland', 'network', 'x11', 'userland']
 	assert initial.map(it.base_only) == ['', '1', '', '', '0']
-	for path in ['./usr/bin/vim', './usr/bin/btop', './usr/bin/Xorg', './usr/bin/Xvfb', './usr/bin/pkg', './usr/sbin/sshd', './usr/lib/ssh/sshd-session'] {
+	for path in ['./usr/bin/vim', './usr/bin/btop', './usr/bin/Xorg', './usr/bin/Xvfb', './usr/bin/pkg',
+		'./usr/sbin/sshd', './usr/lib/ssh/sshd-session.pam', './etc/pam.d/vinix-sshd'] {
 		assert path in bt.archive_files(image)!
 		contents := hosttest.capture(['tar', '-xOf', image, path], '', 30, os.environ())!
 		assert contents.code == 0 && contents.stdout == 'fixture\n'
@@ -149,6 +153,12 @@ fn check(name string) ! {
 			bootstrap(root, env)!
 			assert bt.events(root)!.map(it.builder) == ['userland'] && bt.events(root)![0].base_only == '0'
 		}
+		'missing-pam-profile' {
+			bt.omit(image, './etc/pam.d/vinix-sshd')!
+			bootstrap(root, env)!
+			assert bt.events(root)!.map(it.builder) == ['userland']
+			assert './etc/pam.d/vinix-sshd' in bt.archive_files(image)!
+		}
 		'custom-complete' {
 			custom := root + '/custom-x11'
 			os.rename_dir(root + '/build-aarch64-x11/staging', custom)!
@@ -164,7 +174,7 @@ fn check(name string) ! {
 		}
 		'client-only-network' {
 			os.rm(root + '/build-aarch64-network-tools/staging/usr/sbin/sshd')!
-			os.rm(root + '/build-aarch64-network-tools/staging/usr/lib/ssh/sshd-session')!
+			os.rm(root + '/build-aarch64-network-tools/staging/usr/lib/ssh/sshd-session.pam')!
 			bootstrap(root, env)!
 			assert bt.events(root)!.map(it.builder) == ['network', 'userland']
 			assert './usr/sbin/sshd' in bt.archive_files(image)!
@@ -185,7 +195,7 @@ fn main() {
 		return
 	}
 	for name in ['fresh', 'warm', 'missing-btop', 'missing-x11', 'custom-incomplete', 'custom-ui2', 'custom-complete',
-		'missing-network', 'client-only-network', 'broken-layer'] {
+		'missing-network', 'client-only-network', 'missing-pam-profile', 'broken-layer'] {
 		check(name)!
 	}
 	println('PASS native desktop preparation checks')

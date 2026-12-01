@@ -1,0 +1,7 @@
+# The password check is required. pam_permit supplies the credential and
+# session hooks, which have no additional state to set up on Vinix.
+auth requisite pam_exec.so quiet expose_authtok /usr/bin/vinix-auth sshd-auth
+auth required pam_permit.so
+account requisite pam_nologin.so file=/etc/nologin
+account required pam_exec.so quiet /usr/bin/vinix-auth sshd-account
+session required pam_permit.so

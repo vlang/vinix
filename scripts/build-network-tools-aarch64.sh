@@ -49,7 +49,7 @@ ROOT_PACKAGES=(
     git
     openssh-client-default
     openssh-keygen
-    openssh-server
+    openssh-server-pam
     xbps
 )
 
@@ -81,6 +81,10 @@ done < "$BUILD_DIR/packages"
 install -d -m755 "$STAGING/var/empty"
 install -m644 "$SCRIPT_DIR/build-support/sshd/vinix.conf" \
     "$STAGING/etc/ssh/sshd_config.d/90-vinix.conf"
+install -m644 "$SCRIPT_DIR/build-support/sshd/vinix-sshd.pam" \
+    "$STAGING/etc/pam.d/vinix-sshd"
+# Keep the usual command name while letting APK own and update the PAM binary.
+ln -s sshd.pam "$STAGING/usr/sbin/sshd"
 
 mkdir -p "$STAGING/etc/apk" "$STAGING/lib/apk/db" \
     "$STAGING/var/cache/apk" "$STAGING/etc/xbps.d" \
@@ -195,7 +199,7 @@ for binary in curl git ssh ssh-keygen apk pkg xbps-query; do
     fi
 done
 
-for path in usr/sbin/sshd usr/lib/ssh/sshd-session; do
+for path in usr/sbin/sshd usr/lib/ssh/sshd-session.pam; do
     if [ ! -x "$STAGING/$path" ]; then
         echo "missing staged OpenSSH executable: $path" >&2
         exit 1

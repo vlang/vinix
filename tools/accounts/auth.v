@@ -20,6 +20,7 @@ module main
 import authclient
 import authproto
 import os
+import sshauth
 
 #include <termios.h>
 #include <unistd.h>
@@ -117,6 +118,12 @@ fn main() {
 		usage()
 	}
 	match args[0] {
+		'sshd-auth' {
+			exit(if args.len == 1 && sshauth.verify() { 0 } else { 1 })
+		}
+		'sshd-account' {
+			exit(if args.len == 1 && sshauth.account_allowed() { 0 } else { 1 })
+		}
 		'info' {
 			reply := authclient.ask(socket_path(), authproto.op_info) or {
 				eprintln('vinix-auth: ${err.msg()}')

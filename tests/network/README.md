@@ -22,7 +22,9 @@ an OpenSSH TCP handshake, and live APK/XBPS repository synchronization.
 `sshd-smoke.v` checks the packaged server in a disposable Vinix guest. It
 generates host and client keys, validates the default configuration, executes
 a remote command over loopback, checks rejection without a key, allocates
-a terminal and transfers a file using SFTP.
+a terminal and transfers a file using SFTP. It also enables password login,
+checks a native account's password through `vinix-authd`, and checks rejection
+for a wrong password, a stopped authentication service and a locked account.
 
 ```sh
 build-support/build-validation-guest --arch aarch64 --static \

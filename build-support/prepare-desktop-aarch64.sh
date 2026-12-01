@@ -33,7 +33,8 @@ sysroot_ready() {
 }
 
 network_ready() {
-    has_executables "$NETWORK_STAGING" usr/bin/pkg sbin/apk usr/sbin/sshd usr/lib/ssh/sshd-session &&
+    has_executables "$NETWORK_STAGING" usr/bin/pkg sbin/apk usr/sbin/sshd usr/lib/ssh/sshd-session.pam &&
+        [ -s "$NETWORK_STAGING/etc/pam.d/vinix-sshd" ] &&
         [ -s "$NETWORK_STAGING/etc/vinix-pkg/base-world" ]
 }
 
@@ -137,11 +138,12 @@ fi
 # preparing layers, or when a pre-existing base predates X11 integration.
 if [ "$NEED_USERLAND" -eq 1 ] || [ "$NEED_NETWORK" -eq 1 ] ||
    [ "$NEED_X11" -eq 1 ] ||
-   ! archive_has ./usr/bin/Xorg ./usr/bin/Xvfb ./usr/bin/startx; then
+   ! archive_has ./usr/bin/Xorg ./usr/bin/Xvfb ./usr/bin/startx ./etc/pam.d/vinix-sshd; then
     echo "==> Assembling the desktop base userland..."
     build_userland 0
-    if ! archive_has ./usr/bin/vim ./usr/bin/btop ./usr/bin/Xorg ./usr/bin/Xvfb ./usr/bin/startx; then
-        echo "ERROR: rebuilt userland lacks required terminal tools or the desktop X11 runtime" >&2
+    if ! archive_has ./usr/bin/vim ./usr/bin/btop ./usr/bin/Xorg ./usr/bin/Xvfb ./usr/bin/startx \
+        ./etc/pam.d/vinix-sshd; then
+        echo "ERROR: rebuilt userland lacks required terminal, SSH or X11 tools" >&2
         exit 1
     fi
 fi
