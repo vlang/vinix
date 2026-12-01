@@ -18,6 +18,10 @@ fn main() {
 	config['cpus'] = 1
 	config['disk_size_mib'] = 2048
 	config['serial_console'] = true
+	if os.exists(root + '/opt/packages') {
+		assert os.is_file(root + '/opt/packages/aarch64/APKINDEX.tar.gz'), 'missing signed package index'
+		config['shared_directory'] = '/opt/packages'
+	}
 	for key, path in {
 		'qemu':          '/opt/qemu/qemu-system-aarch64'
 		'qemu_img':      '/usr/bin/qemu-img'

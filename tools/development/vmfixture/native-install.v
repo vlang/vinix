@@ -60,7 +60,7 @@ fn wait_serial(mut manager os.Process, marker string, timeout int) ! {
 	for time.sys_mono_now() < deadline {
 		log := os.read_file(state + '/serial.log') or { '' }
 		if log.contains(marker) { return }
-		if !manager.is_alive() { break }
+		if log.contains('\nVINIX_NATIVE_FAILED') || !manager.is_alive() { break }
 		time.sleep(200 * time.millisecond)
 	}
 	eprintln(os.read_file(state + '/qemu.log') or { '' })
@@ -68,13 +68,8 @@ fn wait_serial(mut manager os.Process, marker string, timeout int) ! {
 	return error('serial marker unavailable: ${marker}')
 }
 
-fn install_workflow() ! {
-	ordinary_account()!
-	run('/usr/bin/qemu-img', ['--version'])!
-	run(cli, ['init', '/opt/vm.json', state])!
-	println('NATIVE VM PROVISIONED: UID/GID 1000')
-	if os.stat(state)!.mode & 0o777 != 0o700 { return error('state is not private') }
-	mut manager := launch(cli, ['start-install', state])
+fn guest_session(action string, command string, marker string, timeout int, poweroff bool) ! {
+	mut manager := launch(cli, [action, state])
 	defer {
 		if manager.is_alive() {
 			run(cli, ['stop', state]) or { manager.signal_term() }
@@ -87,13 +82,59 @@ fn install_workflow() ! {
 	defer { serial.close() or {} }
 	serial.write_string('root\r')!
 	wait_serial(mut manager, 'localhost:~#', 15)!
-	serial.write_string('test -b /dev/vda && test -r /media/cdrom/apks && printf "VINIX_NATIVE_%s\\n" VM_BOOTED\r')!
-	wait_serial(mut manager, 'VINIX_NATIVE_VM_BOOTED', 15)!
-	println(os.read_file(state + '/serial.log')!.all_after_last('Welcome to Alpine Linux'))
-	run(cli, ['stop', state])!
+	finish := if poweroff { ' && sync && poweroff' } else { '' }
+	serial.write_string('${command} && printf "VINIX_NATIVE_%s\\n" ${marker}${finish} || printf "VINIX_NATIVE_%s\\n" FAILED\r')!
+	wait_serial(mut manager, 'VINIX_NATIVE_${marker}', timeout)!
+	if poweroff {
+		deadline := time.sys_mono_now() + u64(45 * time.second)
+		for manager.is_alive() && time.sys_mono_now() < deadline {
+			time.sleep(100 * time.millisecond)
+		}
+		if manager.is_alive() { return error('guest did not power off after ${marker}') }
+	} else {
+		run(cli, ['stop', state])!
+	}
 	manager.wait()
-	if manager.code != 0 { return error('VM manager failed to stop cleanly') }
-	println('NATIVE VM INSTALL BOOT PASS: ordinary account reached Alpine serial shell and stopped VM')
+	if manager.code != 0 { return error('VM manager failed to exit after ${marker}') }
+	println(os.read_file(state + '/serial.log')!.all_after_last('Welcome to Alpine Linux'))
+	os.rename(state + '/serial.log', state + '/${marker}.log')!
+}
+
+fn disk_workflow() ! {
+	install := 'test -b /dev/vda && test -r /media/cdrom/apks && '
+		+ 'modprobe 9pnet_virtio && mkdir -p /mnt/install-packages && '
+		+ 'mount -t 9p -o trans=virtio,version=9p2000.L,ro vinix-share /mnt/install-packages && '
+		+ 'grep "^vinix-share /mnt/install-packages 9p ro," /proc/mounts && '
+		+ 'echo /mnt/install-packages >> /etc/apk/repositories && apk add --no-progress busybox-extras && '
+		+ 'ip link set lo up && busybox-extras httpd -p 127.0.0.1:18080 -h /mnt/install-packages && '
+		+ r"sed -i 's|^/mnt/install-packages$|http://127.0.0.1:18080|' /etc/apk/repositories && apk update && "
+		+ 'USE_EFI=1 ERASE_DISKS=/dev/vda KERNELOPTS="console=ttyAMA0,115200" '
+		+ 'setup-disk -k virt -s 0 -m sys /dev/vda'
+	guest_session('start-install', install, 'VM_DISK_INSTALLED', 600, true)!
+	os.rm(state + '/installer.iso')!
+	root_check := 'grep "^/dev/vda2 / ext4 rw" /proc/mounts && test ! -b /dev/sr0'
+	guest_session('start', root_check + r" && sed -i '\|^http://127[.]0[.]0[.]1:18080$|d' /etc/apk/repositories && "
+		+ 'echo vinix-native-persistence > /root/vinix-disk-receipt',
+		'VM_DISK_BOOTED', 15, true)!
+	guest_session('start', root_check + ' && grep -x vinix-native-persistence /root/vinix-disk-receipt',
+		'VM_DISK_PERSISTED', 15, true)!
+	run('/usr/bin/qemu-img', ['check', state + '/disk.qcow2'])!
+	println('NATIVE VM DISK INSTALL PASS: ordinary account installed Alpine and verified persistence across two media-free boots')
+}
+
+fn install_workflow() ! {
+	ordinary_account()!
+	run('/usr/bin/qemu-img', ['--version'])!
+	run(cli, ['init', '/opt/vm.json', state])!
+	println('NATIVE VM PROVISIONED: UID/GID 1000')
+	if os.stat(state)!.mode & 0o777 != 0o700 { return error('state is not private') }
+	if os.exists('/opt/packages') {
+		disk_workflow()!
+	} else {
+		guest_session('start-install', 'test -b /dev/vda && test -r /media/cdrom/apks',
+			'VM_BOOTED', 15, false)!
+		println('NATIVE VM INSTALL BOOT PASS: ordinary account reached Alpine serial shell and stopped VM')
+	}
 }
 
 fn native_control() ! {

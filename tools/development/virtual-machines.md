@@ -129,7 +129,7 @@ The checksummed result bundle is at
 hashes, serial transcripts, image check and staging receipts. Its `SHA256SUMS`
 hash is `00419883234ca557d42cde30bb349a6831bb97b5e7670150f672536fa2c1bb83`.
 
-### Vinix-hosted AArch64 installer boot
+### Vinix-hosted AArch64 installer
 
 The QEMU system layer stages both the emulator and `qemu-img` from the same
 Alpine package closure. Both binaries from Alpine
@@ -150,10 +150,26 @@ release kernel and runtime pins, configuration, package inventory and boot
 transcript. Its `SHA256SUMS` hash is
 `e2218fbd5470c7e70ecee1982c44a95a5d8d79c7d7d565f17d7d43ddd3c74431`.
 
-To repeat the control, provide a fresh directory in `VM_CHECK`, a built
-AArch64 Vinix kernel directory in `VM_CHECK_KERNEL`, a verified Alpine
-Standard 3.22.2 AArch64 ISO in `VM_CHECK_ISO` and the V process runtime source
-`vlib/os/execute_capture_nix.c` in `VM_CHECK_V_RUNTIME`.
+The disk-install fixture supplies a signed Alpine package repository through
+a read-only 9p mount. The installer serves that mount on its own loopback
+interface so Alpine's target-root APK transaction can fetch packages with
+both QEMU network adapters disabled. On 1 December 2026, the fixture created
+the ext4 root and installed the ARM64 EFI bootloader. Alpine generated the
+installed initramfs and GRUB entry, then the installer returned an error
+because the staged repository lacked `openssl-3.5.9-r2`. The closure now
+explicitly stages that package alongside `ssl_client` from the live package
+world. The two media-free boots still require qualification.
+
+The run used source base `b065a3c0c0ad3d5d2b1cfbf993019d0512604f82` with the
+disk-install fixture and configuration. Package pins, launch inputs and
+serial transcripts are retained at `/Users/alex/.cache/vinix-vm-native-disk-20261201`.
+The `SHA256SUMS` hash is
+`debcda6c0f26114d03a9f43ebde9fe3307b7763d1e99dc7b12caccc15069c238`.
+
+To run the installer and disk-boot check, provide a fresh directory in
+`VM_CHECK`, a built AArch64 Vinix kernel directory in `VM_CHECK_KERNEL`, a
+verified Alpine Standard 3.22.2 AArch64 ISO in `VM_CHECK_ISO` and the V process
+runtime source `vlib/os/execute_capture_nix.c` in `VM_CHECK_V_RUNTIME`.
 
 ```sh
 VINIX_QEMU_SYSTEM_BUILD_DIR="$VM_CHECK/qemu" ./scripts/build-qemu-system-aarch64.sh
@@ -165,7 +181,9 @@ chmod 1777 "$VM_CHECK_ROOT/tmp"
 install -m755 "$VM_CHECK_ROOT/usr/bin/qemu-system-aarch64" "$VM_CHECK_ROOT/opt/qemu/"
 install -m755 "$VM_CHECK/development/usr/bin/vinix-vm" "$VM_CHECK_ROOT/usr/bin/"
 install -m644 "$VM_CHECK_ISO" "$VM_CHECK_ROOT/opt/installer.iso"
-v -cc cc run tools/development/vmfixture/native-config.v "$VM_CHECK_ROOT"
+v -cc cc run tools/development/vmfixture/native-repository.v "$VM_CHECK_ROOT/opt/packages"
+(cd "$VM_CHECK_ROOT/opt/packages" && shasum -a 256 -c SHA256SUMS)
+v -nocache -gc none -cc cc run tools/development/vmfixture/native-config.v "$VM_CHECK_ROOT"
 COPYFILE_DISABLE=1 tar --format=ustar -cf "$VM_CHECK/rootfs.tar" -C "$VM_CHECK_ROOT" .
 
 v -os linux -arch arm64 -nocache -gc none -d no_backtrace -d no_segfault_handler \
@@ -173,10 +191,16 @@ v -os linux -arch arm64 -nocache -gc none -d no_backtrace -d no_segfault_handler
 aarch64-linux-musl-gcc -static -O2 -std=gnu11 -D_GNU_SOURCE \
   "$VM_CHECK/native-install.c" "$VM_CHECK_V_RUNTIME" -o "$VM_CHECK/native-install" -lm -lpthread
 VINIX_QEMU_NETWORK=0 VINIX_QEMU_SMP=2 ./tests/docker/run_vm --no-build \
-  --kernel-dir "$VM_CHECK_KERNEL" --state-dir "$VM_CHECK/boot" --mem 4096 --timeout 240 \
+  --kernel-dir "$VM_CHECK_KERNEL" --state-dir "$VM_CHECK/boot" --mem 4096 --timeout 1100 \
   --init "$VM_CHECK/native-install" --initramfs "$VM_CHECK/rootfs.tar" \
-  --pass-marker 'NATIVE VM INSTALL BOOT PASS' --fail-marker 'NATIVE VM INSTALL BOOT FAIL'
+  --pass-marker 'NATIVE VM DISK INSTALL PASS' --fail-marker 'NATIVE VM INSTALL BOOT FAIL'
 ```
+
+The package stager selects an ARM64 closure from Alpine v3.22 `main` and
+records its checksums. Reuse a retained package directory to replay the exact
+same package versions. For the shorter installer-boot control, skip the two
+package staging lines and select `NATIVE VM INSTALL BOOT PASS` with a 240-second
+deadline. [Alpine package repository](https://dl-cdn.alpinelinux.org/alpine/v3.22/main/aarch64/)
 
 ## Networking, file sharing and guest queries
 
