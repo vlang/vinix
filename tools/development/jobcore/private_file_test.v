@@ -6,7 +6,11 @@ import json2
 import os
 import sourcecommand
 
-fn C.mkfifo(&char, u32) i32
+$if macos || ios {
+	fn C.mkfifo(&char, u16) i32
+} $else {
+	fn C.mkfifo(&char, u32) i32
+}
 
 fn test_fifo_credentials_and_schedule_files_refuse_without_waiting_for_a_writer() {
 	root := os.real_path(sourcecommand.temporary('vinix-jobs-fifo')!)
