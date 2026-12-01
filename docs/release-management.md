@@ -142,3 +142,9 @@ The build logs, selected archives and ISO fixtures are in
 `~/.local/state/vinix/section18-alpine-provenance`. The verified workspace
 inventory beside it has SHA-256
 `c7147ba7c9c935ec4660a156f34c2cf3394d3fc9c3207b094f5417ede84a5fe7`.
+
+The local release handoff fixture also passed all five focused cases with the
+provenance reader in place. Logs and the fixture driver are in
+`~/.local/state/vinix/section18-alpine-publication`. The verified workspace
+inventory has SHA-256
+`1dd82ed00071a0dc7c88148e73f7b3884f72508fd542f77538bb250f6c3285ba`.

@@ -701,7 +701,7 @@ fn prepare_driver(repository string, root string) ! {
 	}
 	os.write_file(root + '/ui2/v.mod', 'module fixture')!
 	os.write_file(root + '/build-support/init-aarch64/initramfs.tar', 'fixture input')!
-	for path in ['tools', 'build-support/tarstream', 'build-support/tarcore']! {
+	for path in ['tools', 'build-support/tarstream', 'build-support/tarcore', 'build-support/apkprovenance']! {
 		os.symlink(repository + '/' + path, root + '/' + path)!
 	}
 	for path in ['kernel/get-deps', 'build-support/human-size', 'fake-bin/gh', 'fake-bin/xorriso', 'scripts/build-desktop-amd64.sh',
