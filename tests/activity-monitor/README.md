@@ -156,6 +156,26 @@ v -path '@vlib|@vmodules|tests/hardware-platform' run tests/activity-monitor/clo
 
 Use `--arch x86_64` with a matching kernel for the other guest.
 
+### Closed-window collection qualification
+
+Revision `e13838a87` passed on AArch64 HVF and x86-64 TCG. Both guests ran the
+session broker as UID 1000 and verified opt-in, two real CPU and memory
+checkpoints, and shutdown after closing the inherited control channel.
+The headless desktop passed 77 integration cases and 15 lifetime and heap
+cases. The collector's 64-write heap check retained zero bytes, and its two
+functional cases passed with AddressSanitizer and UndefinedBehaviorSanitizer.
+The native service build and cache check passed, along with three broker
+lifecycle and five broker heap cases. The standard post-commit hook
+published a static AArch64 Activity executable to the guest-sync store.
+
+The complete guest workspaces, host test logs, source patch and kernel
+digests are under `~/.local/state/vinix/section18-activity-closed-history`.
+The checked `closed-history-proof.tar.gz` matched the original workspace
+and has SHA-256 `e671f80e9b65323ca340e3c346385a2a3736dafc819849c61252536d63405969`.
+The adjacent publication log and executable identity record the app build.
+
+### Initial history support qualification
+
 The headless desktop stage passed all 74 Activity cases and three lifetime
 cases with source base `d57ed7705` and this change applied. The checkpoint
 test retained zero bytes over 24 writes and reads. The Startup Apps memory
