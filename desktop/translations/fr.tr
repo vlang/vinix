@@ -5261,3 +5261,21 @@ L’envoi a échoué ou a expiré.
 -----
 tray.share.upload.saved
 Fichier reçu enregistré.
+-----
+tray.share.audio.allow
+Autoriser un extrait audio
+-----
+tray.share.audio.cancel
+Annuler l’audio du spectateur
+-----
+tray.share.audio.waiting
+En attente de l’extrait audio.
+-----
+tray.share.audio.playing
+Lecture de l’audio du spectateur.
+-----
+tray.share.audio.complete
+Extrait audio lu.
+-----
+tray.share.audio.failed
+L’audio a échoué ou a expiré.

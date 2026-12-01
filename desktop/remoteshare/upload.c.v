@@ -20,6 +20,15 @@ $if macos {
 const upload_socket_name = 'screen-share-upload'
 const upload_request_line = 'POST /file HTTP/1.0\r\n'
 const upload_response = 'HTTP/1.0 204 No Content\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n'
+const file_upload_request = UploadRequest{
+	line: upload_request_line
+	limit: file_size_limit
+}
+
+struct UploadRequest {
+	line string
+	limit int
+}
 
 pub enum UploadPhase {
 	idle
@@ -56,21 +65,24 @@ pub fn (s &Server) upload_poll_events() i16 {
 
 pub fn (mut s Server) arm_upload(now i64) bool {
 	if !s.file_available() || s.upload.phase !in [.idle, .saved, .failed]! { return false }
-	directory := sessionipc.session_runtime_directory()
-	defer { unsafe { directory.free() } }
-	if !sessionipc.session_private_directory(directory) {
-		s.upload.phase = .failed
-		return false
-	}
-	endpoint := directory + '/' + upload_socket_name
-	defer { unsafe { endpoint.free() } }
-	listener := windowfb.listen(endpoint) or {
+	listener := transfer_listener(upload_socket_name) or {
 		unsafe { err.free() }
 		s.upload.phase = .failed
 		return false
 	}
 	s.upload = FileUpload{ listener: listener, deadline: now + file_offer_ms, phase: .waiting }
 	return true
+}
+
+fn transfer_listener(name string) !windowfb.Listener {
+	directory := sessionipc.session_runtime_directory()
+	defer { unsafe { directory.free() } }
+	if !sessionipc.session_private_directory(directory) {
+		return error('unsafe screen sharing directory')
+	}
+	endpoint := directory + '/' + name
+	defer { unsafe { endpoint.free() } }
+	return windowfb.listen(endpoint)
 }
 
 pub fn (mut s Server) cancel_upload() {
@@ -110,14 +122,19 @@ fn (mut f FileUpload) finish(phase UploadPhase) {
 	f.listener.close()
 	if f.peer >= 0 { sessionipc.desktop_close(f.peer) }
 	if f.header_len > 0 { wipe_transfer(unsafe { &f.header[0] }, f.header_len) }
-	if f.body.cap > 0 {
-		wipe_transfer(f.body.data, f.body.len)
-		unsafe { f.body.free() }
-	}
+	f.clear_body()
 	f = FileUpload{ phase: phase }
 }
 
-fn upload_length(value string) ?int {
+fn (mut f FileUpload) clear_body() {
+	if f.body.cap > 0 {
+		wipe_transfer(f.body.data, f.body.len)
+		unsafe { f.body.free() }
+		f.body = []u8{}
+	}
+}
+
+fn upload_length(value string, limit int) ?int {
 	mut first := 0
 	mut end := value.len
 	for first < end && value[first] in [` `, `\t`]! { first++ }
@@ -128,7 +145,7 @@ fn upload_length(value string) ?int {
 		digit := value[index]
 		if digit < `0` || digit > `9` { return none }
 		length = length * 10 + int(digit - `0`)
-		if length > file_size_limit { return none }
+		if length > limit { return none }
 	}
 	return length
 }
@@ -142,9 +159,9 @@ fn upload_header_equals(name string, lower string) bool {
 	return true
 }
 
-fn upload_content_length(header string) ?int {
+fn upload_content_length(header string, request UploadRequest) ?int {
 	mut length := -1
-	mut at := upload_request_line.len
+	mut at := request.line.len
 	for at < header.len {
 		rest := unsafe { tos(header.str + at, header.len - at) }
 		end := rest.index('\r\n') or { return none }
@@ -165,7 +182,7 @@ fn upload_content_length(header string) ?int {
 		}
 		if upload_header_equals(name, 'content-length') {
 			if length >= 0 { return none }
-			length = upload_length(value) or { return none }
+			length = upload_length(value, request.limit) or { return none }
 		} else if upload_header_equals(name, 'transfer-encoding')
 			|| upload_header_equals(name, 'content-encoding') || upload_header_equals(name, 'expect') {
 			return none
@@ -176,19 +193,19 @@ fn upload_content_length(header string) ?int {
 	return length
 }
 
-fn (mut f FileUpload) read_header() bool {
+fn (mut f FileUpload) read_header(request UploadRequest) bool {
 	n := unsafe { C.recv(f.peer, &f.header[f.header_len], u32(f.header.len - f.header_len), 0) }
 	if n < 0 && C.errno in [C.EINTR, C.EAGAIN, C.EWOULDBLOCK]! { return true }
 	if n <= 0 { return false }
 	f.header_len += n
-	for i in 0 .. min(f.header_len, upload_request_line.len) {
-		if f.header[i] != upload_request_line[i] { return false }
+	for i in 0 .. min(f.header_len, request.line.len) {
+		if f.header[i] != request.line[i] { return false }
 	}
-	request := unsafe { tos(&f.header[0], f.header_len) }
-	end := request.index('\r\n\r\n') or { return f.header_len < f.header.len }
-	if end < upload_request_line.len - 2 { return false }
+	header := unsafe { tos(&f.header[0], f.header_len) }
+	end := header.index('\r\n\r\n') or { return f.header_len < f.header.len }
+	if end < request.line.len - 2 { return false }
 	prefix := f.header_len - end - 4
-	length := upload_content_length(unsafe { tos(request.str, end + 4) }) or { return false }
+	length := upload_content_length(unsafe { tos(header.str, end + 4) }, request) or { return false }
 	if prefix > length { return false }
 	f.body = []u8{len: length}
 	if prefix > 0 { unsafe { vmemcpy(f.body.data, &f.header[end + 4], prefix) } }
@@ -227,6 +244,19 @@ fn (mut f FileUpload) acknowledge(now i64) bool {
 	return true
 }
 
+fn (mut f FileUpload) receive(request UploadRequest) bool {
+	if f.peer < 0 {
+		f.peer = accept_owner(f.listener.fd)
+		if f.peer < 0 { return true }
+		f.listener.close()
+	}
+	return match f.phase {
+		.waiting { f.read_header(request) }
+		.receiving { f.read_body() }
+		else { false }
+	}
+}
+
 fn (mut f FileUpload) tick(now i64) {
 	if f.deadline == 0 { return }
 	if now >= f.deadline {
@@ -234,16 +264,6 @@ fn (mut f FileUpload) tick(now i64) {
 		return
 	}
 	if f.phase == .ready { return }
-	if f.peer < 0 {
-		f.peer = accept_owner(f.listener.fd)
-		if f.peer < 0 { return }
-		f.listener.close()
-	}
-	valid := match f.phase {
-		.waiting { f.read_header() }
-		.receiving { f.read_body() }
-		.acknowledging { f.acknowledge(now) }
-		else { false }
-	}
+	valid := if f.phase == .acknowledging { f.acknowledge(now) } else { f.receive(file_upload_request) }
 	if !valid { f.finish(.failed) }
 }

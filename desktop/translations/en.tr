@@ -5271,3 +5271,21 @@ File upload failed or expired.
 -----
 tray.share.upload.saved
 Received file saved.
+-----
+tray.share.audio.allow
+Allow one audio clip
+-----
+tray.share.audio.cancel
+Cancel viewer audio
+-----
+tray.share.audio.waiting
+Waiting for the viewer’s audio clip.
+-----
+tray.share.audio.playing
+Playing viewer audio.
+-----
+tray.share.audio.complete
+Audio clip played.
+-----
+tray.share.audio.failed
+Audio failed or expired.

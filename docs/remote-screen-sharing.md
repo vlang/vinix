@@ -124,6 +124,48 @@ remote side supplies the bytes. The local picker supplies the path and name.
 An unsaved file expires after 60 more seconds. Canceling the incoming file or
 save picker, locking, disconnecting the viewer, or stopping the share discards it.
 
+## Play one audio clip
+
+During a view-only share, open the red badge and select **Allow one audio
+clip**. Keep the panel and the viewer connection open. For 30 seconds, the
+desktop accepts one upload from the same SSH account. The clip plays through
+the active seat’s default sound output. It can contain up to two seconds
+(384,000 bytes) of signed 16-bit little-endian stereo PCM at 48,000 Hz.
+
+Prepare the raw clip on the viewer’s machine. For example, use FFmpeg to
+convert the first two seconds of an existing audio file.
+
+```sh
+ffmpeg -i clip.wav -t 2 -f s16le -ac 2 -ar 48000 clip.pcm
+```
+
+In a second terminal, forward the private audio socket. Use the same account
+and UID as the viewer. Copy the printed directory path for the upload command.
+
+```sh
+send=$(mktemp -d)
+echo "$send"
+ssh -N -L "$send/audio.sock:/run/user/1000/vinix-session.1000/screen-share-audio" user@vinix
+```
+
+Upload the clip after the person at the Vinix desktop allows it.
+
+```sh
+send=/path/printed/by/mktemp
+curl -q --fail --http1.0 --max-time 40 --noproxy '*' \
+    --unix-socket "$send/audio.sock" --header 'Expect:' \
+    --data-binary '@clip.pcm' http://localhost/audio
+```
+
+The desktop first receives the complete clip in memory. An isolated worker
+opens the active seat’s `/dev/dsp` with the same fixed format as the package
+audio output portal. A successful request returns HTTP 204 after playback
+drains. Each retry requires fresh local consent.
+
+**Cancel viewer audio**, closing the panel, locking or leaving the desktop,
+taking back control, display blanking and either connection dropping revoke
+the transfer. The worker halts queued PCM when it observes revocation.
+
 ## Verification
 
 ```sh
@@ -149,6 +191,8 @@ local file picker confirmation and display-off revocation. They also verify
 each file-transfer label and its bundled font glyphs in all six languages.
 The receiving tests cover actual curl uploads, fragmented and invalid HTTP
 headers, expiry, discard, local-only save and refusal to overwrite a file.
+The audio tests also check clip length and framing, local-only consent,
+listener permissions, and cancellation while receiving.
 
 The native interoperability fixture runs a stock LibVNCClient 0.9.15 viewer
 against the production RFB server over a same-account Unix socket. Build the
@@ -179,6 +223,16 @@ approves a same-account peer, checks the RFB framebuffer bytes and control
 events, and verifies that revocation preserves view-only access until the
 share is closed. It checks one-shot clipboard transfers and revocation
 over the same connection.
+
+The audio fixture rejects a different UID and cancels a partial upload and
+an in-progress clip. It records a subsequent approved clip through VirtIO
+sound on AArch64 or Intel HDA on x86-64. Check the WAV to confirm that the
+approved tone played and that cancellation cut the other tone short.
+
+```sh
+v -path '@vlib|@vmodules|tests/hardware-platform' run tests/remote-screen-sharing/check-audio.v \
+  /path/to/results/screen-sharing/viewer.wav
+```
 
 The transport fixture uses the packaged OpenSSH server and a local approval
 signal on both architectures. The AArch64 graphical fixture uses QEMU keyboard

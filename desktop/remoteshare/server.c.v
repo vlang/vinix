@@ -70,6 +70,7 @@ mut:
 	clipboard     ClipboardTransfer
 	file          FileOffer
 	upload        FileUpload
+	audio         AudioPlayback
 	output        []u8
 	length        int
 	sent          int
@@ -94,6 +95,7 @@ pub fn (mut s Server) revoke_control() {
 	s.revoke_clipboard()
 	s.cancel_file()
 	s.cancel_upload()
+	s.cancel_audio()
 	s.access = .view_only
 	s.inputs = [input_capacity]InputEvent{}
 	s.input_head = 0
@@ -147,9 +149,11 @@ pub fn (mut s Server) stop() {
 	if s.peer_fd >= 0 { sessionipc.desktop_close(s.peer_fd) }
 	s.cancel_file()
 	s.cancel_upload()
+	s.cancel_audio()
+	s.reap_canceled_audio()
 	s.clear_clipboard_packet()
 	if s.output.cap > 0 { unsafe { s.output.free() } }
-	s = Server{}
+	s = Server{ audio: AudioPlayback{ worker: s.audio.worker } }
 }
 
 fn accept_owner(listener int) int {
@@ -408,6 +412,7 @@ fn (mut s Server) read_client(now i64) bool {
 }
 
 pub fn (mut s Server) tick(frame Frame, presented bool, now i64) {
+	s.reap_canceled_audio()
 	if s.deadline != 0 && now >= s.deadline {
 		s.stop()
 		return
@@ -437,6 +442,7 @@ pub fn (mut s Server) tick(frame Frame, presented bool, now i64) {
 		if s.file_available() {
 			s.file.tick(now)
 			s.upload.tick(now)
+			s.audio.tick(s.peer_fd, now)
 		}
 	}
 	if s.clipboard.deadline != 0 && now >= s.clipboard.deadline {

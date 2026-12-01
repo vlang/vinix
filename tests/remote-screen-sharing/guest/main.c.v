@@ -7,6 +7,7 @@ import desktop.sessionipc
 import desktop.windowfb
 import encoding.binary
 import os
+import time
 
 #include <fcntl.h>
 #include <poll.h>
@@ -23,6 +24,7 @@ fn C.waitpid(int, &i32, int) int
 const runtime_base = '/tmp/share-test'
 const session_uid = 1000
 const socket_path = '/tmp/share-test/vinix-session.1000/screen-share'
+const audio_path = '/tmp/share-test/vinix-session.1000/screen-share-audio'
 const version = 'RFB 003.008\n'
 
 fn report(line string) {
@@ -153,7 +155,75 @@ fn unicode_clipboard_test(mut server remoteshare.Server, viewer_fd int, frame re
 	if readable(viewer_fd, 0) { return error('revoked extended clipboard payload was sent') }
 }
 
+fn submit_clip(mut server remoteshare.Server, frame remoteshare.Frame, fd int, frames int, level int) ! {
+	mut pcm := []u8{len: frames * 4}
+	defer { unsafe { pcm.free() } }
+	for index in 0 .. frames {
+		value := u16(i16(if index % 100 < 50 { level } else { -level }))
+		at := index * 4
+		binary.little_endian_put_u16_at(mut pcm, value, at)
+		binary.little_endian_put_u16_at(mut pcm, value, at + 2)
+	}
+	send_bytes(fd, 'POST /audio HTTP/1.0\r\nContent-Length: ${pcm.len}\r\n\r\n'.bytes())!
+	for at := 0; at < pcm.len; at += 4000 {
+		send_bytes(fd, pcm[at..at + 4000])!
+		server.tick(frame, false, sessionipc.monotonic_millis())
+	}
+}
+
+fn audio_test(mut server remoteshare.Server, ready_pipe int, frame remoteshare.Frame) ! {
+	if os.exists(audio_path) { return error('audio endpoint was open without consent') }
+	if !server.arm_audio(sessionipc.monotonic_millis()) { return error('audio consent was refused') }
+	if C.write(ready_pipe, c'2', 1) != 1 || !readable(server.audio_poll_fd(), 3000) {
+		return error('foreign audio sender did not arrive')
+	}
+	server.tick(frame, false, sessionipc.monotonic_millis())
+	if server.audio_phase() != .waiting || !os.exists(audio_path) {
+		return error('foreign UID consumed the clip consent')
+	}
+	mut canceled := windowfb.connect(audio_path)!
+	defer { canceled.close() }
+	send_bytes(canceled.fd, 'POST /audio HTTP/1.0\r\nContent-Length: 8\r\n\r\n1234'.bytes())!
+	server.tick(frame, false, sessionipc.monotonic_millis())
+	server.revoke_control()
+	if server.audio_phase() != .idle || os.exists(audio_path) {
+		return error('audio consent survived revocation')
+	}
+	expect_eof(canceled.fd)!
+	if !server.arm_audio(sessionipc.monotonic_millis()) { return error('second audio consent was refused') }
+	mut interrupted := windowfb.connect(audio_path)!
+	submit_clip(mut server, frame, interrupted.fd, 48_000, 13000)!
+	if server.audio_phase() != .playing { return error('complete clip did not start a playback worker') }
+	time.sleep(20 * time.millisecond)
+	server.cancel_audio()
+	expect_eof(interrupted.fd)!
+	interrupted.close()
+	cleanup := sessionipc.monotonic_millis() + 3000
+	for sessionipc.monotonic_millis() < cleanup && !os.exists(audio_path) {
+		server.tick(frame, false, sessionipc.monotonic_millis())
+		if server.arm_audio(sessionipc.monotonic_millis()) { break }
+		time.sleep(2 * time.millisecond)
+	}
+	if !os.exists(audio_path) { return error('audio worker did not release its device after cancellation') }
+	mut sender := windowfb.connect(audio_path)!
+	defer { sender.close() }
+	submit_clip(mut server, frame, sender.fd, 12_000, 7000)!
+	deadline := sessionipc.monotonic_millis() + 8000
+	for sessionipc.monotonic_millis() < deadline && server.audio_phase() in [.waiting, .playing]! {
+		server.tick(frame, false, sessionipc.monotonic_millis())
+		time.sleep(2 * time.millisecond)
+	}
+	if server.audio_phase() != .complete || os.exists(audio_path) {
+		return error('audio output did not complete (${server.audio_phase()})')
+	}
+	if read_bytes(sender.fd, 12)!.bytestr() != 'HTTP/1.0 204' {
+		return error('sender did not receive playback acknowledgement')
+	}
+}
+
 fn session_test(ready_pipe int) ! {
+	os.write_file('/proc/self/loginuid', '${session_uid}\n')!
+	os.write_file('/proc/sys/kernel/seat_session', os.read_file('/proc/self/sessionid')!)!
 	if C.setgid(session_uid) != 0 || C.setuid(session_uid) != 0 || C.geteuid() != session_uid {
 		return error('fixture could not enter the ordinary desktop account')
 	}
@@ -216,6 +286,7 @@ fn session_test(ready_pipe int) ! {
 	}
 	clipboard_test(mut server, viewer.fd, frame)!
 	unicode_clipboard_test(mut server, viewer.fd, frame)!
+	audio_test(mut server, ready_pipe, frame)!
 	server.stop()
 	expect_eof(viewer.fd)!
 }
@@ -243,10 +314,20 @@ fn guest() ! {
 	mut foreign := windowfb.connect(socket_path)!
 	defer { foreign.close() }
 	expect_eof(foreign.fd)!
+	// Consume the invitation signal and wait for the separately armed clip.
+	mut stage := u8(0)
+	if C.read(pipe.read_fd, &stage, 1) != 1 || stage != `1` || !readable(pipe.read_fd, 3000)
+		|| C.read(pipe.read_fd, &stage, 1) != 1 || stage != `2` {
+		return error('ordinary account did not arm the audio endpoint')
+	}
+	mut foreign_audio := windowfb.connect(audio_path)!
+	defer { foreign_audio.close() }
+	expect_eof(foreign_audio.fd)!
 	mut status := i32(0)
 	if C.waitpid(child, &status, 0) != child || status != 0 {
 		return error('ordinary-account sharing test failed')
 	}
+	report('HWTEST STEP screen-sharing audio played and revoked')
 }
 
 fn main() {

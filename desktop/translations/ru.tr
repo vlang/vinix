@@ -5262,3 +5262,21 @@ tray.share.upload.failed
 -----
 tray.share.upload.saved
 Полученный файл сохранён.
+-----
+tray.share.audio.allow
+Разрешить один аудиофрагмент
+-----
+tray.share.audio.cancel
+Отменить звук от зрителя
+-----
+tray.share.audio.waiting
+Ожидание звука от зрителя.
+-----
+tray.share.audio.playing
+Воспроизводится звук от зрителя.
+-----
+tray.share.audio.complete
+Аудиофрагмент воспроизведён.
+-----
+tray.share.audio.failed
+Ошибка звука или истекло время.

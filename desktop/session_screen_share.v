@@ -20,6 +20,8 @@ const action_screen_share_cancel_file = 'tray.share.file.cancel'
 const action_screen_share_receive_file = 'tray.share.upload.receive'
 const action_screen_share_cancel_upload = 'tray.share.upload.cancel'
 const action_screen_share_save_upload = 'tray.share.upload.save'
+const action_screen_share_allow_audio = 'tray.share.audio.allow'
+const action_screen_share_cancel_audio = 'tray.share.audio.cancel'
 const screen_share_badge_width = 100
 
 fn screen_share_available() bool {
@@ -50,6 +52,8 @@ fn (mut d Desktop) tick_screen_share(presented bool) {
 	clipboard_available_before := d.screen_share.clipboard_available()
 	file_before := d.screen_share.file_phase()
 	upload_before := d.screen_share.upload_phase()
+	audio_before := d.screen_share.audio_phase()
+	d.screen_share.reap_canceled_audio()
 	if before == .off { return }
 	if !d.running || d.idle.display_off || d.idle.sleep_requested {
 		d.stop_screen_share()
@@ -58,6 +62,7 @@ fn (mut d Desktop) tick_screen_share(presented bool) {
 	if d.tray.flyout != .share || !d.hub.policy.clipboard_apps {
 		d.screen_share.revoke_clipboard()
 	}
+	if d.tray.flyout != .share { d.screen_share.cancel_audio() }
 	d.screen_share.tick(d.screen_share_frame(), presented, monotonic_millis())
 	if d.hub.dialog.transfer == .receive && d.screen_share.upload_phase() != .ready {
 		d.finish_shell_dialog('')
@@ -78,7 +83,8 @@ fn (mut d Desktop) tick_screen_share(presented bool) {
 	if after == before {
 		if d.tray.flyout == .share && (clipboard_before != d.screen_share.clipboard_phase()
 			|| clipboard_available_before != d.screen_share.clipboard_available()
-			|| file_before != d.screen_share.file_phase() || upload_before != d.screen_share.upload_phase()) {
+			|| file_before != d.screen_share.file_phase() || upload_before != d.screen_share.upload_phase()
+			|| audio_before != d.screen_share.audio_phase()) {
 			d.dirty = true
 		}
 		return
@@ -137,6 +143,10 @@ fn (mut d Desktop) handle_screen_share_action(action string) {
 		action_screen_share_receive_file, action_screen_share_cancel_upload, action_screen_share_save_upload {
 			d.screen_share_upload_action(action, monotonic_millis())
 		}
+		action_screen_share_allow_audio {
+			if d.screen_share_file_allowed() { _ = d.screen_share.arm_audio(monotonic_millis()) }
+		}
+		action_screen_share_cancel_audio { d.screen_share.cancel_audio() }
 		action_screen_share_send_text, action_screen_share_receive_text, action_screen_share_copy_text,
 			action_screen_share_discard_text {
 			d.screen_share_failed = !d.screen_share_clipboard_action(action, monotonic_millis())
@@ -255,14 +265,22 @@ fn (d &Desktop) screen_share_controls(mut children []ui2.Element, pad int, width
 			return 198
 		}
 		.sharing {
-			children << tray_flyout_line(if d.screen_share.controlling() { tr('tray.share.control_active') }
-			else { tr('tray.share.active') }, pad, 40, width, false)
+			audio := d.screen_share.audio_phase()
+			status := match audio {
+				.waiting { tr('tray.share.audio.waiting') }
+				.playing { tr('tray.share.audio.playing') }
+				.complete { tr('tray.share.audio.complete') }
+				.failed { tr('tray.share.audio.failed') }
+				.idle { if d.screen_share.controlling() { tr('tray.share.control_active') } else { tr('tray.share.active') } }
+			}
+			children << tray_flyout_line(status, pad, 40, width, audio == .failed)
 			mut y := if d.screen_share_clipboard_allowed() {
 				d.screen_share_clipboard_controls(mut children, pad, width)
 			} else { 66 }
 			if d.screen_share_file_allowed() {
 				y = d.screen_share_file_controls(mut children, pad, width, y)
 				y = d.screen_share_upload_controls(mut children, pad, width, y)
+				y = d.screen_share_audio_controls(mut children, pad, width, y)
 			}
 			children << d.tray_flyout_button(action_screen_share_stop, tr('tray.share.stop'), pad,
 				y, width)
@@ -336,4 +354,15 @@ fn (d &Desktop) screen_share_upload_controls(mut children []ui2.Element, pad int
 	}
 	children << tray_flyout_line(label, pad, next + 6, width, phase == .failed)
 	return next + 30
+}
+
+fn (d &Desktop) screen_share_audio_controls(mut children []ui2.Element, pad int, width int, y int) int {
+	if d.screen_share.audio_phase() in [.waiting, .playing]! {
+		children << d.tray_flyout_button(action_screen_share_cancel_audio,
+			tr(action_screen_share_cancel_audio), pad, y, width)
+	} else {
+		children << d.tray_flyout_button(action_screen_share_allow_audio,
+			tr(action_screen_share_allow_audio), pad, y, width)
+	}
+	return y + 36
 }

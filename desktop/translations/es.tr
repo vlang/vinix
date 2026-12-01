@@ -5262,3 +5262,21 @@ El envío falló o caducó.
 -----
 tray.share.upload.saved
 Archivo recibido guardado.
+-----
+tray.share.audio.allow
+Permitir un clip de audio
+-----
+tray.share.audio.cancel
+Cancelar audio del visor
+-----
+tray.share.audio.waiting
+Esperando el audio del visor.
+-----
+tray.share.audio.playing
+Reproduciendo audio del visor.
+-----
+tray.share.audio.complete
+Audio reproducido.
+-----
+tray.share.audio.failed
+El audio falló o caducó.

@@ -274,6 +274,10 @@ fn test_file_offer_labels_are_translated_and_renderable() {
 }
 
 fn test_incoming_file_needs_local_receive_and_save_actions() ! {
+	was_managed := desktop_managed_session
+	desktop_managed_session = true
+	defer { desktop_managed_session = was_managed }
+	assert screen_share_available()
 	pixels := [u32(0), 0, 0, 0]!
 	base := os.join_path(screen_share_test_root(), 'vix-up-${os.getpid()}')
 	os.mkdir(base, mode: 0o700)!
@@ -295,7 +299,7 @@ fn test_incoming_file_needs_local_receive_and_save_actions() ! {
 		os.rmdir_all(base) or { panic(err) }
 	}
 	endpoint := sessionipc.session_runtime_directory() + '/screen-share-upload'
-	desktop.screen_share_upload_action(action_screen_share_receive_file, monotonic_millis())
+	desktop.handle_tray_action(action_screen_share_receive_file)
 	assert !os.exists(endpoint)
 	desktop.tray.flyout = .share
 	desktop.open_screen_share_file_dialog(.receive)
@@ -310,7 +314,7 @@ fn test_incoming_file_needs_local_receive_and_save_actions() ! {
 	desktop.screen_share_pointer(remoteshare.InputEvent{ kind: .pointer })
 	assert desktop.screen_share.upload_phase() == .idle
 
-	desktop.screen_share_upload_action(action_screen_share_receive_file, monotonic_millis())
+	desktop.handle_tray_action(action_screen_share_receive_file)
 	assert desktop.screen_share.upload_phase() == .waiting
 	mut upload := windowfb.connect(endpoint)!
 	packet := 'POST /file HTTP/1.0\r\nContent-Disposition: attachment; filename=remote.bin\r\nContent-Length: 4\r\n\r\nx\x00yz'
@@ -361,7 +365,9 @@ fn test_incoming_file_labels_are_translated_and_renderable() {
 	for language in desktop_languages {
 		for key in ['tray.share.upload.receive', 'tray.share.upload.cancel', 'tray.share.upload.waiting',
 			'tray.share.upload.ready', 'tray.share.upload.save', 'tray.share.upload.invalid',
-			'tray.share.upload.failed', 'tray.share.upload.saved']! {
+			'tray.share.upload.failed', 'tray.share.upload.saved', action_screen_share_allow_audio,
+			action_screen_share_cancel_audio, 'tray.share.audio.waiting', 'tray.share.audio.playing',
+			'tray.share.audio.complete', 'tray.share.audio.failed']! {
 			text := desktop_translations[language.code()][key]
 			assert text.len > 0, '${language.code()} ${key} lacks a label'
 			for point in text.runes() {
@@ -377,4 +383,59 @@ fn test_incoming_file_labels_are_translated_and_renderable() {
 		}
 	}
 	assert missing.len == 0, missing.join(', ')
+}
+
+fn test_audio_clip_needs_local_panel_action_and_revokes_on_close() ! {
+	was_managed := desktop_managed_session
+	desktop_managed_session = true
+	defer { desktop_managed_session = was_managed }
+	assert screen_share_available()
+	pixels := [u32(0), 0, 0, 0]!
+	base := os.join_path(screen_share_test_root(), 'vix-audio-${os.getpid()}')
+	os.mkdir(base, mode: 0o700)!
+	mut desktop := Desktop{
+		running: true
+		canvas: Canvas{ width: 2, height: 2, physical_width: 2, physical_height: 2, stride: 2,
+			pixels: unsafe { &pixels[0] } }
+	}
+	mut rfb := share_clipboard_test_peer(mut desktop, monotonic_millis())!
+	previous := os.getenv_opt('VINIX_SESSION_RUNTIME')
+	os.setenv('VINIX_SESSION_RUNTIME', base, true)
+	defer {
+		desktop.stop_screen_share()
+		rfb.close()
+		if value := previous { os.setenv('VINIX_SESSION_RUNTIME', value, true) }
+		else { os.unsetenv('VINIX_SESSION_RUNTIME') }
+		os.rmdir_all(base) or { panic(err) }
+	}
+	endpoint := sessionipc.session_runtime_directory() + '/screen-share-audio'
+	desktop.handle_tray_action(action_screen_share_allow_audio)
+	assert !os.exists(endpoint)
+	desktop.tray.flyout = .share
+	desktop.targets << HitTarget{
+		action_id: action_screen_share_allow_audio
+		world: .desktop
+		width: 2
+		height: 2
+	}
+	desktop.screen_share_pointer(remoteshare.InputEvent{ kind: .pointer, buttons: 1 })
+	desktop.screen_share_pointer(remoteshare.InputEvent{ kind: .pointer })
+	assert desktop.screen_share.audio_phase() == .idle
+	desktop.handle_tray_action(action_screen_share_allow_audio)
+	assert desktop.screen_share.audio_phase() == .waiting
+	assert os.exists(endpoint)
+	desktop.handle_tray_action(action_screen_share_cancel_audio)
+	assert desktop.screen_share.audio_phase() == .idle
+	assert !os.exists(endpoint)
+	desktop.handle_tray_action(action_screen_share_allow_audio)
+	desktop.close_tray_flyout()
+	assert desktop.screen_share.audio_phase() == .idle
+	assert !os.exists(endpoint)
+	desktop.tray.flyout = .share
+	desktop.handle_tray_action(action_screen_share_allow_audio)
+	desktop.idle.display_off = true
+	desktop.tick_screen_share(false)
+	assert desktop.screen_share.phase() == .off
+	assert desktop.screen_share.audio_phase() == .idle
+	assert !os.exists(endpoint)
 }

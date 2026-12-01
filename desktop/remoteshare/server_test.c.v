@@ -6,9 +6,14 @@ import desktop.sessionipc
 import desktop.windowfb
 import os
 import time
+import tools.packages.audiopcm
+
+fn screen_share_test_root() string {
+	return os.getenv_opt('VINIX_SCREEN_SHARE_TEST_ROOT') or { os.temp_dir() }
+}
 
 fn connect_test_peer(mut server Server, now i64) !&windowfb.Connection {
-	base := os.join_path(os.temp_dir(), 'vinix-share-${os.getpid()}')
+	base := os.join_path(screen_share_test_root(), 'vinix-share-${os.getpid()}')
 	old_base := os.getenv_opt('VINIX_SESSION_RUNTIME')
 	os.mkdir(base)!
 	defer {
@@ -514,7 +519,7 @@ fn test_local_file_offer_is_bounded_and_one_shot() ! {
 	defer { rfb.close() }
 	pixels := [u32(0), 0, 0, 0]!
 	frame := Frame{ pixels: unsafe { &pixels[0] }, width: 2, height: 2, stride: 2 }
-	base := os.join_path(os.temp_dir(), 'vinix-file-${os.getpid()}')
+	base := os.join_path(screen_share_test_root(), 'vinix-file-${os.getpid()}')
 	old_base := os.getenv_opt('VINIX_SESSION_RUNTIME')
 	os.mkdir(base)!
 	os.setenv('VINIX_SESSION_RUNTIME', base, true)
@@ -609,7 +614,7 @@ fn test_incoming_file_curl_requires_explicit_no_replace_save() ! {
 	pixels := [u32(0), 0, 0, 0]!
 	frame := Frame{ pixels: unsafe { &pixels[0] }, width: 2, height: 2, stride: 2 }
 	finish_handshake(mut server, rfb.fd, frame, 200, .view_only)!
-	base := os.join_path(os.real_path(os.temp_dir()), 'vinix-upload-${os.getpid()}')
+	base := os.join_path(os.real_path(screen_share_test_root()), 'vinix-upload-${os.getpid()}')
 	previous := os.getenv_opt('VINIX_SESSION_RUNTIME')
 	os.mkdir(base, mode: 0o700)!
 	os.setenv('VINIX_SESSION_RUNTIME', base, true)
@@ -686,7 +691,7 @@ fn test_incoming_file_rejects_ambiguous_requests_and_revokes_pending_bytes() ! {
 	defer { rfb.close() }
 	pixels := [u32(0)]!
 	frame := Frame{ pixels: unsafe { &pixels[0] }, width: 1, height: 1, stride: 1 }
-	base := os.join_path(os.real_path(os.temp_dir()), 'vinix-upload-gate-${os.getpid()}')
+	base := os.join_path(os.real_path(screen_share_test_root()), 'vinix-upload-gate-${os.getpid()}')
 	previous := os.getenv_opt('VINIX_SESSION_RUNTIME')
 	os.mkdir(base, mode: 0o700)!
 	os.setenv('VINIX_SESSION_RUNTIME', base, true)
@@ -750,4 +755,78 @@ fn test_incoming_file_rejects_ambiguous_requests_and_revokes_pending_bytes() ! {
 	mut byte := u8(0)
 	assert C.recv(abandoned.fd, &byte, 1, 0) == 0
 	abandoned.close()
+}
+
+fn test_audio_clip_consent_bounds_and_revoke() ! {
+	mut server := Server{}
+	mut rfb := connect_test_peer(mut server, 100)!
+	pixels := [u32(0)]!
+	frame := Frame{ pixels: unsafe { &pixels[0] }, width: 1, height: 1, stride: 1 }
+	base := os.join_path(os.real_path(screen_share_test_root()), 'vinix-audio-gate-${os.getpid()}')
+	previous := os.getenv_opt('VINIX_SESSION_RUNTIME')
+	os.mkdir(base, mode: 0o700)!
+	os.setenv('VINIX_SESSION_RUNTIME', base, true)
+	defer {
+		server.stop()
+		rfb.close()
+		if value := previous { os.setenv('VINIX_SESSION_RUNTIME', value, true) }
+		else { os.unsetenv('VINIX_SESSION_RUNTIME') }
+		os.rmdir_all(base) or { panic(err) }
+	}
+	assert !server.arm_audio(110)
+	finish_handshake(mut server, rfb.fd, frame, 200, .control)!
+	endpoint := sessionipc.session_runtime_directory() + '/' + audio_socket_name
+	assert !server.arm_audio(201)
+	assert !os.exists(endpoint)
+	server.revoke_control()
+	for request in ['POST /file HTTP/1.0\r\nContent-Length: 4\r\n\r\n1234',
+		'POST /audio HTTP/1.0\r\nContent-Length: 0\r\n\r\n',
+		'POST /audio HTTP/1.0\r\nContent-Length: 3\r\n\r\n123',
+		'POST /audio HTTP/1.0\r\nContent-Length: 4\r\n\r\n12345',
+		'POST /audio HTTP/1.0\r\nContent-Length: ${audiopcm.clip_limit + 4}\r\n\r\n',
+		'POST /audio HTTP/1.0\r\nContent-Length: 4\r\nContent-Encoding: gzip\r\n\r\n1234']! {
+		assert server.arm_audio(210)
+		assert !server.arm_audio(211)
+		assert os.lstat(endpoint)!.mode & 0o777 == 0o600
+		mut peer := windowfb.connect(endpoint)!
+		send_bytes(peer.fd, request.bytes())
+		server.tick(frame, false, 212)
+		assert server.audio_phase() == .failed
+		assert server.audio.worker == 0
+		assert server.audio.transfer.body.cap == 0
+		assert !os.exists(endpoint)
+		peer.close()
+	}
+	assert server.arm_audio(220)
+	mut pending := windowfb.connect(endpoint)!
+	send_bytes(pending.fd, 'POST /au'.bytes())
+	server.tick(frame, false, 221)
+	assert !os.exists(endpoint)
+	send_bytes(pending.fd, 'dio HTTP/1.0\r\nContent-Length: 8\r\n\r\n1234'.bytes())
+	server.tick(frame, false, 222)
+	assert server.audio.transfer.received == 4
+	assert server.audio.worker == 0
+	server.revoke_control()
+	assert server.audio_phase() == .idle
+	assert server.audio.transfer.body.cap == 0
+	assert server.audio_poll_fd() == -1
+	pending.close()
+	assert server.arm_audio(230)
+	server.tick(frame, false, 230 + audio_receive_ms)
+	assert server.audio_phase() == .failed
+	assert !os.exists(endpoint)
+	assert server.arm_audio(31_000)
+	mut abandoned := windowfb.connect(endpoint)!
+	send_bytes(abandoned.fd, 'POST /audio HTTP/1.0\r\nContent-Length: 4\r\n\r\n'.bytes())
+	server.tick(frame, false, 31_001)
+	abandoned.close()
+	server.tick(frame, false, 31_002)
+	assert server.audio_phase() == .failed
+	assert server.audio.transfer.body.cap == 0
+	assert server.arm_audio(31_003)
+	rfb.close()
+	server.tick(frame, false, 31_004)
+	assert server.phase() == .off
+	assert server.audio_phase() == .idle
+	assert !os.exists(endpoint)
 }
