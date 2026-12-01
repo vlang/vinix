@@ -73,6 +73,13 @@ fn setup_user(user string) !u32 {
 	os.cp(key + '.pub', authorized)!
 	os.chmod(authorized, 0o600)!
 	os.chown(authorized, int(uid), int(uid))!
+	$if external_graphical_ssh ? {
+		if user == owner {
+			mut keys := os.open_append(authorized)!
+			defer { keys.close() }
+			keys.write_string(os.read_file('/root/graphical-viewer-key.pub')!)!
+		}
+	}
 	return uid
 }
 
@@ -332,8 +339,15 @@ fn smoke() ! {
 	other_uid := setup_user(other)!
 	if uid == other_uid { return error('test accounts must have distinct UIDs') }
 	os.mkdir_all('/run/user', mode: 0o755)!
-	checked(['/usr/bin/ssh-keygen', '-A'])!
-	host_key := '/etc/ssh/ssh_host_ed25519_key'
+	mut host_key := '/etc/ssh/ssh_host_ed25519_key'
+	mut listen_address := '127.0.0.1'
+	$if external_graphical_ssh ? {
+		// The kernel's Virtio Ethernet driver requests DHCP when it attaches.
+		host_key = '/root/graphical-host-key'
+		listen_address = '0.0.0.0'
+	} $else {
+		checked(['/usr/bin/ssh-keygen', '-A'])!
+	}
 	public_key := os.read_file(host_key + '.pub')!.trim_space()
 	os.write_file(work + '/known_hosts', '[127.0.0.1]:${ssh_port} ${public_key}\n')!
 	// OpenSSH 9.9p2 gates the Unix-socket channel on local TCP forwarding,
@@ -341,7 +355,7 @@ fn smoke() ! {
 	config_path := '/etc/ssh/sshd_config'
 	config_text := os.read_file(config_path)!
 	os.write_file(config_path, config_text + '\nMatch User ${owner},${other}\n\tAllowTcpForwarding local\n\tAllowStreamLocalForwarding local\n')!
-	options := ['-4', '-p', ssh_port.str(), '-o', 'ListenAddress=127.0.0.1', '-o',
+	options := ['-4', '-p', ssh_port.str(), '-o', 'ListenAddress=${listen_address}', '-o',
 		'PidFile=${work}/sshd.pid', '-o', 'PerSourcePenalties=no', '-h', host_key]
 	for user in [owner, other] {
 		config := checked(['/usr/sbin/sshd', '-T', '-C', 'user=${user},host=localhost,addr=127.0.0.1',

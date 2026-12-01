@@ -56,6 +56,30 @@ v -path '@vlib|@vmodules|tests/hardware-platform|tools' run tests/remote-screen-
   /path/to/vinix-desktop /path/to/new-state-dir
 ```
 
+### Third-party client outside the guest
+
+Append the path to LibVNCClient's `ppmtest` executable to run the viewer and
+SSH client on the QEMU host. Build the upstream `client_examples_ppmtest`
+CMake target. The runner uses its standard endpoint and raw encoding options,
+and reads the `framebuffer.ppm` written by the example client.
+[Upstream LibVNCClient example](https://github.com/LibVNC/libvncserver/blob/LibVNCServer-0.9.15/examples/client/ppmtest.c)
+
+```sh
+v -path '@vlib|@vmodules|tests/hardware-platform|tools' run tests/remote-screen-sharing/ssh/graphical.v \
+  /path/to/vinix-kernel /path/to/staged-root /path/to/account-services \
+  /path/to/vinix-desktop /path/to/new-state-dir /path/to/ppmtest
+```
+
+QEMU forwards a host loopback port to its guest's packaged SSH listener.
+The host SSH client pins the disposable guest key, authenticates with an
+ordinary account and forwards a second loopback port to the compositor's Unix
+socket. The runner verifies that the connected viewer has yet to negotiate
+RFB or write a picture before the local approval click. After approval it
+compares the captured frame to the corresponding local QEMU frame. The
+viewer reports EOF after the local lock while the SSH connection is still
+alive. The runner also checks that the guest removed the seat and invitation
+and painted the greeter again.
+
 Both fixtures opt the test accounts into `AllowStreamLocalForwarding local`
 and `AllowTcpForwarding local`. The latter also permits client-initiated TCP
 forwarding for those accounts. In the packaged OpenSSH version, disabling

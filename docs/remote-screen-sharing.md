@@ -166,6 +166,12 @@ and that the greeter returns. This graphical run used the desktop build from
 `f2cfd1d2e`, before clipboard support. The viewer runs inside the guest and
 tunnels over loopback. [Packaged OpenSSH fixtures](../tests/remote-screen-sharing/ssh/README.md)
 
+The graphical fixture also runs LibVNCClient on the QEMU host through
+packaged OpenSSH in the guest. It checks the local consent gate, compares
+the captured desktop to the local display, and verifies the viewer closes
+after Super+L. This setup uses one physical machine.
+[Third-party viewer fixture](../tests/remote-screen-sharing/ssh/README.md#third-party-client-outside-the-guest)
+
 On 2026-12-01 the host tests passed with manual memory management, the
 AArch64 desktop built as a static executable, and the QEMU socket checks
 passed on both architectures. The implementation revision, kernel inputs,

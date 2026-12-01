@@ -58,16 +58,27 @@ fn graphical_share(uid u32) ! {
 	// in PID 1 would switch off the machine before the locked screen is read.
 	mut manager := os.new_process('/usr/sbin/vinix-session')
 	manager.set_args(['graphical', '--desktop', '/usr/bin/vinix-desktop'])
-	manager.run()
 	report('GRAPHICAL SSH wait for login')
+	manager.run()
 	wait_path(runtime(uid) + '/vinix-desktop-ready', true, sessionipc.monotonic_millis() + 45000)!
 	active := '/run/vinix/session/active'
 	if os.read_file(active)!.trim_space() != uid.str() || !manager.is_alive() {
 		return error('ordinary desktop did not establish an active seat')
 	}
-	report('GRAPHICAL SSH ordinary desktop ready')
+	report('GRAPHICAL SSH ordinary desktop ready UID=${uid}')
 	path := socket_path(uid)
 	wait_path(path, true, sessionipc.monotonic_millis() + 20000)!
+	$if external_graphical_ssh ? {
+		report('GRAPHICAL SSH invitation ready')
+		wait_path(path, false, sessionipc.monotonic_millis() + 10000)!
+		report('GRAPHICAL SSH viewer waiting for local consent')
+		wait_path(active, false, sessionipc.monotonic_millis() + 15000)!
+		if os.exists(path) || !manager.is_alive() {
+			return error('local lock did not leave a live manager and retired invitation')
+		}
+		report('GRAPHICAL SSH lock retired the active seat and invitation')
+		return
+	}
 	mut tunnel := start_forward(owner, 22244, path)
 	defer { stop_child(mut tunnel) }
 	mut viewer := connect_viewer(mut tunnel, 22244)!
