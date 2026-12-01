@@ -97,10 +97,13 @@ image's package-manager database can remain empty.
 [Alpine package metadata](https://github.com/alpinelinux/apk-tools/blob/master/doc/apk-package.5.scd)
 
 Rebuilt Alpine userland layers also carry toolchain and utility APK receipts.
+The base minirootfs receipt records the pinned archive, declared package
+licenses and which regular files still match the archive in the ISO.
 Rebuild the AArch64 userland before preparing an ARM64 release so the cached
-developer-tools and sysroot inputs include the new receipts. The image verifier
-can still read earlier inventories. Alpine signature verification, coverage of
-remaining prebuilt layers, and external toolchain and layer pins remain open.
+base, developer-tools and sysroot inputs include the new receipts. The image
+verifier can still read earlier inventories. Alpine signature verification,
+coverage of remaining prebuilt layers, and external toolchain and layer pins
+remain open.
 [Alpine userland provenance](alpine-userland-provenance.md)
 
 The AMD64 and AArch64 assembly scripts honor `SOURCE_DATE_EPOCH` to reproduce

@@ -4,12 +4,12 @@ This records the implementation and qualification for [roadmap section 18](../ro
 
 | Area | Available workflow | Remaining qualification or implementation |
 | --- | --- | --- |
-| Remote desktop | An ordinary desktop account can approve one RFB viewer over SSH and separately allow app and window control. Physical input returns the connection to view-only. In view-only mode the local user can consent to a one-shot Latin-1 clipboard transfer or offer one regular file for download over a private SSH forward. Lock, blanking and exit revoke the share. [Screen sharing](remote-screen-sharing.md) | Incoming file delivery, device redirection, and an end-to-end check from a separate machine with a third-party viewer. |
-| Organization administration | Pin an OpenSSH user CA, bind an exact principal to an account, check a certificate's signature, principal and validity interval before renewal, and revoke enrollment. Review and apply local resolver mappings. The signed package workflow supports reviewed deployment and policy changes over SSH. [Organization SSH](remote-organization.md), [managed hosts](managed-hosts.md) | Live directory integration, automatic issuance and renewal, complete managed network profiles and fleet deployment orchestration. |
-| Process observability | Activity Monitor shows cgroup membership and a bounded per-process history of CPU, GPU, memory, network payload and event wakeups. The owner can opt in to retaining aggregate Resources chart history across app launches. Privilege-filtered kernel records capture final counters by process identity after exit. [Activity Monitor qualification](../tests/activity-monitor/README.md) | Per-process energy, physical wakeup attribution, continuous history while Activity Monitor is closed, and physical GPU validation. |
-| System diagnostics | Private, bounded JSON Lines journals cover graphical boot, supervised service exits and timeouts, native GUI app crashes and response deadlines, and abnormal hosted X11 app or bridge exits. An export contains aggregate event counts. `vinix-diagnostics inspect` samples scheduling state, thread count and a syscall number for an authorized process or thread. [System diagnostics](system-diagnostics.md) | Automated hang detection for hosted and unsupervised apps, stack and core reports, and broader system log coverage. |
-| Administration | `vinix-admin help` exposes authenticated lifecycle controls for user-managed services and for the packaged OpenSSH listener, plus accounts, storage, networking, package updates, application policy and diagnostics. `vinix-admin diagnostics inspect PID` uses the caller's process-inspection permissions. [Administration commands](administration.md) | Lifecycle control for other system daemons, unified storage writes and in-place system updates. |
-| Releases | Stable and preview channels, deterministic inventories of final ISO contents, and byte matches to recorded Alpine APKs in the rebuilt network, toolchain and utility layers. The two ISO builders produce identical bytes from fixed inputs with `SOURCE_DATE_EPOCH`. The release driver can sign the asset checksums with an operator-supplied key. [Release management](release-management.md), [reproducible assembly](reproducible-iso-assembly.md), [Alpine provenance](alpine-userland-provenance.md) | Provenance for remaining package layers, independent reproducible production builds, and enrollment of a trusted project release signing key. |
+| Remote desktop | An ordinary desktop account can approve one RFB viewer over SSH and separately allow app and window control. Physical input returns the connection to view-only. In view-only mode the local user can consent to a one-shot Latin-1 clipboard transfer or a file transfer over a private SSH forward. An incoming file of up to 8 MiB stays in memory until the local user chooses a new destination. Lock, blanking and exit revoke the share. [Screen sharing](remote-screen-sharing.md) | Device redirection and an end-to-end check from a separate machine with a third-party viewer. |
+| Organization administration | Pin an OpenSSH user CA, bind an exact principal to an account, check a certificate's signature, principal and validity interval before renewal, and revoke enrollment. Review and apply local resolver mappings. `vinix-fleet` reviews signed package additions across explicitly pinned SSH hosts and applies or audits one reviewed host at a time. [Organization SSH](remote-organization.md), [managed hosts](managed-hosts.md), [fleet deployment](fleet-deployment.md) | Live directory integration, automatic issuance and renewal, complete managed network profiles, and live fleet qualification. |
+| Process observability | Activity Monitor shows cgroup membership and a bounded per-process history of CPU, GPU, memory, network payload and event wakeups. Its Groups view totals process count, lifetime CPU and GPU time, and resident memory for sampled current members of each unified cgroup. The owner can opt in to retaining aggregate Resources chart history across app launches. Privilege-filtered kernel records capture final counters by process identity after exit. [Activity Monitor qualification](../tests/activity-monitor/README.md) | Kernel-wide group accounting, per-process energy, physical wakeup attribution, continuous history while Activity Monitor is closed, and physical GPU validation. |
+| System diagnostics | Private, bounded JSON Lines journals cover graphical boot, supervised service exits and timeouts, native GUI app crashes and response deadlines, abnormal hosted X11 exits, and missed X11 bridge round-trip deadlines. An export contains aggregate event counts. `vinix-diagnostics inspect` samples scheduling state, thread count and a syscall number for an authorized process or thread. [System diagnostics](system-diagnostics.md) | Automated application-level hang detection for hosted and unsupervised apps, stack and core reports, and broader system log coverage. |
+| Administration | `vinix-admin help` exposes authenticated lifecycle controls for user-managed services and the packaged OpenSSH listener, plus accounts, storage, networking, package updates, application policy and diagnostics. A reviewed storage action binds logical volume creation to the disk and requested mapping. `vinix-admin diagnostics inspect PID` uses the caller's process-inspection permissions. [Administration commands](administration.md) | Lifecycle control for other system daemons, audited volume growth and removal, and in-place system updates. |
+| Releases | Stable and preview channels, deterministic inventories of final ISO contents, and byte matches to recorded Alpine minirootfs and APK inputs in the base, network tools, toolchain and utility layers. The ISO builders produce identical bytes from fixed inputs with `SOURCE_DATE_EPOCH`. The release driver can sign the asset checksums with an operator-supplied key. [Release management](release-management.md), [reproducible assembly](reproducible-iso-assembly.md), [Alpine provenance](alpine-userland-provenance.md) | Provenance for remaining package layers, independent reproducible production builds, and enrollment of a trusted project release signing key. |
 
 ## Remote desktop and diagnostics verification
 
@@ -28,6 +28,11 @@ binary once with curl. OpenSSH reported filesystem permission denial for the
 other authenticated UID. Separate headless compositor tests exercised the
 local file picker and approval controls. [File-offer verification](../tests/remote-screen-sharing/ssh/README.md)
 
+The packaged OpenSSH and curl fixture also uploaded and saved a binary file
+on AArch64 and x86-64. It checked the saved bytes, denial for a different UID,
+and refusal to overwrite. Separate headless compositor tests exercised local
+upload approval and saving through the picker. [Incoming file verification](remote-screen-sharing.md#verification)
+
 The diagnostics and process-inspection guest scenarios passed on both
 architectures. They checked an authorized pipe-blocked process and thread,
 a stopped process, and refusal for an exited, foreign-owned or non-dumpable
@@ -40,11 +45,22 @@ aggregate export on the host. Both bridge architectures compiled. A running
 guest X11 application remains to be exercised through this path.
 [Hosted X11 verification](system-diagnostics.md#verification)
 
+The hosted X11 bridge response deadline passed the desktop sanitizer fixture
+and a generated bridge check over a real socket. The check verified that the
+bridge completes an XSync round trip before replying. Both target bridge
+builds passed. [Hosted X11 timeout verification](system-diagnostics.md#verification)
+
 The Activity Monitor history changes passed 74 integrated host checks and
 the AArch64 build published to the local guest-sync store. The tests cover
 the history window, permission checks, clear and disable, and a second app
 instance. The existing memory-suite failures and guest UI coverage are
 recorded with the evidence. [Activity Monitor verification](../tests/activity-monitor/README.md)
+
+The Groups view passed 77 integrated host checks and four heap lifetime
+checks, including repeated sampling and drawing with zero retained bytes.
+The cases cover full cgroup paths, unavailable accounting, and changing
+process identities and group membership. The AArch64 app built and published
+to the local guest-sync store. [Groups verification](../tests/activity-monitor/README.md#groups)
 
 ## Administration verification
 
@@ -79,6 +95,16 @@ closing after stop. The organization test checked certificate validation,
 live login, account locking and revocation with disposable keys.
 [Managed listener fixture](../tests/network/managed-ssh/README.md) · [Organization fixture](remote-organization.md#verification)
 
+Reviewed logical volume creation passed on AArch64 and x86-64. The fixture
+issued read-only and writable mapping requests through the installed admin
+command, denied an ordinary account, refused a changed review and occupied
+slots, checked the audit results, and compared the backing disk bytes.
+[Reviewed mapping fixture](../tests/storage-volumes/managed-map/README.md)
+
+The fleet fixture exercised pinned SSH options, a real host PTY, exact review
+matching and read-only recovery audit after a simulated ambiguous apply. It
+used local SSH stand-ins for target operations. [Fleet verification](fleet-deployment.md)
+
 ## Release verification
 
 Both ISO builders produced matching SHA-256 digests from two assemblies
@@ -86,6 +112,11 @@ with identical kernel, initramfs and pinned Limine bytes. The fixture varied
 the input paths, file timestamps, time zone and clock, and checked the boot
 catalogs. It used synthetic kernel and initramfs inputs.
 [Fixed-input assembly verification](reproducible-iso-assembly.md)
+
+Both pinned Alpine minirootfs archives passed receipt and ISO manifest
+fixtures. The verifier reported regular files that still matched their
+archive path and bytes. An older compact AArch64 image verified against its
+original inventory. [Base minirootfs verification](alpine-userland-provenance.md#base-minirootfs)
 
 The signing implementation in revision `41d61ddf7` passed the signature and
 asset tampering controls and the local prepared-release fixture. The fixture
