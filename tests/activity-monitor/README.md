@@ -83,16 +83,35 @@ allocation tracker also exercises repeated group sampling and scrolled frames.
 With Groups source revision `8e7afefc8`, the host runner passed all 77
 integration cases, including the six-language font check, and all four
 Activity lifetime cases. The Groups test retained zero bytes after 24
-sampling and drawing cycles. The stock runner still stops at the Startup
-Apps allocation test, which retained the same 375,200 bytes as before.
-An independent run also reproduced the three known preference fixture
-failures. The post-commit hook built the AArch64 app and published it to the
-guest-sync store.
+sampling and drawing cycles. At that revision the stock runner stopped at
+the Startup Apps allocation test, which retained 375,200 bytes. An independent
+run also reproduced three preference fixture failures. The post-commit hook
+built the AArch64 app and published it to the guest-sync store.
 
 The evidence and executable are under
 `~/.local/state/vinix/activity-resource-groups-20261201`. The checked inventory
 receipt beside that directory has SHA-256
 `edb9646a85b6e0c595492cb722fccae9762fbb8a78320fb5b74cfcd011af3a56`.
+
+### Activity heap fixtures
+
+Revision `844c97f4b` gives the Startup Apps and preference heap fixtures
+explicit ownership of their test objects. The earlier generated C put two
+3,752-byte Startup Apps models on the heap per iteration and one 115,384-byte
+Activity app object per fixture instance. The measured retention matched
+those allocations. The fixtures now release each object after closing its
+internal state.
+
+The stock host runner passed all 77 integration cases, four Activity lifetime
+cases, six Resources and Startup Apps heap cases, and five preferences and
+history heap cases. The formerly failing cases retained zero bytes with their
+original assertions and iteration counts.
+
+The post-commit hook rebuilt the static AArch64 app and published it to the
+guest-sync store. The executable, generated baseline C, logs, and test patch
+are under `~/.local/state/vinix/activity-memory-20261201.mRbMCj`. The checked
+inventory receipt beside that directory has SHA-256
+`a4948b7f5fdcde9bc6572d2b236d4b854b801172717c1e87329d2cab324eadf8`.
 
 ## Private resource history
 
@@ -112,9 +131,9 @@ overwrite an active writer's archive. The archive uses a mode 0700
 The headless desktop stage passed all 74 Activity cases and three lifetime
 cases with source base `d57ed7705` and this change applied. The checkpoint
 test retained zero bytes over 24 writes and reads. The Startup Apps memory
-test still retains 375,200 bytes. Three preference lifetime cases also retain
+test retained 375,200 bytes. Three preference lifetime cases also retained
 one compiler-allocated `ActivityApp` per fixture before and after this change.
-Each retained app grows from 115,240 to 115,280 bytes with the inline archive
+Each retained app grew from 115,240 to 115,280 bytes with the inline archive
 state. The logs are under `~/.local/state/vinix/activity-resource-history-v1`.
 
 ## Process history qualification
@@ -122,7 +141,7 @@ state. The logs are under `~/.local/state/vinix/activity-resource-history-v1`.
 Isolated aarch64 and x86-64 builds from `0ecab55c7` with this Activity Monitor
 change passed the process-table fixture in QEMU. The host ran 70 Activity
 Monitor tests and three lifetime tests successfully. The full host runner
-still reports a Startup Apps allocation failure. The same test retained
+reported a Startup Apps allocation failure. The same test retained
 375,200 bytes on the unmodified revision and with this change.
 
 The retained kernels, guests and logs are in
