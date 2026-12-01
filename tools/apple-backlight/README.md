@@ -88,6 +88,19 @@ If that line is absent, retain the preceding `dcp-backlight:`, `dart:`, and
 `rtkit[dcp-backlight]:` messages; they identify whether DT discovery, DART
 handoff, RTKit boot, or the IOMFB callback handshake failed.
 
+For a physical check, boot the M1 Air on its internal panel. Read
+`/dev/apple-panel-bl`, write two separated levels within its reported range
+from a privileged shell, and watch the panel and `actual_nits` settle after
+each write. The visible backlight must change. Aurora has seen J313 firmware
+accept levels and report readback while its backlight remains at the inherited
+level. [Aurora J313 power-on sequence](https://github.com/omacom/linux-aurora/blob/bed544bdf93a496ebf70ba180923bab12b6e01cf/drivers/gpu/drm/apple/dcp.c)
+
+In the desktop, press each of the built-in brightness keys and hold one for
+repeat. The requested level should step by five percentage points until it
+reaches the slider limit. Check this with Terminal focused as well as on the
+empty desktop. Hold Fn for ordinary F1/F2 input. Release alone should leave
+brightness unchanged.
+
 There is no PWM/GPIO fallback and no software dimming masquerading as hardware
 brightness. External-display handoff explicitly keeps this internal-panel DCP
 path disabled.

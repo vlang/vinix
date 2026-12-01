@@ -75,6 +75,22 @@ fn test_backlight_reads_permissions_and_atomic_failure() {
 	assert s == before && !m.live
 }
 
+fn test_brightness_keys_step_from_latest_request_and_release_is_inert() {
+	mut device := mock_backlight()
+	assert brightness_key_delta(key_brightness_up, 0) == 0
+	assert brightness_key_delta(59, 1) == 0
+	assert brightness_key_delta(60, 1) == 0
+	adjust_brightness_with(mut device, brightness_key_delta(key_brightness_up, 1))
+	assert device.written.bytestr() == '121\n'
+	assert device.opens == 1 && device.reads == 1 && device.closes == 1
+	device.reply = valid_backlight.replace('requested_nits=100', 'requested_nits=121').bytes()
+	adjust_brightness_with(mut device, brightness_key_delta(key_brightness_down, 2))
+	assert device.written.bytestr() == '102\n'
+	device.reply = valid_backlight.replace('requested_nits=100', 'requested_nits=2').bytes()
+	adjust_brightness_with(mut device, brightness_key_delta(key_brightness_down, 1))
+	assert device.writes == 2 && !device.live
+}
+
 fn test_backlight_device_failures_close_exactly_once() {
 	mut s := BacklightState{}
 	for failure in [DeviceError.unavailable, .permission, .io, .interrupted] {

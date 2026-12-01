@@ -521,6 +521,7 @@ pub mut:
 	//     *who asked, which is what pressing Cmd-Tab counts as.
 	gui_chorded  u8
 	alt_tab_chorded u8
+	brightness_keys u8
 	repeat_at    u64
 	message      [20]u8
 	message_used uint
@@ -610,6 +611,7 @@ pub fn reset_input(d &Decoder) {
 		d.repeat_key = u8(0)
 		d.gui_chorded = u8(0)
 		d.alt_tab_chorded = u8(0)
+		d.brightness_keys = 0
 		d.modifiers = u8(0)
 		d.fn_ = u8(0)
 		for i := u32(0); i < u32(6); i++ {
@@ -951,6 +953,7 @@ pub fn accept_report(d &Decoder, report &u8, now u64, app i32, out &u8, capacity
 		keys := [6]u8{}
 		used := uint(0)
 		if app & 2 != 0 { return accept_key_events(d, report, now, out, capacity) }
+		d.brightness_keys = 0
 		d.modifiers = report[1]
 		d.fn_ = u8(!!report[9])
 		d.reports++
@@ -1086,7 +1089,7 @@ pub fn repeat_key(d &Decoder, now u64, app i32, out &u8, capacity uint) uint {
 			return uint(0)
 		}
 		if app & 2 != 0 {
-			append_key(out, capacity, &used, physical_key(d.repeat_key, 2))
+			append_key(out, capacity, &used, apple_physical_key(d.repeat_key, 2, d.brightness_keys))
 		} else {
 			append_key(out, capacity, &used, encode_key(d.repeat_key, d.modifiers, i32(d.caps), i32(d.fn_), app))
 		}
@@ -1527,7 +1530,7 @@ pub fn vinix_apple_spi_touchpad_read(out &i32) i32 {
 
 // CSI ? HID-usage ; value h. No V runtime, allocation or callbacks; the
 // wrapper enters the console only after dropping the SPI transport lock.
-fn physical_key(key u8, value u8) Key_bytes {
+fn physical_key(key u8, value u8, kind u8) Key_bytes {
 	unsafe {
 		mut bytes := Key_bytes{}
 		bytes.data[0] = 27
@@ -1545,10 +1548,22 @@ fn physical_key(key u8, value u8) Key_bytes {
 		bytes.data[n] = 48 + key % 10
 		bytes.data[n + 1] = `;`
 		bytes.data[n + 2] = 48 + value
-		bytes.data[n + 3] = `h`
+		bytes.data[n + 3] = kind
 		bytes.len = n + 4
 		return bytes
 	}
+}
+
+// Apple labels F1/F2 with display brightness. Keep each press's identity
+// until release, even if Fn is pressed or released while the key is held.
+fn apple_physical_key(usage u8, value u8, brightness_keys u8) Key_bytes {
+	if usage == 58 && brightness_keys & 1 != 0 {
+		return physical_key(224, value, `k`) // Linux KEY_BRIGHTNESSDOWN
+	}
+	if usage == 59 && brightness_keys & 2 != 0 {
+		return physical_key(225, value, `k`) // Linux KEY_BRIGHTNESSUP
+	}
+	return physical_key(usage, value, `h`)
 }
 
 fn accept_key_events(d &Decoder, report &u8, now u64, out &u8, capacity uint) uint {
@@ -1572,19 +1587,20 @@ fn accept_key_events(d &Decoder, report &u8, now u64, out &u8, capacity uint) ui
 					u8(1)
 				} else {
 					u8(0)
-				}))
+				}, `h`))
 			}
 		}
 		d.modifiers = report[1]
 		if d.fn_ != u8(!!report[9]) {
-			append_key(out, capacity, &used, physical_key(255, u8(!!report[9])))
+			append_key(out, capacity, &used, physical_key(255, u8(!!report[9]), `h`))
 		}
 		d.fn_ = u8(!!report[9])
 		d.reports++
 		for i := uint(0); i < 6; i++ {
 			old := d.keys[i]
 			if old != 0 && !has_key(&keys[0], old) {
-				append_key(out, capacity, &used, physical_key(old, 0))
+				append_key(out, capacity, &used, apple_physical_key(old, 0, d.brightness_keys))
+				if old == 58 || old == 59 { d.brightness_keys &= ~(u8(1) << (old - 58)) }
 			}
 		}
 		if d.repeat_key != 0 && !has_key(&keys[0], d.repeat_key) {
@@ -1595,7 +1611,10 @@ fn accept_key_events(d &Decoder, report &u8, now u64, out &u8, capacity uint) ui
 			key := keys[i]
 			if key == 0 || has_key(&d.keys[0], key) { continue }
 			if key == 57 { d.caps = u8(!d.caps) }
-			if append_key(out, capacity, &used, physical_key(key, 1)) != 0 && key != 57 {
+			if d.fn_ == 0 && (key == 58 || key == 59) {
+				d.brightness_keys |= u8(1) << (key - 58)
+			}
+			if append_key(out, capacity, &used, apple_physical_key(key, 1, d.brightness_keys)) != 0 && key != 57 {
 				d.repeat_key = key
 				d.repeat_at = now + 500000
 			}

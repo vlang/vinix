@@ -36,6 +36,8 @@ Run from the repository root:
 
 ```sh
 CC=clang sh tests/apple-spi-keyboard/run.sh
+v -nocache -enable-globals -gc none -cc clang -cflags "-iquote $PWD/kernel/c" \
+  -path "@vlib|@vmodules|$PWD/kernel" tests/apple-spi-keyboard/brightness/keys_test.v
 ```
 
 The independent keyboard and touchpad assertions now live in V. The runner compiles the

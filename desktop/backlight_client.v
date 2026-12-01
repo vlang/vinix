@@ -304,12 +304,44 @@ fn dim_backlight() int {
 
 // One step of the bar in Settings, so the two agree.
 const brightness_step = 5
+const key_brightness_down = 224
+const key_brightness_up = 225
+
+fn brightness_key_delta(key int, value int) int {
+	if value != 1 && value != 2 {
+		return 0
+	}
+	return match key {
+		key_brightness_down { -brightness_step }
+		key_brightness_up { brightness_step }
+		else { 0 }
+	}
+}
+
+fn handle_brightness_key(key int, value int) bool {
+	if key != key_brightness_down && key != key_brightness_up {
+		return false
+	}
+	delta := brightness_key_delta(key, value)
+	if delta != 0 {
+		adjust_brightness(delta)
+	}
+	return true
+}
 
 // adjust_brightness moves the panel by one step, reading first so that a
 // change made in Settings, or by the other key, is where it starts from.
 fn adjust_brightness(delta int) {
-	mut state := BacklightState{}
-	if read_backlight(mut state) != .ok || !state.online || !state.writable {
+	adjust_brightness_with(mut posix_device_io, delta)
+}
+
+fn adjust_brightness_with(mut io DeviceIO, delta int) {
+	state, fd, result := open_backlight_state(mut io)
+	if result != .ok {
+		return
+	}
+	defer { io.close(fd) }
+	if !state.online || !state.writable {
 		return
 	}
 	current := backlight_percent(&state)
@@ -324,6 +356,7 @@ fn adjust_brightness(delta int) {
 		target = 100
 	}
 	if target != current {
-		set_backlight_percent(target)
+		nits := backlight_percent_to_nits(&state, target) or { return }
+		write_backlight_nits(mut io, fd, nits)
 	}
 }
