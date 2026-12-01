@@ -71,6 +71,14 @@ This measures the bridge and its X server connection. A hosted application
 can stall while the server continues to respond.
 [Xlib output buffer and synchronization](https://xorg.freedesktop.org/archive/current/doc/libX11/libX11/libX11.html#Handling_the_Output_Buffer)
 
+For a visible hosted window that advertises `_NET_WM_PING`, the bridge checks
+for a matching reply while it continues to confirm X server progress. If the
+client misses five seconds, the journal records one
+`application_response_timeout` for its hosted component with PID `0` and
+detail `5000`. A valid reply resumes monitoring. Window replacement, closure,
+and interrupted X server progress cancel a pending deadline.
+[Hosted application responsiveness](../tests/wine-host/README.md#hosted-application-responsiveness)
+
 Each scope keeps at most two 256 KiB journal files. The directories are
 mode `0700` and the files are mode `0600`, with owner and link checks on
 open. Interrupted records are skipped. A read uses a bounded snapshot of
