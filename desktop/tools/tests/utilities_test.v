@@ -1699,7 +1699,7 @@ fn test_activity_monitor_sorts_by_the_clicked_heading() {
 	tree := app.build(ui2.rect(0, 0, 520, 360))!
 	// The headings are the controls; the buttons that used to sort are gone.
 	assert !utility_tree_has_text(tree, 'CPU') && !utility_tree_has_text(tree, 'RAM')
-	for text in ['Name', 'PID', '% CPU', 'MB'] {
+	for text in ['Name', 'PID', '% CPU', 'Memory'] {
 		assert utility_tree_has_text(tree, text), text
 	}
 	cpu := utility_element_named(tree, activity_action_cpu) or { panic('missing CPU heading') }

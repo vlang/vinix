@@ -1622,8 +1622,6 @@ pub fn process_stat_line(pid int, tid int, viewer &Namespace) string {
 		priority = -1 - params.priority
 	}
 
-	// Fields 21 to 39, which nothing here keeps, and then rt_priority and
-	// policy in 40 and 41.
 	state := match task_state(process, target) { `Z` { 'Z' } `T` { 'T' } `S` { 'S' } else { 'R' } }
 	shown_pid := if tid == 0 { pid_in(process, viewer) } else { tid_in(target, viewer) }
 	shown_ppid := pid_in(process_at(process.ppid), viewer)
@@ -1668,7 +1666,7 @@ pub fn process_stat_line(pid int, tid int, viewer &Namespace) string {
 	text.add(' 0 ')
 	text.add_unsigned(process.start_time_ticks)
 	text.add(' 0 ')
-	text.add_unsigned(if process.pagemap == unsafe { nil } { u64(0) } else { katomic.load(&process.pagemap.resident_bytes) / memory.page_size })
+	text.add_unsigned(process.pagemap.resident_size() / memory.page_size)
 	text.add(' 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ')
 	text.add_decimal(params.priority)
 	text.add_byte(` `)

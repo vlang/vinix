@@ -296,10 +296,12 @@ fn test_activity_monitor_follows_the_language() {
 	header.sample_ns += 1_000_000_000
 	records[0].cpu_time_ns += 125_000_000
 	app.monitor.apply_snapshot(&header, unsafe { &records[0] }, records.len)
+	app.monitor.memory = activity_memory_snapshot('', &header)
+	app.monitor.update_summary()
 	assert app.monitor.summary == '3 processes   64 MB of 256 MB used'
 	assert app.monitor.rows[0].name == 'Activity Monitor'
 	assert app.monitor.rows[0].cpu_text == '12.5'
-	assert app.monitor.rows[0].mem_text == '1.5 MB'
+	assert app.monitor.rows[0].mem_text == '1.4 MB'
 
 	set_desktop_language(.ru)
 	russian := app.build(ui2.rect(0, 0, 520, 400))!
@@ -312,8 +314,8 @@ fn test_activity_monitor_follows_the_language() {
 	cpu_heading := i18n_time_element(russian, activity_action_cpu) or { panic('missing CPU heading') }
 	assert cpu_heading.tooltip == 'Сортировать по загрузке ЦП'
 	assert cpu_heading.accessibility_value == 'по убыванию'
-	assert '% ЦП' in texts && 'МБ' in texts && 'PID' in texts
-	assert '12,5' in texts && '1,5 МБ' in texts && '12 МБ' in texts
+	assert '% ЦП' in texts && 'Память' in texts && 'PID' in texts
+	assert '12,5' in texts && '1,4 МБ' in texts && '11 МБ' in texts
 	assert app.monitor.summary.starts_with('3 процесса   занято ')
 	assert app.monitor.summary.contains(' из ')
 	free_tree(russian)
@@ -343,7 +345,7 @@ fn test_activity_monitor_follows_the_language() {
 		panic('missing memory heading')
 	}
 	assert memory_heading.tooltip == 'Ordenar por memoria'
-	assert '1,5 MB' in texts
+	assert '1,4 MB' in texts
 	assert app.monitor.summary.starts_with('22 procesos   ')
 	assert app.monitor.summary.contains(' en uso')
 	free_tree(spanish)
@@ -352,7 +354,7 @@ fn test_activity_monitor_follows_the_language() {
 	english := app.build(ui2.rect(0, 0, 520, 400))!
 	busiest := app.monitor.rows[app.monitor.process_row_index(7)]
 	assert busiest.cpu_text == '12.5'
-	assert busiest.mem_text == '1.5 MB'
+	assert busiest.mem_text == '1.4 MB'
 	assert app.monitor.summary == '22 processes   64 MB of 256 MB used'
 	free_tree(english)
 	app.monitor.free_rows()

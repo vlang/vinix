@@ -157,9 +157,7 @@ mut:
 	summary       string
 	error         string
 	process_total u32
-	used_memory   u64
-	cached_memory u64
-	total_memory  u64
+	memory        ActivityMemory
 	// The language the kept text is in. build rewrites it after a change,
 	// rather than leaving the old words up until the next sample.
 	language DesktopLanguage
@@ -287,7 +285,7 @@ fn (mut m ActivityMonitor) apply_snapshot(header &ActivityTable, records &Activi
 		row.memory_bytes = record.memory_bytes
 		row.name = replace_activity_text(row.name, activity_name_of(record))
 		row.cpu_text = replace_activity_text(row.cpu_text, percent_text(cpu_percent))
-		row.mem_text = replace_activity_text(row.mem_text, memory_mb_text(record.memory_bytes))
+		row.mem_text = replace_activity_text(row.mem_text, human_size(record.memory_bytes))
 		// Transfer ownership: appending a bare struct variable clones its strings.
 		m.scratch_rows << ActivityRow{ ...row }
 	}
@@ -308,19 +306,8 @@ fn (mut m ActivityMonitor) apply_snapshot(header &ActivityTable, records &Activi
 	}
 	m.rebuild_visible()
 
-	mut used := if header.total_memory > header.free_memory {
-		header.total_memory - header.free_memory
-	} else {
-		u64(0)
-	}
-	// File data the kernel keeps cached is given back when programs need the
-	// memory, so it is shown on its own rather than as memory in use.
-	cached := activity_cached_bytes()
-	m.cached_memory = if cached < used { cached } else { u64(0) }
-	used -= m.cached_memory
 	m.process_total = header.total
-	m.used_memory = used
-	m.total_memory = header.total_memory
+	m.memory = activity_read_memory(header)
 	m.update_summary()
 	m.set_error('')
 	m.language = desktop_language
@@ -353,8 +340,8 @@ fn (mut m ActivityMonitor) update_summary() {
 	// The values are named rather than interpolated in place so every owned
 	// string can be released explicitly on the manual-free desktop target.
 	process_count := m.process_total.str()
-	used_text := human_size(m.used_memory)
-	total_text := human_size(m.total_memory)
+	used_text := human_size(m.memory.used())
+	total_text := human_size(m.memory.total)
 	unsafe { m.summary.free() }
 	// Each plural form is a whole sentence, so every language orders the
 	// count and the two sizes its own way.
@@ -365,11 +352,11 @@ fn (mut m ActivityMonitor) update_summary() {
 		used_text.free()
 		total_text.free()
 	}
-	if m.cached_memory == 0 {
+	if m.memory.cached == 0 {
 		m.summary = summary
 		return
 	}
-	cached_text := human_size(m.cached_memory)
+	cached_text := human_size(m.memory.cached)
 	cached := tr_substitute(tr('activity.cached'), cached_text, '', '')
 	m.summary = '${summary}   ${cached}'
 	unsafe {
@@ -377,40 +364,6 @@ fn (mut m ActivityMonitor) update_summary() {
 		cached.free()
 		summary.free()
 	}
-}
-
-// activity_cached_bytes reads the Cached line of /proc/meminfo: the file data
-// the kernel's page caches hold. 0 when there is none or no such line.
-fn activity_cached_bytes() u64 {
-	fd := desktop_open_ro_nonblock('/proc/meminfo')
-	if fd < 0 {
-		return 0
-	}
-	mut buffer := [1024]u8{}
-	got := desktop_read(fd, &buffer[0], u64(buffer.len))
-	desktop_close(fd)
-	label := 'Cached:'
-	mut line_start := 0
-	for i := 0; i < int(got); i++ {
-		if buffer[i] != `\n` && i + 1 < int(got) {
-			continue
-		}
-		mut matches := i - line_start > label.len
-		for j := 0; matches && j < label.len; j++ {
-			matches = buffer[line_start + j] == label[j]
-		}
-		if matches {
-			mut kb := u64(0)
-			for k := line_start + label.len; k < i; k++ {
-				if buffer[k] >= `0` && buffer[k] <= `9` {
-					kb = kb * 10 + u64(buffer[k] - `0`)
-				}
-			}
-			return kb * 1024
-		}
-		line_start = i + 1
-	}
-	return 0
 }
 
 // relocalize rewrites the kept text in the desktop's language from the numbers
@@ -429,7 +382,7 @@ fn (mut m ActivityMonitor) relocalize() {
 		if m.rows[index].gpu_percent >= 0 {
 			m.rows[index].gpu_text = replace_activity_text(m.rows[index].gpu_text, percent_text(m.rows[index].gpu_percent))
 		}
-		m.rows[index].mem_text = replace_activity_text(m.rows[index].mem_text, memory_mb_text(m.rows[index].memory_bytes))
+		m.rows[index].mem_text = replace_activity_text(m.rows[index].mem_text, human_size(m.rows[index].memory_bytes))
 		m.rows[index].state_text = replace_activity_text(m.rows[index].state_text, activity_state_text(m.rows[index].state).clone())
 	}
 	// Names sort as they read, and they read differently now.
@@ -674,10 +627,7 @@ fn percent_text(value f64) string {
 	return text
 }
 
-// memory_mb_text keeps the process list useful at both ends of the scale:
-// small processes retain one decimal place while larger figures fit cleanly
-// in the narrow numeric column. The monitor deliberately uses decimal MB,
-// matching the label displayed to the user.
+// The System Information memory fields display decimal MB.
 fn memory_mb_text(bytes u64) string {
 	whole := bytes / activity_mb_bytes
 	tenths := (bytes % activity_mb_bytes) * 10 / activity_mb_bytes
@@ -1116,7 +1066,7 @@ fn activity_action_of(sort ActivitySort) string {
 fn activity_column_title(sort ActivitySort) string {
 	return match sort {
 		.cpu { tr('activity.column.cpu') }
-		.memory { tr('activity.column.memory') }
+		.memory { tr('activity.resources.memory') }
 		.name { tr('activity.column.name') }
 		.pid { tr('activity.column.pid') }
 		.ppid { tr('activity.column.ppid') }

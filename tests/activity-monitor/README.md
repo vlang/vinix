@@ -21,7 +21,9 @@ tests are in `desktop/tools/tests/activity_controls_test.v`.
 `process_tables.v` is a standalone QEMU guest init for the process snapshot
 ABI. It checks both device layouts and reads the extended snapshot 200 times
 to verify the process identity, CPU time, thread count and unavailable GPU
-marker. Use a QEMU guest without native AGX accounting.
+marker. It also checks that both devices report the same resident set size as
+`/proc/self/stat` when the same file pages are mapped twice. Use a QEMU guest
+without native AGX accounting.
 
 ```sh
 v -os linux -arch arm64 -cc aarch64-linux-musl-gcc -gc none -cflags -static \

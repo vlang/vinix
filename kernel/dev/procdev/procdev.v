@@ -22,7 +22,6 @@ import katomic
 import errno
 import file
 import memory
-import memory.mmap
 import proc
 import time
 import event.eventstruct
@@ -44,9 +43,8 @@ const extended_table_version = u32(2)
 // the number of processes it will ever run at once.
 pub const max_records = 512
 
-// ProcessSample is one process. `memory_bytes` is the memory it has resident,
-// each page counted as its share when other processes map it too; see
-// mmap.process_memory.
+// ProcessSample is one process. `memory_bytes` is its resident set size,
+// including shared pages as in /proc/<pid>/stat.
 pub struct ProcessSample {
 pub mut:
 	pid     i32
@@ -100,20 +98,6 @@ __global (
 
 fn (mut this Processes) mmap(_handle voidptr, _page u64, _flags int) voidptr {
 	return unsafe { nil }
-}
-
-// resident_bytes is what a process has in memory. It used to be the length
-// of its accessible mappings, when mmap() still filled every one of them in
-// at once. Large anonymous mappings and most of each program's 256 MiB stack
-// reservation are now filled in as they are touched, and that length showed
-// an idle shell, `sleep` and init as 270 MB each.
-//
-// The pagemap is counted without waiting for its lock, as this runs with the
-// process table locked. A process that is busy remapping itself is reported
-// as 0 for one sample.
-fn resident_bytes(process &proc.Process) u64 {
-	counted := mmap.process_memory(process.pagemap) or { return 0 }
-	return counted.resident
 }
 
 // copy_name writes a process' name into a record, truncated to fit and always
@@ -174,7 +158,7 @@ fn (mut this Processes) read(_handle voidptr, buf voidptr, _loc u64, count u64) 
 		sample.ppid = i32(process.ppid)
 		sample.threads = i32(process.threads.len)
 		sample.reserved = 0
-		sample.memory_bytes = resident_bytes(process)
+	sample.memory_bytes = process.pagemap.resident_size()
 		sample.cpu_time_ns = process.cpu_time_ns
 		copy_name(mut sample, process.name)
 		if this.extended {

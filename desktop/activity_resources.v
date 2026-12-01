@@ -60,6 +60,19 @@ fn (h &ActivityResourceHistory) available() bool {
 	return h.count > 0 && h.valid[h.index(h.count - 1)]
 }
 
+struct ActivityMemory {
+	total u64
+	free u64
+	available u64
+	cached u64
+	slab u64
+	pressure int = -1
+}
+
+fn (memory &ActivityMemory) used() u64 {
+	return memory.total - memory.available
+}
+
 struct ActivityResources {
 mut:
 	tab ActivityResourceTab
@@ -78,12 +91,7 @@ mut:
 	io_initialized bool
 	io_available bool
 	cpu_available bool
-	memory_available bool
-	memory_total u64
-	memory_free u64
-	memory_cached u64
-	memory_slab u64
-	pressure int = -1
+	memory ActivityMemory
 	// One buffer for every read, with a borrowed string view while parsing.
 	buffer [24576]u8
 }
@@ -121,6 +129,45 @@ fn activity_resource_field(data string, key string) ?u64 {
 		start++
 	}
 	return none
+}
+
+fn activity_memory_bytes(data string, key string) ?u64 {
+	kib := activity_resource_field(data, key)?
+	if kib > max_u64 / 1024 { return none }
+	return kib * 1024
+}
+
+fn activity_memory_snapshot(data string, header &ActivityTable) ActivityMemory {
+	total := activity_memory_bytes(data, 'MemTotal') or { header.total_memory }
+	reported_free := activity_memory_bytes(data, 'MemFree') or { header.free_memory }
+	free_bytes := if reported_free <= total { reported_free } else { total }
+	cached := activity_memory_bytes(data, 'Cached') or { u64(0) }
+	// Match btop's fallback on kernels without MemAvailable.
+	available := activity_memory_bytes(data, 'MemAvailable') or {
+		if cached <= total - free_bytes { free_bytes + cached } else { free_bytes }
+	}
+	pressure := activity_resource_field(data, 'VinixMemoryPressure') or { u64(3) }
+	return ActivityMemory{
+		total: total
+		free: free_bytes
+		available: if available <= total { available } else { free_bytes }
+		cached: cached
+		slab: activity_memory_bytes(data, 'Slab') or { u64(0) }
+		pressure: if pressure <= 2 { int(pressure) } else { -1 }
+	}
+}
+
+fn activity_read_memory(header &ActivityTable) ActivityMemory {
+	fd := desktop_open_ro_nonblock('/proc/meminfo')
+	if fd >= 0 {
+		mut buffer := [2048]u8{}
+		got := desktop_read(fd, &buffer[0], u64(buffer.len))
+		desktop_close(fd)
+		if got > 0 && got < buffer.len {
+			return activity_memory_snapshot(unsafe { tos(&buffer[0], int(got)) }, header)
+		}
+	}
+	return activity_memory_snapshot('', header)
 }
 
 fn activity_resource_cpu_snapshot(data string) ActivityCpuSnapshot {
@@ -228,22 +275,10 @@ fn (mut r ActivityResources) sample(m &ActivityMonitor) {
 		for i in 0 .. r.cpu_count { r.core_history[i].append(0, now_ms, false) }
 		r.cpu_available = false
 	}
-	r.memory_total = m.total_memory
-	r.memory_free = if m.total_memory >= m.used_memory { m.total_memory - m.used_memory } else { u64(0) }
-	r.memory_cached = m.cached_memory
-	r.pressure = -1
-	if meminfo := r.read('/proc/meminfo') {
-		r.memory_total = (activity_resource_field(meminfo, 'MemTotal') or { r.memory_total / 1024 }) * 1024
-		r.memory_free = (activity_resource_field(meminfo, 'MemFree') or { r.memory_free / 1024 }) * 1024
-		r.memory_cached = (activity_resource_field(meminfo, 'Cached') or { r.memory_cached / 1024 }) * 1024
-		r.memory_slab = (activity_resource_field(meminfo, 'Slab') or { 0 }) * 1024
-		if level := activity_resource_field(meminfo, 'VinixMemoryPressure') {
-			if level <= 2 { r.pressure = int(level) }
-		}
-	}
-	r.memory_available = r.memory_total > 0 && r.memory_free <= r.memory_total
-	used_percent := if r.memory_available { f64(r.memory_total - r.memory_free) * 100.0 / f64(r.memory_total) } else { 0.0 }
-	r.memory_history.append(used_percent, now_ms, r.memory_available)
+	r.memory = m.memory
+	memory_valid := r.memory.total > 0
+	used_percent := if memory_valid { f64(r.memory.used()) * 100.0 / f64(r.memory.total) } else { 0.0 }
+	r.memory_history.append(used_percent, now_ms, memory_valid)
 	mut current_io := [4]u64{}
 	mut valid_io := false
 	if io_text := r.read('/proc/activity_io') {
@@ -392,17 +427,17 @@ fn (mut r ActivityResources) build(width int, height int) ui2.Element {
 			}
 		}
 		.memory {
-			pressure := match r.pressure { 0 { tr('activity.resources.pressure.normal') } 1 { tr('activity.resources.pressure.high') } 2 { tr('activity.resources.pressure.critical') } else { tr('activity.resources.unavailable') } }
+			pressure := match r.memory.pressure { 0 { tr('activity.resources.pressure.normal') } 1 { tr('activity.resources.pressure.high') } 2 { tr('activity.resources.pressure.critical') } else { tr('activity.resources.unavailable') } }
 			used := activity_resource_value(&r.memory_history, true)
 			children << activity_resource_label(tr_fill('activity.resources.used', used), pad, top, inner / 2)
 			unsafe { used.free() }
 			children << activity_resource_label(tr_fill('activity.resources.pressure', pressure), pad + inner / 2, top, inner / 2)
 			children << activity_resource_graph(&r.memory_history, pad, top + 25, inner, graph_height, 100, app_accent)
 			base := top + graph_height + 32
-			children << activity_resource_size_line('activity.resources.total', r.memory_total, pad, base, inner / 2)
-			children << activity_resource_size_line('activity.resources.free', r.memory_free, pad + inner / 2, base, inner / 2)
-			children << activity_resource_size_line('activity.resources.cached', r.memory_cached, pad, base + 24, inner / 2)
-			children << activity_resource_size_line('activity.resources.slab', r.memory_slab, pad + inner / 2, base + 24, inner / 2)
+			children << activity_resource_size_line('activity.resources.total', r.memory.total, pad, base, inner / 2)
+			children << activity_resource_size_line('activity.resources.free', r.memory.free, pad + inner / 2, base, inner / 2)
+			children << activity_resource_size_line('activity.resources.cached', r.memory.cached, pad, base + 24, inner / 2)
+			children << activity_resource_size_line('activity.resources.slab', r.memory.slab, pad + inner / 2, base + 24, inner / 2)
 			children << ui2.Element{
 				...ui2.label('', tr('activity.resources.memory.note'), ui2.rect(f64(pad), f64(base + 54), f64(inner), 35), ui2.TextStyle{color: body_muted, size: 11})
 				tooltip: tr('activity.resources.memory.note')

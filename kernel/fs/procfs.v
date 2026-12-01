@@ -635,6 +635,7 @@ fn (this &ProcFSResource) contents() string {
 		.meminfo {
 			total_kb := memory.total_bytes() / 1024
 			free_kb := memory.free_bytes() / 1024
+			available_kb := free_kb + memory.reclaimable_bytes() / 1024
 			// Cached is the file data the page caches hold; Slab is every page
 			// the kernel heap has, the page caches' own storage included.
 			cached_kb := pagecache.resident_bytes() / 1024
@@ -646,7 +647,7 @@ fn (this &ProcFSResource) contents() string {
 			meminfo_builder.add(' kB\nMemFree:        ')
 			meminfo_builder.add_unsigned(free_kb)
 			meminfo_builder.add(' kB\nMemAvailable:   ')
-			meminfo_builder.add_unsigned(free_kb)
+			meminfo_builder.add_unsigned(if available_kb <= total_kb { available_kb } else { total_kb })
 			meminfo_builder.add(' kB\nBuffers:               0 kB\nCached:         ')
 			meminfo_builder.add_unsigned(cached_kb)
 			swap := pager.snapshot()

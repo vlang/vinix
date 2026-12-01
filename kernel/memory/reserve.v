@@ -77,6 +77,11 @@ fn reclaimable_pages() u64 {
 	return reclaimable_hint()
 }
 
+// Approximate bytes the allocator can reclaim without writeback.
+pub fn reclaimable_bytes() u64 {
+	return reclaimable_pages() * page_size
+}
+
 // Whether a file may take `count` more pages for its data.
 pub fn file_room(count u64) bool {
 	return room_above(file_reserve_pages(), count)

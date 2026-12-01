@@ -220,6 +220,13 @@ fn map_kernel_span(virt u64, phys u64, len u64, flags u64) {
 	}
 }
 
+// Snapshot the same resident set for procfs and the process device without
+// taking the pagemap lock. The caller keeps the pagemap alive.
+pub fn (pagemap &Pagemap) resident_size() u64 {
+	if pagemap == unsafe { nil } { return 0 }
+	return katomic.load(&pagemap.resident_bytes)
+}
+
 // Called under pagemap.l, or while constructing an unpublished fork map,
 // after a successful leaf descriptor update. Shadow
 // backing maps do not track residency; kernel addresses are excluded. A
