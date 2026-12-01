@@ -116,6 +116,9 @@ fn selftest_initialise() {
 	}
 	if selftest_m1_air() {
 		smc_sim.put(smccore.key_mbse, smccore.sim_type_ui32, smccore.flag_writable, 4, 0)
+		// A 48-bit counter that wraps when the PMU offset is added.
+		counter := (u64(1) << 48) - 32768
+		smc_sim.put(key_clkm, smccore.sim_type_ui32, smccore.flag_readable, rtc_bytes, counter)
 	}
 	print('apple-smc: self-test kernel: the SMC is simulated, no mailbox is touched\n')
 	mut dev := &Battery{
@@ -151,7 +154,15 @@ fn selftest_pmu_command(word u32) {
 			smc_sim_pmu_read_value = if word == 0x9f018f38 { smc_sim_boot_stage } else { smc_sim_shutdown }
 			smc_sim_pmu_response_words = 2
 		}
-		else {}
+		else {
+			register := word >> 16
+			if word & 0xffff == 0x8f38 && register >= 0xd100 && register < 0xd106 {
+				// 2026-01-01 00:00:01.5 UTC, before adding the counter.
+				offset := u64(1767225601) * 32768 + 16384
+				smc_sim_pmu_read_value = u8(offset >> (8 * (register - 0xd100)))
+				smc_sim_pmu_response_words = 2
+			}
+		}
 	}
 }
 

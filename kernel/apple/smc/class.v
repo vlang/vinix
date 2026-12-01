@@ -268,6 +268,7 @@ fn class_probe(mut dev Battery, simulated bool, capacity i32) {
 	}
 	if wired {
 		class.pmu = probe_pmu()
+		seed_realtime(dev.state, mut class.pmu)
 	}
 	class.probe_lid(dev.state)
 	if !class.enabled {

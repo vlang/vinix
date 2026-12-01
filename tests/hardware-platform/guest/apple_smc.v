@@ -46,6 +46,12 @@ const lid_alarm_path = '/sys/class/rtc/rtc0/wakealarm'
 
 __global smc_power_off_asked = false
 
+fn scenario_apple_smc_rtc(mut t Test) {
+	wall := realtime_ms()
+	t.check(wall >= 1767225600500 && wall < 1767225660000,
+		'CLOCK_REALTIME from the Apple hardware clock: ${wall} ms')
+}
+
 fn smc_on_critical(_ os.Signal) {
 	smc_power_off_asked = true
 }

@@ -696,6 +696,17 @@ pub const scenarios = [
 		ending:   .poweroff
 	},
 	Scenario{
+		name:     'apple-smc-rtc'
+		about:    'an outdated firmware clock is corrected from the simulated Apple hardware clock before userspace'
+		arches:   ['aarch64']
+		define:   'applesmc_selftest'
+		cmdline:  'vinix.apple_smc_sim=poweroff'
+		qemu:     ['-rtc', 'base=2001-01-01T00:00:00']
+		required: ['HWTEST START apple-smc-rtc', 'HWTEST PASS apple-smc-rtc',
+			'apple-smc: hardware clock set realtime to 1767225600']
+		ending:   .poweroff
+	},
+	Scenario{
 		name:     'apple-smc-lid-power'
 		about:    'a simulated Apple lid and PMU: repeated suspend, masked lid wake, and power off'
 		arches:   ['aarch64']

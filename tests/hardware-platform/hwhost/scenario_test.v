@@ -71,7 +71,7 @@ fn test_every_real_scenario_runs_somewhere() {
 // in a default run, each can be named, and none runs on a PC.
 fn test_the_apple_smc_scenarios_are_run_only_when_named() {
 	names := ['apple-smc-selftest', 'apple-smc-selftest-bare', 'apple-smc-selftest-options',
-		'apple-smc-selftest-legacy', 'apple-smc-lid-power', 'apple-smc-lid-off']
+		'apple-smc-selftest-legacy', 'apple-smc-rtc', 'apple-smc-lid-power', 'apple-smc-lid-off']
 	arm := select_scenarios(scenarios, 'aarch64', []string{})!
 	for name in names {
 		assert name !in names_of(arm.run)
