@@ -125,10 +125,11 @@ starting with the user program counter saved at syscall entry. `running` means
 the kernel had no stable in-flight sample. `unavailable` means it could not
 validate the initial frame. Both outcomes give an empty frame list.
 The walk is best effort and may stop early when the program omits frame
-pointers or a frame is unreadable. Symbolization uses the matching binaries
-and load addresses. The command prints to the caller's output and keeps the
-addresses out of journal records and aggregate export.
-[Kernel stack sampling](../tests/process-inspection/README.md#blocked-user-stack-samples)
+pointers or a frame is unreadable. The command prints to the caller's output
+and keeps the addresses out of journal records and aggregate export. Use the
+offline symbolizer with the map and exact ELF bytes from the sampled process
+to resolve addresses to function names and offsets.
+[Kernel stack sampling](../tests/process-inspection/README.md#blocked-user-stack-samples) · [Offline symbolization](user-stack-symbolization.md)
 
 ## Verification
 
@@ -214,11 +215,18 @@ code, ELF files and logs are in
 The bridge health fixture passed on 2026-12-01 with the updated hosted
 desktop test under AddressSanitizer and UndefinedBehaviorSanitizer. The
 generated bridge check verified the synchronization call and a peer closing
-before the reply. Both target bridge binaries built. The retained results
-cover host fixtures, with guest X11 execution still open. The generated
-code, binaries, and logs are in `~/.local/state/vinix/section18-x11-health.mbHkXX`.
+before the reply. Both target bridge binaries built. The generated code,
+binaries, and logs are in `~/.local/state/vinix/section18-x11-health.mbHkXX`.
 The verified adjacent `.inventory.json` has SHA-256
 `aec4cf9c92f17651932eb977ad6d671246d8adf2088a31b0ed2451e1f647d846`.
+
+Native AArch64 and x86-64 guests also ran an authenticated X11 bridge and
+`xclock`. A diagnostic test entry drove the desktop's production launch,
+health polling and journal code under UID 1000. Pausing Xvfb caused one
+round-trip timeout, resuming it let the probe recover, and signaling `xclock`
+produced a correctly attributed crash report. The fixture also checked
+private-surface cleanup and redacted export.
+[Native hosted X11 diagnostics](../tests/wine-host/README.md#native-guest-diagnostics)
 
 The native journal tests passed on 2026-12-01, including zero retained
 bytes across 100 repeated reports. The desktop service integration suite
