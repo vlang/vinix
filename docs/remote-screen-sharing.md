@@ -10,7 +10,9 @@ login and encrypts the connection to the machine.
    In this example, `1000` is the UID of the graphical account. Run `id -u` on
    Vinix to find that account's UID. Enable local forwarding for the selected
    account with both `AllowTcpForwarding local` and
-   `AllowStreamLocalForwarding local` in its `Match User` block.
+   `AllowStreamLocalForwarding local` in its `Match User` block. This also
+   authorizes client-initiated TCP forwarding for that account on the
+   packaged OpenSSH build.
    [OpenSSH server configuration](https://man.openbsd.org/sshd_config#AllowStreamLocalForwarding)
 
    ```sh
@@ -84,10 +86,13 @@ events, and verifies that revocation preserves view-only access until the
 share is closed. It checks one-shot clipboard transfers and revocation
 over the same connection.
 
-The live transport fixture uses the packaged OpenSSH server and a local
-approval signal. Graphical consent, stop and Super+L can be exercised
-on an installed desktop using the workflow above.
-[Packaged OpenSSH transport fixture](../tests/remote-screen-sharing/ssh/README.md)
+The transport fixture uses the packaged OpenSSH server and a local approval
+signal on both architectures. The AArch64 graphical fixture uses QEMU keyboard
+and tablet input to approve the view-only share and lock the desktop with
+Super+L. It verifies that the viewer receives a composed frame and then EOF
+and that the greeter returns. This graphical run used the desktop build from
+`f2cfd1d2e`, before clipboard support. The viewer runs inside the guest and
+tunnels over loopback. [Packaged OpenSSH fixtures](../tests/remote-screen-sharing/ssh/README.md)
 
 On 2026-12-01 the host tests passed with manual memory management, the
 AArch64 desktop built as a static executable, and the QEMU socket checks
