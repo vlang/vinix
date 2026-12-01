@@ -63,6 +63,7 @@ pub fn kernel_plan(architecture string, source Pin, v_root string, sdk_paths []s
 			name: 'sampler-build'
 			directory: 'tests/native-generators'
 			argv: ['{v}', '-cc', '{gcc}', '-gc', 'none', '-nocache', '-enable-globals', '-showcc',
+				'-d', 'no_backtrace', '-d', 'no_segfault_handler',
 				'-path', '@vlib|{work}|{work}/tests/native-generators', '-o', 'kernel-sampler', 'main.v']
 			artifacts: ['tests/native-generators/kernel-sampler']
 		}
