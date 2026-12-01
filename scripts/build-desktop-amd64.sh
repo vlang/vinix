@@ -210,6 +210,10 @@ STAGING="$BUILD_DIR/initramfs-root"
 rm -rf "$STAGING"
 mkdir -p "$STAGING"
 cp -a "$SYSROOT/." "$STAGING/"
+if [ "$SYSROOT" != "$USERLAND_DIR/staging" ]; then
+    "$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/stage-codex.v" \
+        x86_64 "$STAGING" "${VINIX_CODEX_BUILD_DIR:-$USERLAND_DIR/codex}"
+fi
 
 # macOS cp follows an existing destination symlink and cannot replace a
 # read-only file in place, so unlink what a layer is about to replace.
@@ -359,7 +363,7 @@ fi
 if [ "$WITH_V" -eq 1 ]; then
     optional_command_paths+=(usr/bin/v usr/bin/tcc)
 fi
-for command_path in bin/zsh usr/bin/pkg sbin/apk \
+for command_path in bin/zsh usr/bin/pkg sbin/apk usr/bin/codex \
     usr/bin/curl usr/bin/git ${optional_command_paths[@]+"${optional_command_paths[@]}"} \
     usr/bin/run-firefox; do
     if [ ! -x "$STAGING/$command_path" ]; then

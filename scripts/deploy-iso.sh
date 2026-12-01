@@ -820,6 +820,7 @@ if [ "$BUILD_ARM64" -eq 1 ]; then
     VINIX_UI2_SOURCE="$UI2_SOURCE" \
     VINIX_AARCH64_USERLAND_BUILD_DIR="$SCRIPT_DIR/build-aarch64-userland" \
     VINIX_AARCH64_APP_CACHE="$CACHE/arm64-desktop-apps" \
+    VINIX_CODEX_BUILD_DIR="$CACHE/arm64-codex" \
     VINIX_NETWORK_TOOLS_STAGING="$SCRIPT_DIR/build-aarch64-network-tools/staging" \
     VINIX_X11_STAGING="$SCRIPT_DIR/build-aarch64-x11/staging" \
     VINIX_GPU_SYSROOT="$SCRIPT_DIR/build-aarch64-x11/sysroot" \

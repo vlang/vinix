@@ -48,6 +48,7 @@ fi
 # time, which pull in sync.stdatomic.
 CC_SHIM="$SCRIPT_DIR/build-support/aarch64-cc-shim"
 BASE_INITRAMFS="$SCRIPT_DIR/build-support/init-aarch64/initramfs.tar"
+CODEX_BUILD_DIR="${VINIX_CODEX_BUILD_DIR:-$SCRIPT_DIR/build-aarch64-codex}"
 # Overridable so a test can build an image of its own without replacing the one
 # the deployment scripts and the QEMU desktop runner boot.
 DESKTOP_INITRAMFS="${VINIX_DESKTOP_INITRAMFS:-$SCRIPT_DIR/build-support/init-aarch64/initramfs-desktop.tar}"
@@ -112,7 +113,7 @@ path_generation() {
 }
 
 write_staging_cache_manifest() {
-    local input package_key vendetta_key
+    local input package_key vendetta_key codex_key
 
     # Change this when the immutable-layer assembly logic changes. Desktop
     # source and launcher edits are refreshed below without restaging 6+ GiB.
@@ -139,6 +140,14 @@ write_staging_cache_manifest() {
     printf 'qemu_system=%s\n' "$WITH_QEMU_SYSTEM"
     printf 'android=%s\n' "$WITH_ANDROID"
     printf 'roblox=%s\n' "$WITH_ROBLOX"
+    codex_key="$("$SCRIPT_DIR/build-support/content-key" "$SCRIPT_DIR/build-support/stage-codex.v" \
+        "$SCRIPT_DIR/build-support/alpinecore")" || return
+    printf 'codex=%s\n' "$codex_key"
+    printf 'codex-inputs=%q %q %q %q %q\n' "${CODEX_VERSION:-}" "${CODEX_URL:-}" "${CODEX_SHA256:-}" \
+        "${ALPINE_MIRROR:-}" "${ALPINE_BRANCH:-}"
+    if [ -n "${VINIX_CODEX_STAGING:-}" ]; then
+        printf 'codex-staging=%s:%s\n' "$VINIX_CODEX_STAGING" "$(path_generation "$VINIX_CODEX_STAGING")"
+    fi
     package_key="$("$SCRIPT_DIR/build-support/content-key" --package-image aarch64)" || return
     printf 'package-image=%s\n' "$package_key"
     for input in \
@@ -968,6 +977,7 @@ REUSE_STAGING=0
 if [ "$REFRESH_STAGING" -eq 0 ] &&
    [ -d "$STAGING" ] && [ -f "$STAGING_CACHE" ] &&
    cmp -s "$STAGING_CACHE_EXPECTED" "$STAGING_CACHE" &&
+   [ -x "$STAGING/usr/bin/codex" ] &&
    [ -x "$STAGING/bin/busybox" ] && [ -x "$STAGING/usr/bin/gcc" ]; then
     REUSE_STAGING=1
     echo "    reusing staged base/application layers"
@@ -1323,6 +1333,10 @@ if [ "$REUSE_STAGING" -eq 0 ]; then
             /lib/ld-musl-aarch64.so.1 /lib/ld-chromium.so.1
         touch "$chromium_runtime/.complete"
     fi
+
+    # Compact images and cached base archives may lack the Codex runtime.
+    "$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/stage-codex.v" \
+        aarch64 "$STAGING" "$CODEX_BUILD_DIR"
 fi
 
 # What images leave out of the layers above, trimmed after them so that a

@@ -142,6 +142,8 @@ if [ "$ALPINE_DEVTOOLS" = 1 ] && [ ! -x "$STAGING/usr/bin/gcc" ]; then
     exit 1
 fi
 
+"$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/stage-codex.v" \
+    x86_64 "$STAGING" "${VINIX_CODEX_BUILD_DIR:-$BUILD_DIR/codex}"
 echo "==> Installing Vinix's optimized musl allocator..."
 "$SCRIPT_DIR/build-support/musl/stage" --arch x86_64 --staging "$STAGING"
 "$SCRIPT_DIR/build-support/security-tools/stage" --arch x86_64 --staging "$STAGING"

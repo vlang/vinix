@@ -6,8 +6,8 @@
 #
 # Usage: ./scripts/build-all-aarch64.sh [--reuse-layers]
 #
-# --reuse-layers validates and assembles the existing staging trees without
-# downloading or rebuilding them. The final image is always rebuilt.
+# --reuse-layers uses the existing application staging trees. The base
+# userland dependencies and final image are assembled as usual.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -66,7 +66,7 @@ build_layer() {
     shift 2
     echo
     echo "==> Building all-image layer: $label"
-    "$SCRIPT_DIR/scripts/$builder" "$@"
+    "$SCRIPT_DIR/$builder" "$@"
 }
 
 require_file() {
@@ -93,7 +93,6 @@ if [ "$REBUILD_LAYERS" -eq 1 ]; then
     build_layer "V compiler" scripts/build-v-aarch64.sh
     build_layer "X11" scripts/build-x11-aarch64.sh
     build_layer "Hyprland" scripts/build-hyprland-aarch64.sh
-    build_layer "Codex CLI" scripts/build-codex-aarch64.sh
     build_layer "Claude Code" scripts/build-claude-aarch64.sh
     build_layer "x86 translation" scripts/build-x86-translation-aarch64.sh --translator-only
 fi
@@ -116,7 +115,6 @@ require_file "developer tools" build-aarch64-developer-tools/staging/usr/bin/cma
 require_file "V compiler" build-aarch64-v/staging/usr/bin/v
 require_file "X11" build-aarch64-x11/staging/usr/bin/Xorg
 require_file "Hyprland" build-aarch64-hyprland/staging/usr/bin/Hyprland
-require_file "Codex CLI" build-aarch64-codex/staging/usr/bin/codex
 require_file "Claude Code" build-aarch64-claude/staging/usr/bin/claude
 require_file "x86 translation" build-aarch64-x86-translation/staging/usr/bin/qemu-x86_64
 for wine_path in usr/bin/wine usr/bin/wine32 usr/bin/wine64; do

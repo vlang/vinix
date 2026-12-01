@@ -39,7 +39,6 @@ DEVELOPER_TOOLS_STAGING="${VINIX_DEVELOPER_TOOLS_STAGING:-$SCRIPT_DIR/build-aarc
 VLANG_STAGING="${VINIX_VLANG_STAGING:-$SCRIPT_DIR/build-aarch64-v/staging}"
 FIREFOX_STAGING="${VINIX_FIREFOX_STAGING:-$SCRIPT_DIR/build-aarch64-firefox/staging}"
 MINECRAFT_STAGING="${VINIX_MINECRAFT_STAGING:-$SCRIPT_DIR/build-aarch64-minecraft/staging}"
-CODEX_STAGING="${VINIX_CODEX_STAGING:-$SCRIPT_DIR/build-aarch64-codex/staging}"
 CLAUDE_STAGING="${VINIX_CLAUDE_STAGING:-$SCRIPT_DIR/build-aarch64-claude/staging}"
 X86_TRANSLATION_STAGING="${VINIX_X86_TRANSLATION_STAGING:-$SCRIPT_DIR/build-aarch64-x86-translation/staging}"
 
@@ -564,13 +563,6 @@ else
     echo "==> V staging not found, skipping (run scripts/build-v-aarch64.sh first)"
 fi
 
-if [ -x "$CODEX_STAGING/usr/bin/codex" ]; then
-    echo "==> Integrating Codex CLI runtime..."
-    merge_staging_tree "$CODEX_STAGING"
-else
-    echo "==> Codex staging not found, skipping (run scripts/build-codex-aarch64.sh first)"
-fi
-
 if [ -x "$CLAUDE_STAGING/usr/bin/claude" ]; then
     echo "==> Integrating Claude Code CLI runtime..."
     merge_staging_tree "$CLAUDE_STAGING"
@@ -602,6 +594,8 @@ else
 fi
 
 echo "==> Packaging initramfs..."
+"$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/stage-codex.v" \
+    aarch64 "$STAGING" "${VINIX_CODEX_BUILD_DIR:-$SCRIPT_DIR/build-aarch64-codex}"
 echo "==> Installing Vinix's optimized musl allocator..."
 "$SCRIPT_DIR/build-support/musl/stage" --arch aarch64 --staging "$STAGING"
 "$SCRIPT_DIR/build-support/security-tools/stage" --arch aarch64 --staging "$STAGING"

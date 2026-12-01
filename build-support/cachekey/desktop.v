@@ -34,6 +34,9 @@ pub fn desktop_prepare(root_path string, compiler_path string, env map[string]st
 	// resolved among these defaults even though its recursive generation is kept
 	// separate from the large layers' root-only generations.
 	for name in desktop_layer_order { layers << selected[name] }
+	if (env['VINIX_CODEX_STAGING'] or { '' }) != '' {
+		layers << env_path(env, 'VINIX_CODEX_STAGING', '')!
+	}
 	x11 := selected['VINIX_X11_STAGING']
 	doom := selected['VINIX_DOOM_STAGING']
 	gpu := env_path(env, 'VINIX_GPU_SYSROOT', join_path(root, 'build-aarch64-x11/sysroot'))!
@@ -114,6 +117,9 @@ fn desktop_finish(input DesktopInputs, env map[string]string, platform string, p
 	add_text(mut digest, 'musl-compiler-version', musl_version)
 	add_text(mut digest, 'with-asahi', env['VINIX_WITH_ASAHI_GPU'] or { '0' })
 	add_text(mut digest, 'macho-linker', env['VINIX_MACHO_LINKER'] or { 'auto' })
+	for name in ['CODEX_VERSION', 'CODEX_URL', 'CODEX_SHA256', 'ALPINE_MIRROR', 'ALPINE_BRANCH'] {
+		add_text(mut digest, name, env[name] or { '' })
+	}
 	add_text(mut digest, 'package-image-config', imageinputs.environment_path(env, imageinputs.configuration, 'aarch64'))
 	add_text(mut digest, 'package-image-repositories', imageinputs.environment_path(env, imageinputs.repositories, 'aarch64'))
 	add_text(mut digest, 'package-image-applications', imageinputs.environment_path(env, imageinputs.applications, 'aarch64'))

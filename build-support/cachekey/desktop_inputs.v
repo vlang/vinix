@@ -3,6 +3,8 @@ module cachekey
 
 const desktop_source_paths = [
 	'scripts/build-desktop-aarch64.sh',
+	'build-support/stage-codex.v',
+	'build-support/alpinecore',
 	'build-support/content-key.v',
 	'build-support/musl/stage',
 	'build-support/musl/stage.v',

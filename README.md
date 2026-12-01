@@ -460,22 +460,15 @@ Both userland builders merge `build-aarch64-java/staging` when present. Set
 the HotSpot runtime, threads, files, cryptography and loopback sockets.
 `JAVA_HOME` is `/usr/lib/jvm/java-25-openjdk`.
 
-### Codex CLI on aarch64
+### Codex CLI
 
-The aarch64 image can include the official ARM64/musl Codex CLI together with
-Alpine's musl builds of its `rg` and `zsh` helpers. Stage it before assembling
-the userland:
+Vinix includes Codex CLI 0.172.0 by default on arm64 and amd64. Image builds
+verify OpenAI's musl release package and use Alpine's `ripgrep`, `zsh`, and
+CA certificates. Run `codex` in Terminal or select Codex in FuseCode.
 
-```sh
-./scripts/build-codex-aarch64.sh
-./scripts/build-userland-aarch64.sh
-```
-
-Both userland builders merge `build-aarch64-codex/staging` when present. Set
-`VINIX_CODEX_STAGING=/path/to/staging` to use another tree. When Python is also
-installed, the VM boot suite runs `/root/codex-smoke.py`, which drives
-`codex exec` against a local Responses API server without requiring credentials
-or Internet access.
+For arm64 layer development, `scripts/build-codex-aarch64.sh` stages Codex
+with a native `/root/codex-smoke` test. Set `VINIX_CODEX_STAGING` to the layer's
+staging directory when assembling an arm64 image to use that layer.
 
 Vinix does not yet implement Linux namespaces, so interactive and non-interactive
 Codex sessions must currently opt out of the upstream sandbox:
