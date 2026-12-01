@@ -413,12 +413,17 @@ all: bin/$(OUTPUT)
 $(LINUXKPI_COBJ): $(V_CONFIG_STAMP)
 
 # A source date changes compiler and linker inputs even when the source
-# timestamps stay fixed. Keep the stamp's mtime on no-op builds.
+# timestamps stay fixed. GNU Make 3.81 only observes whole seconds, so a
+# replacement stamp needs to be newer than objects from the previous build.
 .PHONY: kernel-source-date
 obj/.kernel-source-date: kernel-source-date
 	@mkdir -p obj
 	@printf '%s\n' "$$SOURCE_DATE_EPOCH" > $@.tmp
-	@cmp -s $@.tmp $@ && rm -f $@.tmp || mv -f $@.tmp $@
+	@if cmp -s $@.tmp $@; then \
+		rm -f $@.tmp; \
+	else \
+		sleep 1 && touch $@.tmp && mv -f $@.tmp $@; \
+	fi
 
 ifeq ($(ACPI_SYNC_TEST),1)
 ACPI_SYNC_V_ARCH := $(if $(filter aarch64,$(ARCH)),arm64,amd64)
