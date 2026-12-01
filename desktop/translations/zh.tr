@@ -5222,3 +5222,27 @@ tray.share.file.failed
 -----
 tray.share.file.invalid
 请选择不超过 8 MiB 的普通文件。
+-----
+tray.share.upload.receive
+接收文件
+-----
+tray.share.upload.cancel
+取消接收文件
+-----
+tray.share.upload.waiting
+正在等待查看者发送文件。
+-----
+tray.share.upload.ready
+文件已就绪，可以保存。
+-----
+tray.share.upload.save
+保存收到的文件
+-----
+tray.share.upload.invalid
+请选择自己的文件夹并使用新名称。
+-----
+tray.share.upload.failed
+文件上传失败或已超时。
+-----
+tray.share.upload.saved
+收到的文件已保存。

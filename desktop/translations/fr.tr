@@ -5222,3 +5222,27 @@ tray.share.file.failed
 -----
 tray.share.file.invalid
 Choisissez un fichier ordinaire de 8 Mio maximum.
+-----
+tray.share.upload.receive
+Recevoir un fichier
+-----
+tray.share.upload.cancel
+Annuler la réception
+-----
+tray.share.upload.waiting
+En attente du fichier du spectateur.
+-----
+tray.share.upload.ready
+Le fichier est prêt à être enregistré.
+-----
+tray.share.upload.save
+Enregistrer le fichier reçu
+-----
+tray.share.upload.invalid
+Choisissez un nouveau nom dans un dossier à vous.
+-----
+tray.share.upload.failed
+L’envoi a échoué ou a expiré.
+-----
+tray.share.upload.saved
+Fichier reçu enregistré.

@@ -5232,3 +5232,27 @@ File transfer failed.
 -----
 tray.share.file.invalid
 Choose a regular file up to 8 MiB.
+-----
+tray.share.upload.receive
+Receive a file
+-----
+tray.share.upload.cancel
+Cancel incoming file
+-----
+tray.share.upload.waiting
+Waiting for the viewer’s file.
+-----
+tray.share.upload.ready
+File ready to save.
+-----
+tray.share.upload.save
+Save received file
+-----
+tray.share.upload.invalid
+Choose a new name in a folder you own.
+-----
+tray.share.upload.failed
+File upload failed or expired.
+-----
+tray.share.upload.saved
+Received file saved.

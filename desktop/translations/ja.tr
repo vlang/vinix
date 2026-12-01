@@ -5222,3 +5222,27 @@ tray.share.file.failed
 -----
 tray.share.file.invalid
 8 MiB 以下の通常ファイルを選択してください。
+-----
+tray.share.upload.receive
+ファイルを受信
+-----
+tray.share.upload.cancel
+ファイルの受信を中止
+-----
+tray.share.upload.waiting
+ファイルを待っています。
+-----
+tray.share.upload.ready
+ファイルを保存できます。
+-----
+tray.share.upload.save
+受信したファイルを保存
+-----
+tray.share.upload.invalid
+自分のフォルダーで新しい名前を選んでください。
+-----
+tray.share.upload.failed
+受信に失敗したか、時間切れです。
+-----
+tray.share.upload.saved
+受信したファイルを保存しました。

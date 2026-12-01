@@ -5223,3 +5223,27 @@ tray.share.file.failed
 -----
 tray.share.file.invalid
 Выберите обычный файл размером до 8 МиБ.
+-----
+tray.share.upload.receive
+Принять файл
+-----
+tray.share.upload.cancel
+Отменить приём файла
+-----
+tray.share.upload.waiting
+Ожидание файла от зрителя.
+-----
+tray.share.upload.ready
+Файл готов к сохранению.
+-----
+tray.share.upload.save
+Сохранить полученный файл
+-----
+tray.share.upload.invalid
+Выберите новое имя в своей папке.
+-----
+tray.share.upload.failed
+Не удалось принять файл или истекло время.
+-----
+tray.share.upload.saved
+Полученный файл сохранён.

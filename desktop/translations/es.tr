@@ -5223,3 +5223,27 @@ Error en la transferencia.
 -----
 tray.share.file.invalid
 Elige un archivo regular de hasta 8 MiB.
+-----
+tray.share.upload.receive
+Recibir un archivo
+-----
+tray.share.upload.cancel
+Cancelar la recepción
+-----
+tray.share.upload.waiting
+Esperando el archivo del visor.
+-----
+tray.share.upload.ready
+El archivo está listo para guardar.
+-----
+tray.share.upload.save
+Guardar archivo recibido
+-----
+tray.share.upload.invalid
+Elige un nombre nuevo en una carpeta propia.
+-----
+tray.share.upload.failed
+El envío falló o caducó.
+-----
+tray.share.upload.saved
+Archivo recibido guardado.
