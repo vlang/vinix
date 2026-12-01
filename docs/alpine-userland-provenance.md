@@ -138,3 +138,22 @@ and verification logs are in
 `~/.local/state/vinix/section18-alpine-minirootfs.GD7rr9`. The verified adjacent
 `.inventory.json` has SHA-256
 `ca72e318d4df8f99243c7479d567567a6430892749ffb70a20764ee23ecd9bfd`.
+
+### X11 verification
+
+Both production X11 builders completed in isolated staging directories with
+revision `2ee9e6dc4`'s changes. Each architecture staged receipts for 123
+Alpine 3.21 packages and four Alpine 3.20 packages. Replaying receipt capture
+from the retained selections and APKs produced identical receipt bytes.
+
+Both small ISO fixtures verified from revision `2ee9e6dc4`. Their manifests
+matched `xauth` to Alpine 3.21, matched `libGL.so.1.2.0` to Alpine 3.20, and
+excluded the replaced `xclock` and the newer `libGL.so.1.2.0`. Repeating
+manifest capture gave identical bytes. Three V test files passed. Earlier
+manifests for the 898-entry AArch64 and 7,206-entry x86-64 image fixtures
+also verified unchanged.
+
+The retained evidence is at `~/.local/state/vinix/section18-x11-provenance.Ov2AWn`.
+It includes the selected archives, receipts, test ISOs, source patch and
+build logs. Its verified adjacent `.inventory.json` has SHA-256
+`bf26c9f7350422d4d32e617c692d9de830e49b0adb8dbfc24302450a8a268902`.
