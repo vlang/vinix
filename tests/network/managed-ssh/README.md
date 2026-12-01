@@ -18,3 +18,15 @@ v -path '@vlib|@vmodules|tests/hardware-platform' run tests/network/managed-ssh/
 
 Use `x86_64` with its matching kernel and staged root.
 [Hardware-platform test setup](../../hardware-platform/README.md)
+
+## Retained results
+
+Revision `a507df969` passed on AArch64 HVF and x86-64 TCG. The retained
+workspaces contain the staged OpenSSH runtime, compiled account tools and
+fixture, kernel digests, and serial and QMP logs. Each has a verified adjacent
+`.inventory.json` under `~/.local/state/vinix`.
+
+| Architecture | Workspace | Inventory SHA-256 |
+| --- | --- | --- |
+| AArch64 | `section18-managed-ssh-arm64-qualified` | `4653a4158d19c37cc9bf371dd467c3f539044de76ac1dc03f36736f50e4c52cc` |
+| x86-64 | `section18-managed-ssh-amd64-qualified` | `1dc86be9ec4fb3f2ea6cbe43479d2968f7720eebba1a4776a8699895aed11301` |

@@ -100,8 +100,13 @@ Rebuilt Alpine userland layers also carry toolchain and utility APK receipts.
 Rebuild the AArch64 userland before preparing an ARM64 release so the cached
 developer-tools and sysroot inputs include the new receipts. The image verifier
 can still read earlier inventories. Alpine signature verification, coverage of
-remaining prebuilt layers, external toolchain and layer pins, and byte-identical
-rebuilds remain open. [Alpine userland provenance](alpine-userland-provenance.md)
+remaining prebuilt layers, and external toolchain and layer pins remain open.
+[Alpine userland provenance](alpine-userland-provenance.md)
+
+The AMD64 and AArch64 assembly scripts honor `SOURCE_DATE_EPOCH` to reproduce
+ISO bytes from identical input files and tool versions. Independent production
+rebuilds still require reproducible kernel, userland, bootloader and installer
+inputs. [Reproducible ISO assembly](reproducible-iso-assembly.md)
 
 ## Verify a signed release
 
