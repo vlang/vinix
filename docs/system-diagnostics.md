@@ -151,8 +151,9 @@ disabled. It also checks exited-task refusal, compares the frames with the
 corresponding kernel sample, and checks that stack collection leaves aggregate
 export unchanged. The syscall summary omits registers and arguments.
 
-On December 1, 2026, `process-diagnostics` and `diagnostics` passed on
-AArch64 HVF and x86-64 TCG. The userspace source base was `b7a4e8087`.
+Before stack sampling was added, `process-diagnostics` and `diagnostics`
+passed on AArch64 HVF and x86-64 TCG on December 1, 2026. The userspace
+source base was `b7a4e8087`.
 The retained workspaces contain the tested source patch, kernels, build
 outputs and serial logs. Their verified inventory receipts are stored beside
 each workspace under `~/.local/state/vinix/`.
@@ -161,6 +162,16 @@ each workspace under `~/.local/state/vinix/`.
 | --- | --- | --- |
 | AArch64 | `pdi18a4` | `d06e4e854f5f99e545e99710938c6344954cc32aa43d16d9c758210dd141da52` |
 | x86-64 | `pdi18x4` | `1325ada179bd2ea8f0e19de276e5b39997553df90c9fb8447bceb08984cb4631` |
+
+Both scenarios passed again with stack reporting in `c69c7fb04` on
+AArch64 HVF and x86-64 TCG. The four focused host tests passed under
+AddressSanitizer and UndefinedBehaviorSanitizer. The QEMU runs used the
+previously qualified stack-sampling kernels, and each ELF matched its
+retained kernel checksum. The complete runner workspaces and host sanitizer
+log are in `~/.local/state/vinix/section18-diagnostic-stack/stack-diagnostics-workspace.tar.gz`.
+The archive was compared with the original workspace and has SHA-256
+`a3599bc3dfb53e6d39dfc84a12f31df33f7b2c22b60713aad28e2accd12082ea`.
+[Kernel qualification](../tests/process-inspection/README.md#blocked-user-stack-samples)
 
 The desktop's app-process integration fixture also has an
 `--app-diagnostics-integration` mode. It launches real children that die,
