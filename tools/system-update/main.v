@@ -10,7 +10,7 @@ import tools.packages.pkgcore
 import tools.releasesignature
 
 const repository = 'vlang/vinix'
-const usage = 'Usage\n  vinix-system-update review DIRECTORY ALLOWED_SIGNERS ARCH INSTALLED_TAG EXPECTED_TAG EXPECTED_COMMIT\n  vinix-system-update check FINGERPRINT DIRECTORY ALLOWED_SIGNERS ARCH INSTALLED_TAG EXPECTED_TAG EXPECTED_COMMIT\n'
+const usage = 'Usage\n  vinix-system-update review DIRECTORY ALLOWED_SIGNERS ARCH INSTALLED_TAG EXPECTED_TAG EXPECTED_COMMIT\n  vinix-system-update check FINGERPRINT DIRECTORY ALLOWED_SIGNERS ARCH INSTALLED_TAG EXPECTED_TAG EXPECTED_COMMIT\n  vinix-system-update stage FINGERPRINT DIRECTORY ALLOWED_SIGNERS ARCH INSTALLED_TAG EXPECTED_TAG EXPECTED_COMMIT NEW_CACHE_DIR\n'
 
 struct Request {
 	directory     string
@@ -137,7 +137,7 @@ fn verify_package_receipt(request Request, name string, declared Asset, iso Asse
 	}
 }
 
-fn review(request Request) !Review {
+fn review_candidate_metadata(request Request) !Review {
 	suffix := target_suffix(request.architecture)!
 	installed := release_version(request.installed_tag)!
 	version := release_version(request.expected_tag)!
@@ -169,12 +169,6 @@ fn review(request Request) !Review {
 	} else if _ := checksums.digest(receipt_name) {
 		return error('the image inventory omits the signed package receipt')
 	}
-	if !pkgcore.verified_file(os.join_path(request.directory, image_name), pkgcore.Payload{
-		sha256: image.sha256
-		bytes:  image.bytes
-	}) {
-		return error('ISO bytes or length differ from the signed release inventory')
-	}
 	candidate := Candidate{
 		repository:       repository
 		architecture:     request.architecture
@@ -194,23 +188,51 @@ fn review(request Request) !Review {
 	}
 }
 
+fn review(request Request) !Review {
+	result := review_candidate_metadata(request)!
+	image := result.candidate.image
+	if !pkgcore.verified_file(os.join_path(request.directory, image.name), pkgcore.Payload{
+		sha256: image.sha256
+		bytes:  image.bytes
+	}) {
+		return error('ISO bytes or length differ from the signed release inventory')
+	}
+	return result
+}
+
+fn confirm_review(result Review, fingerprint string) ! {
+	if result.fingerprint != fingerprint {
+		return error('system update review fingerprint differs')
+	}
+}
+
 fn run(args []string) ! {
 	if args.len == 0 || args == ['--help'] {
 		print(usage)
 		return
 	}
-	checking := args[0] == 'check'
-	if (checking && args.len != 8) || (!checking && (args[0] != 'review' || args.len != 7)) {
-		return error(usage)
+	count := match args[0] {
+		'review' { 7 }
+		'check' { 8 }
+		'stage' { 9 }
+		else { return error(usage) }
 	}
-	if checking && !pkgcore.digest_valid(args[1]) {
+	if args.len != count { return error(usage) }
+	approving := args[0] != 'review'
+	if approving && !pkgcore.digest_valid(args[1]) {
 		return error('invalid update review fingerprint')
 	}
-	values := args[if checking { 2 } else { 1 }..]
-	result := review(Request{values[0], values[1], values[2], values[3], values[4], values[5]})!
-	if checking && result.fingerprint != args[1] {
-		return error('system update review fingerprint differs')
+	values := args[if approving { 2 } else { 1 }..]
+	request := Request{values[0], values[1], values[2], values[3], values[4], values[5]}
+	if args[0] == 'stage' {
+		os.signal_opt(.int, stop_update_stage)!
+		os.signal_opt(.term, stop_update_stage)!
+		result := stage(request, args[1], values[6], update_stage_stopped)!
+		println(json2.encode(result))
+		return
 	}
+	result := review(request)!
+	if approving { confirm_review(result, args[1])! }
 	println(json2.encode(result))
 }
 

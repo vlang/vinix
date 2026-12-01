@@ -23,6 +23,10 @@ fn fixture_sign(request Request, key string, assets []string) ! {
 		digest := pkgcore.hash_file(os.join_path(request.directory, name))!
 		unsigned += '${digest}  ${name}\n'
 	}
+	fixture_seal(request, key, unsigned)!
+}
+
+fn fixture_seal(request Request, key string, unsigned string) ! {
 	work := sourcecommand.temporary('vinix-update-sign')!
 	defer { os.rmdir_all(work) or {} }
 	message := os.join_path(work, 'message')
@@ -47,6 +51,76 @@ fn refused(request Request, reason string) ! {
 		return
 	}
 	return error('review accepted an invalid candidate')
+}
+
+fn stage_refused(request Request, fingerprint string, destination string, cancel fn () bool, reason string) ! {
+	stage(request, fingerprint, destination, cancel) or {
+		assert err.msg().contains(reason), err.msg()
+		return
+	}
+	return error('staging accepted an invalid candidate or destination')
+}
+
+fn staged_iso_started(parent string, image string) bool {
+	names := os.ls(parent) or { panic(err) }
+	for name in names {
+		if name.starts_with(pending_prefix) && os.file_size(os.join_path(parent, name, image)) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+fn exercise_update_cache(request Request, plan Review, work string, receipt ?Asset) ! {
+	target := os.join_path(work, 'cache-${request.architecture}-${receipt != none}')
+	staged := stage(request, plan.fingerprint, target, update_stage_stopped)!
+	assert staged == plan
+	assert os.stat(target)!.mode & 0o777 == 0o700
+	mut assets := ['SHA256SUMS', releasesignature.signature_name, plan.candidate.image.name,
+		plan.candidate.inventory.name]
+	if package := receipt { assets << package.name }
+	assert os.ls(target)!.sorted() == assets.sorted()
+	for name in assets {
+		destination := os.join_path(target, name)
+		stat := os.lstat(destination)!
+		assert stat.mode & 0o777 == 0o600
+		assert stat.nlink == 1
+		assert pkgcore.hash_file(destination)! == pkgcore.hash_file(os.join_path(request.directory, name))!
+	}
+	cache := Request{ ...request, directory: target }
+	assert review(cache)! == plan
+	stage_refused(request, plan.fingerprint, target, update_stage_stopped, 'already exists')!
+	assert review(cache)! == plan
+	os.write_file(os.join_path(target, releasesignature.signature_name), 'changed cache signature')!
+	refused(cache, 'does not match the final checksum entry')!
+	assert review(request)! == plan
+}
+
+fn exercise_update_cache_capacity(request Request, inventory Inventory, key string, work string) ! {
+	directory := os.join_path(work, 'oversized-source')
+	os.mkdir(directory, mode: 0o700)!
+	// A sparse fixture tests the capacity gate without filling the filesystem.
+	length := pkgcore.free_bytes(work)! + (u64(1) << 30)
+	assert length < (u64(1) << 63)
+	image := Asset{ ...inventory.image.iso, bytes: length }
+	mut sparse := os.create(os.join_path(directory, image.name))!
+	sparse.seek(i64(length) - 1, .start)!
+	sparse.write([u8(0)])!
+	sparse.close()
+	manifest := 'vinix-image-amd64.json'
+	os.write_file(os.join_path(directory, manifest), json2.encode(Inventory{
+		...inventory
+		image: Image{ ...inventory.image, iso: image }
+	}) + '\n')!
+	asset := fixture_asset(directory, manifest)!
+	oversized := Request{ ...request, directory: directory }
+	// The signed impossible length must be refused before copying or hashing it.
+	fixture_seal(oversized, key, '${image.sha256}  ${image.name}\n${asset.sha256}  ${asset.name}\n')!
+	approved := review_candidate_metadata(oversized)!
+	target := os.join_path(work, 'oversized-cache')
+	stage_refused(oversized, approved.fingerprint, target, update_stage_stopped, 'insufficient disk space')!
+	assert !os.exists(target)
+	assert !os.ls(work)!.any(it.starts_with(pending_prefix))
 }
 
 fn test_release_tags_use_real_dates_and_numeric_suffixes() ! {
@@ -104,9 +178,44 @@ fn test_real_ssh_signature_is_bound_to_the_target_and_complete_assets() ! {
 		if _ := run(['check', '0'.repeat(64), ...values]) {
 			return error('accepted the wrong approved fingerprint')
 		}
+		exercise_update_cache(request, plan, work, none)!
+		if architecture == 'x86_64' {
+			exercise_update_cache_capacity(request, inventory, key, work)!
+			target := os.join_path(work, 'new-cache')
+			stage_refused(request, '0'.repeat(64), target, update_stage_stopped, 'fingerprint differs')!
+			assert !os.exists(target)
+			open_parent := os.join_path(work, 'shared')
+			os.mkdir(open_parent)!
+			os.chmod(open_parent, 0o777)!
+			stage_refused(request, plan.fingerprint, os.join_path(open_parent, 'cache'),
+				update_stage_stopped, 'protected from other writers')!
+			os.symlink(os.join_path(work, 'missing'), target)!
+			stage_refused(request, plan.fingerprint, target, update_stage_stopped, 'already exists')!
+			assert os.is_link(target)
+			os.rm(target)!
+			cancel_during_copy := fn [work, iso_name] () bool {
+				return staged_iso_started(work, iso_name)
+			}
+			stage_refused(request, plan.fingerprint, target, cancel_during_copy, 'cancelled')!
+			assert !os.exists(target)
+			assert !os.ls(work)!.any(it.starts_with(pending_prefix))
+			competing_writer := fn [work, iso_name, target] () bool {
+				if staged_iso_started(work, iso_name) && !os.exists(target) {
+					os.mkdir(target) or { panic(err) }
+				}
+				return false
+			}
+			stage_refused(request, plan.fingerprint, target, competing_writer, 'cannot publish')!
+			assert os.ls(target)!.len == 0
+			assert !os.ls(work)!.any(it.starts_with(pending_prefix))
+			os.rmdir(target)!
+		}
 		assert review(Request{ ...request, installed_tag: 'iso-2026-11-30' })!.fingerprint != plan.fingerprint
 		os.write_file(signers, '# trust configuration changed\n' + trust)!
 		assert review(request)!.fingerprint != plan.fingerprint
+		trust_target := os.join_path(work, 'changed-trust-cache')
+		stage_refused(request, plan.fingerprint, trust_target, update_stage_stopped, 'fingerprint differs')!
+		assert !os.exists(trust_target)
 		os.write_file(signers, trust)!
 		refused(Request{ ...request, installed_tag: update_test_tag }, 'newer than')!
 		refused(Request{ ...request, installed_tag: 'iso-2026-12-01-11' }, 'newer than')!
@@ -120,8 +229,10 @@ fn test_real_ssh_signature_is_bound_to_the_target_and_complete_assets() ! {
 		with_receipt := Inventory{ ...inventory, image: Image{ ...inventory.image, signed_package_receipt: declared } }
 		os.write_file(manifest_path, json2.encode(with_receipt) + '\n')!
 		fixture_sign(request, key, [iso_name, manifest_name, receipt_name])!
-		checked_receipt := review(request)!.candidate.package_receipt or { return error('missing reviewed receipt') }
+		receipt_plan := review(request)!
+		checked_receipt := receipt_plan.candidate.package_receipt or { return error('missing reviewed receipt') }
 		assert checked_receipt == declared
+		exercise_update_cache(request, receipt_plan, work, declared)!
 		os.write_file(receipt_path, 'modified package receipt')!
 		refused(request, 'differs from the signed checksums')!
 		wrong_receipt := pkgcore.IsoPackageReceipt{
@@ -155,5 +266,9 @@ fn test_real_ssh_signature_is_bound_to_the_target_and_complete_assets() ! {
 		same_length[same_length.len - 1] ^= 1
 		os.write_file_array(iso_path, same_length)!
 		refused(request, 'ISO bytes or length')!
+		target := os.join_path(work, 'tampered-cache')
+		stage_refused(request, receipt_plan.fingerprint, target, update_stage_stopped, 'ISO bytes or length')!
+		assert !os.exists(target)
+		assert !os.ls(work)!.any(it.starts_with(pending_prefix))
 	}
 }

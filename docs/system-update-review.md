@@ -1,6 +1,7 @@
-# Review a signed system image candidate
+# Review and stage a signed system image candidate
 
-`vinix-system-update` reviews a local release directory on a workstation.
+`vinix-system-update` reviews a local release directory on a workstation and
+can stage the approved assets for maintenance.
 Record the target architecture and installed release from the target machine.
 `vinix-admin updates status` displays its installed release tag. Obtain the
 expected release tag, full source commit ID, and trusted OpenSSH allowed
@@ -43,15 +44,54 @@ information, pass the approved fingerprint followed by the same arguments.
     x86_64 "$installed_tag" "$expected_tag" "$expected_commit"
 ```
 
-This is a read-only review of the candidate and caller-supplied target
-identity. The installed system still needs a live test boot and a verified
-backup before maintenance. [Installed system maintenance](release-management.md#maintain-an-installed-system)
+## Stage an approved candidate
+
+Choose a new cache directory inside an existing directory owned by the
+invoking user and protected from other writers. Use a local filesystem on a
+macOS or Linux workstation that supports exclusive atomic directory rename
+and directory flushes. Allow free space for the complete selected ISO and its
+metadata.
+
+```sh
+/tmp/vinix-system-update stage "$approved_fingerprint" \
+    "$release_directory" "$allowed_signers" \
+    x86_64 "$installed_tag" "$expected_tag" "$expected_commit" "$new_cache_dir"
+```
+
+The command stages the selected ISO and image inventory, its package receipt
+when present, and the original checksum list and signature. It verifies the
+copied bytes with the supplied signer file, confirms the approved fingerprint,
+and publishes the complete cache in one rename. The cache directory has mode
+`0700`, and its files have mode `0600`. Keep the allowed-signers file in its
+trusted location for later checks.
+
+An existing destination is refused. If a copy or validation fails, or SIGINT
+or SIGTERM interrupts preparation, the command removes the unpublished stage.
+After an abrupt termination, a private `.vinix-update-*` sibling can be left
+behind. Remove it once the associated staging process has exited. If a
+post-publication flush fails, inspect and recheck the destination before
+retrying.
+
+Before using the cache, rerun `check` with the current installed release tag and
+the trusted signers.
+
+```sh
+/tmp/vinix-system-update check "$approved_fingerprint" \
+    "$new_cache_dir" "$allowed_signers" \
+    x86_64 "$installed_tag" "$expected_tag" "$expected_commit"
+```
+
+Use the verified cache to prepare installation media. Follow the installed
+system maintenance guidance for live testing, backups, and recovery.
+[Installed system maintenance](release-management.md#maintain-an-installed-system)
 
 ## Qualification
 
 The focused test requires `ssh-keygen` and `xorriso`. It signs disposable ISO
 bundles and checks both architectures, same-day ordering, stale fingerprints,
-changed assets, omitted receipts, and identity mismatches. The original release
+changed assets, omitted receipts, and identity mismatches. It also checks cache
+contents and permissions, insufficient disk space, cancellation after copying
+starts, a concurrent destination claim, and corruption. The original release
 signature suite exercises the shared verifier with the existing CLI.
 
 ```sh
@@ -60,9 +100,11 @@ v -cc cc -path '@vlib|@vmodules|.|tools/accounts' test \
 ```
 
 The integration fixture captures and verifies both image inventories with the
-release's image manifest tool, signs their common checksum list, and runs the
-review and check commands. Build the [image manifest and signature tools](release-management.md)
-and pass their executable paths to the fixture.
+release's image manifest tool, signs their common checksum list, and runs
+review, check, and stage. It moves the source bundle aside and verifies both
+independent caches against their approved fingerprints. Build the image
+manifest and signature tools and pass their executable paths to the fixture.
+[Release management](release-management.md)
 
 ```sh
 v -cc cc -path '@vlib|@vmodules|.|tools/accounts|build-support' run \

@@ -86,6 +86,7 @@ fn qualify(manifest_tool string, signer_tool string, review_tool string, state s
 	verified := command([signer_tool, 'verify', repository, test_tag, commit, sums, proof, trust,
 		...assets])!
 	os.write_file(os.join_path(state, 'release-signature.log'), verified.stdout)!
+	mut reviews := map[string]string{}
 	for architecture in ['x86_64', 'aarch64'] {
 		arguments := [bundle, trust, architecture, previous_tag, test_tag, commit]
 		plan := command([review_tool, 'review', ...arguments])!.stdout
@@ -96,7 +97,22 @@ fn qualify(manifest_tool string, signer_tool string, review_tool string, state s
 		checked := command([review_tool, 'check', parsed.fingerprint, ...arguments])!.stdout
 		if checked != plan { return error('candidate review changed before approval') }
 		os.write_file(os.join_path(state, 'review-${architecture}.json'), plan)!
-		println('${architecture} signed system upgrade review PASS')
+		cache := os.join_path(state, 'cache-${architecture}')
+		staged := command([review_tool, 'stage', parsed.fingerprint, ...arguments, cache])!.stdout
+		if staged != plan { return error('staging returned a different review') }
+		os.write_file(os.join_path(state, 'stage-${architecture}.json'), staged)!
+		reviews[architecture] = plan
+	}
+	os.mv(bundle, os.join_path(state, 'original-bundle'))!
+	for architecture in ['x86_64', 'aarch64'] {
+		cache := os.join_path(state, 'cache-${architecture}')
+		plan := reviews[architecture]
+		fingerprint := json2.decode[Plan](plan)!.fingerprint
+		checked := command([review_tool, 'check', fingerprint, cache, trust, architecture,
+			previous_tag, test_tag, commit])!.stdout
+		if checked != plan { return error('independent cache validation returned a different review') }
+		os.write_file(os.join_path(state, 'cache-check-${architecture}.json'), checked)!
+		println('${architecture} signed system upgrade review and independent cache check PASS')
 	}
 }
 
