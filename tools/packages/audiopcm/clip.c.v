@@ -103,6 +103,8 @@ fn play_clip_output(guard int, pcm []u8) bool {
 		if n <= 0 || n % frame_bytes != 0 { return false }
 		written += n
 	}
+	// The HDA DMA ring can drain before the codec has emitted its last frames.
+	// A short tail wait keeps that output alive and still observes cancellation.
 	return clip_lease_alive(guard, 0) && C.ioctl(dsp, u64(0x5001), unsafe { nil }) == 0
-		&& clip_lease_alive(guard, 0)
+		&& clip_lease_alive(guard, 40)
 }

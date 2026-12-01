@@ -11,7 +11,7 @@ fn check_recording(path string) ! {
 	if recording.rate != 48_000 || recording.channels != 2 {
 		return error('${path}: expected 48000 Hz stereo WAV')
 	}
-	if approved < 4000 || canceled > 12_000 {
+	if approved < 11_500 || canceled > 12_000 {
 		return error('${path}: ${approved} approved frames and ${canceled} canceled frames')
 	}
 	println('${path}: ${approved} approved frames and ${canceled} canceled frames')
