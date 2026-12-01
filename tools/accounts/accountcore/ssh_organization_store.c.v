@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+module accountcore
+
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+fn C.openat(int, &char, int, ...int) int
+fn C.mkdirat(int, &char, u32) int
+fn C.renameat(int, &char, int, &char) int
+fn C.unlinkat(int, &char, int) int
+
+fn (s Store) ssh_dir(parent int, name string, may_be_missing bool) !int {
+	fd := C.openat(parent, name.str, C.O_RDONLY | C.O_DIRECTORY | C.O_NOFOLLOW | C.O_CLOEXEC)
+	if fd < 0 {
+		if C.errno == C.ENOENT && may_be_missing {
+			return -1
+		}
+		return error('cannot open organization SSH directory ${name}')
+	}
+	mut info := C.stat{}
+	if C.fstat(fd, &info) != 0 || info.st_mode & 0o022 != 0
+		|| (info.st_uid != 0 && (s.owned || info.st_uid != u32(C.geteuid()))) {
+		C.close(fd)
+		return error('organization SSH directory ${name} must have a trusted owner and permissions')
+	}
+	return fd
+}
+
+fn (s Store) open_organization_ssh_dir(create bool) !int {
+	etc := s.ssh_dir(C.AT_FDCWD, s.etc, false)!
+	defer { C.close(etc) }
+	ssh := s.ssh_dir(etc, 'ssh', !create)!
+	if ssh < 0 {
+		return -1
+	}
+	defer { C.close(ssh) }
+	if create {
+		if C.mkdirat(ssh, c'vinix-organization', 0o755) != 0 {
+			if C.errno != C.EEXIST {
+				return error('cannot create organization SSH directory')
+			}
+		} else {
+			dir := s.ssh_dir(ssh, 'vinix-organization', false)!
+			defer { C.close(dir) }
+			if C.fchmod(dir, 0o755) != 0 || C.fsync(dir) != 0 || C.fsync(ssh) != 0 {
+				return error('cannot persist new organization SSH directory')
+			}
+		}
+	}
+	return s.ssh_dir(ssh, 'vinix-organization', !create)
+}
+
+fn ssh_identity_name(user User) !string {
+	if !is_person(user) || !valid_name(user.name) {
+		return error('SSH enrollment requires an ordinary Vinix account')
+	}
+	return '${user.uid}-${user.name}'
+}
+
+// Writers hold the same exclusive account store lock as user administration.
+pub fn (s Store) enroll_organization_ssh(user User, principal string, public_key string, fingerprint string) ! {
+	name := ssh_identity_name(user)!
+	content := organization_ssh_line(principal, public_key, fingerprint)!
+	dir := s.open_organization_ssh_dir(true)!
+	defer { C.close(dir) }
+	temporary := '.' + name + '.new'
+	// Recover a temporary file left by a process that died holding the lock.
+	if C.unlinkat(dir, temporary.str, 0) != 0 && C.errno != C.ENOENT {
+		return error('cannot retire unfinished organization SSH enrollment')
+	}
+	fd := C.openat(dir, temporary.str, C.O_WRONLY | C.O_CREAT | C.O_EXCL | C.O_NOFOLLOW | C.O_CLOEXEC,
+		0o600)
+	if fd < 0 {
+		return error('cannot create organization SSH enrollment')
+	}
+	defer {
+		C.close(fd)
+		C.unlinkat(dir, temporary.str, 0)
+	}
+	mut written := 0
+	for written < content.len {
+		n := C.write(fd, unsafe { content.str + written }, uint(content.len - written))
+		if n < 0 && C.errno == C.EINTR {
+			continue
+		}
+		if n <= 0 {
+			return error('cannot write organization SSH enrollment')
+		}
+		written += int(n)
+	}
+	// OpenSSH reads authorized key files under the target account's credentials.
+	if C.fchmod(fd, 0o644) != 0 || C.fsync(fd) != 0 {
+		return error('cannot persist organization SSH enrollment')
+	}
+	if C.renameat(dir, temporary.str, dir, name.str) != 0 {
+		return error('cannot publish organization SSH enrollment')
+	}
+	if C.fsync(dir) != 0 {
+		return error('organization SSH enrollment was published but its directory could not be synced')
+	}
+}
+
+pub fn (s Store) organization_ssh_identity(user User) !(bool, SshOrganizationIdentity) {
+	name := ssh_identity_name(user)!
+	dir := s.open_organization_ssh_dir(false)!
+	if dir < 0 {
+		return false, SshOrganizationIdentity{}
+	}
+	defer { C.close(dir) }
+	fd := C.openat(dir, name.str, C.O_RDONLY | C.O_NONBLOCK | C.O_NOFOLLOW | C.O_CLOEXEC)
+	if fd < 0 {
+		if C.errno == C.ENOENT {
+			return false, SshOrganizationIdentity{}
+		}
+		return error('cannot open organization SSH enrollment')
+	}
+	defer { C.close(fd) }
+	mut info := C.stat{}
+	if C.fstat(fd, &info) != 0 || info.st_nlink != 1 || info.st_mode & 0o170777 != 0o100644
+		|| (info.st_uid != 0 && (s.owned || info.st_uid != u32(C.geteuid()))) {
+		return error('organization SSH enrollment must have a trusted owner and permissions')
+	}
+	content := read_ssh_ca_fd(fd)!
+	return true, decode_organization_ssh(content)!
+}
+
+// Missing files are already revoked. Only the named entry in the pinned
+// administrator directory can be removed.
+pub fn (s Store) clear_organization_ssh(user User) ! {
+	name := ssh_identity_name(user)!
+	dir := s.open_organization_ssh_dir(false)!
+	if dir < 0 {
+		return
+	}
+	defer { C.close(dir) }
+	if C.unlinkat(dir, name.str, 0) != 0 {
+		if C.errno == C.ENOENT {
+			return
+		}
+		return error('cannot revoke organization SSH enrollment')
+	}
+	if C.fsync(dir) != 0 {
+		return error('organization SSH enrollment was revoked but its directory could not be synced')
+	}
+}
+
+pub fn read_ssh_ca_fd(fd int) !string {
+	mut data := [max_ssh_ca_input + 1]u8{}
+	mut length := 0
+	for length < data.len {
+		n := C.read(fd, unsafe { &data[length] }, uint(data.len - length))
+		if n < 0 && C.errno == C.EINTR {
+			continue
+		}
+		if n < 0 {
+			return error('cannot read SSH authority public key')
+		}
+		if n == 0 {
+			return unsafe { tos(&data[0], length) }.clone()
+		}
+		length += int(n)
+	}
+	return error('SSH authority public key is too large')
+}

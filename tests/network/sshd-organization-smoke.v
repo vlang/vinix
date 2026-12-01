@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Run as init with the OpenSSH and native account tools installed.
+import os
+
+fn C.usleep(u32) int
+fn C.pause() int
+fn C.dup2(int, int) int
+
+fn checked(command []string) !string {
+	result := os.exec(command)
+	if result.exit_code != 0 {
+		return error('${command}: ${result.output}')
+	}
+	return result.output
+}
+
+fn account_with_input(arguments []string, input_file string) !string {
+	mut command := os.new_process('/usr/sbin/vinix-account')
+	defer { command.close() }
+	command.set_args(arguments)
+	command.set_redirect_stdio_merged()
+	command.set_stdin_path(input_file)
+	command.run()
+	output := command.stdout_slurp()
+	command.wait()
+	if command.code != 0 {
+		return error('vinix-account ${arguments[0]}: ${output}')
+	}
+	return output
+}
+
+fn organization_certificate(work string, name string, authority string, principal string, validity string) !string {
+	key := work + '/' + name
+	checked(['/usr/bin/ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', key])!
+	checked(['/usr/bin/ssh-keygen', '-q', '-s', authority, '-I', name, '-n', principal, '-V', validity,
+		key + '.pub'])!
+	return key
+}
+
+fn organization_denied(options []string, identity string, label string) ! {
+	denied := os.exec(['/usr/bin/ssh', ...options, '-i', identity, 'org-test@127.0.0.1', '/bin/true'])
+	if denied.exit_code != 255 || !denied.output.contains('Permission denied') {
+		return error('${label}: ${denied.output}')
+	}
+}
+
+fn organization_smoke(work string, common []string) ! {
+	account := '/usr/sbin/vinix-account'
+	checked([account, 'init'])!
+	account_with_input(['add', 'org-test'], '/dev/null')!
+	authority := '${work}/organization-ca'
+	other_ca := '${work}/wrong-ca'
+	for ca in [authority, other_ca] {
+		checked(['/usr/bin/ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', ca])!
+	}
+	principal := 'org-user@example.org'
+	identity := organization_certificate(work, 'user', authority, principal, '-5m:+1h')!
+	unmapped := organization_certificate(work, 'wrong-principal', authority, 'other@example.org',
+		'-5m:+1h')!
+	wrong_ca := organization_certificate(work, 'untrusted', other_ca, principal, '-5m:+1h')!
+	expired := organization_certificate(work, 'expired', authority, principal, '-2h:-1h')!
+	ca_report := checked(['/usr/bin/ssh-keygen', '-lf', authority + '.pub'])!.fields()
+	if ca_report.len < 2 || !ca_report[1].starts_with('SHA256:') {
+		return error('fixture CA fingerprint is missing')
+	}
+	enrollment := ['ssh-enroll', 'org-test', principal, ca_report[1]]
+	options := [...common, '-o', 'BatchMode=yes', '-p', '2224']
+	mut daemon := os.new_process('/usr/sbin/sshd')
+	// All the rejection cases use one loopback address. Keep the daemon's
+	// source penalty from masking later credential checks.
+	daemon.set_args(['-D', '-e', '-4', '-p', '2224', '-o', 'ListenAddress=127.0.0.1', '-o',
+		'PidFile=${work}/organization-sshd.pid', '-o', 'PerSourcePenalties=no'])
+	daemon.run()
+	defer {
+		daemon.signal_term()
+		daemon.wait()
+		daemon.close()
+	}
+	login := ['/usr/bin/ssh', ...options, '-i', identity, 'org-test@127.0.0.1', '/bin/busybox id -un']
+	mut result := os.Result{}
+	for _ in 0 .. 30 {
+		result = os.exec(login)
+		if !result.output.contains('Connection refused') || !daemon.is_alive() {
+			break
+		}
+		C.usleep(100_000)
+	}
+	if result.exit_code != 255 || !result.output.contains('Permission denied') {
+		return error('certificate accepted before enrollment or listener unavailable: ${result.output}')
+	}
+	account_with_input(enrollment, authority + '.pub')!
+	status := checked([account, 'ssh-status', 'org-test'])!
+	if !status.contains(principal + '\t' + ca_report[1]) {
+		return error('enrollment status did not report the pinned CA and principal')
+	}
+	result = os.exec(login)
+	if result.exit_code != 0 || result.output.trim_space().all_after_last('\n') != 'org-test' {
+		return error('certificate did not receive its local account: ${result.output}')
+	}
+	// The CA certificate must permit an ordinary terminal but cannot enable
+	// SSH forwarding even when the issuer's certificate requests it.
+	checked(['/usr/bin/ssh', ...options, '-n', '-tt', '-i', identity, 'org-test@127.0.0.1', 'test -t 0'])!
+	result = os.exec(['/usr/bin/ssh', ...options, '-o', 'ExitOnForwardFailure=yes', '-R',
+		'127.0.0.1:0:127.0.0.1:2222', '-i', identity, 'org-test@127.0.0.1', '/bin/true'])
+	if result.exit_code != 255 || !result.output.contains('remote port forwarding failed') {
+		return error('certificate permitted SSH forwarding: ${result.output}')
+	}
+	organization_denied(options, unmapped, 'unmapped principal accepted')!
+	organization_denied(options, wrong_ca, 'wrong certificate authority accepted')!
+	organization_denied(options, expired, 'expired certificate accepted')!
+	checked([account, 'lock', 'org-test', 'on'])!
+	locked := os.exec(login)
+	if locked.exit_code != 255 || (!locked.output.contains('Permission denied')
+		&& !locked.output.contains('Connection closed by 127.0.0.1 port 2224')) {
+		return error('unexpected certificate result for a locked account: ${locked.output}')
+	}
+	checked([account, 'lock', 'org-test', 'off'])!
+	checked(login)!
+	checked([account, 'ssh-revoke', 'org-test'])!
+	organization_denied(options, identity, 'certificate for a revoked enrollment accepted')!
+	account_with_input(enrollment, authority + '.pub')!
+	checked([account, 'remove', '--remove-home', 'org-test'])!
+	account_with_input(['add', 'org-test'], '/dev/null')!
+	recreated := checked([account, 'ssh-status', 'org-test'])!
+	if recreated.fields().len < 2 || recreated.fields()[1] != status.fields()[1] {
+		return error('fixture did not reuse the removed account ID')
+	}
+	organization_denied(options, identity, 'replacement account inherited an SSH certificate mapping')!
+	println('VINIX ORGANIZATION SSH: PASS')
+}
+
+fn smoke() ! {
+	work := checked(['/bin/busybox', 'mktemp', '-d', '/root/vinix-org-ssh.XXXXXX'])!.trim_space()
+	defer { os.rmdir_all(work) or {} }
+	checked(['/usr/bin/ssh-keygen', '-A'])!
+	checked(['/usr/sbin/sshd', '-t'])!
+	config := checked(['/usr/sbin/sshd', '-T'])!.split_into_lines()
+	for setting in ['usepam yes', 'pamservicename vinix-sshd',
+		'authorizedkeysfile .ssh/authorized_keys /etc/ssh/vinix-organization/%U-%u'] {
+		if setting !in config {
+			return error('missing effective sshd setting: ${setting}')
+		}
+	}
+	common := ['-F', '/dev/null', '-o', 'ConnectTimeout=3', '-o', 'StrictHostKeyChecking=accept-new',
+		'-o', 'UserKnownHostsFile=${work}/known_hosts', '-o', 'IdentitiesOnly=yes']
+	organization_smoke(work, common)!
+}
+
+fn main() {
+	$if amd64 {
+		if os.getpid() == 1 {
+			fd := C.open(c'/dev/com1', C.O_WRONLY)
+			if fd >= 0 {
+				C.dup2(fd, 1)
+				C.dup2(fd, 2)
+				C.close(fd)
+			}
+		}
+	}
+	os.setenv('PATH', '/bin:/sbin:/usr/bin:/usr/sbin', true)
+	mut status := 0
+	smoke() or {
+		eprintln('VINIX ORGANIZATION SSH: FAIL: ${err}')
+		status = 1
+	}
+	flush_stdout()
+	if os.getpid() != 1 {
+		exit(status)
+	}
+	for {
+		C.pause()
+	}
+}
