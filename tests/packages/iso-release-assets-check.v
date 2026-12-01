@@ -13,35 +13,34 @@ const upload_changes = ['vinix-amd64.iso', x11, 'SHA256SUMS', 'RELEASE_NOTES.md'
 const changed_during_upload = 'changed during upload\n'
 const other_commit = '1234567890123456789012345678901234567890'
 const release_url = 'https://example.invalid/fixture'
-const draft_refusals = ['draft-tag-rebound', 'draft-wrong-upload-url',
-	'tag-moved-during-upload', 'tag-removed-during-upload', 'draft-bad-digest',
-	'draft-incomplete-asset', 'draft-missing-asset', 'draft-extra-asset', 'draft-changed', 'upload-interrupted',
-	'upload-interrupted-create']
-const publish_refusals = ['publish-readback-lost', 'publish-still-draft',
-	'publish-changed-asset', 'publish-tag-moved']
+const draft_refusals = ['draft-tag-rebound', 'draft-wrong-upload-url', 'tag-moved-during-upload',
+	'tag-removed-during-upload', 'draft-bad-digest', 'draft-incomplete-asset', 'draft-missing-asset',
+	'draft-extra-asset', 'draft-changed', 'upload-interrupted', 'upload-interrupted-create']
+const publish_refusals = ['publish-readback-lost', 'publish-still-draft', 'publish-changed-asset',
+	'publish-tag-moved']
 const repo_refusals = ['repo-foreign', 'repo-invalid', 'repo-dotdot']
 const creation_refusals = ['create-delayed', 'create-no-draft', 'create-record-changed']
 const creation_recoveries = ['create-response-lost', 'create-response-truncated']
 const size_refusals = ['oversize-capture', 'oversize-no-test']
-const release_list_refusals = ['release-list-failed', 'release-already-draft', 'release-already-published',
-	'release-appears-before-create', 'release-list-fails-before-create']
+const release_list_refusals = ['release-list-failed', 'release-already-draft',
+	'release-already-published', 'release-appears-before-create', 'release-list-fails-before-create']
 
 struct FixtureAsset {
-	id u64
-	name string
-	state string
+	id     u64
+	name   string
+	state  string
 	digest string
-	size ?u64
+	size   ?u64
 }
 
 struct FixtureUpload {
-	path string
+	path  string
 	asset FixtureAsset
 }
 
 struct FixturePackagePublisher {
-	id string
-	index_sha256 string
+	id              string
+	index_sha256    string
 	reviewed_origin string
 }
 
@@ -50,13 +49,13 @@ struct FixturePackageReceipt {
 }
 
 struct FixtureCreation {
-	id u64
-	repo string
-	tag string
-	commit string
+	id         u64
+	repo       string
+	tag        string
+	commit     string
 	prerelease bool
-	notes string
-	manifest string
+	notes      string
+	manifest   string
 }
 
 struct FixtureVerifiedAsset {
@@ -77,50 +76,50 @@ struct FixturePreparedVerification {
 
 struct FixtureDraftVerification {
 	draft_id string
-	release FixturePreparedVerification
+	release  FixturePreparedVerification
 }
 
 struct FixtureDraftUploadStatus {
-	draft_id string
-	repo string
-	tag string
-	commit string
+	draft_id   string
+	repo       string
+	tag        string
+	commit     string
 	prerelease bool
-	state string
-	uploaded []string
-	missing []string
+	state      string
+	uploaded   []string
+	missing    []string
 	incomplete []FixtureIncompleteUpload
 }
 
 struct FixtureIncompleteUpload {
-	name string
+	name     string
 	asset_id string
 }
 
 struct FixtureRecoverySummary {
-	repo string
-	draft_id string
-	commit string
-	prerelease bool
+	repo            string
+	draft_id        string
+	commit          string
+	prerelease      bool
 	manifest_sha256 string
-	notes_sha256 string
+	notes_sha256    string
 }
 
 struct FixtureRecoveryInspection {
-	tag string
+	tag     string
 	records []FixtureRecoverySummary
 }
 
 struct FixtureRelease {
-	id u64
-	tag_name string
-	name string
-	html_url string = release_url
-	body string
+	id         u64
+	tag_name   string
+	name       string
+	html_url   string = release_url
+	body       string
 	prerelease bool
 	upload_url string
 mut:
-	draft bool = true
+	draft  bool = true
 	assets []FixtureAsset
 }
 
@@ -158,7 +157,9 @@ fn fixture_bundle(path string) ! {
 	os.write_file(path, 'fixture bundle\n')!
 	checksum := if os.getenv('VINIX_ASSET_TEST_CASE') == 'bad-build-sidecar' {
 		'${'0'.repeat(64)}  ${os.file_name(path)}'
-	} else { checksum_line(path)! }
+	} else {
+		checksum_line(path)!
+	}
 	os.write_file(path + '.sha256', checksum + '\n')!
 }
 
@@ -184,8 +185,8 @@ fn workspace_contender(root string, phase string, environment map[string]string)
 	mut env := environment.clone()
 	env['VINIX_ASSET_TEST_OUT'] = root + '/build-release/' + tag
 	env['VINIX_ASSET_TEST_CASE'] = 'workspace-contender'
-	return command('bash', [root + '/scripts/deploy-iso.sh', '--tag=' + tag, '--arch=amd64',
-		'--no-test', '--no-publish'], root, env)
+	return command('bash', [root + '/scripts/deploy-iso.sh', '--tag=' + tag, '--arch=amd64', '--no-test',
+		'--no-publish'], root, env)
 }
 
 fn reject_workspace_contender(out string, phase string) ! {
@@ -255,7 +256,9 @@ fn capture_boot(out string, scenario string) ! {
 fn extract_iso(out string, scenario string) !int {
 	args := os.args[1..]
 	device := args.index('-indev')
-	if device < 0 || device + 1 >= args.len { return error('unexpected fixture xorriso invocation') }
+	if device < 0 || device + 1 >= args.len {
+		return error('unexpected fixture xorriso invocation')
+	}
 	images := out + '/fixture-receipt-isos'
 	change_public := scenario == 'public-iso-during-receipt' && !os.exists(images)
 	public_image := out + '/vinix-amd64.iso'
@@ -276,7 +279,7 @@ fn extract_iso(out string, scenario string) !int {
 fn replace_creation_commit(out string) ! {
 	path := out + '/.draft-creation.json'
 	creation := json2.decode[FixtureCreation](os.read_file(path)!)!
-	os.write_file(path, json2.encode(FixtureCreation{...creation, commit: other_commit}) + '\n')!
+	os.write_file(path, json2.encode(FixtureCreation{ ...creation, commit: other_commit }) + '\n')!
 }
 
 fn github_release_api(args []string, remote string, path string, scenario string) !int {
@@ -311,15 +314,19 @@ fn github_release_api(args []string, remote string, path string, scenario string
 			return 0
 		}
 		include_published := args[3..] == ['--paginate', '--jq', '.[] | [.id, .tag_name] | @tsv']
-		if !include_published && args[3..] != ['--paginate', '--jq', '.[] | select(.draft == true) | [.id, .tag_name] | @tsv'] {
+		if !include_published && args[3..] != ['--paginate', '--jq',
+			'.[] | select(.draft == true) | [.id, .tag_name] | @tsv'] {
 			return error('expected paginated creation lookup')
 		}
 		println('99900\t${tag}-other')
-		if os.exists(local) && scenario !in ['create-delayed', 'publish-prepared-delayed', 'inspect-creation-not-visible']! {
+		if os.exists(local) && scenario !in ['create-delayed', 'publish-prepared-delayed',
+			'inspect-creation-not-visible']! {
 			candidate := json2.decode[FixtureRelease](os.read_file(local)!)!
 			if include_published || candidate.draft {
 				println('${draft_id}\t${tag}')
-				if scenario in ['resume-create-ambiguous', 'inspect-creation-ambiguous']! { println('99901\t${tag}') }
+				if scenario in ['resume-create-ambiguous', 'inspect-creation-ambiguous']! {
+					println('99901\t${tag}')
+				}
 			}
 		}
 		return 0
@@ -336,8 +343,8 @@ fn github_release_api(args []string, remote string, path string, scenario string
 		body := args[12]
 		prerelease := scenario in ['draft-only', 'publish-prepared', 'publish-prepared-delayed']!
 		if args[3..17] != ['--method', 'POST', '-f', 'tag_name=' + tag, '-f',
-			'target_commitish=' + commit, '-f', 'name=Vinix ' + tag, '-F', body, '-F',
-			'draft=true', '-F', 'prerelease=' + prerelease.str()]
+			'target_commitish=' + commit, '-f', 'name=Vinix ' + tag, '-F', body, '-F', 'draft=true',
+			'-F', 'prerelease=' + prerelease.str()]
 			|| os.read_file(tag_file(remote, tag))! != commit {
 			return error('draft created before checking the exact remote tag commit')
 		}
@@ -363,14 +370,16 @@ fn github_release_api(args []string, remote string, path string, scenario string
 			return 1
 		}
 		draft := FixtureRelease{
-			id: draft_id.u64()
-			tag_name: tag
-			name: 'Vinix ' + tag
-			body: notes
+			id:         draft_id.u64()
+			tag_name:   tag
+			name:       'Vinix ' + tag
+			body:       notes
 			prerelease: prerelease
 			upload_url: if scenario == 'draft-wrong-upload-url' {
 				fixture_upload_endpoint((draft_id.u64() + 1).str()) + '{?name,label}'
-			} else { upload_endpoint + '{?name,label}' }
+			} else {
+				upload_endpoint + '{?name,label}'
+			}
 		}
 		os.mkdir(remote + '/uploads')!
 		os.write_file(local, json2.encode(draft))!
@@ -402,33 +411,38 @@ fn github_release_api(args []string, remote string, path string, scenario string
 		}
 		draft.assets = read_uploaded_assets(os.getenv('VINIX_ASSET_TEST_OUT'), remote + '/uploads',
 			scenario.starts_with('resume-') || scenario.starts_with('inspect-draft')
-			|| scenario.starts_with('inspect-creation'))!
+				|| scenario.starts_with('inspect-creation'))!
 		first := if draft.assets.len > 0 { draft.assets[0] } else { FixtureAsset{} }
 		match scenario {
-			'draft-bad-digest', 'resume-bad-remote', 'resume-create-saved-bad-remote', 'inspect-draft-bad-digest' {
-				draft.assets[0] = FixtureAsset{...first, digest: 'sha256:' + '0'.repeat(64)}
+			'draft-bad-digest', 'resume-bad-remote', 'resume-create-saved-bad-remote',
+			'inspect-draft-bad-digest' {
+				draft.assets[0] = FixtureAsset{ ...first, digest: 'sha256:' + '0'.repeat(64) }
 			}
-			'draft-incomplete-asset' { draft.assets[0] = FixtureAsset{...first, state: 'starter'} }
+			'draft-incomplete-asset' {
+				draft.assets[0] = FixtureAsset{ ...first, state: 'starter' }
+			}
 			'draft-missing-asset', 'inspect-draft-published-missing' { draft.assets.delete(0) }
-			'draft-extra-asset' { draft.assets << FixtureAsset{...first, name: 'extra.iso'} }
+			'draft-extra-asset' { draft.assets << FixtureAsset{ ...first, name: 'extra.iso' } }
 			'inspect-draft-starter', 'resume-starter' {
-				draft.assets << FixtureAsset{id: 12345, name: 'vinix-amd64.iso', state: 'starter', size: u64(0)}
+				draft.assets << FixtureAsset{ id: 12345, name: 'vinix-amd64.iso', state: 'starter', size: u64(0) }
 			}
 			'inspect-draft-nonempty-starter' {
-				draft.assets << FixtureAsset{id: 12345, name: 'vinix-amd64.iso', state: 'starter', size: u64(1)}
+				draft.assets << FixtureAsset{ id: 12345, name: 'vinix-amd64.iso', state: 'starter', size: u64(1) }
 			}
 			'inspect-draft-published-starter' {
-				draft.assets[0] = FixtureAsset{id: 12345, name: first.name, state: 'starter', size: u64(0)}
+				draft.assets[0] = FixtureAsset{ id: 12345, name: first.name, state: 'starter', size: u64(0) }
 			}
 			else {}
 		}
 		if !draft.draft && scenario in ['publish-changed-asset', 'resume-published-bad-digest',
 			'resume-create-published-bad-digest']! {
-			draft.assets[0] = FixtureAsset{...first, digest: 'sha256:' + '0'.repeat(64)}
+			draft.assets[0] = FixtureAsset{ ...first, digest: 'sha256:' + '0'.repeat(64) }
 		}
-		if scenario == 'draft-changed' { draft = FixtureRelease{...draft, tag_name: tag + '-changed'} }
+		if scenario == 'draft-changed' {
+			draft = FixtureRelease{ ...draft, tag_name: tag + '-changed' }
+		}
 		if scenario in ['resume-create-unrelated', 'inspect-creation-unrelated']! {
-			println(json2.encode(FixtureRelease{...draft, body: 'unrelated draft notes'}))
+			println(json2.encode(FixtureRelease{ ...draft, body: 'unrelated draft notes' }))
 			return 0
 		}
 		if scenario == 'resume-create-record-changed' && draft.assets.len == 0 {
@@ -505,8 +519,8 @@ fn upload_fixture(args []string, out string, remote string, scenario string) !in
 	if os.exists(target) { return error('fixture duplicate upload: ' + name) }
 	digest := checksum_line(file)![..64]
 	os.write_file(target, json2.encode(FixtureUpload{
-		path: file
-		asset: FixtureAsset{name: name, state: 'uploaded', digest: 'sha256:' + digest}
+		path:  file
+		asset: FixtureAsset{ name: name, state: 'uploaded', digest: 'sha256:' + digest }
 	}))!
 	if scenario == 'resume-complete-draft-response-lost' && name == 'vinix-amd64.iso' {
 		eprintln('fixture lost the response after saving the upload')
@@ -550,8 +564,8 @@ fn github_api(args []string, scenario string) !int {
 		return 0
 	}
 	tag := os.getenv('VINIX_ASSET_TEST_TAG')
-	if path != prefix + 'git/refs' || args[3..] != ['--method', 'POST', '-f',
-		'ref=refs/tags/' + tag, '-f', 'sha=' + commit, '--silent'] {
+	if path != prefix + 'git/refs' || args[3..] != ['--method', 'POST', '-f', 'ref=refs/tags/' + tag,
+		'-f', 'sha=' + commit, '--silent'] {
 		return error('unexpected fixture GitHub API invocation: ' + args[1..].join(' '))
 	}
 	file := tag_file(remote, tag)
@@ -602,7 +616,9 @@ fn run_stub(name string) !int {
 					os.write_file(path, 'changed iOS fixture\n')!
 					os.write_file(path + '.sha256', checksum_line(path)! + '\n')!
 				}
-				'receipt-after-boot' { os.write_file(out + '/vinix-packages-amd64.json', 'changed receipt\n')! }
+				'receipt-after-boot' {
+					os.write_file(out + '/vinix-packages-amd64.json', 'changed receipt\n')!
+				}
 				else {}
 			}
 			println('  PASS  qemu-amd64-bios')
@@ -638,7 +654,9 @@ fn run_stub(name string) !int {
 			if os.args[1..] == ['repo', 'view', '--json', 'url', '--jq', '.url'] {
 				repo_url := if scenario == 'repo-foreign' {
 					'https://enterprise.invalid/local/fixture'
-				} else { 'https://github.com/local/fixture' }
+				} else {
+					'https://github.com/local/fixture'
+				}
 				remote := os.getenv('VINIX_ASSET_TEST_REMOTE')
 				os.write_file(remote + '/repo-discovery', repo_url + '\n')!
 				println(repo_url)
@@ -657,7 +675,9 @@ fn run_stub(name string) !int {
 				os.write_file(os.getenv('VINIX_ASSET_TEST_REMOTE') + '/replacement-upload',
 					'tag lookup uploaded to a replacement release\n')!
 				return error('fixture tag lookup reached a replacement draft')
-			} else { return error('unexpected fixture gh invocation') }
+			} else {
+				return error('unexpected fixture gh invocation')
+			}
 		}
 		else { return error('unknown release fixture program: ' + name) }
 	}
@@ -667,12 +687,13 @@ fn run_stub(name string) !int {
 fn prepare_driver(repository string, root string) ! {
 	for directory in ['scripts', 'build-support/isoboot', 'build-support/init-aarch64', 'kernel',
 		'ui2', 'fake-bin', 'build-amd64-x11/staging', 'build-amd64-network-tools/staging',
-		'build-aarch64-userland/staging', 'build-aarch64-x11/staging', 'build-aarch64-network-tools/staging']! {
+		'build-aarch64-userland/staging', 'build-aarch64-x11/staging',
+		'build-aarch64-network-tools/staging']! {
 		os.mkdir_all(root + '/' + directory)!
 	}
-	for path in ['scripts/deploy-iso.sh', 'build-support/find-v.sh', 'build-support/isoboot/release-assets.v',
-		'build-support/isoboot/package-receipt.v', 'build-support/isoboot/release-lock.v',
-		'build-support/isoboot/release-tag.v']! {
+	for path in ['scripts/deploy-iso.sh', 'build-support/find-v.sh',
+		'build-support/isoboot/release-assets.v', 'build-support/isoboot/package-receipt.v',
+		'build-support/isoboot/release-lock.v', 'build-support/isoboot/release-tag.v']! {
 		os.cp(repository + '/' + path, root + '/' + path)!
 	}
 	os.write_file(root + '/ui2/v.mod', 'module fixture')!
@@ -680,15 +701,15 @@ fn prepare_driver(repository string, root string) ! {
 	for path in ['tools', 'build-support/tarstream', 'build-support/tarcore']! {
 		os.symlink(repository + '/' + path, root + '/' + path)!
 	}
-	for path in ['kernel/get-deps', 'build-support/human-size', 'fake-bin/gh', 'fake-bin/xorriso', 'scripts/build-desktop-amd64.sh',
-		'scripts/build-desktop-aarch64.sh', 'scripts/build-aarch64.sh', 'scripts/build-ios-aarch64.sh',
-		'build-support/build-aarch64-iso.sh', 'scripts/test-iso.sh']! {
+	for path in ['kernel/get-deps', 'build-support/human-size', 'fake-bin/gh', 'fake-bin/xorriso',
+		'scripts/build-desktop-amd64.sh', 'scripts/build-desktop-aarch64.sh', 'scripts/build-aarch64.sh',
+		'scripts/build-ios-aarch64.sh', 'build-support/build-aarch64-iso.sh', 'scripts/test-iso.sh']! {
 		os.symlink(os.executable(), root + '/' + path)!
 	}
 	git(root, ['init', '-q'])!
 	git(root, ['add', 'scripts', 'build-support', 'kernel'])!
-	git(root, ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false',
-		'-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'Release fixture'])!
+	git(root, ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c',
+		'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'Release fixture'])!
 }
 
 fn verify_handoff(out string, with_packages bool, scenario string, published_notes string) ! {
@@ -784,7 +805,7 @@ fn resume_attempt(root string, work string, environment map[string]string, scena
 
 fn check_changed_creation(out string, remote string, recovery_path string, original string) ! {
 	creation := json2.decode[FixtureCreation](original)!
-	replacement := json2.encode(FixtureCreation{...creation, commit: other_commit}) + '\n'
+	replacement := json2.encode(FixtureCreation{ ...creation, commit: other_commit }) + '\n'
 	if os.read_file(out + '/.draft-creation.json')! != replacement || os.exists(recovery_path)
 		|| os.ls(remote + '/uploads')!.len != 0 || os.exists(remote + '/publish-attempt') {
 		return error('changed creation record was retired or reached draft adoption')
@@ -833,8 +854,10 @@ fn check_creation_recovery(root string, work string, out string, remote string, 
 			'draft creation record changed during publication')!
 		check_changed_creation(out, remote, recovery_path, intent)!
 		os.write_file(intent_path, intent)!
-		recovery_attempt(root, work, environment, 'resume-create-protect-output', ['--tag=' + tag,
-			'--repo=local/fixture'], 'draft creation record already exists')!
+		recovery_attempt(root, work, environment, 'resume-create-protect-output', [
+			'--tag=' + tag,
+			'--repo=local/fixture',
+		], 'draft creation record already exists')!
 		recovery_attempt(root, work, environment, 'resume-create-ambiguous', options, 'multiple GitHub releases use')!
 		recovery_attempt(root, work, environment, 'resume-create-unrelated', options, 'GitHub draft metadata changed after creation')!
 		iso := out + '/vinix-amd64.iso'
@@ -850,7 +873,11 @@ fn check_creation_recovery(root string, work string, out string, remote string, 
 		|| os.read_file(intent_path)! != intent || os.exists(remote + '/publish-attempt') {
 		return error('refused recovery changed the interrupted creation')
 	}
-	completed_case := if scenario == 'create-record-changed' { 'resume-create-restored-record' } else { 'resume-create-complete' }
+	completed_case := if scenario == 'create-record-changed' {
+		'resume-create-restored-record'
+	} else {
+		'resume-create-complete'
+	}
 	recovery_attempt(root, work, environment, completed_case, [...options, '--draft'], '')!
 	finished := json2.decode[FixtureRelease](os.read_file(remote + '/draft.json')!)!
 	recovery := json2.decode[FixtureCreation](os.read_file(recovery_path)!)!
@@ -885,7 +912,7 @@ fn check_retry_creation(root string, work string, out string, remote string, env
 	recovery_attempt(root, work, environment, 'retry-create-stale-asset', options,
 		'release asset changed after verification')!
 	os.write_file(iso, original)!
-	os.write_file(recovery, json2.encode(FixtureCreation{...metadata, id: id.u64()}) + '\n')!
+	os.write_file(recovery, json2.encode(FixtureCreation{ ...metadata, id: id.u64() }) + '\n')!
 	recovery_attempt(root, work, environment, 'retry-create-saved-id', options,
 		'saved draft recovery record exists for ' + tag)!
 	os.rm(recovery)!
@@ -897,7 +924,7 @@ fn check_retry_creation(root string, work string, out string, remote string, env
 	recovery_attempt(root, work, environment, 'retry-create-response-empty', options, '')!
 	draft := json2.decode[FixtureRelease](os.read_file(remote + '/draft.json')!)!
 	saved := json2.decode[FixtureCreation](os.read_file(recovery)!)!
-	expected := FixtureCreation{...metadata, id: id.u64()}
+	expected := FixtureCreation{ ...metadata, id: id.u64() }
 	if !draft.draft || draft.id.str() != id || draft.body != metadata.notes
 		|| draft.assets.len != os.read_lines(out + '/SHA256SUMS')!.len + 1
 		|| os.exists(intent_path) || os.exists(remote + '/publish-attempt')
@@ -940,10 +967,13 @@ fn check_creation_verification(root string, work string, out string, remote stri
 		return error('creation verification read or rewrote the public manifest')
 	}
 	os.write_file(checksums, manifest)!
-	recovery_attempt(root, work, environment, 'verify-creation-wrong-repo', [...verify, '--repo=local/other'],
+	recovery_attempt(root, work, environment, 'verify-creation-wrong-repo', [
+		...verify,
+		'--repo=local/other',
+	],
 		'belongs to local/fixture')!
 	intent_path := out + '/.draft-creation.json'
-	os.write_file(intent_path, json2.encode(FixtureCreation{...metadata, notes: 'missing draft marker'}) + '\n')!
+	os.write_file(intent_path, json2.encode(FixtureCreation{ ...metadata, notes: 'missing draft marker' }) + '\n')!
 	recovery_attempt(root, work, environment, 'verify-creation-invalid-record', verify,
 		'invalid release draft creation record')!
 	os.rm(intent_path)!
@@ -987,7 +1017,8 @@ fn check_saved_draft_verification(root string, work string, out string, remote s
 	}
 	os.write_file(out + '/SHA256SUMS', manifest)!
 	os.write_file(out + '/RELEASE_NOTES.md', notes)!
-	recovery_attempt(root, work, environment, 'verify-draft-wrong-repo', [...verify, '--repo=local/other'],
+	recovery_attempt(root, work, environment, 'verify-draft-wrong-repo', [...verify,
+		'--repo=local/other'],
 		'belongs to local/fixture')!
 	recovery_attempt(root, work, environment, 'verify-draft-missing', ['--verify-draft=99995'],
 		'cannot read release draft recovery record')!
@@ -1004,11 +1035,13 @@ fn check_saved_draft_verification(root string, work string, out string, remote s
 		'release asset must be a regular file')!
 	os.rm(iso)!
 	os.mv(alias_target, iso)!
-	os.write_file(record, json2.encode(FixtureCreation{...metadata, tag: '../escape'}) + '\n')!
+	os.write_file(record, json2.encode(FixtureCreation{ ...metadata, tag: '../escape' }) + '\n')!
 	recovery_attempt(root, work, environment, 'verify-draft-invalid-tag', verify,
 		'invalid Git tag in recovery record')!
 	os.write_file(record, saved)!
-	if os.exists(remote + '/unexpected-gh') { return error('local draft verification invoked GitHub') }
+	if os.exists(remote + '/unexpected-gh') {
+		return error('local draft verification invoked GitHub')
+	}
 }
 
 fn check_draft_inspection(root string, work string, remote string, environment map[string]string, scenario string, state string) ! {
@@ -1054,7 +1087,7 @@ fn check_resume(root string, work string, out string, remote string, environment
 	with_starter := json2.decode[FixtureDraftUploadStatus](os.read_file(work + '/inspect-draft-starter.log')!)!
 	if with_starter.draft_id != id || with_starter.state != 'draft' || with_starter.uploaded != partial.uploaded
 		|| with_starter.missing != partial.missing.filter(it != 'vinix-amd64.iso')
-		|| with_starter.incomplete != [FixtureIncompleteUpload{name: 'vinix-amd64.iso', asset_id: '12345'}] {
+		|| with_starter.incomplete != [FixtureIncompleteUpload{ name: 'vinix-amd64.iso', asset_id: '12345' }] {
 		return error('inspection did not distinguish the incomplete upload from saved and missing assets')
 	}
 	recovery_attempt(root, work, environment, 'inspect-draft-nonempty-starter', inspect,
@@ -1063,11 +1096,15 @@ fn check_resume(root string, work string, out string, remote string, environment
 		'incomplete GitHub draft asset: vinix-amd64.iso (asset ID 12345)')!
 	recovery_attempt(root, work, environment, 'inspect-draft-bad-digest', inspect,
 		'GitHub draft asset differs from the verified upload')!
-	recovery_attempt(root, work, environment, 'inspect-draft-wrong-repo', [...inspect, '--repo=local/other'],
+	recovery_attempt(root, work, environment, 'inspect-draft-wrong-repo', [...inspect,
+		'--repo=local/other'],
 		'belongs to local/fixture')!
 	uploaded := before.filter(it != 'SHA256SUMS')
 	if uploaded.len == 0 { return error('interrupted draft has no retained payload') }
-	for scenario, name in {'resume-stale-local': 'vinix-amd64.iso', 'resume-stale-uploaded': uploaded[0]} {
+	for scenario, name in {
+		'resume-stale-local':    'vinix-amd64.iso'
+		'resume-stale-uploaded': uploaded[0]
+	} {
 		file := out + '/' + name
 		original := os.read_file(file)!
 		os.write_file(file, 'changed release asset')!
@@ -1108,7 +1145,9 @@ fn check_resume(root string, work string, out string, remote string, environment
 	}
 	os.write_file(intent_path, intent)!
 	check_draft_inspection(root, work, remote, environment, 'inspect-draft-complete', 'draft')!
-	if os.read_file(intent_path)! != intent { return error('inspection changed the creation record') }
+	if os.read_file(intent_path)! != intent {
+		return error('inspection changed the creation record')
+	}
 	resume_attempt(root, work, environment, 'resume-verified-draft-cleanup', ['--draft'], '')!
 	if os.exists(intent_path) || os.exists(remote + '/publish-attempt') {
 		return error('verified draft recovery did not retire its creation record')
@@ -1124,9 +1163,13 @@ fn check_resume(root string, work string, out string, remote string, environment
 		'missing GitHub draft assets')!
 	resume_attempt(root, work, environment, 'resume-published-with-draft', ['--draft'], 'is already published')!
 	resume_attempt(root, work, environment, 'resume-published-bad-digest', [], 'GitHub draft asset differs from the verified upload')!
-	if os.read_file(intent_path)! != intent { return error('failed verification retired a creation record') }
+	if os.read_file(intent_path)! != intent {
+		return error('failed verification retired a creation record')
+	}
 	resume_attempt(root, work, environment, 'resume-already-published', [], '')!
-	if os.exists(intent_path) { return error('published release verification kept a matching creation record') }
+	if os.exists(intent_path) {
+		return error('published release verification kept a matching creation record')
+	}
 	os.symlink(remote + '/creation-record', intent_path)!
 	resume_attempt(root, work, environment, 'resume-published-marker-link', [], '')!
 	if !os.is_link(intent_path) || os.read_file(intent_path)! != intent
@@ -1153,7 +1196,9 @@ fn check_tag_upload_recovery(root string, work string, out string, remote string
 	mut before := os.ls(remote + '/uploads')!
 	before.sort()
 	expected := os.read_lines(out + '/SHA256SUMS')!.len + 1
-	if before.len == 0 || before.len >= expected { return error('fixture draft is not partially uploaded') }
+	if before.len == 0 || before.len >= expected {
+		return error('fixture draft is not partially uploaded')
+	}
 	options := ['--resume-create=' + tag, '--draft']
 	inspect := ['--inspect-creation=' + tag]
 	os.rm(record)!
@@ -1163,11 +1208,13 @@ fn check_tag_upload_recovery(root string, work string, out string, remote string
 		'new GitHub draft already contains assets')!
 	if os.exists(record) { return error('unrecorded partial draft gained a recovery record') }
 	metadata := json2.decode[FixtureCreation](saved)!
-	conflict := json2.encode(FixtureCreation{...metadata, commit: other_commit}) + '\n'
+	conflict := json2.encode(FixtureCreation{ ...metadata, commit: other_commit }) + '\n'
 	os.write_file(record, conflict)!
 	recovery_attempt(root, work, environment, 'resume-create-conflicting-upload', options,
 		'conflicting recovery record for GitHub draft ' + id)!
-	if os.read_file(record)! != conflict { return error('refused recovery rewrote the conflicting ID record') }
+	if os.read_file(record)! != conflict {
+		return error('refused recovery rewrote the conflicting ID record')
+	}
 	os.write_file(record, saved)!
 	recovery_attempt(root, work, environment, 'inspect-creation-recorded-upload', inspect, '')!
 	check_draft_inspection_report(work, remote, 'inspect-creation-recorded-upload', id, metadata, 'draft')!
@@ -1209,7 +1256,10 @@ fn check_tag_publication_recovery(root string, work string, out string, remote s
 	for name in os.ls(remote + '/uploads')! {
 		uploads[name] = os.read_file(remote + '/uploads/' + name)!
 	}
-	recovery_attempt(root, work, environment, 'resume-create-published-with-draft', [...options, '--draft'],
+	recovery_attempt(root, work, environment, 'resume-create-published-with-draft', [
+		...options,
+		'--draft',
+	],
 		'is already published')!
 	os.rm(record)!
 	recovery_attempt(root, work, environment, 'inspect-creation-unrecorded-published', inspect,
@@ -1285,8 +1335,13 @@ fn check_tag_without_creation(root string, work string, out string, remote strin
 	}
 	os.write_file(record, saved)!
 	other := root + '/build-release/work/draft-9.json'
-	other_record := FixtureCreation{...metadata, id: 9, repo: 'local/other', commit: other_commit,
-		prerelease: !metadata.prerelease}
+	other_record := FixtureCreation{
+		...metadata
+		id:         9
+		repo:       'local/other'
+		commit:     other_commit
+		prerelease: !metadata.prerelease
+	}
 	other_text := json2.encode(other_record) + '\n'
 	os.write_file(other, other_text)!
 	creation_text := os.read_file(remote + '/creation-record')!
@@ -1296,7 +1351,10 @@ fn check_tag_without_creation(root string, work string, out string, remote strin
 	check_recovery_report(work, 'inspect-recovery-all', tag, [creation, other_record, metadata])!
 	recovery_attempt(root, work, environment, 'inspect-recovery-repo', [...inspect, '--repo=local/other'], '')!
 	check_recovery_report(work, 'inspect-recovery-repo', tag, [other_record])!
-	recovery_attempt(root, work, environment, 'inspect-recovery-exclusive', [...inspect, ...options],
+	recovery_attempt(root, work, environment, 'inspect-recovery-exclusive', [
+		...inspect,
+		...options,
+	],
 		'choose one verification, publication or recovery action')!
 	if os.read_file(intent_path)! != creation_text || os.read_file(record)! != saved
 		|| os.read_file(other)! != other_text || os.exists(remote + '/unexpected-gh') {
@@ -1305,10 +1363,14 @@ fn check_tag_without_creation(root string, work string, out string, remote strin
 	os.rm(intent_path)!
 	recovery_attempt(root, work, environment, 'resume-tag-ambiguous-record', options,
 		'multiple saved draft recovery records for ' + tag)!
-	recovery_attempt(root, work, environment, 'resume-tag-wrong-repo', [...options, '--repo=local/absent'],
+	recovery_attempt(root, work, environment, 'resume-tag-wrong-repo', [...options,
+		'--repo=local/absent'],
 		'no saved draft recovery record for ' + tag + ' on local/absent')!
-	recovery_attempt(root, work, environment, 'resume-tag-confirm-repo', [...options, '--repo=local/fixture'], '')!
-	if os.read_file(other)! != other_text { return error('tag recovery rewrote another repository record') }
+	recovery_attempt(root, work, environment, 'resume-tag-confirm-repo', [...options,
+		'--repo=local/fixture'], '')!
+	if os.read_file(other)! != other_text {
+		return error('tag recovery rewrote another repository record')
+	}
 	os.rm(other)!
 	os.symlink(remote + '/creation-record', intent_path)!
 	recovery_attempt(root, work, environment, 'inspect-recovery-linked-creation', inspect,
@@ -1367,15 +1429,18 @@ fn check_prepared_release(root string, work string, out string, remote string, e
 		'--repo=local/fixture'], 'prepared release record already exists')!
 	mut wrong_tag := environment.clone()
 	wrong_tag['VINIX_RELEASE'] = 'fixture-development'
-	recovery_attempt(root, work, wrong_tag, 'prepared-embedded-tag', ['--tag=' + tag + '-other',
-		'--prepare-only', '--repo=local/fixture'], 'prepared builds require VINIX_RELEASE to match the release tag')!
+	recovery_attempt(root, work, wrong_tag, 'prepared-embedded-tag', [
+		'--tag=' + tag + '-other',
+		'--prepare-only',
+		'--repo=local/fixture',
+	], 'prepared builds require VINIX_RELEASE to match the release tag')!
 	args := ['--publish-prepared=' + tag]
 	recovery_attempt(root, work, environment, 'prepared-wrong-repo', [...args, '--repo=local/other'],
 		'belongs to local/fixture')!
 	review_file := work + '/reviewed release.json'
 	review_text := os.read_file(work + '/verify-prepared.log')!
 	review_args := [...args, '--prepared-review=../reviewed release.json']
-	os.write_file(review_file, json2.encode(FixturePreparedVerification{...report, commit: other_commit}) + '\n')!
+	os.write_file(review_file, json2.encode(FixturePreparedVerification{ ...report, commit: other_commit }) + '\n')!
 	recovery_attempt(root, work, environment, 'prepared-review-wrong-commit', review_args,
 		'prepared release differs from the reviewed verification report')!
 	os.write_file(review_file, review_text)!
@@ -1390,15 +1455,18 @@ fn check_prepared_release(root string, work string, out string, remote string, e
 		sha256.hexhash(replacement) + '  vinix-amd64.iso')
 	os.write_file(iso, replacement)!
 	os.write_file(out + '/SHA256SUMS', replacement_manifest)!
-	os.write_file(record_path, json2.encode(FixtureCreation{...prepared, manifest: replacement_manifest}) + '\n')!
+	os.write_file(record_path, json2.encode(FixtureCreation{ ...prepared, manifest: replacement_manifest }) + '\n')!
 	recovery_attempt(root, work, environment, 'prepared-review-replacement', review_args,
 		'prepared release differs from the reviewed verification report')!
 	os.write_file(iso, original_iso)!
 	os.write_file(out + '/SHA256SUMS', prepared.manifest)!
 	os.write_file(record_path, record)!
 
-	for note, name in {'prepared-checksums-changed': 'SHA256SUMS',
-		'prepared-notes-changed': 'RELEASE_NOTES.md', 'prepared-asset-changed': 'vinix-amd64.iso'} {
+	for note, name in {
+		'prepared-checksums-changed': 'SHA256SUMS'
+		'prepared-notes-changed':     'RELEASE_NOTES.md'
+		'prepared-asset-changed':     'vinix-amd64.iso'
+	} {
 		file := out + '/' + name
 		contents := os.read_file(file)!
 		os.write_file(file, 'changed prepared output')!
@@ -1421,9 +1489,9 @@ fn check_prepared_release(root string, work string, out string, remote string, e
 		|| os.exists(out + '/.draft-creation.json') || os.read_file(record_path)! != record {
 		return error('refused publication changed the prepared release')
 	}
-	git(root, ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
-		'-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null',
-		'commit', '--allow-empty', '-qm', 'Advance HEAD after preparing the release'])!
+	git(root, ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c',
+		'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '--allow-empty', '-qm',
+		'Advance HEAD after preparing the release'])!
 	mut publishing := environment.clone()
 	publishing['VINIX_ASSET_TEST_REVIEW'] = review_file
 	recovery_attempt(root, work, publishing, 'publish-prepared', review_args, '')!
@@ -1458,16 +1526,18 @@ fn check_legacy_prepared_notes(root string, work string, out string, environment
 	nonce := marker.all_before(' ')
 	suffix := ' ' + marker.all_after(' ')
 	for name, contents in {
-		'changed-body': 'changed notes' + marked_notes[prepared.notes.len..]
-		'bad-nonce': prefix + 'g' + nonce[1..] + suffix
-		'short-nonce': prefix + nonce[1..] + suffix
+		'changed-body':   'changed notes' + marked_notes[prepared.notes.len..]
+		'bad-nonce':      prefix + 'g' + nonce[1..] + suffix
+		'short-nonce':    prefix + nonce[1..] + suffix
 		'wrong-manifest': prefix + nonce + ' ' + sha256.hexhash('another manifest') + ' -->\n'
-		'extra-comment': marked_notes + '<!-- another comment -->\n'
+		'extra-comment':  marked_notes + '<!-- another comment -->\n'
 	} {
 		os.write_file(notes_path, contents)!
 		recovery_attempt(root, work, environment, 'verify-prepared-legacy-' + name, verify,
 			'prepared release notes changed')!
-		if os.read_file(notes_path)! != contents { return error('verification rewrote rejected notes') }
+		if os.read_file(notes_path)! != contents {
+			return error('verification rewrote rejected notes')
+		}
 	}
 	os.write_file(notes_path, marked_notes)!
 	iso := out + '/vinix-amd64.iso'
@@ -1491,8 +1561,10 @@ fn check_prepared_recovery(root string, work string, out string, remote string, 
 	prepared := json2.decode[FixtureCreation](record)!
 	intent_path := out + '/.draft-creation.json'
 	recovery_path := root + '/build-release/work/draft-' + id + '.json'
-	recovery_attempt(root, work, environment, 'publish-prepared-delayed', ['--publish-prepared=' + tag,
-		'--prepared-review=' + review], 'no GitHub draft found')!
+	recovery_attempt(root, work, environment, 'publish-prepared-delayed', [
+		'--publish-prepared=' + tag,
+		'--prepared-review=' + review,
+	], 'no GitHub draft found')!
 	intent := os.read_file(intent_path)!
 	creation := json2.decode[FixtureCreation](intent)!
 	if intent != os.read_file(remote + '/creation-record')! || os.exists(recovery_path)
@@ -1502,8 +1574,10 @@ fn check_prepared_recovery(root string, work string, out string, remote string, 
 	}
 	attempt := os.read_file(remote + '/release-attempt')!
 	recovery_attempt(root, work, environment, 'verify-prepared-interrupted', verify, '')!
-	recovery_attempt(root, work, environment, 'resume-create-prepared', ['--resume-create=' + tag,
-		'--draft'], '')!
+	recovery_attempt(root, work, environment, 'resume-create-prepared', [
+		'--resume-create=' + tag,
+		'--draft',
+	], '')!
 	draft := json2.decode[FixtureRelease](os.read_file(remote + '/draft.json')!)!
 	recovery := json2.decode[FixtureCreation](os.read_file(recovery_path)!)!
 	if os.exists(intent_path) || !draft.draft || draft.id.str() != id || recovery.id != draft.id
@@ -1554,7 +1628,10 @@ fn run() ! {
 	base['VINIX_UI2_SOURCE'] = root + '/ui2'
 	base['VINIX_ASSET_TEST_AMD64_ISO'] = am + '/image.iso'
 	base['VINIX_ASSET_TEST_ARM64_ISO'] = arm + '/image.iso'
-	commit_code, commit_output := command(os.find_abs_path_of_executable('git')!, ['rev-parse', 'HEAD'],
+	commit_code, commit_output := command(os.find_abs_path_of_executable('git')!, [
+		'rev-parse',
+		'HEAD',
+	],
 		root, base)
 	if commit_code != 0 { return error('cannot resolve fixture commit: ' + commit_output) }
 	commit := commit_output.trim_space()
@@ -1572,17 +1649,20 @@ fn run() ! {
 	scenarios << ['publish-response-lost', 'repo-inferred']
 	scenarios << ['draft-only', 'tag-mismatch', 'tag-existing', 'tag-auto', 'tag-moved', 'tag-raced',
 		'tag-raced-match', 'tag-create-failed', 'tag-read-failed', 'workspace-lock',
-		'public-iso-during-receipt', 'public-iso-during-boot', 'legacy', 'packages', 'output-change-during-upload',
-		'bad-build-sidecar', 'boot-copy-changed', 'x11-after-boot', 'ios-pair-after-boot',
-		'receipt-after-boot', 'sidecar-at-handoff', 'manifest-at-handoff', 'build-only',
-		'publish-no-test', 'packages-no-test', 'prepared', 'prepared-recovery']
+		'public-iso-during-receipt', 'public-iso-during-boot', 'legacy', 'packages',
+		'output-change-during-upload', 'bad-build-sidecar', 'boot-copy-changed', 'x11-after-boot',
+		'ios-pair-after-boot', 'receipt-after-boot', 'sidecar-at-handoff', 'manifest-at-handoff',
+		'build-only', 'publish-no-test', 'packages-no-test', 'prepared', 'prepared-recovery']
 	if notes_only { scenarios = ['legacy', 'packages', 'packages-no-test', 'receipt-after-boot'] }
 	for index, scenario in scenarios {
 		with_packages := scenario in ['packages', 'receipt-after-boot', 'output-change-during-upload',
 			'public-iso-during-boot', 'public-iso-during-receipt', 'packages-no-test', 'prepared']!
 		mut environment := base.clone()
 		if with_packages {
-			for arch, dir in {'X86_64': am, 'AARCH64': arm} {
+			for arch, dir in {
+				'X86_64':  am
+				'AARCH64': arm
+			} {
 				environment['VINIX_PACKAGE_IMAGE_CONFIG_' + arch] = dir + '/root/etc/vinix-packages/config.json'
 				environment['VINIX_PACKAGE_IMAGE_REPOSITORIES_' + arch] = dir + '/root/usr/share/vinix-packages/repositories'
 				environment['VINIX_PACKAGE_IMAGE_APPLICATIONS_' + arch] = dir + '/root/usr/share/vinix-packages/applications.json'
@@ -1611,13 +1691,13 @@ fn run() ! {
 				os.write_file(tag_file(remote, default_tag), other_commit)!
 				environment['VINIX_ASSET_TEST_RESERVED_RELEASE'] = default_tag + '-2'
 				os.write_file(remote + '/reserved-release.json',
-					json2.encode(FixtureRelease{id: 1, tag_name: default_tag + '-2'}))!
+					json2.encode(FixtureRelease{ id: 1, tag_name: default_tag + '-2' }))!
 			}
 			'release-already-draft', 'release-already-published' {
 				os.write_file(remote + '/reserved-release.json', json2.encode(FixtureRelease{
-					id: 1
+					id:       1
 					tag_name: tag
-					draft: scenario == 'release-already-draft'
+					draft:    scenario == 'release-already-draft'
 				}))!
 			}
 			'tag-mismatch' { os.write_file(tag_file(remote, tag), other_commit)! }
@@ -1643,7 +1723,9 @@ fn run() ! {
 			args << ['--prepare-only', '--prerelease', '--ref=' + commit]
 		}
 		if scenario == 'build-only' { args << ['--arch=amd64', '--no-publish'] }
-		if scenario in ['publish-no-test', 'packages-no-test', 'oversize-no-test']! { args << ['--no-test'] }
+		if scenario in ['publish-no-test', 'packages-no-test', 'oversize-no-test']! {
+			args << ['--no-test']
+		}
 		code, log := command('bash', args, root, environment)
 		os.write_file(work + '/' + scenario + '.log', log)!
 		if os.ls(root + '/build-release/work')!.any(it.starts_with('release-assets.')) {
@@ -1652,15 +1734,17 @@ fn run() ! {
 		draft_refusal := scenario in draft_refusals
 		expect_create := draft_refusal || scenario in publish_refusals || scenario in creation_refusals
 			|| scenario in creation_recoveries
-			|| scenario in ['publish-response-lost', 'repo-inferred', 'draft-only', 'tag-auto', 'tag-raced', 'tag-raced-match', 'tag-create-failed',
-			'workspace-lock', 'legacy', 'packages', 'output-change-during-upload', 'public-iso-during-boot',
-			'public-iso-during-receipt', 'publish-no-test', 'packages-no-test']!
+			|| scenario in ['publish-response-lost', 'repo-inferred', 'draft-only', 'tag-auto',
+				'tag-raced', 'tag-raced-match', 'tag-create-failed', 'workspace-lock', 'legacy',
+				'packages', 'output-change-during-upload', 'public-iso-during-boot',
+				'public-iso-during-receipt', 'publish-no-test', 'packages-no-test']!
 		if os.exists(remote + '/create-tag') != expect_create {
 			return error('unexpected GitHub tag creation for ' + scenario + '\n' + log)
 		}
-		if scenario in creation_recoveries || scenario in ['workspace-lock', 'legacy', 'packages', 'output-change-during-upload', 'public-iso-during-boot',
-			'public-iso-during-receipt', 'publish-no-test', 'packages-no-test', 'tag-existing', 'tag-auto',
-			'tag-raced-match', 'draft-only', 'publish-response-lost', 'repo-inferred']! {
+		if scenario in creation_recoveries || scenario in ['workspace-lock', 'legacy', 'packages',
+			'output-change-during-upload', 'public-iso-during-boot', 'public-iso-during-receipt',
+			'publish-no-test', 'packages-no-test', 'tag-existing', 'tag-auto', 'tag-raced-match',
+			'draft-only', 'publish-response-lost', 'repo-inferred']! {
 			if code != 0 { return error('release fixture failed: ' + scenario + '\n' + log) }
 			draft := json2.decode[FixtureRelease](os.read_file(remote + '/draft.json')!)!
 			verify_handoff(out, with_packages, scenario, draft.body)!
@@ -1687,10 +1771,13 @@ fn run() ! {
 			}
 			check_prepared_recovery(root, work, out, remote, environment)!
 		} else if scenario in release_list_refusals {
-			after_build := scenario in ['release-appears-before-create', 'release-list-fails-before-create']!
+			after_build := scenario in ['release-appears-before-create',
+				'release-list-fails-before-create']!
 			diagnostic := if scenario in ['release-list-failed', 'release-list-fails-before-create']! {
 				'cannot list GitHub releases on local/fixture'
-			} else { 'release ${tag} already exists on local/fixture' }
+			} else {
+				'release ${tag} already exists on local/fixture'
+			}
 			if code == 0 || !log.contains(diagnostic) || os.exists(out) != after_build
 				|| os.exists(out + '/fixture-boot') != after_build || os.exists(out + '/.draft-creation.json')
 				|| os.exists(remote + '/release-attempt') || os.exists(remote + '/publish-attempt') {
@@ -1710,7 +1797,9 @@ fn run() ! {
 		} else if scenario in creation_refusals {
 			diagnostic := if scenario == 'create-record-changed' {
 				'draft creation record changed during publication'
-			} else { 'no GitHub draft found' }
+			} else {
+				'no GitHub draft found'
+			}
 			if code == 0 || !log.contains(diagnostic) {
 				return error('unexpected creation recovery outcome: ' + scenario + '\n' + log)
 			}
@@ -1718,14 +1807,22 @@ fn run() ! {
 		} else if scenario in repo_refusals {
 			diagnostic := if scenario == 'repo-foreign' {
 				"the checkout's repository is on a different host"
-			} else { 'expected a GitHub.com repository in OWNER/NAME form' }
-			expected_files := if scenario == 'repo-foreign' { ['repo-discovery'] } else { []string{} }
+			} else {
+				'expected a GitHub.com repository in OWNER/NAME form'
+			}
+			expected_files := if scenario == 'repo-foreign' {
+				['repo-discovery']
+			} else {
+				[]string{}
+			}
 			if code == 0 || !log.contains(diagnostic) || os.exists(out) || os.ls(remote)! != expected_files {
 				return error('release preflight accepted an invalid repository: ' + scenario + '\n' + log)
 			}
 		} else if scenario in publish_refusals {
 			diagnostic := match scenario {
-				'publish-readback-lost' { 'retry with --resume-draft=' + environment['VINIX_ASSET_TEST_DRAFT_ID'] }
+				'publish-readback-lost' {
+					'retry with --resume-draft=' + environment['VINIX_ASSET_TEST_DRAFT_ID']
+				}
 				'publish-still-draft' { 'is still a draft' }
 				'publish-changed-asset' { 'GitHub draft asset differs from the verified upload' }
 				else { 'points to ${other_commit}, expected ${commit}' }
@@ -1753,13 +1850,17 @@ fn run() ! {
 			diagnostic := match scenario {
 				'bad-build-sidecar' { 'release bundle checksum differs from its payload' }
 				'manifest-at-handoff' { 'SHA256SUMS changed after verification' }
-				'tag-mismatch', 'tag-moved', 'tag-raced', 'tag-moved-during-upload' { 'points to ${other_commit}, expected ${commit}' }
+				'tag-mismatch', 'tag-moved', 'tag-raced', 'tag-moved-during-upload' {
+					'points to ${other_commit}, expected ${commit}'
+				}
 				'tag-read-failed' { 'cannot read GitHub tag: fixture GitHub tag lookup failed' }
 				'tag-create-failed' { 'could not verify the created GitHub tag' }
 				'draft-tag-rebound' { 'fixture original draft upload URL no longer exists' }
 				'draft-wrong-upload-url' { 'GitHub returned an invalid draft upload destination' }
 				'tag-removed-during-upload' { 'is missing before publication' }
-				'draft-bad-digest', 'draft-incomplete-asset' { 'GitHub draft asset differs from the verified upload' }
+				'draft-bad-digest', 'draft-incomplete-asset' {
+					'GitHub draft asset differs from the verified upload'
+				}
 				'draft-missing-asset' { 'missing GitHub draft assets' }
 				'draft-extra-asset' { 'unexpected GitHub draft asset' }
 				'draft-changed' { 'GitHub draft metadata changed after creation' }
@@ -1787,7 +1888,9 @@ fn run() ! {
 				&& (!log.contains('Checking which assets GitHub saved') || !log.contains('missing GitHub draft assets')) {
 				return error('interrupted upload did not verify the incomplete remote draft')
 			}
-			if scenario == 'upload-interrupted' { check_resume(root, work, out, remote, environment)! }
+			if scenario == 'upload-interrupted' {
+				check_resume(root, work, out, remote, environment)!
+			}
 			if scenario == 'upload-interrupted-create' {
 				check_tag_upload_recovery(root, work, out, remote, environment)!
 			}
@@ -1800,7 +1903,13 @@ fn main() {
 	name := os.file_name(os.args[0])
 	if name in ['get-deps', 'human-size', 'gh', 'xorriso', 'test-iso.sh', 'build-desktop-amd64.sh',
 		'build-desktop-aarch64.sh', 'build-aarch64.sh', 'build-ios-aarch64.sh', 'build-aarch64-iso.sh']! {
-		exit(run_stub(name) or { eprintln(err); 2 })
+		exit(run_stub(name) or {
+			eprintln(err)
+			2
+		})
 	}
-	run() or { eprintln(err); exit(1) }
+	run() or {
+		eprintln(err)
+		exit(1)
+	}
 }

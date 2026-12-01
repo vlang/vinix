@@ -12,7 +12,8 @@ fn checked(argv []string, environment map[string]string, log string) !sourcecomm
 	r := sourcecommand.capture_full(argv, environment, 300, 16 * 1024 * 1024, cachecli.cancelled)!
 	text := r.stdout + r.stderr
 	os.write_file(log, text)!
-	if r.status != 0 || ['retrying with', ': fn ', 'V panic:', 'runtime error:', 'ERROR: AddressSanitizer'].any(text.contains(it)) {
+	if r.status != 0 || ['retrying with', ': fn ', 'V panic:', 'runtime error:',
+		'ERROR: AddressSanitizer'].any(text.contains(it)) {
 		return error('host-tool qualification failed: ' + log)
 	}
 	return r
@@ -21,21 +22,31 @@ fn checked(argv []string, environment map[string]string, log string) !sourcecomm
 fn qualify() ! {
 	if os.args.len != 4 { return error('expected COMPILER NEW_EVIDENCE arm|x86|san') }
 	compiler, work, profile := os.args[1], os.args[2], os.args[3]
-	if os.exists(work) || profile !in ['arm', 'x86', 'san'] { return error('expected new evidence and profile') }
+	if os.exists(work) || profile !in ['arm', 'x86', 'san'] {
+		return error('expected new evidence and profile')
+	}
 	os.mkdir_all(work)!
 	os.mkdir(work + '/tmp')!
 	root := os.real_path(os.dir(@FILE) + '/../..')
 	mut environment := os.environ()
-	for key, value in {'V':compiler, 'VINIX_V_COMPILER':compiler, 'VTMP':work + '/tmp', 'TMPDIR':work + '/tmp',
-		'V_C_ERROR_BUG_REPORT_DISABLED':'1', 'V_MACOS_V3_NO_FALLBACK':'1',
-		'ASAN_OPTIONS':'detect_leaks=0:detect_stack_use_after_return=1:abort_on_error=1', 'UBSAN_OPTIONS':'halt_on_error=1:print_stacktrace=1'} {
+	for key, value in {
+		'V':                             compiler
+		'VINIX_V_COMPILER':              compiler
+		'VTMP':                          work + '/tmp'
+		'TMPDIR':                        work + '/tmp'
+		'V_C_ERROR_BUG_REPORT_DISABLED': '1'
+		'V_MACOS_V3_NO_FALLBACK':        '1'
+		'ASAN_OPTIONS':                  'detect_leaks=0:detect_stack_use_after_return=1:abort_on_error=1'
+		'UBSAN_OPTIONS':                 'halt_on_error=1:print_stacktrace=1'
+	} {
 		environment[key] = value
 	}
 	mut flags := []string{}
 	mut wrapper_flags := ''
 	mut cc_flags := []string{}
 	if profile == 'x86' {
-		flags = ['-arch', 'amd64', '-cflags', '--target=x86_64-apple-macos13', '-ldflags', '--target=x86_64-apple-macos13']
+		flags = ['-arch', 'amd64', '-cflags', '--target=x86_64-apple-macos13', '-ldflags',
+			'--target=x86_64-apple-macos13']
 		wrapper_flags = '-arch amd64 -cflags --target=x86_64-apple-macos13 -ldflags --target=x86_64-apple-macos13 '
 		// The native ARM Darwin reference traps on overflow. Its x86 SDK
 		// implementation raises SIGILL under Rosetta, which the unchanged
@@ -44,25 +55,40 @@ fn qualify() ! {
 		cc_flags = ['--target=arm64-apple-macos13']
 	}
 	if profile == 'san' {
-		flags = ['-gc', 'none', '-cflags', '-fsanitize=address,undefined', '-cflags', '-fno-omit-frame-pointer', '-cflags', '-O1', '-ldflags', '-fsanitize=address,undefined']
+		flags = ['-gc', 'none', '-cflags', '-fsanitize=address,undefined', '-cflags',
+			'-fno-omit-frame-pointer', '-cflags', '-O1', '-ldflags', '-fsanitize=address,undefined']
 		wrapper_flags = '-gc none -cflags -fsanitize=address,undefined -cflags -fno-omit-frame-pointer -cflags -O1 -ldflags -fsanitize=address,undefined '
 	}
 	mut receipts := []json2.Any{}
-	for name, path in {'main':root + '/build-support/source-tools/main.v',
-		'host-check':root + '/build-support/source-tools/check-host.v', 'source-check':root + '/build-support/source-tools/check.v'} {
-		checked([compiler, '-nocache', '-cc', '/usr/bin/clang', ...flags, '-o', work + '/' + name, path], environment, work + '/' + name + '-build.log')!
-		receipts << json2.Any({'name':json2.Any(name),'sha256':json2.Any(sha256.sum(os.read_bytes(work + '/' + name)!).hex())})
+	for name, path in {
+		'main':         root + '/build-support/source-tools/main.v'
+		'host-check':   root + '/build-support/source-tools/check-host.v'
+		'source-check': root + '/build-support/source-tools/check.v'
+	} {
+		checked([compiler, '-nocache', '-cc', '/usr/bin/clang', ...flags, '-o', work + '/' + name,
+			path], environment, work + '/' + name + '-build.log')!
+		receipts << json2.Any({
+			'name':   json2.Any(name)
+			'sha256': json2.Any(sha256.sum(os.read_bytes(work + '/' + name)!).hex())
+		})
 	}
 	checked([work + '/host-check', work + '/host-fixtures', root], environment, work + '/host-check.log')!
 	checked([work + '/source-check', work + '/source-fixtures', root], environment, work + '/source-check.log')!
 	checked([work + '/main', '--help'], environment, work + '/help.log')!
-	for kind, fixture in {'cxx':'cxx-extended.cpp', 'assertions':'assertions.c', 'safety':'libsystem-safety.c', 'process':'process.c'} {
+	for kind, fixture in {
+		'cxx':        'cxx-extended.cpp'
+		'assertions': 'assertions.c'
+		'safety':     'libsystem-safety.c'
+		'process':    'process.c'
+	} {
 		mut options := ['-O1', '-Wall', '-Wextra', '-Werror']
 		if kind == 'cxx' { options << ['-DIOS_CXX_REFERENCE', '-std=c++17'] }
 		cc := if kind == 'cxx' { '/usr/bin/clang++' } else { '/usr/bin/clang' }
 		checked([cc, ...cc_flags, ...options, root + '/tests/ios/' + fixture, '-o', work + '/' + kind], environment, work + '/' + kind + '-build.log')!
 		checked([work + '/main', 'darwin-signals', kind, work + '/' + kind], environment, work + '/' + kind + '-signals.log')!
-		if kind != 'process' { checked([work + '/' + kind], environment, work + '/' + kind + '-normal.log')! }
+		if kind != 'process' {
+			checked([work + '/' + kind], environment, work + '/' + kind + '-normal.log')!
+		}
 		// The process fixture's ordinary mode changes credentials. Only its
 		// original signal modes are run during this focused qualification.
 	}
@@ -80,11 +106,13 @@ fn qualify() ! {
 	assert os.is_file(header + '/Python.h')
 	checked([work + '/main', 'cpython-version', '/usr/bin/python3'], environment, work + '/version.log')!
 	probe := work + '/header-probe.v'
-	os.write_file(probe, 'module main\n#include <Python.h>\n@[export: \'vinix_header_probe\']\nfn probe() i32 { return i32(C.PY_MAJOR_VERSION * 100 + C.PY_MINOR_VERSION) }\n')!
-	checked(['/bin/sh', root + '/build-support/build-v-host-library.sh', probe, work + '/header-probe.dylib'], environment, work + '/public-header-library.log')!
+	os.write_file(probe, "module main\n#include <Python.h>\n@[export: 'vinix_header_probe']\nfn probe() i32 { return i32(C.PY_MAJOR_VERSION * 100 + C.PY_MINOR_VERSION) }\n")!
+	checked(['/bin/sh', root + '/build-support/build-v-host-library.sh', probe,
+		work + '/header-probe.dylib'], environment, work + '/public-header-library.log')!
 	checked(['/usr/bin/nm', '-gU', work + '/header-probe.dylib'], environment, work + '/header-exports.log')!
-	for path in ['tests/ios/reference-frameworks.sh', 'examples/ios-2048/build.sh', 'examples/ios-calculator/build.sh',
-		'scripts/build-blender-native-aarch64.sh', 'build-support/build-v-host-library.sh'] {
+	for path in ['tests/ios/reference-frameworks.sh', 'examples/ios-2048/build.sh',
+		'examples/ios-calculator/build.sh', 'scripts/build-blender-native-aarch64.sh',
+		'build-support/build-v-host-library.sh'] {
 		checked(['bash', '-n', root + '/' + path], environment, work + '/' + os.file_name(path) + '-syntax.log')!
 	}
 	if profile == 'arm' {
@@ -96,20 +124,30 @@ fn qualify() ! {
 		app_environment['IOS_LD'] = '/opt/homebrew/bin/ld64.lld'
 		checked(['bash', root + '/examples/ios-calculator/build.sh'], app_environment, work + '/calculator-build.log')!
 		os.mkdir(work + '/game')!
-		checked(['/usr/bin/git', 'clone', '--shared', root + '/build/ios/2048/source', work + '/game/source'], environment, work + '/game-clone.log')!
+		checked(['/usr/bin/git', 'clone', '--shared', root + '/build/ios/2048/source',
+			work + '/game/source'], environment, work + '/game-clone.log')!
 		app_environment['VINIX_IOS_2048_BUILD_DIR'] = work + '/game'
 		checked(['bash', root + '/examples/ios-2048/build.sh'], app_environment, work + '/game-build.log')!
 		for package in [work + '/calculator/Calculator.ipa', work + '/game/NumberTileGame.ipa'] {
 			checked(['/usr/bin/unzip', '-t', package], environment, package + '-test.log')!
 		}
 	}
-	os.write_file(work + '/qualification.json', json2.encode(json2.Any({'status':json2.Any('PASS'), 'profile':json2.Any(profile),
-		'receipts':json2.Any(receipts), 'limits':json2.Any('Nine embedded blocks in five Shell callers. Native ARM Darwin C/C++ references, including signal-only process modes, run under ARM/x86/sanitized V controllers. The separate x86 Darwin overflow attempt raises SIGILL and fails the retained original SIGTRAP oracle. SDK headers are inert data; original source checks and real signed calculator/2048 Mach-O builds on ARM pass. No Python, interpreter initialization, Keychain/security/credentials fixture, Blender build, UI application or Vinix guest executes. Sanitizers instrument V; zlib and reference fixtures are unchanged SDK inputs. IPA archives retain classic ZIP limits.')}), prettify:true) + '\n')!
+	os.write_file(work + '/qualification.json', json2.encode(json2.Any({
+		'status':   json2.Any('PASS')
+		'profile':  json2.Any(profile)
+		'receipts': json2.Any(receipts)
+		'limits':   json2.Any('Nine embedded blocks in five Shell callers. Native ARM Darwin C/C++ references, including signal-only process modes, run under ARM/x86/sanitized V controllers. The separate x86 Darwin overflow attempt raises SIGILL and fails the retained original SIGTRAP oracle. SDK headers are inert data; original source checks and real signed calculator/2048 Mach-O builds on ARM pass. No Python, interpreter initialization, Keychain/security/credentials fixture, Blender build, UI application or Vinix guest executes. Sanitizers instrument V; zlib and reference fixtures are unchanged SDK inputs. IPA archives retain classic ZIP limits.')
+	}),
+		prettify: true
+	) + '\n')!
 	println('PASS native host-tool qualification ' + profile)
 }
 
 fn main() {
 	guard := cachecli.own_commands()
 	defer { guard.close() }
-	qualify() or { eprintln(err); exit(1) }
+	qualify() or {
+		eprintln(err)
+		exit(1)
+	}
 }
