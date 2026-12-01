@@ -100,3 +100,16 @@ serial logs, source patch and input digests are under
 `~/.local/state/vinix/section18-file-ssh.P5ycLl`. Its verified sibling
 `.inventory.json` receipt has SHA-256
 `bf74e30c3a6897aa39e3848239d1a57a0e84ca4a1a66b71e83fa07eebed2b3db`.
+
+Both AArch64 and x86-64 QEMU passed the inbound-file checks on 2026-12-01
+with `e4621ea3cdd40cb7f1305938969c3506b5e6ce55`. The guests used packaged
+OpenSSH, PAM and curl over loopback. The fixture supplied the framebuffer
+and local approval actions. The native sharing module and headless desktop
+checks also passed, including disconnect with queued viewer data, local
+selection of the destination and display-off cleanup.
+
+The complete compressed guest workspaces, input digests, source revision,
+archive checks and host test logs are under
+`~/.local/state/vinix/section18-inbound-share-final`. The verified sibling
+`.inventory.json` receipt has SHA-256
+`560bd7d570f99a26f8e9dff63276f29cfda0ab721096230d616bded8cf9ea075`.
