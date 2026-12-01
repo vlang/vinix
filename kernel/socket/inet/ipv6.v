@@ -40,7 +40,7 @@ fn C.vinix_net_ipv6_address(index u32, slot u32, endpoint &C.vinix_net_endpoint,
 
 // Every endpoint lives in its public caller's stack slot. lwIP copies it
 // synchronously; a blocking retry never allocates another endpoint.
-fn fill_endpoint(addr voidptr, addrlen u32, family int, mut endpoint C.vinix_net_endpoint) ? {
+fn (this &InetSocket) fill_endpoint(addr voidptr, addrlen u32, mut endpoint C.vinix_net_endpoint) ? {
 	unsafe { C.memset(endpoint, 0, sizeof(C.vinix_net_endpoint)) }
 	if addr == unsafe { nil } {
 		errno.set(errno.efault)
@@ -51,12 +51,12 @@ fn fill_endpoint(addr voidptr, addrlen u32, family int, mut endpoint C.vinix_net
 		return none
 	}
 	supplied := unsafe { *&u16(addr) }
-	if int(supplied) != family {
+	if int(supplied) != this.family {
 		errno.set(errno.eafnosupport)
 		return none
 	}
 	endpoint.family = supplied
-	if family == sock_pub.af_inet {
+	if this.family == sock_pub.af_inet {
 		if addrlen < sizeof(SockaddrIn) {
 			errno.set(errno.einval)
 			return none
@@ -73,6 +73,10 @@ fn fill_endpoint(addr voidptr, addrlen u32, family int, mut endpoint C.vinix_net
 		endpoint.port = source.sin6_port
 		endpoint.scope = source.sin6_scope_id
 		unsafe { C.memcpy(&endpoint.words[0], &source.sin6_addr[0], 16) }
+	}
+	if this.socktype == sock_pub.sock_raw {
+		// A port in a raw destination cannot satisfy pledge's DNS exception.
+		endpoint.port = 0
 	}
 	refused := proc.pledge_check_inet_destination(endpoint.port)
 	if refused != 0 {

@@ -59,6 +59,8 @@ int vinix_socket_peer(struct vinix_socket *socket, uint32_t *address, uint16_t *
 int vinix_socket_ready(struct vinix_socket *socket);
 int vinix_socket_error(struct vinix_socket *socket, int clear);
 int vinix_socket_available(struct vinix_socket *socket);
+int vinix_socket_receive_hoplimit(struct vinix_socket *socket);
+void vinix_socket_icmp6_filter(struct vinix_socket *socket, void *filter, int set);
 int vinix_socket_set_option(struct vinix_socket *socket, int level, int option,
                             int value);
 int vinix_socket_get_option(struct vinix_socket *socket, int level, int option,

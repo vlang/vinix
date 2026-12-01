@@ -1120,6 +1120,14 @@ pub fn syscall_getsockopt(_ voidptr, fdnum int, level int, optname int, optval u
 	if !usercopy.copy_from_user(voidptr(&capacity), optlen, sizeof(u32)) {
 		return errno.err, errno.efault
 	}
+	if sock_inet.is_icmp6_filter(level, optname) {
+		mut res := fd.handle.resource
+		if mut res is sock_inet.InetSocket {
+			written := res.transfer_icmp6_filter(optval, capacity, false) or { return errno.err, errno.get() }
+			if !usercopy.copy_to_user(optlen, voidptr(&written), sizeof(u32)) { return errno.err, errno.efault }
+			return 0, 0
+		}
+	}
 	if level == sock_pub.sol_socket && optname == sock_pub.so_peercred {
 		if capacity < sizeof(sock_pub.UCred) {
 			return errno.err, errno.einval
@@ -1287,6 +1295,13 @@ pub fn syscall_setsockopt(_ voidptr, fdnum int, level int, optname int, optval u
 		}
 	}
 
+	if sock_inet.is_icmp6_filter(level, optname) {
+		mut res := fd.handle.resource
+		if mut res is sock_inet.InetSocket {
+			res.transfer_icmp6_filter(optval, optlen, true) or { return errno.err, errno.get() }
+			return 0, 0
+		}
+	}
 	if sock_inet.is_structured_ip_option(level, optname) {
 		mut res := fd.handle.resource
 		if mut res is sock_inet.InetSocket {

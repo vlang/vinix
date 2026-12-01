@@ -104,9 +104,9 @@ pub mut:
 	protocol   int
 	family     int
 	listening  bool
-	// IP_RECVERR, kept for getsockopt(). No error queue is kept: ICMP errors
-	// are not reported to a socket at all.
+	// IP_RECVERR, kept for getsockopt() until transport error queues exist.
 	recverr int
+	hoplimit_options int
 	// SO_RCVTIMEO and SO_SNDTIMEO, in nanoseconds; 0 waits for good.
 	recv_timeout_ns u64
 	send_timeout_ns u64
@@ -601,7 +601,22 @@ pub fn create(@type int, protocol int) ?&InetSocket {
 
 pub fn create_family(@type int, protocol int, family int) ?&InetSocket {
 	socktype := @type & sock_pub.sock_type_mask
-	if socktype != sock_pub.sock_stream && socktype != sock_pub.sock_dgram {
+	if socktype == sock_pub.sock_raw {
+		refused := proc.pledge_check(proc.pledge_inet)
+		if refused != 0 {
+			errno.set(refused)
+			return none
+		}
+		if !proc.current_has_capability(proc.cap_net_raw) {
+			security.event(security.event_network, true, u64(protocol), 'raw socket')
+			errno.set(errno.eperm)
+			return none
+		}
+		if protocol != (if family == sock_pub.af_inet6 { ipproto_icmpv6 } else { ipproto_icmp }) {
+			errno.set(errno.eprotonosupport)
+			return none
+		}
+	} else if socktype != sock_pub.sock_stream && socktype != sock_pub.sock_dgram {
 		errno.set(errno.esocktnosupport)
 		return none
 	}
@@ -712,6 +727,7 @@ fn (mut this InetSocket) read(handle voidptr, buf voidptr, _loc u64, count u64) 
 		net_lock.acquire()
 		ret := C.vinix_socket_recv(this.handle, buf, count, unsafe { nil }, unsafe { nil })
 		this.refresh_status()
+		generation := event.generation(mut this.event)
 		net_lock.release()
 		if ret >= 0 {
 			proc.account_network_transfer(i64(ret), false)
@@ -721,7 +737,7 @@ fn (mut this InetSocket) read(handle voidptr, buf voidptr, _loc u64, count u64) 
 			set_error(ret)
 			return none
 		}
-		if !wait_for_event(mut this, deadline) {
+		if !wait_for_event_since(mut this, deadline, generation) {
 			return none
 		}
 	}
@@ -760,7 +776,7 @@ pub fn (mut this InetSocket) sendto(handle voidptr, buf voidptr, count u64, _add
 	mut endpoint := unsafe { &C.vinix_net_endpoint(C.vinix_stack_alloc(sizeof(C.vinix_net_endpoint))) }
 	mut has_address := 0
 	if _addr != unsafe { nil } {
-		fill_endpoint(_addr, addrlen, this.family, mut endpoint)?
+		this.fill_endpoint(_addr, addrlen, mut endpoint)?
 		has_address = 1
 	}
 	this.l.acquire()
@@ -793,6 +809,10 @@ pub fn (mut this InetSocket) recvfrom(handle voidptr, buf voidptr, count u64, _a
 }
 
 pub fn (mut this InetSocket) recvfrom_flags(handle voidptr, buf voidptr, count u64, _addr voidptr, addrlen &u32, flags int) ?i64 {
+	return this.receive(handle, buf, count, _addr, addrlen, flags, unsafe { nil })
+}
+
+fn (mut this InetSocket) receive(handle voidptr, buf voidptr, count u64, addr voidptr, addrlen &u32, flags int, hoplimit &i32) ?i64 {
 	open_handle := unsafe { &file.Handle(handle) }
 	this.l.acquire()
 	defer { this.l.release() }
@@ -803,6 +823,9 @@ pub fn (mut this InetSocket) recvfrom_flags(handle voidptr, buf voidptr, count u
 	mut done := u64(0)
 	for {
 		net_lock.acquire()
+		if hoplimit != unsafe { nil } {
+			unsafe { *hoplimit = C.vinix_socket_receive_hoplimit(this.handle) }
+		}
 		// A wait-all peek must not repeat the same packet into successive slots.
 		// Wait for the requested prefix or EOF, then copy without consuming it.
 		available := C.vinix_socket_available(this.handle)
@@ -815,7 +838,7 @@ pub fn (mut this InetSocket) recvfrom_flags(handle voidptr, buf voidptr, count u
 		net_lock.release()
 		if ret >= 0 {
 			if !peek { proc.account_network_transfer(i64(ret), false) }
-			if done == 0 && _addr != unsafe { nil } && addrlen != unsafe { nil } { copy_endpoint_out(endpoint, _addr, addrlen) }
+			if done == 0 && addr != unsafe { nil } && addrlen != unsafe { nil } { copy_endpoint_out(endpoint, addr, addrlen) }
 			done += u64(ret)
 			if peek || !waitall || ret == 0 || done >= count { return i64(done) }
 			continue
@@ -835,7 +858,7 @@ pub fn (mut this InetSocket) recvfrom_flags(handle voidptr, buf voidptr, count u
 
 fn (mut this InetSocket) bind(_handle voidptr, _addr voidptr, addrlen u32) ? {
 	mut endpoint := unsafe { &C.vinix_net_endpoint(C.vinix_stack_alloc(sizeof(C.vinix_net_endpoint))) }
-	fill_endpoint(_addr, addrlen, this.family, mut endpoint)?
+	this.fill_endpoint(_addr, addrlen, mut endpoint)?
 	// Ports below 1024 are the system's: a service on one of them is taken
 	// for the machine's own. Only CAP_NET_BIND_SERVICE binds them, as on
 	// Linux; the port is in network byte order.
@@ -858,7 +881,7 @@ fn (mut this InetSocket) bind(_handle voidptr, _addr voidptr, addrlen u32) ? {
 
 fn (mut this InetSocket) connect(handle voidptr, _addr voidptr, addrlen u32) ? {
 	mut endpoint := unsafe { &C.vinix_net_endpoint(C.vinix_stack_alloc(sizeof(C.vinix_net_endpoint))) }
-	fill_endpoint(_addr, addrlen, this.family, mut endpoint)?
+	this.fill_endpoint(_addr, addrlen, mut endpoint)?
 	open_handle := unsafe { &file.Handle(handle) }
 	this.l.acquire()
 	defer {
@@ -1005,18 +1028,17 @@ fn (mut this InetSocket) recvmsg(handle voidptr, msg &sock_pub.MsgHdr, flags int
 		return none
 	}
 	mut source_len := msg.msg_namelen
-	read_count := this.recvfrom(handle, buffer, count, msg.msg_name, &source_len) or {
+	mut hoplimit := i32(-1)
+	hoplimit_out := if this.protocol == ipproto_icmpv6 { unsafe { &hoplimit } } else { unsafe { nil } }
+	read_count := this.receive(handle, buffer, count, msg.msg_name, &source_len, 0, hoplimit_out) or {
 		unsafe { free(buffer) }
 		return none
 	}
-	// No IPv4 ancillary data is supplied by this socket implementation. The
-	// caller's msg_controllen is an input capacity, not an output length;
-	// leaving it intact makes qemu-user parse uninitialised control bytes.
 	unsafe {
 		msg.msg_namelen = source_len
-		msg.msg_controllen = 0
 		msg.msg_flags = 0
 	}
+	this.write_hoplimit(msg, hoplimit)
 	mut copied := u64(0)
 	for i := u64(0); i < msg.msg_iovlen && copied < u64(read_count); i++ {
 		iov := unsafe { msg.msg_iov[i] }
@@ -1033,6 +1055,16 @@ fn (mut this InetSocket) recvmsg(handle voidptr, msg &sock_pub.MsgHdr, flags int
 }
 
 fn (mut this InetSocket) getsockopt(_handle voidptr, level int, optname int) ?int {
+	if this.protocol == ipproto_icmpv6 {
+		kind := hoplimit_control_bit(level, optname)
+		if kind != 0 {
+			this.l.acquire()
+			enabled := this.hoplimit_options & kind != 0
+			this.l.release()
+			return if enabled { 1 } else { 0 }
+		}
+		if level == sol_raw && optname == ipv6_checksum { return 2 }
+	}
 	if level == sock_pub.sol_socket {
 		match optname {
 			sock_pub.so_type { return this.socktype }
@@ -1072,6 +1104,20 @@ fn (mut this InetSocket) getsockopt(_handle voidptr, level int, optname int) ?in
 }
 
 fn (mut this InetSocket) setsockopt(_handle voidptr, level int, optname int, value int) ? {
+	if this.protocol == ipproto_icmpv6 {
+		kind := hoplimit_control_bit(level, optname)
+		if kind != 0 {
+			this.l.acquire()
+			this.hoplimit_options = if value != 0 { this.hoplimit_options | kind } else { this.hoplimit_options & ~kind }
+			this.l.release()
+			return
+		}
+		if level == sol_raw && optname == ipv6_checksum {
+			if value == 2 { return }
+			errno.set(errno.einval)
+			return none
+		}
+	}
 	if level == ipproto_ip && optname == ip_recverr {
 		// Existing glibc resolver compatibility. An ICMP/error queue is still
 		// required before this setting can implement Linux IP_RECVERR.

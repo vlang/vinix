@@ -694,6 +694,7 @@ pub mut:
 	offset  u16
 	address C.ip_addr
 	port    u16
+	hoplimit u8
 	charge  u32
 }
 
@@ -754,6 +755,8 @@ pub mut:
 	accept_head         &Vinix_socket
 	accept_tail         &Vinix_socket
 	accept_next         &Vinix_socket
+	raw                 &C.raw_pcb
+	icmp6_filter        [8]u32
 }
 
 __global net_physical_netif C.netif
@@ -1549,6 +1552,10 @@ pub fn vinix_net_link(mac &u8, mtu &u32) i32 {
 
 @[export: 'vinix_socket_new']
 pub fn vinix_socket_new(@type i32, protocol i32) &Vinix_socket {
+	return new_socket(@type, protocol, 2)
+}
+
+fn new_socket(@type i32, protocol i32, family i32) &Vinix_socket {
 	unsafe {
 		socket := &Vinix_socket(0)
 		if !net_stack_initialised {
@@ -1557,11 +1564,14 @@ pub fn vinix_socket_new(@type i32, protocol i32) &Vinix_socket {
 		if (@type == vinix_net_stream && protocol != 0 && protocol != 6) || (@type == vinix_net_dgram && protocol != 0 && protocol != 17) {
 			return nil
 		}
+		if @type == vinix_net_raw && protocol != (if family == 10 { ipproto_icmpv6 } else { ipproto_icmp }) {
+			return nil
+		}
 		socket = &Vinix_socket(C.mem_calloc(Mem_size_t(1), Mem_size_t(sizeof(Vinix_socket))))
 		if uint(socket) == 0 {
 			return nil
 		}
-		socket.family = 2
+		socket.family = family
 		socket.hops6 = 64
 		socket.hops4 = socket.hops6
 		socket.multicast_hops6 = 1
@@ -1600,7 +1610,7 @@ pub fn vinix_socket_new(@type i32, protocol i32) &Vinix_socket {
 			C.vinix_lwip_udp_recv(socket.udp, fn (__c2v_cb_arg_0 voidptr, __c2v_cb_arg_1 &C.udp_pcb, __c2v_cb_arg_2 &C.pbuf, __c2v_cb_arg_3 &C.ip_addr, __c2v_cb_arg_4 U16_t) {
 				udp_received(__c2v_cb_arg_0, __c2v_cb_arg_1, __c2v_cb_arg_2, __c2v_cb_arg_3, u16(__c2v_cb_arg_4))
 			}, voidptr(socket))
-		} else {
+		} else if @type != vinix_net_raw || !install_raw_socket(socket, family, protocol) {
 			C.mem_free(voidptr(socket))
 			return nil
 		}
@@ -1645,6 +1655,7 @@ pub fn vinix_socket_free(socket &Vinix_socket) {
 			C.udp_remove(socket.udp)
 			socket.udp = nil
 		}
+		if socket.raw { C.raw_remove(socket.raw) }
 		C.mem_free(voidptr(socket))
 	}
 }
@@ -1731,6 +1742,15 @@ pub fn bind_ip(socket &Vinix_socket, address &C.ip_addr, port u16) i32 {
 		if socket.bound {
 			return 22
 		}
+		if socket.raw {
+			if socket.family == 2 && address.u_addr.ip4.addr != 0
+				&& multicast_interface(0, address.u_addr.ip4.addr) == nil {
+				return 99
+			}
+			result := linux_error(C.raw_bind(socket.raw, address))
+			if result == 0 { socket.bound = 1 }
+			return result
+		}
 		for {
 			for {
 				ip.@type = address.@type
@@ -1799,9 +1819,8 @@ pub fn bind_ip(socket &Vinix_socket, address &C.ip_addr, port u16) i32 {
 // address: libc uses connect + getsockname to rank resolved destinations.
 // Keep that selection separately so wildcard UDP PCBs retain their receive
 // semantics and an explicit sendto can still select another outgoing route.
-fn udp_connect_source(socket &Vinix_socket, destination &C.ip_addr, source &C.ip_addr) i32 {
+fn datagram_connect_source(local &C.ip_addr, destination &C.ip_addr, source &C.ip_addr) i32 {
 	unsafe {
-		local := &socket.udp.local_ip
 		if destination.@type == u8(Lwip_ip_addr_type.ipaddr_type_v6) {
 			netif := C.ip6_route(&local.u_addr.ip6, &destination.u_addr.ip6)
 			if netif == nil { return 101 }
@@ -1830,6 +1849,17 @@ pub fn connect_ip(socket &Vinix_socket, address &C.ip_addr, port u16) i32 {
 		error_ := Err_t(0)
 		if uint(socket) == 0 {
 			return 88
+		}
+		if socket.raw {
+			source := &C.ip_addr(C.vinix_stack_alloc(sizeof(C.ip_addr)))
+			route_error := datagram_connect_source(&socket.raw.local_ip, address, source)
+			if route_error != 0 { return route_error }
+			result := linux_error(C.raw_connect(socket.raw, address))
+			if result == 0 {
+				socket.connected = 1
+				C.memcpy(&socket.last_local_address, source, sizeof(C.ip_addr))
+			}
+			return result
 		}
 		for {
 			for {
@@ -1936,7 +1966,7 @@ pub fn connect_ip(socket &Vinix_socket, address &C.ip_addr, port u16) i32 {
 			return 115
 		}
 		source := &C.ip_addr(C.vinix_stack_alloc(sizeof(C.ip_addr)))
-		route_error := udp_connect_source(socket, ip, source)
+		route_error := datagram_connect_source(&socket.udp.local_ip, ip, source)
 		if route_error != 0 { return route_error }
 		if i32(socket.udp.local_port) == 0 {
 			bound := bind_ephemeral(socket, &socket.udp.local_ip)
@@ -2013,6 +2043,7 @@ pub fn send_ip(socket &Vinix_socket, data voidptr, length uint, address &C.ip_ad
 		if socket.write_shutdown {
 			return -32
 		}
+		if socket.raw { return raw_send_ip(socket, data, length, address, has_address) }
 		if socket.@type == vinix_net_stream {
 			amount := u16(0)
 			if uint(socket.tcp) == 0 {
@@ -2188,7 +2219,7 @@ pub fn recv_ip_flags(socket &Vinix_socket, data voidptr, length uint, address &C
 			*port = C.lwip_htons(packet.port)
 		}
 		if flags & 2 != 0 {
-			if socket.@type == vinix_net_dgram { return i32(if flags & 0x20 != 0 { available } else { amount }) }
+			if socket.@type != vinix_net_stream { return i32(if flags & 0x20 != 0 { available } else { amount }) }
 			// TCP may queue separate packets for a single requested prefix.
 			mut copied := uint(amount)
 			packet = packet.next
@@ -2224,7 +2255,7 @@ pub fn recv_ip_flags(socket &Vinix_socket, data voidptr, length uint, address &C
 			}
 			free_packet(packet)
 		}
-		return i32(if socket.@type == vinix_net_dgram && flags & 0x20 != 0 { available } else { amount })
+		return i32(if socket.@type != vinix_net_stream && flags & 0x20 != 0 { available } else { amount })
 	}
 }
 
@@ -2235,6 +2266,7 @@ pub fn vinix_socket_shutdown(socket &Vinix_socket, how i32) i32 {
 		if (uint(socket) == 0) || how < 0 || how > 2 {
 			return 22
 		}
+		if socket.raw && !socket.connected { return 107 }
 		if how == 0 || how == 2 {
 			socket.read_shutdown = 1
 			free_packets(socket)
@@ -2268,7 +2300,7 @@ pub fn vinix_socket_shutdown(socket &Vinix_socket, how i32) i32 {
 			error_ = C.tcp_shutdown(socket.tcp, how == 0 || how == 2, how == 1 || how == 2)
 			return linux_error(error_)
 		}
-		if how == 1 || how == 2 {
+		if (how == 1 || how == 2) && socket.udp {
 			C.udp_disconnect(socket.udp)
 			socket.connected = 0
 		}
@@ -2281,6 +2313,11 @@ pub fn vinix_socket_local(socket &Vinix_socket, address &u32, port &u16) i32 {
 	unsafe {
 		if uint(socket) == 0 {
 			return 88
+		}
+		if socket.raw {
+			if address { *address = (if socket.connected { socket.last_local_address } else { socket.raw.local_ip }).u_addr.ip4.addr }
+			if port { *port = 0 }
+			return 0
 		}
 		if socket.@type == vinix_net_stream {
 			if address {
@@ -2314,6 +2351,11 @@ pub fn vinix_socket_peer(socket &Vinix_socket, address &u32, port &u16) i32 {
 	unsafe {
 		if (uint(socket) == 0) || !socket.connected {
 			return 107
+		}
+		if socket.raw {
+			if address { *address = socket.raw.remote_ip.u_addr.ip4.addr }
+			if port { *port = 0 }
+			return 0
 		}
 		if socket.@type == vinix_net_stream {
 			if address {
@@ -2356,7 +2398,7 @@ pub fn vinix_socket_ready(socket &Vinix_socket) i32 {
 		} {
 			ready |= vinix_net_readable
 		}
-		if !socket.write_shutdown && ((!(uint(socket.tcp) == 0) && socket.connected && i32(socket.tcp.snd_buf) > 0 && socket.send_queued < socket.send_limit) || !(uint(socket.udp) == 0)) {
+		if !socket.write_shutdown && ((!(uint(socket.tcp) == 0) && socket.connected && i32(socket.tcp.snd_buf) > 0 && socket.send_queued < socket.send_limit) || socket.udp || socket.raw) {
 			ready |= vinix_net_writable
 		}
 		if socket.error {
@@ -2394,7 +2436,7 @@ pub fn vinix_socket_available(socket &Vinix_socket) i32 {
 		}
 		for packet = socket.rx_head; packet; packet = packet.next {
 			total += u32(i32(packet.p.tot_len) - i32(packet.offset))
-			if socket.udp {
+			if socket.@type != vinix_net_stream {
 				break
 			}
 		}
@@ -2407,6 +2449,7 @@ pub fn socket_ip_pcb(socket &Vinix_socket) &C.ip_pcb {
 		if socket.tcp {
 			return &C.ip_pcb(voidptr(socket.tcp))
 		}
+		if socket.raw { return &C.ip_pcb(voidptr(socket.raw)) }
 		return &C.ip_pcb(voidptr(socket.udp))
 	}
 }
@@ -2917,11 +2960,8 @@ pub fn endpoint_ip(socket &Vinix_socket, endpoint &C.vinix_net_endpoint, ip &C.i
 			}))
 		} else if !(i32(ip.u_addr.ip6.zone) != 0) && (((u64(ip.u_addr.ip6.addr[0]) & (((u64(4290772992) & u64(U32_t(255))) << 24) | ((u64(4290772992) & u64(U32_t(65280))) << 8) | ((u64(4290772992) & u64(U32_t(16711680))) >> 8) | ((u64(4290772992) & u64(U32_t(u64(4278190080)))) >> 24))) == (((u64(4269801472) & u64(U32_t(255))) << 24) | ((u64(4269801472) & u64(U32_t(65280))) << 8) | ((u64(4269801472) & u64(U32_t(16711680))) >> 8) | ((u64(4269801472) & u64(U32_t(u64(4278190080)))) >> 24))) || ((Lwip_ipv6_scope_type.ip6_unknown != Lwip_ipv6_scope_type.ip6_unicast) && (((u64(ip.u_addr.ip6.addr[0]) & (((u64(4287561728) & u64(U32_t(255))) << 24) | ((u64(4287561728) & u64(U32_t(65280))) << 8) | ((u64(4287561728) & u64(U32_t(16711680))) >> 8) | ((u64(4287561728) & u64(U32_t(u64(4278190080)))) >> 24))) == (((u64(4278255616) & u64(U32_t(255))) << 24) | ((u64(4278255616) & u64(U32_t(65280))) << 8) | ((u64(4278255616) & u64(U32_t(16711680))) >> 8) | ((u64(4278255616) & u64(U32_t(u64(4278190080)))) >> 24))) || ((u64(ip.u_addr.ip6.addr[0]) & (((u64(4287561728) & u64(U32_t(255))) << 24) | ((u64(4287561728) & u64(U32_t(65280))) << 8) | ((u64(4287561728) & u64(U32_t(16711680))) >> 8) | ((u64(4287561728) & u64(U32_t(u64(4278190080)))) >> 24))) == (((u64(4278321152) & u64(U32_t(255))) << 24) | ((u64(4278321152) & u64(U32_t(65280))) << 8) | ((u64(4278321152) & u64(U32_t(16711680))) >> 8) | ((u64(4278321152) & u64(U32_t(u64(4278190080)))) >> 24)))))) {
 			index := socket.multicast_if6
-			local := if socket.udp {
-				&socket.udp.local_ip
-			} else {
-				if socket.tcp { &socket.tcp.local_ip } else { &C.ip_addr(nil) }
-			}
+			pcb := socket_ip_pcb(socket)
+			local := if pcb { &pcb.local_ip } else { &C.ip_addr(nil) }
 			if !index && !(uint(local) == 0) && ((uint(local) != uint((voidptr(0)))) && (i32(local.@type) == Lwip_ip_addr_type.ipaddr_type_v6)) {
 				index = linux_interface_index(C.netif_get_by_index(local.u_addr.ip6.zone))
 			}
@@ -2964,12 +3004,11 @@ pub fn vinix_socket_new_family(@type i32, protocol i32, family i32) &Vinix_socke
 		if family != 2 && family != 10 {
 			return nil
 		}
-		socket := vinix_socket_new(@type, protocol)
+		socket := new_socket(@type, protocol, family)
 		if uint(socket) == 0 {
 			return nil
 		}
-		socket.family = family
-		if family == 10 {
+		if family == 10 && !socket.raw {
 			pcb := socket_ip_pcb(socket)
 			for {
 				pcb.local_ip.@type = U8_t(Lwip_ip_addr_type.ipaddr_type_any)
@@ -3139,6 +3178,10 @@ pub fn vinix_socket_name_endpoint(socket &Vinix_socket, endpoint &C.vinix_net_en
 			} else {
 				(if peer { i32(socket.last_remote_port) } else { i32(socket.last_local_port) })
 			})
+		} else if socket.raw {
+			ip = if peer { &socket.raw.remote_ip } else if socket.connected {
+				&socket.last_local_address
+			} else { &socket.raw.local_ip }
 		} else {
 			ip = if peer { &socket.udp.remote_ip } else if socket.connected {
 				&socket.last_local_address
@@ -3485,7 +3528,7 @@ pub fn vinix_socket_membership(socket &Vinix_socket, endpoint &C.vinix_net_endpo
 @[export: 'vinix_socket_multicast_interface']
 pub fn vinix_socket_multicast_interface(socket &Vinix_socket, family i32, index u32, interface_address u32) i32 {
 	unsafe {
-		if (uint(socket) == 0) || (uint(socket.udp) == 0) {
+		if socket == nil || (socket.udp == nil && socket.raw == nil) {
 			return 92
 		}
 		if family == 10 && socket.family != 10 {
@@ -3581,7 +3624,7 @@ pub fn family_set_option(socket &Vinix_socket, level i32, option i32, value i32)
 				}
 				return 0
 			}
-			if uint(socket.udp) == 0 {
+			if socket.udp == nil && socket.raw == nil {
 				return 92
 			}
 			if value < 0 || value > 255 {
@@ -3601,6 +3644,7 @@ pub fn family_set_option(socket &Vinix_socket, level i32, option i32, value i32)
 		}
 		if option == 26 {
 			// IPV6_V6ONLY: the family is settled before binding.
+			if socket.raw { return if value == 1 && !socket.bound && !socket.connected { 0 } else { 22 } }
 
 			if value != 0 && value != 1 {
 				return 22
@@ -3645,7 +3689,7 @@ pub fn family_set_option(socket &Vinix_socket, level i32, option i32, value i32)
 			}
 			return 0
 		}
-		if uint(socket.udp) == 0 {
+		if socket.udp == nil && socket.raw == nil {
 			return 92
 		}
 		if option == 17 {
@@ -3685,7 +3729,7 @@ pub fn family_get_option(socket &Vinix_socket, level i32, option i32, value &i32
 				*value = socket.hops4
 				return 0
 			}
-			if uint(socket.udp) == 0 {
+			if socket.udp == nil && socket.raw == nil {
 				return 92
 			}
 			if option == 32 {
@@ -3724,7 +3768,7 @@ pub fn family_get_option(socket &Vinix_socket, level i32, option i32, value &i32
 			*value = socket.hops6
 			return 0
 		}
-		if uint(socket.udp) == 0 {
+		if socket.udp == nil && socket.raw == nil {
 			return 92
 		}
 		if option == 17 {
