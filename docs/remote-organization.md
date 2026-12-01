@@ -311,6 +311,18 @@ contains the tested binaries, source patch, public test certificates and
 logs. Its SHA-256 is
 `4b98e624c276d79b088438c901b90a71884f9b5f34fce8bdb22d97889100d00e`.
 
+Revision `9d6692690` passed all 26 live checks on macOS ARM64 with the
+packaged OpenLDAP server and an isolated native account store. Four parser
+checks passed with AddressSanitizer and UndefinedBehaviorSanitizer. The
+organization enrollment, certificate and OpenSSH issuer interoperability
+tests passed.
+
+The checked archive at
+`~/.local/state/vinix/section18-ldap-reconciliation/ldap-reconciliation.tar.gz`
+contains the tested commands, source patch, public test certificates and
+logs. Its SHA-256 is
+`4a8fa690158d1f3fd776c429743c134862193e9b36745bf35dd1d0f965a10fd1`.
+
 Use reviewed local hostname mappings for managed static name resolution.
 [Managed host mappings](managed-hosts.md)
 
