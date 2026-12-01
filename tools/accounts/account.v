@@ -20,6 +20,7 @@
 //	vinix-account ssh-enroll NAME PRINCIPAL SHA256:FINGERPRINT
 //	                                     the SSH authority public key on standard input
 //	vinix-account ssh-status NAME
+//	vinix-account ssh-check-certificate NAME < USER-cert.pub
 //	vinix-account ssh-revoke NAME
 //	vinix-account list
 //	vinix-account check
@@ -29,6 +30,7 @@ module main
 
 import accountcore
 import os
+import time
 
 #include <unistd.h>
 #include <sys/mount.h>
@@ -62,6 +64,7 @@ fn usage() {
 	eprintln('usage: vinix-account [--root DIR] init | add [--admin] NAME [FULL-NAME [admin|standard]] | remove [--remove-home] NAME | passwd NAME | admin NAME on|off | lock NAME on|off | rename NAME FULL-NAME | make-home NAME | list | check')
 	eprintln('       vinix-account [--root DIR] ssh-enroll NAME PRINCIPAL SHA256:FINGERPRINT < AUTHORITY.pub')
 	eprintln('       vinix-account [--root DIR] ssh-status NAME | ssh-revoke NAME')
+	eprintln('       vinix-account [--root DIR] ssh-check-certificate NAME < USER-cert.pub')
 	exit(2)
 }
 
@@ -287,19 +290,33 @@ fn (t Tool) organization_ssh(command string, args []string) ! {
 	if args.len != (if command == 'ssh-enroll' { 3 } else { 1 }) {
 		usage()
 	}
-	public_key := if command == 'ssh-enroll' { accountcore.read_ssh_ca_fd(0)! } else { '' }
-	held := t.store.lock(command != 'ssh-status')!
+	public_input := match command {
+		'ssh-enroll' { accountcore.read_ssh_ca_fd(0)! }
+		'ssh-check-certificate' { accountcore.read_ssh_certificate_fd(0)! }
+		else { '' }
+	}
+	held := t.store.lock(command in ['ssh-enroll', 'ssh-revoke'])!
 	defer { held.release() }
 	db := t.store.load()!
 	user := db.user(args[0]) or { return error('no user ${args[0]}') }
 	match command {
 		'ssh-enroll' {
-			t.store.enroll_organization_ssh(user, args[1], public_key, args[2])!
+			t.store.enroll_organization_ssh(user, args[1], public_input, args[2])!
 			println('enrolled ${user.name} (${user.uid}) as ${args[1]} with ${args[2]}')
 		}
 		'ssh-revoke' {
 			t.store.clear_organization_ssh(user)!
 			println('revoked organization SSH access for ${user.name} (${user.uid})')
+		}
+		'ssh-check-certificate' {
+			enrolled, identity := t.store.organization_ssh_identity(user)!
+			if !enrolled {
+				return error('account has no organization SSH enrollment')
+			}
+			now := time.utc().unix()
+			if now < 0 { return error('system clock is before the certificate epoch') }
+			certificate := identity.check_certificate(public_input, u64(now))!
+			println('${user.name}\t${user.uid}\t${identity.principal}\t${identity.fingerprint}\tserial=${certificate.serial}\tvalid-after=${certificate.valid_after}\tvalid-before=${certificate.valid_before}\tcritical-options=${certificate.critical_options}')
 		}
 		else {
 			enrolled, identity := t.store.organization_ssh_identity(user)!
@@ -396,7 +413,7 @@ fn main() {
 			tool.store.load() or { fail(err.msg()) }
 			println('vinix-account: the account database is consistent')
 		}
-		'ssh-enroll', 'ssh-status', 'ssh-revoke' {
+		'ssh-enroll', 'ssh-status', 'ssh-revoke', 'ssh-check-certificate' {
 			tool.organization_ssh(command, rest) or { fail(err.msg()) }
 		}
 		else {

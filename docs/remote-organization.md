@@ -39,7 +39,40 @@ account locks and expiration through PAM. A locally configured user
 `authorized_keys` entry remains an independent credential with its own rules.
 [OpenSSH authorized key and certificate rules](https://man.openbsd.org/sshd#AUTHORIZED_KEYS_FILE_FORMAT)
 
-## Rotate or revoke
+## Check and renew a user certificate
+
+To check a candidate Ed25519 user certificate against the current enrollment,
+run this read-only command on the Vinix host.
+
+```sh
+sudo /usr/sbin/vinix-account ssh-check-certificate alice < work-cert.pub
+```
+
+The check authenticates the OpenSSH certificate with the enrolled CA, requires
+the exact enrolled principal, and checks the finite validity window against
+the host clock. Its tab-separated output gives the account name, UID,
+principal, authority fingerprint, `serial`, `valid-after`, `valid-before`,
+and `critical-options`. Times are seconds since the Unix epoch. A result of
+`critical-options=true` means the certificate carries additional restrictions.
+The live SSH handshake still checks private-key possession, server policy,
+certificate options such as source address, and local account admission.
+[OpenSSH certificate format](https://github.com/openssh/openssh-portable/blob/V_9_9_P2/PROTOCOL.certkeys)
+
+Renew a certificate before its `valid-before` time. On the organization's
+signing machine, use the reviewed principal, serial and lifetime with
+`ssh-keygen`. This example allows terminal access for eight hours with a
+five-minute allowance for clock skew.
+
+```sh
+ssh-keygen -s /secure/organization-ca -I alice-renewal -z 42 \
+    -n alice@example.org -V '-5m:+8h' -O clear -O permit-pty work.pub
+```
+
+Distribute the new `work-cert.pub` to the user and verify it against the
+existing enrollment. Renewal with the same authority and principal uses the
+existing enrollment. [OpenSSH signing and validity options](https://man.openbsd.org/ssh-keygen)
+
+## Rotate or revoke an enrollment
 
 Run `ssh-enroll` again with the verified fingerprint and replacement
 authority file to replace the current enrollment. Run
@@ -64,15 +97,21 @@ set, including updates, and exposes removals during review.
 ## Qualification
 
 The account-store tests check fingerprint pinning, malformed input, protected
-paths, rotation and revocation.
-[Account-store tests](../tools/accounts/accountcore/ssh_organization_test.v)
+paths, rotation and revocation. The certificate tests use ephemeral keys
+issued with OpenSSH and check the validity boundaries, signer and principal
+matching, signatures, and input framing. They also build and run the account
+command against a disposable account store before enrollment, during its
+validity, and after revocation. Run the host tests with OpenSSH's `ssh-keygen`
+on `PATH`.
+[Account-store tests](../tools/accounts/accountcore/ssh_organization_test.v) · [Certificate tests](../tools/accounts/accountcore/ssh_certificate_test.v)
 
 Run the standalone fixture as init on a disposable image with the network-tools
 and account tools layers. It requires the production OpenSSH drop-in and
 account-file modes. It checks
 login and terminal access, forwarding refusal, invalid and expired
-certificates, account locks, revocation and reuse of a removed uid. The
-serial pass marker is `VINIX ORGANIZATION SSH: PASS`.
+certificates, account locks, revocation and reuse of a removed UID. It checks
+the certificate preflight against the same enrollment and several refused
+certificates. The serial pass marker is `VINIX ORGANIZATION SSH: PASS`.
 [Guest fixture](../tests/network/sshd-organization-smoke.v)
 
 ```sh
@@ -82,11 +121,21 @@ v -path '@vlib|@vmodules|.|tests/hardware-platform' run tests/network/run-organi
 
 Use `x86_64` with the matching kernel and package inputs for amd64.
 
-The host assertions and both QEMU runs passed on December 1, 2026. The
-guest account tools and fixture were built from this change. The kernels
-came from the prepared November 28 release at `4c53fc9c3839`. The serial logs,
-QEMU arguments, tested binaries and `SHA256SUMS` are retained in
-`~/.local/state/vinix/s18-ssh.DkIBHK`.
+The enrollment and login checks passed on both QEMU architectures with the
+account tools from `cc05c6e974`. The kernels came from the prepared November
+28 release at `4c53fc9c3839`. The serial logs, QEMU arguments, tested binaries
+and `SHA256SUMS` are retained in `~/.local/state/vinix/s18-ssh.DkIBHK`.
+
+The certificate preflight passed the OpenSSH-backed host test, including
+the `vinix-account` command, and built as a static program for AArch64 and
+x86-64. The updated guest runs stopped while preparing boot media and still
+need replay. The retained workspaces and verified adjacent inventory receipts
+are under `~/.local/state/vinix`.
+
+| Evidence | Workspace | Inventory SHA-256 |
+| --- | --- | --- |
+| Signature, policy and command tests | `section18-organization-cert-cli` | `82bdbcd971782d6316a229abe38cad8c9213d28a1d3842a6708f8c39eb31e8d1` |
+| Static account builds | `section18-organization-cert-host` | `9bf9363410eacce9b5ea860f696dc4f95a9ec7dc8dff22067926f31704d4f535` |
 
 Use reviewed local hostname mappings for managed static name resolution.
 [Managed host mappings](managed-hosts.md)

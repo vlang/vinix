@@ -52,7 +52,11 @@ fn ssh_ca_key(public_key string) !(string, string) {
 			return error('invalid SSH authority public key format')
 		}
 	}
-	return ssh_ca_algorithm + ' ' + fields[1], 'SHA256:' + base64.encode(sha256.sum(blob)).trim_right('=')
+	return ssh_ca_algorithm + ' ' + fields[1], ssh_key_fingerprint(blob)
+}
+
+fn ssh_key_fingerprint(blob []u8) string {
+	return 'SHA256:' + base64.encode(sha256.sum(blob)).trim_right('=')
 }
 
 fn organization_ssh_line(principal string, public_key string, expected_hash string) !string {

@@ -149,6 +149,15 @@ pub fn (s Store) clear_organization_ssh(user User) ! {
 
 pub fn read_ssh_ca_fd(fd int) !string {
 	mut data := [max_ssh_ca_input + 1]u8{}
+	return read_ssh_public_fd(fd, mut data[..], 'SSH authority public key')
+}
+
+pub fn read_ssh_certificate_fd(fd int) !string {
+	mut data := [max_ssh_certificate_input + 1]u8{}
+	return read_ssh_public_fd(fd, mut data[..], 'SSH user certificate')
+}
+
+fn read_ssh_public_fd(fd int, mut data []u8, kind string) !string {
 	mut length := 0
 	for length < data.len {
 		n := C.read(fd, unsafe { &data[length] }, uint(data.len - length))
@@ -156,12 +165,12 @@ pub fn read_ssh_ca_fd(fd int) !string {
 			continue
 		}
 		if n < 0 {
-			return error('cannot read SSH authority public key')
+			return error('cannot read ${kind}')
 		}
 		if n == 0 {
 			return unsafe { tos(&data[0], length) }.clone()
 		}
 		length += int(n)
 	}
-	return error('SSH authority public key is too large')
+	return error('${kind} is too large')
 }

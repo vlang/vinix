@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+module accountcore
+
+import encoding.base64
+import encoding.binary
+import tools.packages.signing
+
+const ssh_user_certificate_algorithm = 'ssh-ed25519-cert-v01@openssh.com'
+const ssh_user_certificate_type = u32(1)
+const max_ssh_certificate_input = 4096
+
+pub struct SshCertificateValidity {
+pub:
+	serial           u64
+	valid_after      u64
+	valid_before     u64
+	critical_options bool
+}
+
+struct CertificateReader {
+	bytes []u8
+mut:
+	offset int
+}
+
+fn (mut wire CertificateReader) take(length int) ![]u8 {
+	if length < 0 || length > wire.bytes.len - wire.offset {
+		return error('truncated SSH certificate')
+	}
+	start := wire.offset
+	wire.offset += length
+	return wire.bytes[start..wire.offset]
+}
+
+fn (mut wire CertificateReader) field() ![]u8 {
+	length := binary.big_endian_u32(wire.take(4)!)
+	if length > u32(wire.bytes.len - wire.offset) {
+		return error('truncated SSH certificate field')
+	}
+	return wire.take(int(length))
+}
+
+// The OpenSSH v01 format signs the serialized certificate up to the CA
+// key. The following signature frame holds its algorithm and raw signature.
+// Session-specific restrictions remain the responsibility of sshd.
+pub fn (identity SshOrganizationIdentity) check_certificate(input string, now u64) !SshCertificateValidity {
+	if input.len > max_ssh_certificate_input {
+		return error('SSH user certificate is too large')
+	}
+	line := input.trim_right('\r\n')
+	if line.bytes().any((it < 0x20 && it != `\t`) || it == 0x7f) {
+		return error('expected one OpenSSH certificate line')
+	}
+	fields := line.fields()
+	if fields.len < 2 || fields[0] != ssh_user_certificate_algorithm {
+		return error('expected an OpenSSH Ed25519 user certificate')
+	}
+	blob := base64.decode(fields[1])
+	if base64.encode(blob) != fields[1] {
+		return error('invalid SSH certificate encoding')
+	}
+	mut wire := CertificateReader{ bytes: blob }
+	if wire.field()!.bytestr() != ssh_user_certificate_algorithm {
+		return error('unexpected SSH certificate algorithm')
+	}
+	_ = wire.field()! // nonce
+	if wire.field()!.len != 32 {
+		return error('invalid SSH certificate subject key')
+	}
+	serial := binary.big_endian_u64(wire.take(8)!)
+	if binary.big_endian_u32(wire.take(4)!) != ssh_user_certificate_type {
+		return error('expected a user certificate')
+	}
+	_ = wire.field()! // key identifier
+	mut principals := CertificateReader{ bytes: wire.field()! }
+	mut principal_found := false
+	for principals.offset < principals.bytes.len {
+		principal := principals.field()!
+		if principal.bytestr() == identity.principal {
+			principal_found = true
+		}
+	}
+	valid_after := binary.big_endian_u64(wire.take(8)!)
+	valid_before := binary.big_endian_u64(wire.take(8)!)
+	critical_options := wire.field()!.len > 0
+	_ = wire.field()! // extensions
+	_ = wire.field()! // reserved
+	ca := wire.field()!
+	if ca.len != ssh_ca_header.len + signing.public_key_size || ca[..ssh_ca_header.len] != ssh_ca_header[..] {
+		return error('expected an Ed25519 certificate signing authority')
+	}
+	if ssh_key_fingerprint(ca) != identity.fingerprint {
+		return error('SSH certificate authority does not match the enrolled fingerprint')
+	}
+	signed_end := wire.offset
+	mut signature := CertificateReader{ bytes: wire.field()! }
+	if wire.offset != blob.len || signature.field()!.bytestr() != ssh_ca_algorithm {
+		return error('invalid SSH certificate signature frame')
+	}
+	proof := signature.field()!
+	if signature.offset != signature.bytes.len
+		|| !(signing.verify(signing.PublicKey(ca[ssh_ca_header.len..]), blob[..signed_end], proof) or { false }) {
+		return error('invalid SSH certificate signature')
+	}
+	if !principal_found {
+		return error('SSH certificate does not name the enrolled principal')
+	}
+	if valid_before == max_u64 || valid_after >= valid_before {
+		return error('SSH certificate needs a finite validity interval')
+	}
+	if now < valid_after {
+		return error('SSH certificate is not yet valid')
+	}
+	if now >= valid_before {
+		return error('SSH certificate has expired')
+	}
+	return SshCertificateValidity{
+		serial:           serial
+		valid_after:      valid_after
+		valid_before:     valid_before
+		critical_options: critical_options
+	}
+}

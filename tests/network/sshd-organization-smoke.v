@@ -14,7 +14,7 @@ fn checked(command []string) !string {
 	return result.output
 }
 
-fn account_with_input(arguments []string, input_file string) !string {
+fn account_input(arguments []string, input_file string) os.Result {
 	mut command := os.new_process('/usr/sbin/vinix-account')
 	defer { command.close() }
 	command.set_args(arguments)
@@ -23,10 +23,15 @@ fn account_with_input(arguments []string, input_file string) !string {
 	command.run()
 	output := command.stdout_slurp()
 	command.wait()
-	if command.code != 0 {
-		return error('vinix-account ${arguments[0]}: ${output}')
+	return os.Result{ exit_code: command.code, output: output }
+}
+
+fn account_with_input(arguments []string, input_file string) !string {
+	result := account_input(arguments, input_file)
+	if result.exit_code != 0 {
+		return error('vinix-account ${arguments[0]}: ${result.output}')
 	}
-	return output
+	return result.output
 }
 
 fn organization_certificate(work string, name string, authority string, principal string, validity string) !string {
@@ -93,6 +98,22 @@ fn organization_smoke(work string, common []string) ! {
 	if !status.contains(principal + '\t' + ca_report[1]) {
 		return error('enrollment status did not report the pinned CA and principal')
 	}
+	preflight := ['ssh-check-certificate', 'org-test']
+	checked_certificate := account_with_input(preflight, identity + '-cert.pub')!
+	if !checked_certificate.starts_with(status.trim_space() + '\tserial=0\tvalid-after=')
+		|| !checked_certificate.ends_with('\tcritical-options=false\n') {
+		return error('certificate preflight omitted enrollment or validity fields')
+	}
+	for key, reason in {
+		unmapped: 'does not name the enrolled principal'
+		wrong_ca: 'authority does not match'
+		expired:  'has expired'
+	} {
+		refused := account_input(preflight, key + '-cert.pub')
+		if refused.exit_code != 1 || !refused.output.contains(reason) {
+			return error('unexpected certificate preflight result: ${refused.output}')
+		}
+	}
 	result = os.exec(login)
 	if result.exit_code != 0 || result.output.trim_space().all_after_last('\n') != 'org-test' {
 		return error('certificate did not receive its local account: ${result.output}')
@@ -117,6 +138,10 @@ fn organization_smoke(work string, common []string) ! {
 	checked([account, 'lock', 'org-test', 'off'])!
 	checked(login)!
 	checked([account, 'ssh-revoke', 'org-test'])!
+	preflight_revoked := account_input(preflight, identity + '-cert.pub')
+	if preflight_revoked.exit_code != 1 || !preflight_revoked.output.contains('no organization SSH enrollment') {
+		return error('certificate preflight accepted a revoked enrollment')
+	}
 	organization_denied(options, identity, 'certificate for a revoked enrollment accepted')!
 	account_with_input(enrollment, authority + '.pub')!
 	checked([account, 'remove', '--remove-home', 'org-test'])!
