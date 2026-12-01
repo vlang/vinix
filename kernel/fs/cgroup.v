@@ -51,6 +51,7 @@ const cgroup_default_files = {
 	'cgroup.max.depth':       'max'
 	'cgroup.max.descendants': 'max'
 	'cgroup.stat':            ''
+	'cgroup.vinix.processes':  ''
 	'resource.pressure':      ''
 	'memory.max':             'max'
 	'memory.min':             '0'
@@ -289,7 +290,7 @@ fn create_cgroup_directory(parent &VFSNode, name string, parent_group &CGroup) &
 // literal, which was made for every file of every group.
 fn cgroup_read_only_file(name string) bool {
 	return match name {
-		'cgroup.controllers', 'cgroup.events', 'cgroup.stat', 'memory.current', 'memory.stat',
+		'cgroup.controllers', 'cgroup.events', 'cgroup.stat', 'cgroup.vinix.processes', 'memory.current', 'memory.stat',
 		'memory.events', 'memory.peak', 'pids.current', 'pids.events', 'cpu.stat', 'io.stat',
 		'cpuset.cpus.effective', 'cpuset.mems.effective', 'resource.pressure', 'pids.peak', 'memory.swap.current' {
 			true
@@ -403,6 +404,44 @@ fn cgroup_members(group &CGroup, recursive bool) []int {
 		}
 	}
 	return members
+}
+
+// Count both scopes while process publication, exit and migration are locked.
+// Use the reader's PID namespace even when its descriptor was inherited.
+fn cgroup_process_counts(group &CGroup) ?string {
+	reader := calling_process()
+	viewer := proc.current_pid_namespace()
+	proc.lock_table()
+	if !group.is_within(cgroup_namespace_root(reader)) {
+		proc.unlock_table()
+		errno.set(errno.eacces)
+		return none
+	}
+	mut direct := u64(0)
+	mut subtree := u64(0)
+	for pid := 1; pid < proc.max_pid; pid++ {
+		process := proc.process_at(pid)
+		if process == unsafe { nil } || process.constructing || process.exiting
+			|| process.pagemap == unsafe { nil } || proc.pid_in(process, viewer) == 0 {
+			continue
+		}
+		member := cgroup_of_process(process)
+		if member == group {
+			direct++
+			subtree++
+		} else if member.is_within(group) {
+			subtree++
+		}
+	}
+	proc.unlock_table()
+	mut report := unsafe { &lib.Text(C.vinix_stack_alloc(sizeof(lib.Text))) }
+	unsafe { *report = lib.new_text(64) }
+	report.add('direct ')
+	report.add_unsigned(direct)
+	report.add('\nsubtree ')
+	report.add_unsigned(subtree)
+	report.add_byte(`\n`)
+	return report.str()
 }
 
 fn append_decimal(mut text []u8, value int) {
@@ -872,7 +911,11 @@ fn (mut this CGroupResource) read(_handle voidptr, buf voidptr, loc u64, count u
 	this.l.acquire()
 	defer { this.l.release() }
 	// Every read makes the text afresh, and it is only needed until copied.
-	text := this.contents()
+	text := if this.name == 'cgroup.vinix.processes' {
+		cgroup_process_counts(this.group)?
+	} else {
+		this.contents()
+	}
 	defer {
 		unsafe { text.free() }
 	}

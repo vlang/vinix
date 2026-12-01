@@ -7,6 +7,16 @@ Membership, task reservations and creator-owned kernel reservations move togethe
 Failed admission returns `EAGAIN` and preserves the old membership and charges.
 A move within a full common parent needs no temporary extra quota.
 
+`cgroup.vinix.processes` reports two live process counts from a single scan of
+the kernel process table. `direct` counts processes in the open file's group
+and `subtree` includes that group and all descendants. The counts include
+published userspace processes visible in the reader's PID namespace, excluding
+exiting processes. Each process counts once even if it has multiple threads.
+`pids.current` reports tasks for quota accounting. An inherited descriptor for
+a group outside the reader's cgroup namespace returns `EACCES` on read. Use one
+read of at least 64 bytes at offset zero to sample both fields together. Each
+read takes a fresh sample and uses the cgroup file's normal access permissions.
+
 | Control | Enforcement and accounting |
 | --- | --- |
 | `pids.max` | Atomic admission counts threads, including concurrent clones and `CLONE_INTO_CGROUP`, through every ancestor. `pids.current`, `pids.peak` and `pids.events` expose usage and denials. Exec transfers its task reservation, so it succeeds at the ceiling. Exit releases the task reservation. |

@@ -1,0 +1,269 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+module main
+
+import os
+
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <sched.h>
+#include <signal.h>
+#include <sys/mount.h>
+#include <sys/reboot.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+@[typedef]
+struct C.pthread_t {}
+
+@[typedef]
+struct C.siginfo_t {}
+
+fn C.__errno_location() &i32
+fn C._exit(i32)
+fn C.kill(i32, i32) i32
+fn C.memcmp(voidptr, voidptr, usize) i32
+fn C.mount(&char, &char, &char, u64, voidptr) i32
+fn C.pause() i32
+fn C.pread(i32, voidptr, usize, i64) isize
+fn C.pthread_create(&C.pthread_t, voidptr, fn (voidptr) voidptr, voidptr) i32
+fn C.pthread_join(C.pthread_t, voidptr) i32
+fn C.reboot(i32) i32
+fn C.sleep(u32) u32
+fn C.unshare(i32) i32
+fn C.waitid(i32, u32, &C.siginfo_t, i32) i32
+fn C.waitpid(i32, &i32, i32) i32
+
+const serial_device = $if arm64 { c'/dev/console' } $else { c'/dev/com1' }
+const hierarchy = '/tmp/process-counts'
+const parent = hierarchy + '/workload'
+const branch = parent + '/branch'
+const leaf = branch + '/leaf'
+const sibling = parent + '/sibling'
+const blocked = parent + '/blocked'
+const counts_name = '/cgroup.vinix.processes'
+
+fn report(line string) {
+	fd := C.open(serial_device, C.O_WRONLY | C.O_CLOEXEC, 0)
+	text := line + '\n'
+	C.write(if fd >= 0 { fd } else { 1 }, text.str, u32(text.len))
+	if fd >= 0 { C.close(fd) }
+}
+
+fn last_error() i32 {
+	return unsafe { *C.__errno_location() }
+}
+
+fn open_read(path string) !i32 {
+	fd := C.open(&char(path.str), C.O_RDONLY | C.O_CLOEXEC, 0)
+	if fd < 0 { return error('open ${path}: errno ${last_error()}') }
+	return fd
+}
+
+fn read_at(fd i32, offset i64, limit int) !string {
+	mut data := [4096]u8{}
+	size := C.pread(fd, unsafe { &data[0] }, usize(limit), offset)
+	if size < 0 || size >= data.len {
+		return error('pread at ${offset}: ${size}, errno ${last_error()}')
+	}
+	return unsafe { tos_clone(&data[0]) }
+}
+
+fn expect_counts(group string, direct int, subtree int) ! {
+	fd := open_read(group + counts_name)!
+	defer { C.close(fd) }
+	expect_at(fd, direct, subtree) or { return error('${group}: ${err}') }
+}
+
+fn expect_at(fd i32, direct int, subtree int) ! {
+	wanted := 'direct ${direct}\nsubtree ${subtree}\n'
+	got := read_at(fd, 0, 64)!
+	if got != wanted { return error('wanted ${wanted.trim_space()}, got ${got.trim_space()}') }
+}
+
+fn write_control(path string, value string, wanted_error i32) ! {
+	fd := C.open(&char(path.str), C.O_WRONLY | C.O_CLOEXEC, 0)
+	if fd < 0 { return error('write open ${path}: errno ${last_error()}') }
+	defer { C.close(fd) }
+	n := C.write(fd, value.str, u32(value.len))
+	if (wanted_error == 0 && n != value.len) || (wanted_error != 0 && (n != -1 || last_error() != wanted_error)) {
+		return error('write ${path}: ${n}, errno ${last_error()}, expected errno ${wanted_error}')
+	}
+}
+
+fn reap(pid i32, expected i32) ! {
+	mut status := i32(0)
+	if pid < 0 || C.waitpid(pid, &status, 0) != pid || status != expected {
+		return error('wait ${pid}: status ${status}, expected ${expected}')
+	}
+}
+
+fn check_migration() ! {
+	pid := i32(C.fork())
+	if pid < 0 { return error('fork failed') }
+	if pid == 0 {
+		for { C.pause() }
+	}
+	expect_counts(parent, 2, 2)!
+	write_control(leaf + '/cgroup.procs', pid.str(), 0)!
+	expect_counts(parent, 1, 2)!
+	expect_counts(branch, 0, 1)!
+	expect_counts(leaf, 1, 1)!
+	expect_counts(sibling, 0, 0)!
+	write_control(blocked + '/pids.max', '0', 0)!
+	write_control(blocked + '/cgroup.procs', pid.str(), C.EAGAIN)!
+	expect_counts(leaf, 1, 1)!
+	expect_counts(blocked, 0, 0)!
+	write_control(sibling + '/cgroup.procs', pid.str(), 0)!
+	expect_counts(branch, 0, 0)!
+	expect_counts(sibling, 1, 1)!
+	mut info := C.siginfo_t{}
+	if C.kill(pid, C.SIGKILL) != 0 || C.waitid(C.P_PID, u32(pid), &info, C.WEXITED | C.WNOWAIT) != 0 {
+		return error('failed to leave child exiting and unreaped')
+	}
+	expect_counts(sibling, 0, 0)!
+	expect_counts(parent, 1, 1)!
+	reap(pid, C.SIGKILL)!
+	report('HWTEST CASE fork, nested and sibling migration, admission rollback and unreaped exit PASS')
+}
+
+fn wait_for_pipe(arg voidptr) voidptr {
+	mut token := u8(0)
+	return if C.read(i32(isize(arg)), unsafe { &token }, 1) == 1 {
+		unsafe { nil }
+	} else {
+		voidptr(1)
+	}
+}
+
+fn check_threads() ! {
+	mut pipe := [2]i32{}
+	if unsafe { C.pipe(&pipe[0]) } != 0 { return error('cannot create thread pipe') }
+	defer {
+		C.close(pipe[0])
+		C.close(pipe[1])
+	}
+	mut worker := C.pthread_t{}
+	if C.pthread_create(&worker, unsafe { nil }, wait_for_pipe, voidptr(isize(pipe[0]))) != 0 {
+		return error('cannot create companion thread')
+	}
+	expect_counts(parent, 1, 1)!
+	if os.read_file(parent + '/pids.current')! != '2\n' { return error('expected two tasks') }
+	if C.write(pipe[1], c'x', 1) != 1 || C.pthread_join(worker, unsafe { nil }) != 0 {
+		return error('cannot join companion thread')
+	}
+	expect_counts(parent, 1, 1)!
+	report('HWTEST CASE one process and two tasks PASS')
+}
+
+fn check_child_namespace(group_fd i32, ancestor_fd i32) ! {
+	if C.unshare(C.CLONE_NEWCGROUP | C.CLONE_NEWPID) != 0 {
+		return error('unshare: errno ${last_error()}')
+	}
+	mut byte := u8(0)
+	if C.pread(ancestor_fd, unsafe { &byte }, 1, 0) != -1 || last_error() != C.EACCES {
+		return error('cgroup namespace could inspect ancestor through an inherited descriptor')
+	}
+	expect_at(group_fd, 2, 2)!
+	pid := i32(C.fork())
+	if pid == 0 {
+		expect_at(group_fd, 1, 1) or {
+			report('PID namespace: ${err}')
+			C._exit(1)
+		}
+		members := os.read_file(parent + '/cgroup.procs') or {
+			C._exit(1)
+			''
+		}
+		C._exit(if os.getpid() == 1 && members == '1\n' { 0 } else { 1 })
+	}
+	reap(pid, 0)!
+}
+
+fn check_namespaces(group_fd i32, ancestor_fd i32) ! {
+	pid := i32(C.fork())
+	if pid == 0 {
+		check_child_namespace(group_fd, ancestor_fd) or {
+			report('namespace: ${err}')
+			C._exit(1)
+		}
+		C._exit(0)
+	}
+	reap(pid, 0)!
+	expect_at(group_fd, 1, 1)!
+	report('HWTEST CASE caller PID namespace and inherited cgroup descriptor boundary PASS')
+}
+
+fn check_retention(fd i32) ! {
+	slab_fd := open_read('/proc/slabinfo')!
+	defer { C.close(slab_fd) }
+	mut buffer := [64]u8{}
+	mut before := [4096]u8{}
+	mut after := [4096]u8{}
+	for _ in 0 .. 32 {
+		if C.pread(fd, unsafe { &buffer[0] }, 64, 0) != 19 { return error('warmup read failed') }
+	}
+	// Drain deferred VFS name/lookup reclamation from fixture setup.
+	C.sleep(7)
+	mut consecutive := 0
+	for _ in 0 .. 6 {
+		baseline := C.pread(slab_fd, unsafe { &before[0] }, 4095, 0)
+		for _ in 0 .. 1000 {
+			if C.pread(fd, unsafe { &buffer[0] }, 64, 0) != 19 {
+				return error('repeated read failed')
+			}
+		}
+		final := C.pread(slab_fd, unsafe { &after[0] }, 4095, 0)
+		if baseline <= 0 || final <= 0 { return error('could not sample slab classes') }
+		if final == baseline && unsafe { C.memcmp(&before[0], &after[0], usize(baseline)) } == 0 {
+			consecutive++
+			if consecutive == 2 {
+				report('HWTEST CASE two consecutive batches of 1000 reads kept all slab classes flat PASS')
+				return
+			}
+		} else {
+			consecutive = 0
+		}
+	}
+	before_text := unsafe { tos_clone(&before[0]) }
+	after_text := unsafe { tos_clone(&after[0]) }
+	return error('slab classes did not settle during consecutive 1000-read batches\n${before_text}\n${after_text}')
+}
+
+fn run() ! {
+	os.mkdir(hierarchy)!
+	if C.mount(c'none', &char(hierarchy.str), c'cgroup2', 0, unsafe { nil }) != 0 {
+		return error('cgroup2 mount: errno ${last_error()}')
+	}
+	for group in [parent, branch, leaf, sibling, blocked] {
+		os.mkdir(group)!
+		expect_counts(group, 0, 0)!
+	}
+	group_fd := open_read(parent + counts_name)!
+	defer { C.close(group_fd) }
+	ancestor_fd := open_read(hierarchy + counts_name)!
+	defer { C.close(ancestor_fd) }
+	expect_at(ancestor_fd, 1, 1)!
+	write_control(parent + '/cgroup.procs', '0', 0)!
+	expect_at(ancestor_fd, 0, 1)!
+	expect_at(group_fd, 1, 1)!
+	if read_at(group_fd, 0, 7)! != 'direct ' || read_at(group_fd, 7, 64)! != '1\nsubtree 1\n'
+		|| read_at(group_fd, 19, 64)! != '' || os.stat(parent + counts_name)!.mode & 0o777 != 0o444 {
+		return error('partial-read, EOF or mode mismatch')
+	}
+	check_retention(group_fd)!
+	check_migration()!
+	check_threads()!
+	check_namespaces(group_fd, ancestor_fd)!
+}
+
+fn main() {
+	report('HWTEST START process-counts')
+	run() or {
+		report('HWTEST FAIL process-counts: ${err}')
+		C.reboot(C.RB_POWER_OFF)
+		exit(1)
+	}
+	report('HWTEST PASS process-counts')
+	C.reboot(C.RB_POWER_OFF)
+}
