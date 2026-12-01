@@ -56,6 +56,22 @@ personal-file retention through the real package CLI.
 | `audit` | After an account in a login session ran the sweep and gave a wrong password, and an administrator ran an action: the kernel's stream holds a refused `policy` record for the host name, restart, mount and the clock, and refused `network`, `signal`, `identity`, `seat` and `file` records, each with the account's uid, its login uid and a login session that is not the system's; the refused port is 80 and the signalled process is 1; three logins are recorded; root outside any login is recorded as allowed to set the host name; the authentication service's refusal and its run of an action are there as `service` records in the callers' logins. An account can read neither stream nor the log directory, and its attempt to report a record of its own is refused and leaves nothing. The collector writes every record once to a 0600 log in a 0700 directory, adds nothing on a second pass, and after 600 refusals between two passes writes exactly one gap whose numbers match the kernel's count; with a small size and two kept, more records leave exactly the log and two set-aside logs. |
 | `keyring` | As an account in a login session, with the service running: no store, then one made (a 39-character recovery key; a second `init` refused), a secret set, read back, listed; locked, when reading is refused; a wrong password refused and the right one accepted; the password changed, the old one then refused, and a change with the wrong old password refused; a wrong recovery key refused, the right one opening the store, setting a new password and being replaced, after which the old recovery key is refused; the socket 0600 in a 0700 directory. On disk the store is the account's, 0600, one item, and holds neither the secret, the names it is stored under nor any of the passwords. Another account cannot read it; root is told it has no store. Then two logins through the session manager: the account with a store finds it open, with its secret, as soon as its session's first program asks; the account without finds none and none is made; and no keyring service is left when the sessions are over. |
 
+## Authentication audit receipts
+
+Revision `4fd6d3575` passed `admin` and `audit` on both AArch64 and x86-64
+in QEMU using the retained managed-DNS kernels. The native `authcore` suite
+also passed. Eight concurrent writers produced 800 exact records across the
+current and previous logs, with both files at most 256 KiB. The tests cover
+legacy and interrupted writes, private modes, link substitution and continued
+kernel reporting during file failure.
+
+The complete retained test workspace is in
+`~/.local/state/vinix/section18-auth-audit-retention/audit-retention.tar.zst`.
+Its SHA-256 is
+`c379c054bd1ce060af7ea526eeb2e0f01c7100c28affd517c9882f8c199db90a`.
+The decoded archive was checked against the complete source workspace and
+includes the pinned kernel hashes, the source revision, and the guest logs.
+
 ## Service administration receipts
 
 The `service-admin` scenario passed on AArch64 and x86_64 for revision
