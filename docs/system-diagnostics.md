@@ -202,6 +202,20 @@ The archive was compared with the original workspace and has SHA-256
 `a3599bc3dfb53e6d39dfc84a12f31df33f7b2c22b60713aad28e2accd12082ea`.
 [Kernel qualification](../tests/process-inspection/README.md#blocked-user-stack-samples)
 
+Revision `f70ddc9b9` added the retained failure report and passed
+`process-diagnostics` on AArch64 HVF and x86-64 TCG. The wait-status parser
+passed AddressSanitizer and UndefinedBehaviorSanitizer checks. The native
+service build and all 92 Activity Monitor host checks also passed. The
+AArch64 Activity app was cross-compiled and published after the app builder
+used `TMPDIR` for its large temporary source tree.
+
+The complete runner workspaces, source changes, host logs and published
+Activity executable are in
+`~/.local/state/vinix/section18-retained-failures/retained-failure-workspace.tar.zst`.
+The saved archive was decoded and its contents matched the original
+workspace. Its SHA-256 is
+`90240657e5e798a8a3b42a2c05914ef01eb042de5c0dfb05599de30c0976ec55`.
+
 The desktop's app-process integration fixture also has an
 `--app-diagnostics-integration` mode. It launches real children that die,
 fail or stop communicating at selected points. It checks that a successful
