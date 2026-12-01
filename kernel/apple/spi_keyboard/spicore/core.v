@@ -58,7 +58,7 @@ pub mut:
 	requested      i32
 	mode_enabled   i32
 	present        i32
-	tracking       i32
+	tracking       i32 // Number of contacts in the current pointer gesture.
 	previous_x     i32
 	previous_y     i32
 	x              i32
@@ -71,6 +71,8 @@ pub mut:
 	scroll_rem_y   i32
 	scroll         i32
 	scroll_x       i32
+	previous_x2    i32
+	previous_y2    i32
 }
 
 @[export: 'vinix_spi_core_tp_le16']
@@ -288,6 +290,38 @@ fn tp_scroll(t &Touchpad, dx i32, dy i32) {
 	}
 }
 
+fn tp_distance_squared(dx i32, dy i32) i64 {
+	return i64(dx) * dx + i64(dy) * dy
+}
+
+fn tp_drag_delta(t &Touchpad, x i32, y i32, second_x i32, second_y i32) (i32, i32) {
+	dx := x - t.previous_x
+	dy := y - t.previous_y
+	second_dx := second_x - t.previous_x2
+	second_dy := second_y - t.previous_y2
+	motion := tp_distance_squared(dx, dy)
+	second_motion := tp_distance_squared(second_dx, second_dy)
+
+	// Reports can reorder contacts. Pair them by the least total squared
+	// displacement, then follow the finger that moved farther at full gain.
+	swapped_dx := second_x - t.previous_x
+	swapped_dy := second_y - t.previous_y
+	swapped_second_dx := x - t.previous_x2
+	swapped_second_dy := y - t.previous_y2
+	swapped_motion := tp_distance_squared(swapped_dx, swapped_dy)
+	swapped_second_motion := tp_distance_squared(swapped_second_dx, swapped_second_dy)
+	if swapped_motion + swapped_second_motion < motion + second_motion {
+		if swapped_second_motion > swapped_motion {
+			return swapped_second_dx, swapped_second_dy
+		}
+		return swapped_dx, swapped_dy
+	}
+	if second_motion > motion {
+		return second_dx, second_dy
+	}
+	return dx, dy
+}
+
 @[export: 'vinix_spi_core_tp_report']
 pub fn tp_report(t &Touchpad, r &u8, n uint, now u64) i32 {
 	unsafe {
@@ -321,21 +355,21 @@ pub fn tp_report(t &Touchpad, r &u8, n uint, now u64) i32 {
 		if slots > uint(16) || uint(fingers) > slots {
 			return 0
 		}
-		contacts := u32(0)
-		x := i32(0)
-		y := i32(0)
+		mut contacts := i32(0)
+		mut x := i32(0)
+		mut y := i32(0)
+		mut last_x := i32(0)
+		mut last_y := i32(0)
 
 		for i := u32(0); i < fingers; i++ {
 			f := r + 46 + (i * 30)
 			if tp_s16(f + 18) <= 0 {
 				continue
 			}
-			// touch_major: actual contact
-
-			x += tp_s16(f + 4)
-			y -= tp_s16(f + 6)
-			// Apple's sensor Y axis points upwards.
-
+			last_x = tp_s16(f + 4)
+			last_y = -tp_s16(f + 6) // Apple's sensor Y axis points upwards.
+			x += last_x
+			y += last_y
 			contacts++
 		}
 		t.present = 1
@@ -343,18 +377,25 @@ pub fn tp_report(t &Touchpad, r &u8, n uint, now u64) i32 {
 		t.reports++
 		t.native_reports++
 		tp_buttons(t, u32(r[31]) & 1)
-		pointing := contacts == 1
+		dragging := contacts == 2 && t.buttons != 0
+		pointing := contacts == 1 || dragging
 		scrolling := contacts == 2 && t.buttons == 0
 		if pointing || scrolling {
-			// The centroid is independent of contact order. Rebase on contact
-			// count changes, long gaps and jumps between unrelated positions.
 			if scrolling {
 				x /= 2
 				y /= 2
+			} else if dragging {
+				// Keep each contact's position for the next drag report.
+				x -= last_x
+				y -= last_y
 			}
-			dx := x - t.previous_x
-			dy := y - t.previous_y
-			continuing := (pointing && t.tracking != 0) || (scrolling && t.scrolling != 0)
+			mut dx := x - t.previous_x
+			mut dy := y - t.previous_y
+			continuing := (pointing && t.tracking == contacts) || (scrolling && t.scrolling != 0)
+			if continuing && dragging {
+				dx, dy = tp_drag_delta(t, x, y, last_x, last_y)
+			}
+			// Rebase on gesture changes, long gaps and jumps.
 			if continuing && now - t.report_at < u64(100000)
 				&& dx >= -2048 && dx <= 2048 && dy >= -2048 && dy <= 2048 {
 				if pointing {
@@ -367,7 +408,9 @@ pub fn tp_report(t &Touchpad, r &u8, n uint, now u64) i32 {
 			}
 			t.previous_x = x
 			t.previous_y = y
-			t.tracking = i32(pointing)
+			t.previous_x2 = last_x
+			t.previous_y2 = last_y
+			t.tracking = if pointing { contacts } else { 0 }
 			t.scrolling = i32(scrolling)
 		} else {
 			tp_reset_tracking(t)

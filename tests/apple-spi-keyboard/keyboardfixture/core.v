@@ -37,6 +37,8 @@ mut:
 	scroll_rem_y   i32
 	scroll         i32
 	scroll_x       i32
+	previous_x2    i32
+	previous_y2    i32
 }
 
 struct C.key_bytes {

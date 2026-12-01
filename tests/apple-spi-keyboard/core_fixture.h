@@ -49,6 +49,8 @@ struct touchpad {
     int32_t scroll_rem_y;
     int32_t scroll;
     int32_t scroll_x;
+    int32_t previous_x2;
+    int32_t previous_y2;
 };
 
 #define SPI_CTRL       0x000

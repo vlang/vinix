@@ -37,6 +37,8 @@ mut:
 	scroll_rem_y   i32
 	scroll         i32
 	scroll_x       i32
+	previous_x2    i32
+	previous_y2    i32
 }
 
 struct C.key_bytes {
@@ -386,11 +388,11 @@ fn two_fingers(t &C.touchpad, first [2]i32, second [2]i32, button u32, now u64) 
 }
 
 // The fixture runs serially and links without a V heap allocator.
-__global scroll_state C.touchpad
+__global gesture_state C.touchpad
 
 fn test_two_finger_scroll() {
 	unsafe {
-		t := &scroll_state
+		t := &gesture_state
 		C.vinix_spi_core_tp_init(t, 0)
 		p := [9]i32{}
 		finger(t, 0, 0, 0, 1)
@@ -418,7 +420,7 @@ fn test_two_finger_scroll() {
 
 fn test_scroll_rebasing() {
 	unsafe {
-		t := &scroll_state
+		t := &gesture_state
 		C.vinix_spi_core_tp_init(t, 0)
 		p := [9]i32{}
 		two_fingers(t, [0, 0]!, [800, 0]!, 0, 1)
@@ -446,6 +448,36 @@ fn test_scroll_rebasing() {
 		two_fingers(t, [0, 6064]!, [800, 6064]!, 0, 100013)
 		expect(C.vinix_spi_core_tp_snapshot_full(t, &p[0]) == 1 && p[7] == 0,
 			510, c'lifting starts a new gesture')
+	}
+}
+
+fn test_two_finger_drag() {
+	unsafe {
+		t := &gesture_state
+		C.vinix_spi_core_tp_init(t, 0)
+		p := [9]i32{}
+		x := t.x
+		y := t.y
+		finger(t, 0, 0, 1, 1)
+		finger(t, 1, 0, 1, 2)
+		expect(C.vinix_spi_core_tp_snapshot_full(t, &p[0]) == 1 && p[0] == x + 8
+			&& p[4] == 1 && p[5] == 1, 511, c'one-finger click and drag still works')
+		two_fingers(t, [1, 0]!, [800, 400]!, 1, 3)
+		expect(t.x == x + 8 && t.y == y, 512, c'adding the second finger does not jump')
+		two_fingers(t, [830, 425]!, [2, -1]!, 1, 4)
+		expect(C.vinix_spi_core_tp_snapshot_full(t, &p[0]) == 1 && p[0] == x + 248
+			&& p[1] == y - 200 && p[4] == 1 && p[5] == 0 && p[6] == 0 && p[7] == 0
+			&& p[8] == 0, 513, c'the moving finger drags at full gain across a report reorder')
+		two_fingers(t, [810, 415]!, [2, -1]!, 1, 5)
+		expect(t.x == x + 88 && t.y == y - 120, 514, c'two-finger drag can reverse')
+		// Releasing the click with both fingers down starts a scroll baseline.
+		two_fingers(t, [2, -180]!, [810, 236]!, 0, 6)
+		expect(C.vinix_spi_core_tp_snapshot_full(t, &p[0]) == 1 && p[0] == x + 88
+			&& p[1] == y - 120 && p[4] == 0 && p[6] == 1 && p[7] == 0 && p[8] == 0,
+			515, c'release ends the drag without moving or scrolling')
+		two_fingers(t, [2, -308]!, [810, 108]!, 0, 7)
+		expect(C.vinix_spi_core_tp_snapshot_full(t, &p[0]) == 1 && p[0] == x + 88
+			&& p[1] == y - 120 && p[6] == 0 && p[7] == 1, 516, c'two-finger scroll resumes')
 	}
 }
 
@@ -1134,9 +1166,10 @@ pub fn run(test fn (), name &char) {
 @[export: 'vinix_spi_touchpad_fixture']
 pub fn suite() i32 {
 	unsafe {
-	// Run the scroll regressions while retaining the frozen fixture's output.
+	// Run the gesture regressions while retaining the frozen fixture's output.
 	test_two_finger_scroll()
 	test_scroll_rebasing()
+	test_two_finger_drag()
 	run(test_mode_wire_packet, c'golden mode command, both CRCs, sequence wrap')
 	run(test_relative_native_motion, c'signed native coordinates, relative motion, inverted Y')
 	run(test_lifts_stale_and_jumps, c'lift, stale frame and jump rebasing')

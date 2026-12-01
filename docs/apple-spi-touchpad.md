@@ -13,19 +13,18 @@ The test reports are synthetic protocol fixtures, not captured M1 hardware data.
 Treat this as an experimental hardware-driver implementation pending device
 validation, not a known-working binary release.
 
-One finger moves the cursor. Two fingers scroll vertically and horizontally.
-The driver handles physical left-button clicks and drags, keeps brief clicks
-between userspace reads, and resets the motion baseline after a lift or
-transport error. It accepts signed boot-mouse reports and can request, assemble
-and decode native multitouch reports with up to 16 contact slots.
+One finger moves the cursor. Two fingers scroll vertically and horizontally
+while the button is up. While holding a physical click with one finger, move
+another finger to drag. The driver keeps brief clicks between userspace reads
+and resets the motion baseline after a lift or transport error. It accepts
+signed boot-mouse reports and can request, assemble and decode native
+multitouch reports with up to 16 contact slots.
 
 Not implemented: tap-to-click, secondary-click gestures,
 pinch/zoom, momentum, sophisticated palm rejection, haptic configuration,
 suspend/resume, an evdev device, or the legacy `/dev/mouse` Xorg protocol.
-Multiple active contacts intentionally stop cursor movement. This is not an
-M2/M3/M4/M5 DockChannel/MTP driver. The existing platform layer still restricts
-probing to an enabled `apple,spi-hid-transport` beneath an `apple,t8103-spi`
-controller on an `apple,t8103` machine.
+The platform layer restricts probing to an enabled `apple,spi-hid-transport`
+beneath an `apple,t8103-spi` controller on an `apple,t8103` machine.
 
 ## Checking out and building
 
@@ -146,13 +145,12 @@ These defaults have not been calibrated on hardware. Settings > Mouse & trackpad
 scales both gains (50% to 400%) through `/dev/pointer`; see
 [desktop/SETTINGS.md](../desktop/SETTINGS.md#mouse--trackpad).
 
-The first single-contact report establishes a baseline without moving the
-cursor. A lift, multiple active contacts, a report gap of at least 100 ms,
-a malformed report, or a delta larger than 2048 sensor units rebases movement.
-This limits jumps where no documented stable contact ID is available. It is
-not a substitute for full multitouch tracking or palm rejection. Rebuild after
-changing the constants in `spicore/core.v` to tune the default speed or the
-thresholds.
+The first report of a gesture establishes a baseline. Contact count changes,
+report gaps of at least 100 ms, malformed reports, and motion deltas larger
+than 2048 sensor units on either axis rebase movement. For a held click with
+two contacts, the driver pairs them with the previous report by proximity and
+moves the cursor by the larger of the two displacements. Rebuild after changing
+the constants in `spicore/core.v` to tune the default speed or the thresholds.
 
 Two active contacts scroll from the motion of their midpoint while the click
 button is up. Content follows the fingers. Each axis accumulates 128 sensor
@@ -178,7 +176,7 @@ bad lengths/CRCs; retry/reset rules; and the actual shared PIO implementation
 against a register model. The model checks chip-select timing, the write and
 status stages, timeouts, invalid FIFO counts, and frozen-timer iteration bounds.
 The V touchpad fixture also checks both wheel axes, sub-step accumulation,
-one-time delivery and gesture rebasing.
+one-time delivery, gesture rebasing, and click-and-drag with two fingers.
 All fixtures are synthetic; passing them does not verify the physical device.
 
 ## M1 Air acceptance checklist
@@ -189,8 +187,9 @@ All fixtures are synthetic; passing them does not verify the physical device.
    log. Move one finger in both axes; confirm orientation and useful speed.
 3. Lift and reposition repeatedly. The cursor should stay put on initial
    contact, then move from that point rather than jump to an absolute position.
-4. Physically click, hold, drag, and release. Verify a click pressed and
-   released between frames is not lost. Tap-to-click is intentionally absent.
+4. Physically click, hold, drag, and release. Repeat with one finger holding
+   the click and another moving. Verify that a brief click between frames is
+   delivered.
 5. With the pointer over scrollable content, swipe with two fingers vertically.
    For horizontal scrolling, use Files with more columns than fit in the
    window. Content should follow the swipe, and the cursor should stay in place
