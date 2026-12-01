@@ -16,11 +16,14 @@ fn main() {
 	suite := hwhost.Suite{
 		name:         'diagnostics'
 		guest:        'tests/diagnostics/guest'
-		module_paths: ['.']
+		module_paths: ['.', 'tools/accounts']
 		programs:     [hwhost.Program{
 			source: 'desktop/services/diagnostics'
 			path:   'usr/bin/vinix-diagnostics'
 			flags:  ['-manualfree']
+		}, hwhost.Program{
+			source: 'tools/accounts/admin.v'
+			path:   'usr/bin/vinix-admin'
 		}]
 		binaries:     binaries
 		files:        files

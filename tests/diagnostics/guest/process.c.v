@@ -64,9 +64,9 @@ fn release_wait(fd int, value u8) ! {
 	if C.write(fd, &byte, 1) != 1 { return error('could not release worker') }
 }
 
-fn require_wait_report(pid int, tid int, threads int, args []string) ! {
+fn require_wait_report(executable string, pid int, tid int, threads int, args []string) ! {
 	for _ in 0 .. 12 {
-		result := run(program, args)
+		result := run(executable, args)
 		if result.exit_code != 0 { return error('task snapshot failed: ${result.output}') }
 		if result.output.contains('0x') || result.output.contains('private-task') {
 			return error('raw task data reached the snapshot')
@@ -85,8 +85,8 @@ fn require_wait_report(pid int, tid int, threads int, args []string) ! {
 	return error('worker never reported a sleeping state')
 }
 
-fn check_denied(args []string) ! {
-	result := run(program, args)
+fn check_denied(executable string, args []string) ! {
+	result := run(executable, args)
 	if result.exit_code != 1 || !result.output.contains('permission denied') || result.output.contains('"pid"') {
 		return error('unauthorized snapshot was not rejected')
 	}
@@ -126,7 +126,7 @@ fn inspect_own_process() ! {
 	}
 	args := ['inspect', pid.str()]
 	if awaiting_tid(ready[0])! != pid { return error('wrong worker PID') }
-	require_wait_report(pid, pid, 1, args)!
+	require_wait_report('/usr/bin/vinix-admin', pid, pid, 1, ['diagnostics', ...args])!
 	if C.kill(pid, C.SIGSTOP) != 0 || C.waitpid(pid, &status, C.WUNTRACED) != pid {
 		return error('could not stop worker')
 	}
@@ -137,7 +137,7 @@ fn inspect_own_process() ! {
 	if C.kill(pid, C.SIGCONT) != 0 { return error('could not resume worker') }
 	release_wait(gate[1], `d`)!
 	awaiting_tid(ready[0])!
-	check_denied(args)!
+	check_denied(program, args)!
 	release_wait(gate[1], `x`)!
 	reaped = C.waitpid(pid, &status, 0) == pid
 	if !reaped || status != 0 { return error('worker exited unexpectedly') }
@@ -167,7 +167,7 @@ fn inspect_own_thread() ! {
 	pid := int(C.getpid())
 	tid := awaiting_tid(ready[0])!
 	if tid == pid { return error('worker has no separate task identity') }
-	require_wait_report(pid, tid, 2, ['inspect', pid.str(), '--thread', tid.str()])!
+	require_wait_report(program, pid, tid, 2, ['inspect', pid.str(), '--thread', tid.str()])!
 }
 
 fn ordinary_process_inspection() ! {
@@ -175,7 +175,12 @@ fn ordinary_process_inspection() ! {
 		|| C.prctl(C.PR_SET_DUMPABLE, 1, 0, 0, 0) != 0 {
 		return error('could not prepare an ordinary inspection account')
 	}
-	check_denied(['inspect', '1'])!
+	admin := '/usr/bin/vinix-admin'
+	help := run(admin, ['help', 'diagnostics'])
+	if help.exit_code != 0 || !help.output.contains('diagnostics inspect PID') {
+		return error('administrative help does not list task inspection')
+	}
+	check_denied(admin, ['diagnostics', 'inspect', '1'])!
 	inspect_own_process()!
 	inspect_own_thread()!
 	invalid := run(program, ['inspect', '1/../2'])
