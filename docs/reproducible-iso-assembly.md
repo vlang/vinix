@@ -30,8 +30,10 @@ timestamps. [xorriso reproducibility options](https://scdbackup.sourceforge.net/
 
 This covers final image assembly with fixed inputs. Record the input SHA-256
 digests, source date, tool versions and kernel command line for replay.
-Rebuilding the kernel, initramfs layers or Limine EFI binaries from source is
-a separate reproducibility check. [Verify an image and its inventory](release-management.md#verify-an-image-and-its-inventory)
+The [production kernel fixture](reproducible-kernel-builds.md) checks that
+both kernel ELFs can be rebuilt independently. Initramfs layers and Limine
+EFI source builds have separate input and toolchain requirements.
+[Verify an image and its inventory](release-management.md#verify-an-image-and-its-inventory)
 
 ## Verification
 
