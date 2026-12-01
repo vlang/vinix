@@ -93,11 +93,11 @@ the root-only `/dev/hypervisor` device. A successful boot logs
 fails, Vinix continues booting without the device.
 
 This backend targets small firmware and device-model experiments. AMD SVM,
-an ARM hardware virtualization backend, multiple vCPUs, interrupt injection,
-and a complete device model are not implemented. See the
-[native hypervisor API](hypervisor.md) for its ioctl sequence and C example,
-and the [hypervisor checks](../tests/hypervisor/README.md) for validation and
-the distinction between host model checks and actual VM-entry coverage.
+an ARM hardware virtualization backend, multiple vCPUs and a complete device
+model remain open. The single vCPU supports queued maskable external interrupts
+when the VMX interrupt-window control is available. See the
+[native hypervisor API](hypervisor.md) for its ioctl sequence and C example and
+the [hypervisor checks](../tests/hypervisor/README.md) for validation coverage.
 
 Linux KVM applications expect `/dev/kvm` and `KVM_*` ioctls, as specified in the
 [Linux KVM API](https://docs.kernel.org/virt/kvm/api.html). Vinix's

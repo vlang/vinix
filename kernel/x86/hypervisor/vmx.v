@@ -7,6 +7,7 @@ import katomic
 import klock
 import memory
 import x86.cpu
+import x86.vmxinterrupt
 import x86.cpu.local as cpulocal
 // Aliased: `gdt` names a descriptor below.
 import x86.gdt as x86gdt
@@ -104,6 +105,7 @@ const vmcs_secondary_controls = u64(0x401e)
 const vmcs_vm_instruction_error = u64(0x4400)
 const vmcs_exit_reason = u64(0x4402)
 const vmcs_exit_interruption_info = u64(0x4404)
+const vmcs_idt_vectoring_info = u64(0x4408)
 const vmcs_exit_instruction_length = u64(0x440c)
 const vmcs_cr4_guest_host_mask = u64(0x6002)
 const vmcs_cr4_read_shadow = u64(0x6006)
@@ -161,6 +163,7 @@ const vmcs_host_idtr_base = u64(0x6c0e)
 const vmcs_host_sysenter_esp = u64(0x6c10)
 const vmcs_host_sysenter_eip = u64(0x6c12)
 
+const primary_interrupt_window = u32(1) << 2
 const primary_hlt_exiting = u32(1) << 7
 const primary_mov_dr_exiting = u32(1) << 23
 const primary_unconditional_io_exiting = u32(1) << 24
@@ -175,6 +178,7 @@ __global (
 	vmx_basic_value  u64
 	vmx_enabled_cpus u64
 	boot_cpu_vmx     bool
+	boot_irq_window  bool
 )
 
 // Registers contains the guest general-purpose registers. RIP, RSP and
@@ -208,12 +212,14 @@ pub:
 
 pub struct Vm {
 mut:
-	l         klock.Lock
-	vmcs      u64
-	ram       GuestMemory
-	guest_fpu u64
-	host_fpu  u64
-	destroyed bool
+	l                klock.Lock
+	vmcs             u64
+	ram              GuestMemory
+	guest_fpu        u64
+	host_fpu         u64
+	destroyed        bool
+	primary_controls u32
+	interrupt        vmxinterrupt.Pending
 pub mut:
 	registers Registers
 }
@@ -324,6 +330,10 @@ pub fn initialise_cpu(cpu_number u64) bool {
 	vmx_regions[cpu_number] = u64(region)
 	katomic.inc(mut &vmx_enabled_cpus)
 	if cpu_number == 0 {
+		_, primary_msr, _, _ := control_msrs()
+		primary_cap := msr.rdmsr(primary_msr)
+		boot_irq_window = u32(primary_cap) & primary_interrupt_window == 0
+			&& u32(primary_cap >> 32) & primary_interrupt_window != 0
 		boot_cpu_vmx = true
 		println('hypervisor: Intel VT-x enabled')
 	}
@@ -390,6 +400,7 @@ fn (mut vm Vm) configure_vmcs() bool {
 	primary := adjusted_control(primary_msr, primary_required, primary_required) or {
 		return false
 	}
+	vm.primary_controls = primary
 	secondary_required := secondary_enable_ept | secondary_unrestricted_guest
 	secondary := adjusted_control(ia32_vmx_procbased_ctls2, secondary_required, secondary_required) or { return false }
 	exit_required := exit_host_address_space_size
@@ -669,6 +680,36 @@ pub fn (mut vm Vm) get_entry() ?(u64, u64, u64) {
 	return rip, rsp, rflags
 }
 
+fn (mut vm Vm) queue_interrupt(vector u8) bool {
+	vm.l.acquire()
+	defer { vm.l.release() }
+	return !vm.destroyed && vm.interrupt.queue(vector)
+}
+
+// Rewrite both fields for every capable entry, including after migration,
+// delivery and errors. VMCLEAR does not erase them from the VMCS.
+fn (vm &Vm) prepare_interrupt() ?vmxinterrupt.Entry {
+	mut entry := vmxinterrupt.Entry{}
+	if !boot_irq_window {
+		return entry
+	}
+	mut primary := vm.primary_controls
+	if vm.interrupt.waiting() {
+		rflags := vmread(vmcs_guest_rflags) or { return none }
+		blocking := vmread(vmcs_guest_interruptibility) or { return none }
+		activity := vmread(vmcs_guest_activity) or { return none }
+		entry = vm.interrupt.prepare(rflags, blocking, activity)
+		if entry.window {
+			primary |= primary_interrupt_window
+		}
+	}
+	if !vmwrite(vmcs_procbased_controls, primary)
+		|| !vmwrite(vmcs_entry_interruption_info, entry.information) {
+		return none
+	}
+	return entry
+}
+
 // run enters the guest until the next VM exit. The VMCS is cleared after each
 // run so a later call may safely execute on another scheduler CPU.
 pub fn (mut vm Vm) run() ?VmExit {
@@ -692,6 +733,10 @@ pub fn (mut vm Vm) run() ?VmExit {
 		return none
 	}
 	if !write_host_state() {
+		C.vinix_vmx_clear(vm.vmcs)
+		return none
+	}
+	injection := vm.prepare_interrupt() or {
 		C.vinix_vmx_clear(vm.vmcs)
 		return none
 	}
@@ -728,6 +773,13 @@ pub fn (mut vm Vm) run() ?VmExit {
 	reason := vmread(vmcs_exit_reason) or {
 		C.vinix_vmx_clear(vm.vmcs)
 		return none
+	}
+	if injection.information != 0 && reason & (u64(1) << 31) == 0 {
+		vectoring := vmread(vmcs_idt_vectoring_info) or {
+			C.vinix_vmx_clear(vm.vmcs)
+			return none
+		}
+		vm.interrupt.complete(injection, reason, u32(vectoring))
 	}
 	qualification := vmread(vmcs_exit_qualification) or { u64(0) }
 	instruction_length := vmread(vmcs_exit_instruction_length) or { u64(0) }

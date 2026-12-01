@@ -44,6 +44,31 @@ cleared after every exit, so a vCPU may resume on a different scheduler CPU.
 The backend requires INVEPT support and flushes EPT translations before each
 entry, including migration and reuse of an old EPT root's physical page.
 
+### External interrupts
+
+`VINIX_HV_GET_CAPABILITIES` returns a bitmask directly, even before VM creation.
+When `VINIX_HV_CAP_EXTERNAL_INTERRUPT` is set, pass a pointer to a `uint32_t`
+vector in the range 0–255 to `VINIX_HV_QUEUE_INTERRUPT` on a created VM.
+Earlier API v1 kernels may return `ENOTTY` for the capability query. A kernel
+without usable interrupt-window controls returns `EOPNOTSUPP` for queue requests.
+Each VM has one pending slot. Queueing another vector returns `EBUSY` and
+preserves the original vector. Queue requests serialize with `RUN` and take
+effect on a subsequent entry.
+
+On `RUN`, the backend injects a pending vector when guest IF is set and there
+is no STI or MOV SS/POP SS interrupt shadow. If blocked, the guest can run
+until it reports `VINIX_HV_EXIT_INTERRUPT_WINDOW`. At that exit, call `RUN`
+again without advancing RIP. Other exits can occur while the interrupt is
+pending. Failed entries and exits during delivery retain the vector for
+retry. After successful delivery, the slot is available for a new vector.
+Each entry programs the VMCS from the current slot. Hardware dispatch uses
+the guest's interrupt table, so the VMM must install the table and handler first.
+See [Intel SDM Volume 3C, chapters 26–28](https://cdrdv2-public.intel.com/825750/326019-sdm-vol-3c.pdf).
+
+These controls deliver maskable external interrupts to the existing vCPU.
+Userspace supplies the vector selection, timing, HLT scheduling and device
+emulation. An interrupt controller, NMI and SIPI remain open.
+
 The [memory checks](../tests/hypervisor/README.md) boot the production allocator
 with a test-only device that disables VM entry. They qualify 1 GiB allocation,
 rollback, I/O and mapping lifetimes; real VM entry still requires Intel VMX
@@ -94,6 +119,5 @@ int main(void) {
 }
 ```
 
-AMD SVM, multi-vCPU guests, interrupt injection, and a complete device model
-are outside this first backend and can be added without changing the VMX
-entry/exit ABI.
+AMD SVM, ARM virtualization, multi-vCPU guests and a complete device model
+remain open.

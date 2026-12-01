@@ -13,8 +13,15 @@
 #define VINIX_HV_GET_ENTRY       0x48560005UL
 #define VINIX_HV_RUN             0x48560006UL
 #define VINIX_HV_ADVANCE_RIP     0x48560007UL
+#define VINIX_HV_GET_CAPABILITIES 0x48560008UL
+/* Queue one maskable external interrupt. Argument is a pointer to uint32_t. */
+#define VINIX_HV_QUEUE_INTERRUPT  0x48560009UL
+
+/* Bits returned directly by VINIX_HV_GET_CAPABILITIES. */
+#define VINIX_HV_CAP_EXTERNAL_INTERRUPT (1U << 0)
 
 #define VINIX_HV_EXIT_EXTERNAL_INTERRUPT 1
+#define VINIX_HV_EXIT_INTERRUPT_WINDOW    7
 #define VINIX_HV_EXIT_HLT               12
 #define VINIX_HV_EXIT_CPUID             10
 #define VINIX_HV_EXIT_IO                30

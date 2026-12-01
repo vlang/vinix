@@ -103,6 +103,30 @@ fn create_worker(argument voidptr) voidptr {
 	}
 }
 
+fn exercise_interrupt_queue() {
+	unsafe {
+		fd := C.open(c'/dev/hypervisor', C.O_RDWR)
+		check(fd >= 0, 215)
+		check(C.ioctl(fd, usize(C.VINIX_HV_GET_CAPABILITIES), nil) == C.VINIX_HV_CAP_EXTERNAL_INTERRUPT, 216)
+		mut vector := u32(0xff)
+		check(C.ioctl(fd, usize(C.VINIX_HV_QUEUE_INTERRUPT), &vector) == -1 && *C.__errno_location() == C.ENODEV, 218)
+		mut request := C.vinix_hv_create{memory_size: 4096}
+		check(C.ioctl(fd, usize(C.VINIX_HV_CREATE_VM), &request) == 0, 220)
+		check(C.ioctl(fd, usize(C.VINIX_HV_QUEUE_INTERRUPT), nil) == -1 && *C.__errno_location() == C.EFAULT, 221)
+		vector = 256
+		check(C.ioctl(fd, usize(C.VINIX_HV_QUEUE_INTERRUPT), &vector) == -1 && *C.__errno_location() == C.EINVAL, 223)
+		vector = 0xff
+		check(C.ioctl(fd, usize(C.VINIX_HV_QUEUE_INTERRUPT), &vector) == 0, 225)
+		vector = 0
+		check(C.ioctl(fd, usize(C.VINIX_HV_QUEUE_INTERRUPT), &vector) == -1 && *C.__errno_location() == C.EBUSY, 227)
+		mut exit := C.vinix_hv_exit{}
+		check(C.ioctl(fd, usize(C.VINIX_HV_RUN), &exit) == -1 && *C.__errno_location() == C.EIO, 229)
+		check(C.ioctl(fd, usize(C.VINIX_HV_QUEUE_INTERRUPT), &vector) == -1 && *C.__errno_location() == C.EBUSY, 230)
+		check(C.close(fd) == 0, 231)
+		C.puts(c'HYPERVISOR INTERRUPT QUEUE PASS: discovery, validation, full slot, failed entry')
+	}
+}
+
 fn exercise(iteration int) {
 	unsafe {
 		fd := C.open(c'/dev/hypervisor', C.O_RDWR)
@@ -158,6 +182,7 @@ fn exercise(iteration int) {
 pub fn run() i32 {
 	unsafe {
 		C.setvbuf(C.stdout, nil, C._IONBF, 0)
+		exercise_interrupt_queue()
 		large := C.open(c'/dev/hypervisor', C.O_RDWR)
 		mut maximum := C.vinix_hv_create{ memory_size: u64(C.VINIX_HV_MAX_GUEST_MEMORY) }
 		check(large >= 0 && C.ioctl(large, usize(C.VINIX_HV_CREATE_VM), &maximum) == 0, 170)

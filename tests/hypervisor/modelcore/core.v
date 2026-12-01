@@ -133,6 +133,10 @@ pub fn ioctl(fd i32, request usize, data voidptr) i32 {
 				hv_phase = 8
 				return if hv_case == 8 { i32(-1) } else { i32(0) }
 			}
+			usize(C.VINIX_HV_GET_CAPABILITIES) {
+				require(hv_phase == 9 && data == nil)
+				return 0
+			}
 			else { C.abort(); return -1 }
 		}
 	}

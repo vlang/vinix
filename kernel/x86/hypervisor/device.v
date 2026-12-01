@@ -24,6 +24,9 @@ pub const ioctl_set_entry = u64(0x48560004)
 pub const ioctl_get_entry = u64(0x48560005)
 pub const ioctl_run = u64(0x48560006)
 pub const ioctl_advance_rip = u64(0x48560007)
+pub const ioctl_get_capabilities = u64(0x48560008)
+pub const ioctl_queue_interrupt = u64(0x48560009)
+pub const cap_external_interrupt = 1
 
 struct CreateRequest {
 mut:
@@ -111,6 +114,9 @@ fn (mut device HypervisorDevice) ioctl(_handle voidptr, request u64, _argp voidp
 	if request == ioctl_get_api_version {
 		return api_version
 	}
+	if request == ioctl_get_capabilities {
+		return capabilities()
+	}
 	errno.set(errno.enotty)
 	return none
 }
@@ -186,9 +192,20 @@ fn copy_out[T](argp voidptr, value &T) bool {
 		&& usercopy.copy_to_user(u64(argp), voidptr(value), sizeof(T))
 }
 
+fn capabilities() int {
+	$if hv_memory_fixture ? {
+		// The fixture tests the queue ioctl while RUN remains disabled.
+		return cap_external_interrupt
+	}
+	return if boot_irq_window { cap_external_interrupt } else { 0 }
+}
+
 fn (mut session HypervisorSession) ioctl(_handle voidptr, request u64, argp voidptr) ?int {
 	if request == ioctl_get_api_version {
 		return api_version
+	}
+	if request == ioctl_get_capabilities {
+		return capabilities()
 	}
 	if request == ioctl_create_vm {
 		mut create_request := CreateRequest{}
@@ -303,6 +320,26 @@ fn (mut session HypervisorSession) ioctl(_handle voidptr, request u64, argp void
 			}
 			if !vm.advance_rip(length) {
 				errno.set(errno.eio)
+				return none
+			}
+			return 0
+		}
+		ioctl_queue_interrupt {
+			if capabilities() & cap_external_interrupt == 0 {
+				errno.set(errno.eopnotsupp)
+				return none
+			}
+			mut vector := u32(0)
+			if !copy_in(argp, mut vector) {
+				errno.set(errno.efault)
+				return none
+			}
+			if vector > 255 {
+				errno.set(errno.einval)
+				return none
+			}
+			if !vm.queue_interrupt(u8(vector)) {
+				errno.set(errno.ebusy)
 				return none
 			}
 			return 0

@@ -205,7 +205,8 @@ fn launch_at(_init string, archive string, state string, kernel_dir string, arch
 @[params]
 pub struct GuestOptions {
 pub:
-	numa bool
+	numa       bool
+	nested_vmx bool
 }
 
 pub fn two_node_command(base []string) []string {
@@ -262,7 +263,11 @@ pub fn guest_with_cancel(source string, prebuilt string, state_arg string, kerne
 	configured := launch(init, archive, state, kernel_dir, arch, no_network)!
 	if cancelled != unsafe { nil } && cancelled() { return error('Guest run interrupted') }
 	positive, negative := verdict_policy(expected, failures, panic_mode)
-	command := if options.numa { two_node_command(configured.command) } else { configured.command }
+	mut command := if options.numa { two_node_command(configured.command) } else { configured.command.clone() }
+	if options.nested_vmx {
+		command[command.index('-accel') + 1] = 'kvm'
+		command[command.index('-cpu') + 1] = 'host,vmx=on'
+	}
 	println('Guest artifacts: ' + state)
 	return boot_from_cancelled(command, configured.env, state, positive, negative, timeout, true, '', cancelled)!
 }
