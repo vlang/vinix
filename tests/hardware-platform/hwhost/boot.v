@@ -116,7 +116,8 @@ fn boot_fat_size(files []u64) !u64 {
 // the removable-media path, and Limine reads its configuration, the kernel
 // and the initramfs from the same volume. Returns the QEMU arguments that
 // attach the firmware and the volume.
-fn boot_media_aarch64(host Host, kernel string, initramfs string, cmdline string, state string) ![]string {
+fn boot_media_aarch64(host Host, kernel string, initramfs string, cmdline string, state string,
+	reuse_variables bool) ![]string {
 	loader := environment_or('VINIX_LIMINE_BOOTAA64', shared_path(host.root, os.join_path('boot-image',
 		'limine-bin', 'BOOTAA64.EFI')))
 	if !os.is_file(loader) {
@@ -139,10 +140,16 @@ fn boot_media_aarch64(host Host, kernel string, initramfs string, cmdline string
 		[kernel, '::/boot/vinix'], [initramfs, '::/boot/initramfs.tar']] {
 		run_tool(['mcopy', '-i', image, pair[0], pair[1]], map[string]string{}, log, tool_seconds)!
 	}
-	// The firmware writes its variables: each boot gets its own copy, so one
-	// boot's leftovers are not the next one's boot order.
+	// A new scenario gets a fresh variable store. When rebuilding the boot
+	// image for the same machine, preserve the store from its prior boot.
 	variables := os.join_path(state, 'vars.fd')
-	copy_firmware_variables(host.firmware_vars, variables)!
+	if reuse_variables {
+		if os.is_link(variables) || !os.is_file(variables) {
+			return error('missing writable firmware variable store for reboot')
+		}
+	} else {
+		copy_firmware_variables(host.firmware_vars, variables)!
+	}
 	return ['-drive', 'if=pflash,format=raw,readonly=on,file=' + host.firmware, '-drive',
 		'if=pflash,format=raw,file=' + variables, '-drive', 'format=raw,file=' + image]
 }
@@ -176,8 +183,13 @@ fn boot_media_x86_64(host Host, kernel string, initramfs string, cmdline string,
 }
 
 pub fn boot_media(host Host, kernel string, initramfs string, cmdline string, state string) ![]string {
+	return prepare_boot_media(host, kernel, initramfs, cmdline, state, false)
+}
+
+fn prepare_boot_media(host Host, kernel string, initramfs string, cmdline string, state string,
+	reuse_variables bool) ![]string {
 	if host.arch == 'aarch64' {
-		return boot_media_aarch64(host, kernel, initramfs, cmdline, state)
+		return boot_media_aarch64(host, kernel, initramfs, cmdline, state, reuse_variables)
 	}
 	return boot_media_x86_64(host, kernel, initramfs, cmdline, state)
 }

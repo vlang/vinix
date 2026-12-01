@@ -225,7 +225,7 @@ fn (mut m Machine) run(host Host, scenario Scenario, run Run) ! {
 		// needs the boot medium made for it.
 		if scenario.boot_cmdline(boot) != media_cmdline {
 			media_cmdline = scenario.boot_cmdline(boot)
-			media = boot_media(host, run.kernel, initramfs, media_cmdline, state)!
+			media = prepare_boot_media(host, run.kernel, initramfs, media_cmdline, state, true)!
 		}
 		command := qemu_command(host, scenario, media, state, boot, run.memory_mib)!
 		os.write_file(os.join_path(state, 'qemu-${boot}.argv.json'), json2.encode(command))!
