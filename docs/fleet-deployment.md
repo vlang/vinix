@@ -104,3 +104,32 @@ workspace `~/.local/state/vinix/section18-fleet-qualified` contains the
 tested source patch, binaries, command log and compiler output. Its verified
 adjacent inventory SHA-256 is
 `531c020e1b56e294ddf0f75b022bdd82e95304dbd79ae75fc5c9d77883d82e72`.
+
+### Packaged OpenSSH in QEMU
+
+The guest fixture boots two disposable targets on one hypervisor, each with
+its own package state, Ed25519 host key, and loopback-only SSH endpoint. The
+host uses its OpenSSH client and an isolated agent holding a temporary login
+key. The guests run the packaged OpenSSH and PAM stack and the production
+account, package, and authentication tools.
+
+```sh
+v -cc cc -path '@vlib|@vmodules|.|tools/accounts|tests/hardware-platform' \
+    -o /tmp/vinix-fleet-guest tests/fleet/guest-qualification
+/tmp/vinix-fleet-guest aarch64 /path/to/kernel /path/to/network-root \
+    /tmp/vinix-fleet /path/to/new-state 23481 23482
+```
+
+Use an architecture-matched packaged network root containing BusyBox, the
+musl loader, the PAM-enabled OpenSSH server and its session binary, and the
+Vinix SSH PAM configuration and modules. The guest toolchain and QEMU
+inputs follow the hardware test configuration. Choose two unused unprivileged
+TCP ports. [Hardware test setup](../tests/hardware-platform/README.md) · [Packaged SSH fixture](../tests/network/README.md)
+
+The fixture generates a signed local repository and installs an unrelated
+baseline package on both guests. It creates a format-2 lock with `vinix-package`
+on the first guest and uses SFTP to stage the exact bytes on both. It checks that
+a substituted SSH pin, a wrong administrator password and changed staged lock
+bytes each fail. It compares individual audit results before and after applying
+each review through a host PTY. Each guest verifies the installed payloads, the
+preserved baseline package, and the privileged action's audit attribution.
