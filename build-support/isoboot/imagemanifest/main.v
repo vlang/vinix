@@ -12,7 +12,8 @@ fn C.mkdtemp(&char) &char
 
 const inventory_entry_limit = 32 * 1024
 const alpine_receipt_paths = [apkprovenance.network_receipt_path, apkprovenance.toolchain_receipt_path,
-	apkprovenance.utilities_receipt_path, apkprovenance.minirootfs_receipt_path]!
+	apkprovenance.utilities_receipt_path, apkprovenance.x11_receipt_path,
+	apkprovenance.x11_legacy_glx_receipt_path, apkprovenance.minirootfs_receipt_path]!
 
 struct Source {
 	repository               string
@@ -52,11 +53,13 @@ struct Image {
 	installed_release      string @[omitempty]
 	alpine_release         string @[omitempty]
 	license_notices        []string
-	signed_package_receipt ?Artifact @[omitempty]
-	alpine_network        ?apkprovenance.Layer @[omitempty]
-	alpine_toolchain      ?apkprovenance.Layer @[omitempty]
-	alpine_utilities      ?apkprovenance.Layer @[omitempty]
+	signed_package_receipt ?Artifact                      @[omitempty]
+	alpine_network         ?apkprovenance.Layer           @[omitempty]
+	alpine_toolchain       ?apkprovenance.Layer           @[omitempty]
+	alpine_utilities       ?apkprovenance.Layer           @[omitempty]
 	alpine_minirootfs      ?apkprovenance.MinirootfsLayer @[omitempty]
+	alpine_x11             ?apkprovenance.Layer           @[omitempty]
+	alpine_x11_legacy_glx  ?apkprovenance.Layer           @[omitempty]
 	members                []Member
 }
 
@@ -264,7 +267,9 @@ fn capture_archive(path string, iso Artifact, architecture string, receipt ?Arti
 		alpine_network:         alpine_layer(alpine_layers, apkprovenance.network_receipt_path)
 		alpine_toolchain:       alpine_layer(alpine_layers, apkprovenance.toolchain_receipt_path)
 		alpine_utilities:       alpine_layer(alpine_layers, apkprovenance.utilities_receipt_path)
-		alpine_minirootfs:       minirootfs
+		alpine_minirootfs:      minirootfs
+		alpine_x11:             alpine_layer(alpine_layers, apkprovenance.x11_receipt_path)
+		alpine_x11_legacy_glx:  alpine_layer(alpine_layers, apkprovenance.x11_legacy_glx_receipt_path)
 		members:                members
 	}
 }

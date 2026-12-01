@@ -56,6 +56,44 @@ and paths stored as links. The toolchain, utilities and network tools closures
 have their own receipts. Additional overlays and upstream signature
 verification remain open. [Verify the ISO and its inventory](release-management.md#verify-an-image-and-its-inventory)
 
+## X11 and legacy GLX
+
+The X11 builder for both architectures records two sets of APK inputs under
+`/usr/share/vinix/provenance`. `alpine-x11.json` describes the main and
+community packages selected from Alpine 3.21 for the X11 build and client
+runtime. `alpine-x11-legacy-glx.json` describes the four Alpine 3.20 APKs
+selected for the legacy software GLX runtime. Each receipt keeps the exact
+archive digest, declared license, available aports metadata and regular
+payload file digests.
+
+An image that includes these receipts reports `alpine_x11` and
+`alpine_x11_legacy_glx` independently. A match requires the original regular
+path and the same contents in the final boot archive. For example, when
+the legacy runtime replaces the newer `libGL.so.1.2.0`, only the legacy APK
+matches that path. Build-only headers, pruned files, symlinks, relocated
+libraries and source-built Xorg and Vinix bridge programs may fall outside
+these matches. Upstream signature verification remains open.
+
+Rebuild the X11 layer to add the receipts to its staging directory. A compact
+AArch64 or amd64 desktop build that includes this layer copies the receipts
+with its files. For full AArch64 images, rebuild the userland with the rebuilt
+X11 layer so the full base archive carries both receipts. Earlier images and
+manifests continue to work when the fields are absent.
+
+After building the X11 layer, run the receipt and image verifier fixture.
+
+```sh
+v -cc cc -path '@vlib|@vmodules|.|build-support|tools/accounts' \
+  -o /tmp/vinix-image-manifest build-support/isoboot/imagemanifest/main.v
+v -cc cc -path '@vlib|@vmodules|build-support' \
+  run tests/iso-x11-provenance/main.v /tmp/vinix-image-manifest \
+  aarch64 build-aarch64-x11/staging /path/to/new-state
+```
+
+Use `x86_64` and `build-amd64-x11/staging` to check amd64 staging. The
+fixture embeds both receipts, `xauth` and the staged `libGL.so.1.2.0` in an
+ISO and deliberately replaces `xclock` to exercise the content check.
+
 ## Verification
 
 Both userland build scripts completed with development tools enabled. The

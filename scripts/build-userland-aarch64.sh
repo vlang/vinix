@@ -308,6 +308,14 @@ if [ -d "$X11_STAGING/usr/bin" ] && [ -f "$X11_STAGING/usr/bin/Xorg" ]; then
     # Fontconfig
     cp -a "$X11_STAGING/etc/fonts" "$STAGING/etc/" 2>/dev/null || true
 
+    for receipt in alpine-x11.json alpine-x11-legacy-glx.json; do
+        source_receipt="$X11_STAGING/usr/share/vinix/provenance/$receipt"
+        if [ -f "$source_receipt" ]; then
+            mkdir -p "$STAGING/usr/share/vinix/provenance"
+            install -m644 "$source_receipt" "$STAGING/usr/share/vinix/provenance/$receipt"
+        fi
+    done
+
     # Xorg config
     mkdir -p "$STAGING/etc/X11"
     cat > "$STAGING/etc/X11/xorg.conf" << 'XCONF'

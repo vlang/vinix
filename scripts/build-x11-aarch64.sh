@@ -34,7 +34,7 @@ ALPINE_ARCH="$VINIX_ARCH"
 # Mesa 24.1 replaced indirect DRI contexts with a compatibility stub. Wine's
 # embedded Xvfb needs a real server-side software context, so keep the last
 # Alpine Mesa release before that change alongside the current client stack.
-LEGACY_GLX_MIRROR="https://dl-cdn.alpinelinux.org/alpine/v3.20/main/${ALPINE_ARCH}"
+LEGACY_GLX_MIRROR="https://dl-cdn.alpinelinux.org/alpine/v3.20"
 LEGACY_MESA_APK="mesa-dri-gallium-24.0.9-r1.apk"
 LEGACY_MESA_GL_APK="mesa-gl-24.0.9-r1.apk"
 LEGACY_MESA_GLAPI_APK="mesa-glapi-24.0.9-r1.apk"
@@ -77,6 +77,12 @@ done
 PKG_CONFIG="pkg-config"
 
 mkdir -p "$BUILD_DIR" "$SYSROOT" "$STAGING" "$DOWNLOADS" "$SOURCES"
+PROVENANCE_SELECTION="$(mktemp -d "$BUILD_DIR/.alpine-x11.XXXXXX")"
+trap 'rm -rf "$PROVENANCE_SELECTION"' EXIT
+: > "$PROVENANCE_SELECTION/x11"
+: > "$PROVENANCE_SELECTION/x11-legacy-glx"
+rm -f "$STAGING/usr/share/vinix/provenance/alpine-x11.json" \
+    "$STAGING/usr/share/vinix/provenance/alpine-x11-legacy-glx.json"
 
 # ── Helper: download and extract Alpine package ──
 download_apk() {
@@ -121,6 +127,7 @@ download_apk() {
     tar --ignore-zeros -xzf "$local_file" -C "$SYSROOT" 2>/dev/null || true
     # Clean up APK metadata
     rm -f "$SYSROOT/.PKGINFO" "$SYSROOT/.SIGN"*
+    printf '%s\t%s\n' "$repo" "$filename" >> "$PROVENANCE_SELECTION/x11" || exit 1
 }
 
 download_legacy_glx_apk() {
@@ -129,12 +136,13 @@ download_legacy_glx_apk() {
 
     if [ ! -f "$local_file" ]; then
         echo "  Downloading legacy GLX runtime ${filename}..."
-        curl -fL -o "$local_file" "$LEGACY_GLX_MIRROR/$filename"
+        curl -fL -o "$local_file" "$LEGACY_GLX_MIRROR/main/$ALPINE_ARCH/$filename"
     fi
 
     echo "  Extracting ${filename} -> legacy-glx/"
     tar --ignore-zeros -xzf "$local_file" -C "$LEGACY_GLX_ROOT" 2>/dev/null || true
     rm -f "$LEGACY_GLX_ROOT/.PKGINFO" "$LEGACY_GLX_ROOT/.SIGN"*
+    printf 'main\t%s\n' "$filename" >> "$PROVENANCE_SELECTION/x11-legacy-glx"
 }
 
 # ── Step 1: Download Alpine packages ──
@@ -608,6 +616,16 @@ cat > "$STAGING/root/.xinitrc" << 'XINITEOF'
 exec xclock -geometry 400x400+50+50
 XINITEOF
 chmod +x "$STAGING/root/.xinitrc"
+
+for layer in x11 x11-legacy-glx; do
+    mirror="$ALPINE_MIRROR"
+    if [ "$layer" = x11-legacy-glx ]; then
+        mirror="$LEGACY_GLX_MIRROR"
+    fi
+    "$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/alpine-provenance.v" \
+        stage "$layer" "$STAGING" "$ALPINE_ARCH" "$mirror" \
+        "$PROVENANCE_SELECTION/$layer" "$DOWNLOADS"
+done
 
 echo ""
 echo "=== Build complete ==="
