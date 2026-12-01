@@ -17,6 +17,7 @@ fn C.setgid(u32) int
 fn C.setuid(u32) int
 
 const program = '/usr/bin/vinix-diagnostics'
+const app_fixture = '/usr/bin/vinix-app-diagnostics-fixture'
 const private_home = '/home/ordinary'
 const system_log = '/var/log/vinix-diagnostics/events.jsonl'
 const serial_device = $if arm64 { c'/dev/console' } $else { c'/dev/com1' }
@@ -55,8 +56,18 @@ fn ordinary() bool {
 	journal.append(diagnosticlog.event(.service_started, 'private-unit', 1122, 0)) or { return false }
 	show := run(program, ['show'])
 	exported := run(program, ['export'])
-	return show.exit_code == 0 && show.output.contains('private-unit') && exported.exit_code == 0
-		&& exported.output.contains('service_started') && !exported.output.contains('private-unit')
+	if show.exit_code != 0 || !show.output.contains('private-unit') || exported.exit_code != 0
+		|| !exported.output.contains('service_started') || exported.output.contains('private-unit') {
+		return false
+	}
+	if os.exists(app_fixture) {
+		checked := run(app_fixture, ['--app-diagnostics-integration', '--require-vinix'])
+		if checked.exit_code != 0 || !checked.output.contains('APP DIAGNOSTICS PASS') {
+			report('application diagnostics fixture exit ${checked.exit_code}: ${checked.output}')
+			return false
+		}
+	}
+	return true
 }
 
 fn test_guest() ! {
@@ -96,6 +107,9 @@ fn test_guest() ! {
 	mut status := 0
 	if child < 0 || C.waitpid(child, &status, 0) != child || status != 0 {
 		return error('ordinary-user diagnostics scope failed')
+	}
+	if os.exists(app_fixture) {
+		report('HWTEST APP DIAGNOSTICS PASS')
 	}
 }
 

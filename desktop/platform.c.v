@@ -716,51 +716,54 @@ fn desktop_read_all(fd int, buffer voidptr, count u64) bool {
 	return true
 }
 
-// A response may start with a valid header and then stop midway through its
-// payload. Keep the transaction deadline while draining it so a broken client
-// cannot park the compositor forever after the initial poll succeeded.
-fn desktop_read_all_with_timeout(fd int, buffer voidptr, count u64, timeout_ms int) bool {
+enum AppPipeTransfer {
+	complete
+	timed_out
+	failed
+}
+
+// Both compositor-side application pipes are nonblocking. Distinguish a live
+// pipe that stalled from EOF, an invalid descriptor or a clock failure.
+fn desktop_app_pipe_transfer(fd int, buffer voidptr, count u64, timeout_ms int, writing bool) AppPipeTransfer {
 	start := desktop_monotonic_ms()
 	if start == ~u64(0) || timeout_ms < 0 || u64(timeout_ms) > ~u64(0) - start {
-		return false
+		return .failed
 	}
 	mut deadline := start + u64(timeout_ms)
 	mut last_check := start
 	mut retried_after_pause := false
 	mut done := u64(0)
 	for done < count {
-		got := desktop_read(fd, unsafe { voidptr(&u8(buffer) + done) }, count - done)
+		position := unsafe { voidptr(&u8(buffer) + done) }
+		got := if writing { desktop_write(fd, position, count - done) } else { desktop_read(fd, position, count - done) }
+		io_error := if got < 0 { C.errno } else { 0 }
 		if got > 0 {
 			done += u64(got)
-			continue
+			if done == count { return .complete }
+		} else if got == 0 || io_error !in [C.EINTR, C.EAGAIN, C.EWOULDBLOCK]! {
+			return .failed
 		}
-		if got < 0 && C.errno == C.EINTR {
-			continue
-		}
-		if got < 0 && (C.errno == C.EAGAIN || C.errno == C.EWOULDBLOCK) {
+		// With a zero deadline, consume any bytes already available.
+		if timeout_ms > 0 || got < 0 {
 			now := desktop_monotonic_ms()
-			if now == ~u64(0) {
-				return false
-			}
+			if now == ~u64(0) || now < last_check { return .failed }
 			if now >= deadline {
-				// QEMU can resume from a host pause after the original
-				// deadline. A normal stalled writer is checked throughout the
-				// wait; only a large gap between checks earns a fresh budget.
-				if retried_after_pause || now < last_check
-					|| now - last_check <= u64(timeout_ms) + 1000
+				// A large scheduling gap, such as a paused VM, can use up one
+				// deadline without letting the child run. Give it one retry.
+				if retried_after_pause || now - last_check <= u64(timeout_ms) + 1000
 					|| u64(timeout_ms) > ~u64(0) - now {
-					return false
+					return .timed_out
 				}
 				deadline = now + u64(timeout_ms)
 				retried_after_pause = true
 			}
 			last_check = now
-			desktop_sleep_ms(1)
-			continue
 		}
-		return false
+		if got < 0 && io_error != C.EINTR {
+			desktop_sleep_ms(1)
+		}
 	}
-	return true
+	return .complete
 }
 
 fn desktop_write_all(fd int, buffer voidptr, count u64) bool {
@@ -1025,11 +1028,11 @@ fn desktop_spawn_app(path string, app_name string, tz_offset i64, language strin
 	desktop_set_cloexec(request[1], true)
 	desktop_set_cloexec(response[0], true)
 	desktop_set_cloexec(response[1], true)
-	// Application trees can exceed the pipe capacity. Keep the response ends
-	// nonblocking so desktop_read_all/desktop_write_all alternate cooperatively
-	// without relying on two simultaneous kernel pipe sleepers to hand off.
+	// Keep compositor I/O nonblocking for request and response deadlines.
+	// Large responses also make progress without two kernel pipe sleepers.
 	if !desktop_set_nonblocking(response[0], true)
-		|| !desktop_set_nonblocking(response[1], true) {
+		|| !desktop_set_nonblocking(response[1], true)
+		|| !desktop_set_nonblocking(request[1], true) {
 		C.close(request[0])
 		C.close(request[1])
 		C.close(response[0])
@@ -1176,6 +1179,33 @@ fn desktop_wait_child(pid int) int {
 		}
 	}
 	return -1
+}
+
+struct AppChildStatus {
+	running bool
+	status  int = -1
+}
+
+// Only a live child confirmed by waitpid may be signalled. Preserve a status
+// already published by the kernel, before compositor cleanup can replace it.
+fn desktop_poll_app_child(pid int, timeout_ms u64) AppChildStatus {
+	if pid <= 0 { return AppChildStatus{} }
+	start := desktop_monotonic_ms()
+	mut status := 0
+	for {
+		waited := C.waitpid(pid, &status, C.WNOHANG)
+		if waited == pid { return AppChildStatus{status: status} }
+		if waited < 0 {
+			if C.errno == C.EINTR { continue }
+			return AppChildStatus{}
+		}
+		now := desktop_monotonic_ms()
+		if start == ~u64(0) || now == ~u64(0) || now < start || now - start >= timeout_ms {
+			return AppChildStatus{running: true}
+		}
+		desktop_sleep_ms(1)
+	}
+	return AppChildStatus{}
 }
 
 fn desktop_signal_name(signal int) string {

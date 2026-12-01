@@ -5,6 +5,14 @@ import hwhost
 import os
 
 fn main() {
+	mut binaries := []hwhost.RootBinary{}
+	mut files := []hwhost.RootFile{}
+	mut required := ['HWTEST START diagnostics', 'HWTEST PASS diagnostics']
+	if fixture := os.getenv_opt('VINIX_APP_DIAGNOSTICS_BINARY') {
+		binaries << hwhost.RootBinary{source: fixture, path: 'usr/bin/vinix-app-diagnostics-fixture'}
+		files << hwhost.RootFile{path: 'etc/passwd', text: 'root:x:0:0:root:/root:/bin/sh\nordinary:x:1000:1000:Ordinary:/home/ordinary:/bin/sh\n'}
+		required.insert(1, 'HWTEST APP DIAGNOSTICS PASS')
+	}
 	suite := hwhost.Suite{
 		name:         'diagnostics'
 		guest:        'tests/diagnostics/guest'
@@ -14,14 +22,16 @@ fn main() {
 			path:   'usr/bin/vinix-diagnostics'
 			flags:  ['-manualfree']
 		}]
-		directories:  ['var/log', 'usr/libexec', 'home/ordinary:0700']
+		binaries:     binaries
+		files:        files
+		directories:  ['var/log', 'usr/libexec', 'home/ordinary:0700', 'tmp:1777']
 		scenarios:    [hwhost.Scenario{
 			name:     'diagnostics'
 			about:    'system boot records, private session diagnostics, and redacted export'
 			arches:   ['aarch64', 'x86_64']
-			required: ['HWTEST START diagnostics', 'HWTEST PASS diagnostics']
+			required: required
 			ending:   .poweroff
-			timeout:  35
+			timeout:  if binaries.len == 0 { 35 } else { 90 }
 		}]
 	}
 	exit(hwhost.run_suite(suite, os.args[1..], @FILE))

@@ -27,7 +27,18 @@ a missing first frame at 45 and 90 seconds while the console is observable
 and records a probe failure if the console does not supply a mode. The
 existing ARM watchdog can still request a kernel thread dump on the console.
 An account's `$HOME/.vinix-diagnostics` records lifecycle events for the
-services managed by its session broker.
+services managed by its session broker and failures of applications started
+by the compositor over its native application protocol.
+
+The compositor records a signal or nonzero exit when it has the child's
+wait status before sending cleanup signals. A child still running after the
+compositor's request write, response read or shutdown deadline produces
+`application_request_timeout`, `application_response_timeout` or
+`application_exit_timeout`. The record identifies the installed application
+and its PID. The numeric detail is the deadline in milliseconds. A timeout
+requires an expired deadline and a surviving child.
+The compositor closes the affected window's channel and reaps the child,
+escalating termination when the child ignores the initial signal.
 
 Each scope keeps at most two 256 KiB journal files. The directories are
 mode `0700` and the files are mode `0600`, with owner and link checks on
@@ -40,8 +51,9 @@ failure locally and continues.
 the selected scope. The output contains no times, identifiers, paths, exit
 codes or process IDs. Kernel messages, command arguments, environment
 variables, application stdout and credentials are outside the journal schema.
-The reports cover desktop boot and supervised services. General application
-hang detection, stack traces and core dumps require separate diagnostics.
+Application reports come from the compositor's owned protocol channels.
+Unsupervised processes and hosted surfaces have separate lifecycles. Stack
+traces and core dumps require separate diagnostics.
 
 ## Verification
 
@@ -66,6 +78,16 @@ v -nocache -path '@vlib|@vmodules|tests/hardware-platform' \
 Use `--arch x86_64` and an x86_64 kernel for the same scenario on amd64.
 The controller uses the [hardware test compiler and emulator options](../tests/hardware-platform/README.md).
 
+The desktop's app-process integration fixture also has an
+`--app-diagnostics-integration` mode. It launches real children that die,
+fail or stop communicating at selected points. It checks that a successful
+close, an application error reply and a closed pipe alone produce no failure
+report. It verifies the journal and redacted counts after automatic cleanup.
+The host app-process integration in `desktop/tools/test-new-utilities.sh`
+runs these checks. When a static Linux build of the same fixture is available,
+set `VINIX_APP_DIAGNOSTICS_BINARY` to its absolute path for the QEMU command
+above. The guest requires the app-process assertions to pass as UID 1000.
+
 The native journal tests passed on 2026-12-01, including zero retained
 bytes across 100 repeated reports. The desktop service integration suite
 recorded a real supervised process death. The QEMU scenario passed on
@@ -73,3 +95,14 @@ both architectures with the guest programs built from this change. The
 kernel inputs, media, serial receipts and `SHA256SUMS` are under
 `~/.local/state/vinix/section18-diagnostics-arm64` and
 `~/.local/state/vinix/section18-diagnostics-amd64`.
+
+The application fixture passed on the host and as UID 1000 under native
+AArch64 and x86_64 QEMU. The broader host app suite hit a Files first-build
+timeout on both the candidate and baseline `5d887ec00`. The complete retained
+workspaces, including the kernels, guest binaries, exact source patch against
+that baseline, and host comparison logs, are under `~/.local/state/vinix`.
+
+| Architecture | Workspace | Inventory SHA-256 |
+| --- | --- | --- |
+| AArch64 | `section18-app-diagnostics-arm64-qualified` | `10588f5c3cc641e5c7ac425c08f742e74144df2ba0c8a35487d3174199dce3a5` |
+| x86_64 | `section18-app-diagnostics-amd64-qualified` | `ba7152ed8acf4aacc88ac285527be511ed07a332545a303b41c38f5f05887f91` |

@@ -20,9 +20,12 @@ pub enum Kind {
 	service_start_failed
 	service_exited
 	service_stop_timeout
+	application_request_timeout
+	application_response_timeout
+	application_exit_timeout
 }
 
-const kind_count = int(Kind.service_stop_timeout) + 1
+const kind_count = int(Kind.application_exit_timeout) + 1
 
 pub struct Event {
 pub:
@@ -97,8 +100,9 @@ pub fn json_line(e Event) string {
 
 // Emit one event only for a child we reaped before taking teardown action.
 pub fn process_failure(component string, pid int, wait_status int) ?Event {
+	if wait_status < 0 || wait_status & 0x7f == 0x7f { return none }
 	signal := wait_status & 0x7f
-	if signal != 0 && signal != 0x7f {
+	if signal != 0 {
 		return event(.process_crash, component, pid, signal)
 	}
 	code := (wait_status >> 8) & 0xff

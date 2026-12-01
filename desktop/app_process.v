@@ -18,6 +18,7 @@ module main
 import math.bits
 import ui2
 import os
+import desktop.diagnosticlog
 import desktop.sessioncore
 
 const app_protocol_magic = u32(0x56415050) // VAPP
@@ -1045,10 +1046,15 @@ fn apply_app_state(mut desktop Desktop, state AppWireState) {
 }
 
 fn send_app_request(fd int, command AppCommand, width int, height int, state AppWireState, payload string) bool {
+	return send_app_request_bounded(fd, command, width, height, state, payload, app_response_timeout_ms) == .complete
+}
+
+fn send_app_request_bounded(fd int, command AppCommand, width int, height int, state AppWireState, payload string, timeout_ms int) AppPipeTransfer {
 	if payload.len > app_protocol_max_payload {
-		return false
+		return .failed
 	}
 	mut header := []u8{cap: app_request_header_size}
+	defer { unsafe { header.free() } }
 	wire_put_u32(mut header, app_protocol_magic)
 	wire_put_u8(mut header, app_protocol_version)
 	wire_put_u8(mut header, u8(command))
@@ -1058,11 +1064,10 @@ fn send_app_request(fd int, command AppCommand, width int, height int, state App
 	wire_put_i32(mut header, height)
 	wire_put_state(mut header, state)
 	wire_put_u32(mut header, u32(payload.len))
-	ok := header.len == app_request_header_size
-		&& desktop_write_all(fd, header.data, u64(header.len))
-		&& (payload.len == 0 || desktop_write_all(fd, payload.str, u64(payload.len)))
-	unsafe { header.free() }
-	return ok
+	if header.len != app_request_header_size { return .failed }
+	result := desktop_app_pipe_transfer(fd, header.data, u64(header.len), timeout_ms, true)
+	if result != .complete || payload.len == 0 { return result }
+	return desktop_app_pipe_transfer(fd, payload.str, u64(payload.len), timeout_ms, true)
 }
 
 fn receive_app_request(fd int) !(AppCommand, int, int, AppWireState, string) {
@@ -1129,9 +1134,9 @@ fn send_app_error(fd int, state AppWireState, message string) bool {
 	return written
 }
 
-fn app_response_ready(fd int, timeout_ms int) bool {
+fn app_response_ready(fd int, timeout_ms int) AppPipeTransfer {
 	if fd < 0 || timeout_ms < 0 {
-		return false
+		return .failed
 	}
 	mut descriptor := C.pollfd{
 		fd:     fd
@@ -1171,19 +1176,33 @@ fn app_response_ready(fd int, timeout_ms int) bool {
 				continue
 			}
 		}
-		return ready > 0
-			&& descriptor.revents & i16(C.POLLIN | C.POLLHUP | C.POLLERR) != 0
+		if ready == 0 { return .timed_out }
+		if ready > 0 && descriptor.revents & i16(C.POLLIN | C.POLLHUP | C.POLLERR) != 0 {
+			return .complete
+		}
+		return .failed
 	}
 }
 
+fn app_transfer_error(result AppPipeTransfer, message string) IError {
+	if result == .timed_out { return error_with_code(message, C.ETIMEDOUT) }
+	return error(message)
+}
+
 fn receive_app_response_with_timeout(fd int, timeout_ms int) !AppReply {
-	if !app_response_ready(fd, timeout_ms) {
-		return error('application response timed out')
+	ready := app_response_ready(fd, timeout_ms)
+	if ready != .complete {
+		return app_transfer_error(ready, if ready == .timed_out {
+			'application response timed out'
+		} else {
+			'cannot wait for application response'
+		})
 	}
 	mut header := []u8{len: app_response_header_size}
-	if !desktop_read_all_with_timeout(fd, header.data, u64(header.len), timeout_ms) {
-		unsafe { header.free() }
-		return error('application response header timed out or pipe closed')
+	defer { unsafe { header.free() } }
+	transfer := desktop_app_pipe_transfer(fd, header.data, u64(header.len), timeout_ms, false)
+	if transfer != .complete {
+		return app_transfer_error(transfer, 'application response header timed out or pipe closed')
 	}
 	mut reader := &WireReader{ data: header }
 	defer { unsafe { free(reader) } }
@@ -1194,7 +1213,6 @@ fn receive_app_response_with_timeout(fd int, timeout_ms int) !AppReply {
 	state_flags := reader.take_u8()!
 	state := wire_take_state_flags(mut reader, state_flags)!
 	payload_length := int(reader.take_u32()!)
-	unsafe { header.free() }
 	if magic != app_protocol_magic || version != app_protocol_version || status > 1
 		|| state_flags & ~app_state_hide_cursor != 0
 		|| (state_flags != 0 && features & app_feature_capture_cursor == 0)
@@ -1202,9 +1220,12 @@ fn receive_app_response_with_timeout(fd int, timeout_ms int) !AppReply {
 		return error('invalid application response')
 	}
 	mut payload := []u8{len: payload_length}
-	if payload_length > 0 && !desktop_read_all_with_timeout(fd, payload.data, u64(payload_length), timeout_ms) {
-		unsafe { payload.free() }
-		return error('application response payload timed out or pipe closed')
+	if payload_length > 0 {
+		result := desktop_app_pipe_transfer(fd, payload.data, u64(payload_length), timeout_ms, false)
+		if result != .complete {
+			unsafe { payload.free() }
+			return app_transfer_error(result, 'application response payload timed out or pipe closed')
+		}
 	}
 	return AppReply{
 		ok:      status == 0
@@ -1441,6 +1462,7 @@ fn run_app_process(options AppProcessOptions) {
 struct RemoteApp {
 mut:
 	title            string
+	process_name     string
 	pid              int
 	request_fd       int
 	response_fd      int
@@ -1534,6 +1556,7 @@ fn start_remote_app_at_with_timeout(path string, factory AppFactory, mut desktop
 	}
 	mut remote := &RemoteApp{
 		title:            factory.title
+		process_name:     factory.process_name
 		pid:              process.pid
 		request_fd:       process.to_child
 		response_fd:      process.from_child
@@ -1548,11 +1571,13 @@ fn start_remote_app_at_with_timeout(path string, factory AppFactory, mut desktop
 		desktop:          desktop
 	}
 	reply := receive_app_response_with_timeout(remote.response_fd, timeout_ms) or {
-		remote.abort_transport()
+		remote.abort_response(err.code(), timeout_ms)
+		unsafe { free(remote) }
 		return error('cannot start ${factory.title}: ${err}')
 	}
 	if !reply.ok {
-		remote.abort_transport()
+		remote.abort_transport(none, 0)
+		unsafe { free(remote) }
 		return app_reply_error(reply)
 	}
 	remote.peer_features = reply.features
@@ -1573,6 +1598,10 @@ fn start_remote_app_at_with_timeout(path string, factory AppFactory, mut desktop
 }
 
 fn (mut a RemoteApp) transact(command AppCommand, width int, height int, payload string) !AppReply {
+	return a.transact_with_timeout(command, width, height, payload, app_response_timeout_ms)
+}
+
+fn (mut a RemoteApp) transact_with_timeout(command AppCommand, width int, height int, payload string, timeout_ms int) !AppReply {
 	if a.closed || a.request_fd < 0 || a.response_fd < 0 {
 		return error(if a.failure_reason.len > 0 { a.failure_reason } else { 'application process has exited' })
 	}
@@ -1582,19 +1611,25 @@ fn (mut a RemoteApp) transact(command AppCommand, width int, height int, payload
 		AppWireState{}
 	}
 	started := desktop_monotonic_ms()
-	if !send_app_request(a.request_fd, command, width, height, app_state_for_peer(state, a.peer_features,
-		a.peer_extended), payload) {
-		a.remember_transport_failure('application request pipe closed')
-		a.abort_transport()
+	request := send_app_request_bounded(a.request_fd, command, width, height, app_state_for_peer(state,
+		a.peer_features, a.peer_extended), payload, timeout_ms)
+	if request != .complete {
+		if request == .timed_out {
+			a.remember_transport_failure('application request timed out')
+			a.abort_transport(.application_request_timeout, timeout_ms)
+		} else {
+			a.remember_transport_failure('application request pipe closed')
+			a.abort_transport(none, 0)
+		}
 		return error(a.failure_reason)
 	}
-	reply := receive_app_response(a.response_fd) or {
+	reply := receive_app_response_with_timeout(a.response_fd, timeout_ms) or {
 		finished := desktop_monotonic_ms()
 		if started != ~u64(0) && finished != ~u64(0) && finished >= started {
 			eprintln('vinix-desktop: ${a.title} (pid ${a.pid}) ${command} request failed after ${finished - started} ms')
 		}
 		a.remember_transport_failure(err.msg())
-		a.abort_transport()
+		a.abort_response(err.code(), timeout_ms)
 		return error(a.failure_reason)
 	}
 	if unsafe { a.desktop != nil } {
@@ -1819,7 +1854,7 @@ fn (mut a RemoteApp) poll() bool {
 	return changed
 }
 
-fn (mut a RemoteApp) close_transport() {
+fn (mut a RemoteApp) close_transport_pipes() {
 	a.drop_tree()
 	if a.request_fd >= 0 {
 		desktop_close(a.request_fd)
@@ -1829,46 +1864,69 @@ fn (mut a RemoteApp) close_transport() {
 		desktop_close(a.response_fd)
 		a.response_fd = -1
 	}
-	if a.pid > 0 {
-		_ = desktop_wait_child(a.pid)
-		a.pid = -1
-	}
-	a.closed = true
 }
 
-// A failed transaction cannot assume the child reached its request loop. In
-// particular, merely closing its pipes does not stop a process hung while
-// opening an application, and waiting for that process would replace one
-// permanent compositor stall with another. Terminate it before reaping it.
-fn (mut a RemoteApp) abort_transport() {
-	a.drop_tree()
-	if a.request_fd >= 0 {
-		desktop_close(a.request_fd)
-		a.request_fd = -1
+fn (mut a RemoteApp) abort_response(code int, timeout_ms int) {
+	if code == C.ETIMEDOUT {
+		a.abort_transport(.application_response_timeout, timeout_ms)
+		return
 	}
-	if a.response_fd >= 0 {
-		desktop_close(a.response_fd)
-		a.response_fd = -1
+	a.abort_transport(none, 0)
+}
+
+fn (mut a RemoteApp) abort_transport(kind ?diagnosticlog.Kind, budget_ms int) {
+	// EOF may precede publication of an exit status. Wait briefly for that
+	// status before forced cleanup can hide the exit that broke the pipe.
+	a.finish_transport(kind, budget_ms, 50)
+}
+
+fn (a &RemoteApp) report_diagnostic(event diagnosticlog.Event) {
+	if a.process_name.len == 0 || isnil(a.desktop) { return }
+	journal := diagnosticlog.session(a.desktop.home) or {
+		unsafe { err.free() }
+		return
 	}
-	if a.pid > 0 {
-		pid := a.pid
-		status := desktop_terminate_child(pid)
-		desktop_log_app_exit(a.title, pid, status)
-		a.pid = -1
-	}
+	journal.report(event)
+}
+
+fn (mut a RemoteApp) finish_transport(kind ?diagnosticlog.Kind, budget_ms int, grace_ms u64) {
+	if a.closed { return }
 	a.closed = true
+	pid := a.pid
+	a.pid = -1
+	child := desktop_poll_app_child(pid, grace_ms)
+	a.close_transport_pipes()
+	if child.running {
+		// Once we take teardown action the resulting wait status is ours.
+		// Try graceful termination before escalating a client that ignores it.
+		observed := if tag := kind { ?diagnosticlog.Event(diagnosticlog.event(tag, a.process_name, pid, budget_ms)) } else { none }
+		C.kill(pid, C.SIGTERM)
+		stopping := desktop_poll_app_child(pid, 200)
+		if stopping.running {
+			C.kill(pid, C.SIGKILL)
+			_ = desktop_wait_child(pid)
+		}
+		if event := observed { a.report_diagnostic(event) }
+	} else if child.status >= 0 {
+		// A client can hit EPIPE while finishing its protocol after a normal
+		// close sent EOF to the peer. This is part of ordinary teardown.
+		if kind or { diagnosticlog.Kind.process_failed } == .application_exit_timeout
+			&& child.status & 0x7f == C.SIGPIPE { return }
+		if event := diagnosticlog.process_failure(a.process_name, pid, child.status) {
+			a.report_diagnostic(event)
+			desktop_log_app_exit(a.title, pid, child.status)
+		}
+	}
 }
 
 fn (mut a RemoteApp) close() {
 	if a.closed {
 		return
 	}
-	reply := a.transact(.close, 0, 0, '') or {
-		a.close_transport()
-		return
-	}
+	reply := a.transact(.close, 0, 0, '') or { return }
 	if reply.payload.cap > 0 {
 		unsafe { reply.payload.free() }
 	}
-	a.close_transport()
+	a.close_transport_pipes()
+	a.finish_transport(.application_exit_timeout, app_response_timeout_ms, u64(app_response_timeout_ms))
 }

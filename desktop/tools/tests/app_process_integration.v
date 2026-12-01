@@ -12,6 +12,7 @@ import os
 import ui2
 import encoding.base64
 import math
+import desktop.diagnosticlog
 
 fn tree_has_id(element ui2.Element, id string) bool {
 	if element.id == id {
@@ -65,7 +66,16 @@ fn close_remote(mut app NativeApp) {
 
 fn main() {
 	if options := app_process_options(arguments()[1..]) {
+		if options.name.starts_with('diagnostic-fixture-') {
+			run_app_diagnostic_fixture(options)
+			return
+		}
 		run_app_process(options)
+		return
+	}
+	if arguments().contains('--app-diagnostics-integration') {
+		if arguments().contains('--require-vinix') { assert os.exists('/dev/processes') }
+		check_app_diagnostics()
 		return
 	}
 	if arguments().contains('--terminal-integration') {
@@ -146,6 +156,7 @@ fn main() {
 		return
 	}
 	desktop_ignore_broken_pipe()
+	check_app_diagnostics()
 	standalone := desktop_spawn_app(arguments()[0], 'voffice-calc', 0, 'en', true, '', 0) or {
 		panic('could not start standalone app fixture')
 	}
@@ -417,6 +428,99 @@ fn main() {
 	check_utility_input_clients(mut desktop)
 	check_utility_organize_clients(mut desktop)
 	desktop_restore_requested_scale()
+}
+
+fn diagnostic_fixture_wait(ignore_term bool) {
+	if ignore_term { unsafe { C.signal(C.SIGTERM, C.SIG_IGN) } }
+	for { desktop_sleep_ms(25) }
+}
+
+fn run_app_diagnostic_fixture(options AppProcessOptions) {
+	match options.name {
+		'diagnostic-fixture-signal' {
+			C.kill(C.getpid(), C.SIGKILL)
+			return
+		}
+		'diagnostic-fixture-exit' { exit(23) }
+		'diagnostic-fixture-startup' { diagnostic_fixture_wait(true) }
+		'diagnostic-fixture-eof' {
+			desktop_close(options.response_fd)
+			diagnostic_fixture_wait(false)
+		}
+		else {}
+	}
+	assert send_app_response(options.response_fd, true, AppWireState{}, app_hello())
+	if options.name == 'diagnostic-fixture-request' { diagnostic_fixture_wait(true) }
+	for {
+		command, _, _, _, payload := receive_app_request(options.request_fd) or { return }
+		free_app_payload(payload)
+		if options.name == 'diagnostic-fixture-response' {
+			// A writer may go silent in the middle of the response header.
+			assert desktop_write_all(options.response_fd, c'x', 1)
+			diagnostic_fixture_wait(true)
+		}
+		if command == .close {
+			assert send_app_response(options.response_fd, true, AppWireState{}, []u8{})
+			if options.name == 'diagnostic-fixture-close' { diagnostic_fixture_wait(true) }
+			return
+		}
+		assert send_app_error(options.response_fd, AppWireState{}, 'private response payload')
+	}
+}
+
+fn check_app_diagnostics() {
+	desktop_ignore_broken_pipe()
+	home := os.join_path(os.real_path(os.temp_dir()), 'vinix-app-diagnostics-${os.getpid()}')
+	os.mkdir(home, mode: 0o700) or { panic(err) }
+	defer { os.rmdir_all(home) or {} }
+	mut desktop := Desktop{home: home}
+	// Each failed startup uses real exec, waitpid and private log I/O.
+	for suffix in ['signal', 'exit', 'startup', 'eof'] {
+		factory := AppFactory{title: 'private window title', process_name: 'diagnostic-fixture-${suffix}'}
+		if mut unexpected := start_remote_app_at_with_timeout(arguments()[0], factory, mut desktop, 500) {
+			close_remote(mut unexpected)
+			panic('fixture startup unexpectedly succeeded')
+		}
+	}
+	for suffix in ['healthy', 'request', 'response', 'close'] {
+		factory := AppFactory{title: 'private window title', process_name: 'diagnostic-fixture-${suffix}'}
+		mut client := start_remote_app_at_with_timeout(arguments()[0], factory, mut desktop, 5000) or { panic(err) }
+		assert client is RemoteApp
+		if mut client is RemoteApp {
+			pid := client.pid
+			if suffix == 'healthy' {
+				reply := client.transact(.handle, 0, 0, 'private request payload') or { panic(err) }
+				assert !reply.ok
+				assert reply.payload.bytestr() == 'private response payload'
+				client.close()
+			} else if suffix == 'close' {
+				reply := client.transact(.close, 0, 0, '') or { panic(err) }
+				assert reply.ok
+				client.finish_transport(.application_exit_timeout, 100, 100)
+			} else {
+				payload := if suffix == 'request' { 'private request payload'.repeat(150_000) } else { '' }
+				if _ := client.transact_with_timeout(.build, 240, 180, payload, 100) {
+					panic('stalled fixture unexpectedly replied')
+				}
+			}
+			assert client.closed && client.pid == -1 && client.request_fd == -1 && client.response_fd == -1
+			assert desktop_wait_child(pid) == -1
+			client.close()
+		}
+	}
+	journal := diagnosticlog.session(home) or { panic(err) }
+	summary := journal.summary() or { panic(err) }
+	assert summary.events == [diagnosticlog.Count{.process_crash, 1}, diagnosticlog.Count{.process_failed, 1},
+		diagnosticlog.Count{.application_request_timeout, 1}, diagnosticlog.Count{.application_response_timeout, 2},
+		diagnosticlog.Count{.application_exit_timeout, 1}]
+	log := os.read_file(os.join_path(home, '.vinix-diagnostics', 'events.jsonl')) or { panic(err) }
+	assert !log.contains('private') && !log.contains(home)
+	assert !log.contains('diagnostic-fixture-healthy') && !log.contains('diagnostic-fixture-eof')
+	assert log.contains('"kind":"process_crash","component":"diagnostic-fixture-signal"')
+	assert log.contains('"kind":"process_failed","component":"diagnostic-fixture-exit"')
+	assert log.contains('"kind":"application_response_timeout","component":"diagnostic-fixture-startup"')
+	assert log.contains('"value":23') && log.contains('"value":500')
+	println('APP DIAGNOSTICS PASS')
 }
 
 fn integration_assert_file(path string, expected string) {
