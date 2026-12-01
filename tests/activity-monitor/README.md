@@ -83,6 +83,24 @@ guest checks idle dispatches and event returns during sleeps, ordinary
 handoffs while two processes stay runnable, fresh counters after fork, and
 the ordinary account's process inspection boundary.
 
+Revision `91b32b1fe` passed on AArch64 HVF and x86-64 TCG. Each guest
+counted 16 idle dispatches and 16 event returns during 16 sleeps. The 128
+runnable handoffs kept the idle dispatch count steady. The kernel builds
+used `f5c229b13` with the scheduler and accounting changes from the
+feature. The allocation scans agreed on all 385 normalized sites,
+including the 161 existing allow-list differences. The emitted dispatch
+branches only consume the CPU-local marker and update a counter. The
+Activity runner passed all 77 integration and 15 lifetime checks.
+
+The complete guest workspaces, kernel builds, generated C and host results
+are in `~/.local/state/vinix/section18-idle-dispatches/idle-dispatches.tar.gz`.
+The archive matched the retained workspace's bytes, types, modes and links.
+Its SHA-256 is
+`ff50a82ae5507276efe59b34bd1e1c3e1d6abfaac81fd08d83cc32ff5e652ca0`.
+The post-commit hook built the AArch64 app. Live publication used that
+linked ELF after retrying the staging copy. Its SHA-256 is
+`64db0c54c0d2a968900fde345970c03bfa80dcaa1eada3a6bf99001ecb91f3ad`.
+
 ## Groups
 
 Open **Groups** in Activity Monitor to see the processes in the current
