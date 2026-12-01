@@ -425,6 +425,20 @@ if [ "$WIFI_RECOVERY" -eq 1 ] || [ "$APPLE_DCP" = 1 ]; then
         echo 'APPLE DCP: the boot menu offers "Vinix without Apple DCP" for 5 seconds'
     fi
 fi
+if [ "$USE_DESKTOP_INITRAMFS" -eq 1 ] && [ "$APPLE_DCP" = 1 ]; then
+    studio_source="$SCRIPT_DIR/build-support/m1-studio-entry"
+    studio_tool="$SCRIPT_DIR/build-support/m1-studio-entry-tool"
+    if [ -x "$studio_tool" ]; then
+        "$studio_tool" "$RUNTIME_CONF" > "$RUNTIME_CONF.next"
+    elif [ -f "$studio_source/main.v" ] &&
+         ( . "$SCRIPT_DIR/build-support/find-v.sh" ) >/dev/null 2>&1; then
+        "$SCRIPT_DIR/build-support/run-v-tool.sh" "$studio_source" "$RUNTIME_CONF" > "$RUNTIME_CONF.next"
+    fi
+    if [ -f "$RUNTIME_CONF.next" ]; then
+        mv -f "$RUNTIME_CONF.next" "$RUNTIME_CONF"
+        echo 'EXTERNAL DISPLAY: the boot menu offers "Vinix on Studio Display"'
+    fi
+fi
 if [ "$USE_EXTERNAL_DISPLAY" -eq 1 ]; then
     echo "EXTERNAL DISPLAY: preserving firmware scanout; Vinix will select the largest GOP framebuffer"
 fi

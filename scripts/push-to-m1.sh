@@ -119,6 +119,20 @@ EOF
 fi
 echo "rsync exit: 0"
 
+# Ship the menu generator as a native executable so the M1 deployment can
+# offer the Studio Display entry when run from a checkout without V.
+if [ "$(uname -s)" = Darwin ] &&
+   ( . "$SCRIPT_DIR/build-support/find-v.sh" ) >/dev/null 2>&1; then
+    (
+        . "$SCRIPT_DIR/build-support/find-v.sh"
+        studio_stage="$(mktemp -d "${TMPDIR:-/tmp}/vinix-studio-menu.XXXXXX")"
+        trap 'rm -rf "$studio_stage"' EXIT
+        env -u CFLAGS -u CPPFLAGS -u LDFLAGS "$V" -gc none -arch arm64 -cc clang \
+            -o "$studio_stage/m1-studio-entry-tool" "$SCRIPT_DIR/build-support/m1-studio-entry"
+        rsync -a "$studio_stage/m1-studio-entry-tool" "$REMOTE:$DEST/build-support/"
+    )
+fi
+
 # scripts/kek.sh is the command actually typed on the M1, so it has to travel with the
 # tree rather than being copied by hand. Installing it outside the repo keeps
 # the short path the user already uses.

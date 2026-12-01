@@ -44,6 +44,23 @@ inherit.
 
 ## Build and deploy
 
+On a desktop image deployed with the internal-panel DCP enabled, choose
+**Vinix on Studio Display** in Limine with the display connected. The
+default **Vinix** entry starts internal-panel DCP for brightness and
+panel modesetting. The Studio Display entry enables external framebuffer
+selection and Type-C hotplug monitoring using the same desktop image.
+
+For an already installed image without that menu entry, select **Vinix**
+in Limine and press **E**. Append the following to the `cmdline:` line,
+then press **Ctrl+X**. Leave the display connected while booting.
+
+```text
+vinix.display=external vinix.display_hotplug=1 vinix.display_coldplug=reboot vinix.apple_dcp=0
+```
+
+To make Studio Display the default output entry, deploy the external-display
+profile.
+
 Build the desktop image and the AArch64 kernel as usual:
 
 ```sh
