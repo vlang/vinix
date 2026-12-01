@@ -99,6 +99,20 @@ client withholds a reply, and then verifies recovery through a late reply.
 
 ### Retained guest results
 
+The expanded application ping fixture at revision `aa15c93d4` passed on
+AArch64 HVF in 80.5 seconds and x86-64 TCG in 122.3 seconds. Both guests
+powered off through QMP guest shutdown. The generated bridge status checks
+and the desktop AddressSanitizer and UndefinedBehaviorSanitizer suite
+also passed.
+
+The complete guest build and boot workspaces and host check logs are in
+`~/.local/state/vinix/section18-x11-client-ping/x11-client-ping.tar.zst`.
+The archive has SHA-256
+`a8a9ed33df666aa5d2e2245e520f95dc07da0e688765ab2306c5f364d59b4f96`.
+The checker compared the decompressed tar stream against the original
+workspaces for every byte, path, type, mode and link target. Use
+`zstd --long=28 -dc` to decode it.
+
 Revision `18bad6a7d` passed on AArch64 HVF in 26.5 seconds and x86-64 TCG
 in 55.8 seconds. The final boots used separate scratch directories with the
 same fixture binaries and staged root files. Both QMP transcripts recorded
