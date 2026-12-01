@@ -301,36 +301,35 @@ mainline's lacks.
 
 ## Validation
 
-On the build machine, with no kernel:
+Run the protocol and telemetry fixtures on the build machine.
 
 ```sh
 sh tests/apple_smc/run-host.sh
+sh tests/apple_smc/run.sh
 ```
 
-51 tests in three files run the protocol core against a simulated SMC
-([tests/apple_smc](../tests/apple_smc/README.md)): how the bytes of each
-type are read; the key commands, their errors and what ends the channel;
-which keys are found on a laptop with and without a fan and a charge limit;
-what is read on each pass; Linux's status logic case by case; the
-percentage and `BCF0` filters; implausible figures; and the charge limit.
+The [SMC host fixtures](../tests/apple_smc/README.md) cover key encoding,
+RTKit, command deadlines, telemetry filtering, charge limits and cache
+refresh after resume. The independent golden suite checks 27 cases against
+the original mailbox fixture.
 
-In QEMU, in a kernel built with `-d applesmc_selftest`, the same simulated
-SMC stands behind the driver's mailbox callbacks and the whole driver runs:
-the thread, the classes, `/sys` and the device nodes. Four scenarios of
-[the hardware tests](../tests/hardware-platform/README.md) check them:
-`apple-smc-selftest`, `-bare`, `-options` and `-legacy`.
+The [QEMU hardware tests](../tests/hardware-platform/README.md) build with
+`-d applesmc_selftest` to replace the mailbox and SRAM with a simulated SMC.
+`apple-smc-selftest` and its `-bare`, `-options` and `-legacy` variants cover
+the driver, power-supply and thermal classes, and device nodes.
+`apple-smc-lid-power` covers repeated lid wake, wake masking, failed lid
+reads and the `MBSE` shutdown sequence with a simulated Sera PMU.
 
-`tests/apple_smc/run.sh`, the older fixture of the capacity and telemetry
-path, is driven by Python and was not run for this work; the calls it covers
-are unchanged but for one added argument inside the core.
+On 2026-12-01, all five SMC QEMU scenarios passed for `773b60f06`, tested
+on kernel baseline `88df12a78` with the feature patch applied. Standard
+ARM64 and x86-64 builds succeeded. QEMU also passed suspend and power-off
+on both architectures, framebuffer restore on ARM64, and hibernation on
+x86-64. The local evidence archive is
+`~/.local/state/vinix/m1-power-773b60f06.tar.gz` with SHA-256
+`c7ef211609d5f5868e087427dac9792e1ae81cd4fb62cf6e5dfcd06f26efa87e`.
 
-**What this does not show.** The simulated SMC is this repository's reading
-of Linux's driver and of the RTKit start-up the original client was written
-against. That a real SMC answers GET_KEY_INFO and WRITE_KEY as it does, that
-its shared memory can be read and written through a device mapping, that an
-M1 has the keys listed above with the sizes expected, and that eleven more
-exchanges a second do it no harm, is shown by nothing here. No part of this
-driver, old or new, has run on a Mac.
+Physical M1 Air validation remains open for mailbox and PMU behavior, sensor
+accuracy, sleep power draw and device recovery.
 
 ## On an M1
 

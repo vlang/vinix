@@ -330,7 +330,7 @@ Two further limits:
 
 Three scenarios read the verdict of a self-test compiled into the kernel, two
 more need a kernel with a simulated embedded controller in it (the next
-section), and four one with a simulated Apple SMC (the section after). All
+section), and five use a simulated Apple SMC (the section after). All
 are left out of a default run with the reason. Build such a kernel beside the
 ordinary one and name the scenario:
 
