@@ -59,6 +59,8 @@ The arm64 and amd64 desktop image builders include FuseCode when they find
 the Git checkout beside Vinix or at `~/code/fusecode`. Set
 `VINIX_FUSECODE_SOURCE` to build from a different checkout. The builders
 package the committed source and record its revision in the image.
+M1 desktop deployments check the native launcher and payload in the boot
+image and print the included FuseCode revision.
 
 ### Install Vinix on a disk
 

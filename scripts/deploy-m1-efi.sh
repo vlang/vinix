@@ -8,7 +8,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
 check_desktop_initramfs() {
-    local image="$1" contents path
+    local image="$1" contents path revision
     if [ ! -f "$image" ]; then
         echo "error: compressed desktop initramfs not built: $image" >&2
         echo "hint: run ./scripts/build-desktop-aarch64.sh --compact-initramfs --with-asahi-gpu" >&2
@@ -16,6 +16,10 @@ check_desktop_initramfs() {
     fi
     if ! gzip -t "$image" || ! contents="$(tar -tf "$image" | sed 's#^\./##')"; then
         echo "error: compressed desktop initramfs is corrupt: $image" >&2
+        return 1
+    fi
+    if grep -Fxq 'usr/bin/vinix-fusecode' <<< "$contents"; then
+        echo "error: M1 desktop initramfs still contains the obsolete FuseCode launcher: $image" >&2
         return 1
     fi
     for path in usr/bin/codex usr/lib/codex/bin/codex usr/lib/codex/codex-package.json; do
@@ -26,6 +30,25 @@ check_desktop_initramfs() {
         fi
     done
     echo "M1 desktop initramfs includes Codex CLI"
+    if [ -n "${VINIX_FUSECODE_SOURCE:-}" ] ||
+       [ -f "$SCRIPT_DIR/../fusecode/ui2_app.v" ] ||
+       [ -f "${HOME:-}/code/fusecode/ui2_app.v" ] ||
+       grep -Eq '^usr/(bin/(fusecode|assets/fusecode\.png)$|libexec/vinix-fusecode(/|$))' <<< "$contents"; then
+        for path in usr/bin/fusecode usr/bin/assets/fusecode.png \
+            usr/libexec/vinix-fusecode/fusecode usr/libexec/vinix-fusecode/source-revision; do
+            if ! grep -Fxq "$path" <<< "$contents"; then
+                echo "error: M1 desktop initramfs is missing /$path: $image" >&2
+                return 1
+            fi
+        done
+        path=usr/libexec/vinix-fusecode/source-revision
+        revision="$(tar -xOf "$image" "./$path" 2>/dev/null || tar -xOf "$image" "$path")"
+        if ! [[ "$revision" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "error: invalid FuseCode source revision in $image" >&2
+            return 1
+        fi
+        echo "M1 desktop initramfs includes native FuseCode $revision"
+    fi
 }
 
 if [ "${1:-}" = --check-desktop-initramfs ]; then

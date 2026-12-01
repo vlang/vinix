@@ -25,6 +25,14 @@ fn main() {
 		}
 		return
 	}
+	if os.args.len == 2 && os.args[1] == '--source' {
+		source := find_source() or {
+			eprintln(err)
+			exit(1)
+		}
+		println(source)
+		return
+	}
 	if os.args.len != 8 || os.args[1] !in ['aarch64', 'x86_64'] {
 		eprintln('Usage: fusecode ARCH V CLANG SYSROOT UI2 CACHE STAGING')
 		exit(2)

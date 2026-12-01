@@ -16,6 +16,9 @@ cp "$repo/scripts/deploy-m1-efi.sh" "$fixture/scripts/"
 # guard and keeps this test independent of generated kernel artifacts.
 "$repo/build-support/source-tools/run" m1-kernel "$fixture/kernel/bin/vinix"
 
+export HOME="$work/home"
+unset VINIX_FUSECODE_SOURCE
+
 printf '%s\n' 'Limine 12.9.3 (aarch64, UEFI)' \
     > "$fixture/boot-image/limine-bin/BOOTAA64.EFI"
 cp "$repo/build-support/limine.conf" "$fixture/build-support/limine.conf"
@@ -50,6 +53,42 @@ tar --format=ustar -cf "$work/initramfs-desktop.tar" -C "$work/root" .
 gzip -n -6 -c "$work/initramfs-desktop.tar" > "$image"
 "$fixture/scripts/deploy-m1-efi.sh" --check-desktop-initramfs "$image" > "$work/check.log"
 grep -Fq 'M1 desktop initramfs includes Codex CLI' "$work/check.log"
+
+# A packed desktop can come from a build that predates the native app,
+# even with a current compositor or when Codex CLI is already there.
+if VINIX_FUSECODE_SOURCE="$work/fusecode" \
+    "$fixture/scripts/deploy-m1-efi.sh" --check-desktop-initramfs "$image" \
+    >"$work/fusecode-missing.log" 2>&1; then
+    echo "deployment preflight accepted an image without the expected FuseCode" >&2
+    exit 1
+fi
+grep -Fq 'M1 desktop initramfs is missing /usr/bin/fusecode' "$work/fusecode-missing.log"
+printf '#!/bin/sh\n' > "$work/root/usr/bin/fusecode"
+cp "$work/root/usr/bin/fusecode" "$work/root/usr/bin/vinix-fusecode"
+tar --format=ustar -czf "$work/obsolete.tar.gz" -C "$work/root" .
+if "$fixture/scripts/deploy-m1-efi.sh" --check-desktop-initramfs "$work/obsolete.tar.gz" \
+    >"$work/fusecode-obsolete.log" 2>&1; then
+    echo "deployment preflight accepted the obsolete FuseCode launcher" >&2
+    exit 1
+fi
+grep -Fq 'obsolete FuseCode launcher' "$work/fusecode-obsolete.log"
+rm "$work/root/usr/bin/vinix-fusecode"
+mkdir -p "$work/root/usr/bin/assets" "$work/root/usr/libexec/vinix-fusecode"
+touch "$work/root/usr/bin/assets/fusecode.png"
+tar --format=ustar -czf "$work/incomplete-fusecode.tar.gz" -C "$work/root" .
+if "$fixture/scripts/deploy-m1-efi.sh" --check-desktop-initramfs "$work/incomplete-fusecode.tar.gz" \
+    >"$work/fusecode-incomplete.log" 2>&1; then
+    echo "deployment preflight accepted FuseCode without its native executable" >&2
+    exit 1
+fi
+grep -Fq 'M1 desktop initramfs is missing /usr/libexec/vinix-fusecode/fusecode' "$work/fusecode-incomplete.log"
+cp "$work/root/usr/bin/fusecode" "$work/root/usr/libexec/vinix-fusecode/fusecode"
+revision=0123456789abcdef0123456789abcdef01234567
+printf '%s\n' "$revision" > "$work/root/usr/libexec/vinix-fusecode/source-revision"
+tar --format=ustar -cf "$work/initramfs-desktop.tar" -C "$work/root" .
+gzip -n -6 -c "$work/initramfs-desktop.tar" > "$image"
+"$fixture/scripts/deploy-m1-efi.sh" --check-desktop-initramfs "$image" >"$work/fusecode-check.log"
+grep -Fq "M1 desktop initramfs includes native FuseCode $revision" "$work/fusecode-check.log"
 
 # A direct/default kernel build omits the MP request. It must be rejected
 # before the old single-core image can be copied to a real M1.
