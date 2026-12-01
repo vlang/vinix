@@ -2963,13 +2963,14 @@ records the native workflows and the remaining acceptance gates.
   inside an installed Vinix system with documented, reproducible tooling.
   The [native build tools](tools/development/README.md) stage pinned inputs,
   and the [desktop guest test](tests/vlang/guest-init.sh) rebuilt and reloaded
-  the desktop inside Vinix. [Native ARM64 kernel builds](tests/development/native-kernel.md)
-  completed twice as an ordinary account and produced a bootable ELF. Their
-  hashes differed across workspaces.
+  the desktop inside Vinix. [Native ARM64 kernel builds](tests/development/native-kernel.md#reproducible-builds-with-the-staged-compiler)
+  produced byte-identical ELFs in two ordinary-account workspaces. Both
+  originals booted with their debug information intact.
 - [ ] Qualify C/C++/V, Python, JavaScript/TypeScript, Rust, Go, Java and other
   reference toolchains, package managers, debuggers, IDEs and build systems.
   [Native Node.js, TypeScript and offline npm](tests/development/node.md)
-  passed on both architectures.
+  passed on both architectures. [Native Rust and offline Cargo](tests/development/rust.md)
+  passed in two fresh AArch64 workspaces with matching artifacts.
 - [ ] Complete tracing/debugging interfaces, core dumps, symbols, profiling,
   process stack sampling and hang/crash reports without bypassing authorization.
   Both native architectures passed authorized
