@@ -640,7 +640,8 @@ fn new_mount(parent &VFSNode, source string, target string, fstype string, flags
 	mut block_token := -1
 	mut block_committed := false
 	defer { security.finish_block_mount(block_token, block_committed) }
-	if kind !in filesystems && kind !in ['overlay', 'ext2', 'ext4', 'mqueue'] {
+	if (kind == 'btrfs' && btrfs_mount == unsafe { nil })
+		|| (kind !in filesystems && kind !in ['overlay', 'ext2', 'ext4', 'mqueue', 'btrfs']) {
 		errno.set(errno.enodev)
 		return none
 	}
@@ -670,7 +671,7 @@ fn new_mount(parent &VFSNode, source string, target string, fstype string, flags
 			return none
 		}
 	}
-	if kind in ['ext2', 'ext4'] && (source_node == unsafe { nil }
+	if kind in ['ext2', 'ext4', 'btrfs'] && (source_node == unsafe { nil }
 		|| !stat.isblk(source_node.resource.stat.mode)) {
 		errno.set(errno.enotblk)
 		return none
@@ -732,6 +733,16 @@ fn new_mount(parent &VFSNode, source string, target string, fstype string, flags
 		if mount_node.read_only {
 			mount_flags |= ms_rdonly
 		}
+	} else if kind == 'btrfs' {
+		block_token = begin_block_device_mount(source_node) or {
+			unsafe { basename.free() }
+			return none
+		}
+		mount_node = btrfs_mount(parent_of_tgt_node, basename, source_node, options) or {
+			unsafe { basename.free() }
+			return none
+		}
+		mount_flags |= ms_rdonly | ms_nodev | ms_nosuid
 	} else if kind == 'procfs' {
 		// ProcFS is stateless and owns persistent cached roots. Select on its
 		// registered template, so denial creates no unused instance or box.

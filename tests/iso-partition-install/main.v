@@ -13,11 +13,12 @@ const wrote = 'VINIX REBOOT PERSISTENCE: WROTE MARKER, REBOOTING'
 const passed = 'VINIX REBOOT PERSISTENCE: PASS'
 
 fn main() {
-	if os.args.len != 5 || os.args[1] !in ['amd64', 'arm64'] {
-		eprintln('usage: run amd64|arm64 REBOOT_FIXTURE_ISO QMP_CLIENT NEW_STATE_DIR')
+	if os.args.len !in [5, 7] || os.args[1] !in ['amd64', 'arm64'] {
+		eprintln('usage: run amd64|arm64 REBOOT_FIXTURE_ISO QMP_CLIENT NEW_STATE_DIR [BTRFS_VOLUME SHARED_BTRFS_VOLUME]')
 		exit(2)
 	}
-	check(os.args[1], os.real_path(os.args[2]), os.real_path(os.args[3]), os.abs_path(os.args[4])) or {
+	volumes := if os.args.len == 7 { os.args[5..].map(os.real_path(it)) } else { []string{} }
+	check(os.args[1], os.real_path(os.args[2]), os.real_path(os.args[3]), os.abs_path(os.args[4]), volumes) or {
 		eprintln(err)
 		exit(1)
 	}
@@ -43,30 +44,36 @@ fn write_at(path string, at i64, value string) ! {
 	file.write_string(value)!
 }
 
-fn check(arch string, iso string, qmp string, state string) ! {
+fn check(arch string, iso string, qmp string, state string, volumes []string) ! {
 	os.mkdir(state)!
 	disk := os.join_path(state, 'target.img')
+	use_btrfs := volumes.len != 0
+	partition_name := if use_btrfs { 'Vinix Btrfs' } else { 'Vinix System' }
 	run(['truncate', '-s', disk_bytes.str(), disk])!
 	run(['sgdisk', '--clear', '--new=1:${other_start}:${boot_start - 1}', '--typecode=1:8300',
 		'--change-name=1:Other system', '--new=4:${boot_start}:${system_start - 1}', '--typecode=4:EF00',
 		'--change-name=4:Vinix Boot', '--new=8:${system_start}:0', '--typecode=8:8300',
-		'--change-name=8:Vinix System', disk])!
+		'--change-name=8:${partition_name}', disk])!
 	write_at(disk, other_start * sector + 4096, 'unrelated partition data')!
 	primary := read_at(disk, 0, int(34 * sector))!
 	backup := read_at(disk, disk_bytes - 33 * sector, int(33 * sector))!
 	other := read_at(disk, other_start * sector, 8 << 20)!
-	occupied := system_start * sector + (128 << 20)
-	occupied_data := 'unrelated data in the proposed system partition'
-	write_at(disk, occupied, occupied_data)!
-	boot(arch, iso, qmp, state, disk, 'refused', wrote)!
-	if read_at(disk, boot_start * sector, 64 << 20)!.any(it != 0)
-		|| read_at(disk, system_start * sector, 1024)!.any(it != 0)
-		|| read_at(disk, occupied, occupied_data.len)!.bytestr() != occupied_data {
-		return error('the installer wrote to an occupied target')
+	if use_btrfs {
+		check_btrfs_install(arch, iso, qmp, state, disk, volumes)!
+	} else {
+		occupied := system_start * sector + (128 << 20)
+		occupied_data := 'unrelated data in the proposed system partition'
+		write_at(disk, occupied, occupied_data)!
+		boot(arch, iso, qmp, state, disk, 'refused', wrote, false)!
+		if read_at(disk, boot_start * sector, 64 << 20)!.any(it != 0)
+			|| read_at(disk, system_start * sector, 1024)!.any(it != 0)
+			|| read_at(disk, occupied, occupied_data.len)!.bytestr() != occupied_data {
+			return error('the installer wrote to an occupied target')
+		}
+		write_at(disk, occupied, '\x00'.repeat(occupied_data.len))!
+		boot(arch, iso, qmp, state, disk, 'installed', wrote, false)!
+		boot(arch, '', qmp, state, disk, 'disk-only', passed, false)!
 	}
-	write_at(disk, occupied, '\x00'.repeat(occupied_data.len))!
-	boot(arch, iso, qmp, state, disk, 'installed', wrote)!
-	boot(arch, '', qmp, state, disk, 'disk-only', passed)!
 	if primary != read_at(disk, 0, primary.len)!
 		|| backup != read_at(disk, disk_bytes - 33 * sector, backup.len)!
 		|| other != read_at(disk, other_start * sector, other.len)! {
@@ -75,10 +82,47 @@ fn check(arch string, iso string, qmp string, state string) ! {
 	if read_at(disk, system_start * sector, 1024)!.any(it != 0) {
 		return error('the installer left a pending marker on the completed system')
 	}
-	println('${arch}: refused occupied space, preserved both GPT copies and other data, and booted from the installed disk')
+	println('${arch}: refused an unsafe target, preserved both GPT copies and other data, and booted from the installed disk')
 }
 
-fn boot(arch string, iso string, qmp string, state string, disk string, name string, expected string) ! {
+fn copy_volume(volume string, disk string) ! {
+	if os.file_size(volume) > u64(disk_bytes - (system_start + 33) * sector)
+		|| os.file_size(volume) < (u64(4) << 30) {
+		return error('expected a Btrfs filesystem image that fits the prepared partition')
+	}
+	// Recreate the system partition as a hole so sparse copies do not leave
+	// data behind from the previous fixture.
+	backup_offset := disk_bytes - 33 * sector
+	backup := read_at(disk, backup_offset, int(33 * sector))!
+	run(['truncate', '-s', (system_start * sector).str(), disk])!
+	run(['dd', 'if=${volume}', 'of=${disk}', 'bs=1048576',
+		'seek=${system_start * sector / 1048576}', 'conv=notrunc,sparse'])!
+	write_at(disk, backup_offset, backup.bytestr())!
+}
+
+fn check_btrfs_install(arch string, iso string, qmp string, state string, disk string, volumes []string) ! {
+	copy_volume(volumes[1], disk)!
+	boot(arch, iso, qmp, state, disk, 'refused', wrote, true)!
+	refused := os.read_file(os.join_path(state, 'refused.log'))!
+	if !refused.contains('VINIX BTRFS: LIVE ROOT') || !refused.contains('VINIX BTRFS: PASS')
+		|| read_at(disk, boot_start * sector, 64 << 20)!.any(it != 0) {
+		return error('installer failed to refuse the shared Btrfs image')
+	}
+	copy_volume(volumes[0], disk)!
+	boot(arch, iso, qmp, state, disk, 'installed', wrote, true)!
+	require_installed_btrfs(state, 'installed')!
+	boot(arch, '', qmp, state, disk, 'disk-only', passed, true)!
+	require_installed_btrfs(state, 'disk-only')!
+}
+
+fn require_installed_btrfs(state string, name string) ! {
+	log := os.read_file(os.join_path(state, '${name}.log'))!
+	if !log.contains('VINIX BTRFS: INSTALLED ROOT') || !log.contains('VINIX BTRFS: PASS') {
+		return error('Btrfs installation or read-only mount checks failed in ${name}')
+	}
+}
+
+fn boot(arch string, iso string, qmp string, state string, disk string, name string, expected string, use_btrfs bool) ! {
 	arm := arch == 'arm64'
 	qemu := os.find_abs_path_of_executable(if arm {
 		'qemu-system-aarch64'
@@ -120,8 +164,10 @@ fn boot(arch string, iso string, qmp string, state string, disk string, name str
 		vm.close()
 	}
 	if iso != '' {
-		wait_for(mut vm, log, 'Install Vinix on an SSD partition (UEFI)', true)!
-		for key in ['down', 'down', 'down', 'ret'] {
+		entry := if use_btrfs { 'Install Vinix in a Btrfs subvolume (UEFI)' } else { 'Install Vinix on an SSD partition (UEFI)' }
+		wait_for(mut vm, log, entry, true)!
+		keys := if use_btrfs { ['down', 'down', 'down', 'down', 'ret'] } else { ['down', 'down', 'down', 'ret'] }
+		for key in keys {
 			run([qmp, 'qmp', socket,
 				'{"execute":"send-key","arguments":{"keys":[{"type":"qcode","data":"${key}"}]}}'])!
 			time.sleep(250 * time.millisecond)
@@ -141,6 +187,9 @@ fn wait_for(mut vm os.Process, log string, expected string, menu bool) ! {
 		contents := os.read_file(log) or { '' }
 		observed := if menu { serial_text(contents) } else { contents }
 		if observed.contains(expected) { return }
+		if contents.contains('VINIX BTRFS: FAIL') {
+			return error('Btrfs guest checks failed in ${log}')
+		}
 		if !vm.is_alive() { break }
 		time.sleep(150 * time.millisecond)
 	}

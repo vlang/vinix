@@ -42,6 +42,7 @@ fn test_prepared_pair_preserves_foreign_entries_and_requires_identical_tables() 
 	assert pair.disk.matches(disk)
 	assert pair.esp.index == 3 && pair.esp.count * sector_bytes == esp_bytes
 	assert pair.root.index == 7 && pair.root.first == root_start
+	assert !pair.btrfs
 	assert prepared_pair(primary, table, backup, table, sectors + 1) == none
 	mut mirror := &Table{}
 	unsafe {
@@ -59,6 +60,42 @@ fn test_prepared_pair_preserves_foreign_entries_and_requires_identical_tables() 
 	unsafe {
 		table.entries[7].flags = 0
 		table.entries[0].id = table.entries[7].id
+	}
+	assert prepared_pair(header(table, sectors, disk, false), table, header(table, sectors, disk, true), table, sectors) == none
+}
+
+fn test_prepared_btrfs_pair() {
+	sectors := u64(16) * (1 << 30) / sector_bytes
+	mut table := &Table{}
+	disk := Guid{ low: 1 }
+	unsafe {
+		table.entries[0] = Entry{
+			kind:  esp_type
+			id:    Guid{ low: 2 }
+			first: esp_start
+			last:  root_start - 1
+			name:  gpt_name('Vinix Boot')
+		}
+		table.entries[1] = Entry{
+			kind:  linux_data_type
+			id:    Guid{ low: 3 }
+			first: root_start
+			last:  root_start + min_disk_bytes / sector_bytes - 1
+			name:  gpt_name('Vinix Btrfs')
+		}
+	}
+	pair := prepared_pair(header(table, sectors, disk, false), table, header(table, sectors, disk, true), table, sectors) or {
+		panic('prepared Btrfs GPT was rejected')
+	}
+	assert pair.btrfs && pair.root.index == 1
+	unsafe {
+		table.entries[2] = Entry{
+			kind:  linux_data_type
+			id:    Guid{ low: 4 }
+			first: table.entries[1].last + 1
+			last:  root_end(sectors) - 1
+			name:  gpt_name('Vinix System')
+		}
 	}
 	assert prepared_pair(header(table, sectors, disk, false), table, header(table, sectors, disk, true), table, sectors) == none
 }

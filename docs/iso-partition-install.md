@@ -1,5 +1,8 @@
 # Install Vinix alongside another OS from the ISO
 
+For a system image inside an existing Btrfs filesystem, see [Install in a
+Btrfs subvolume](btrfs.md#install-in-a-subvolume).
+
 Use an amd64 or arm64 Vinix ISO whose boot menu includes **Install Vinix on an
 SSD partition (UEFI)**. Boot the ISO in 64-bit UEFI mode. The destination can
 be an SSD or another disk supported by Vinix with 512-byte logical sectors

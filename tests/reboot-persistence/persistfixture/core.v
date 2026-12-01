@@ -51,6 +51,10 @@ pub fn entry() i32 {
 			if console > C.STDERR_FILENO { C.close(console) }
 		}
 		say(c'VINIX REBOOT PERSISTENCE: START\n')
+		if C.access(c'/vinix-test-btrfs', 0) == 0 && !check_btrfs() {
+			say(c'VINIX BTRFS: FAIL\n')
+			return 1
+		}
 		mut fd := C.open(marker, C.O_RDONLY)
 		if fd >= 0 {
 			mut observed := [28]char{}

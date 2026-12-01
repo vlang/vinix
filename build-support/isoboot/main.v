@@ -62,6 +62,8 @@ fn build(root string, efi string, limine string, bios_sys string, extra string) 
 		'${live}${install}    cmdline: vinix.disk=erase${args}\n\n' +
 		'/Install Vinix on an SSD partition (UEFI)\n    comment: Use empty GPT partitions named Vinix Boot and Vinix System.\n' +
 		'${live}${install}    cmdline: vinix.disk=install-partition${args}\n\n' +
+		'/Install Vinix in a Btrfs subvolume (UEFI)\n    comment: Use Vinix Boot and a Vinix Btrfs partition with a prepared @vinix subvolume.\n' +
+		'${live}${install}    cmdline: vinix.disk=install-btrfs${args}\n\n' +
 		'/Boot or update a legacy Vinix disk\n${live}    cmdline: vinix.disk=legacy${args}\n')!
 }
 

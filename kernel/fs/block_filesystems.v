@@ -17,7 +17,12 @@ __global (
  block_filesystems_lock klock.Lock
  block_probe fn (string, &VFSNode) ?&FileSystem = unsafe { nil }
  block_probe_lock klock.Lock
+ btrfs_mount fn (&VFSNode, string, &VFSNode, string) ?&VFSNode = unsafe { nil }
 )
+
+pub fn register_btrfs_mount(mount fn (&VFSNode, string, &VFSNode, string) ?&VFSNode) {
+ btrfs_mount = mount
+}
 
 // The driver lives above fs and installs its probe once during V initialization.
 // Serialize cache creation so two first mounts cannot create competing caches.

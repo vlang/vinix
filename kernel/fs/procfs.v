@@ -789,6 +789,9 @@ fn (this &ProcFSResource) contents() string {
 		.filesystems {
 			// The `nodev` column matters: a container runtime skips those when
 			// choosing what to mount for a rootfs.
+			if btrfs_mount != unsafe { nil } {
+				return 'nodev\ttmpfs\nnodev\tproc\nnodev\tsysfs\nnodev\tdevtmpfs\nnodev\tcgroup2\nnodev\tdevpts\nnodev\toverlay\n\text2\n\text4\n\tbtrfs\n'
+			}
 			return 'nodev\ttmpfs\nnodev\tproc\nnodev\tsysfs\nnodev\tdevtmpfs\nnodev\tcgroup2\nnodev\tdevpts\nnodev\toverlay\n\text2\n\text4\n'
 		}
 		.self_mounts, .mounts {

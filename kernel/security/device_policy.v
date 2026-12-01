@@ -13,6 +13,7 @@ mut:
 	pending_mounts u64
 	protected      bool
 	swap_claimed   bool
+	file_backing   bool
 	permanent      bool
 	dynamic_refs   u32
 }
@@ -86,7 +87,8 @@ pub fn release_dynamic_block_device(token int) {
 	if entry.dynamic_refs == 0 { return }
 	entry.dynamic_refs--
 	if entry.dynamic_refs == 0 && !entry.permanent && !entry.protected
-		&& entry.active_writes == 0 && entry.pending_mounts == 0 && !entry.swap_claimed {
+		&& entry.active_writes == 0 && entry.pending_mounts == 0 && !entry.swap_claimed
+		&& !entry.file_backing {
 		entry.identity = resource.BlockIdentity{}
 	}
 }
@@ -109,7 +111,7 @@ fn block_write_allowed_locked(identity resource.BlockIdentity) bool {
 		}
 	}
 	for entry in block_device_policies {
-		if entry.swap_claimed && identity.overlaps(entry.identity) {
+		if (entry.swap_claimed || entry.file_backing) && identity.overlaps(entry.identity) {
 			errno.set(errno.ebusy)
 			return false
 		}
@@ -216,6 +218,16 @@ pub fn begin_block_mount(identity resource.BlockIdentity) ?int {
 // Swap owns its whole physical extent at every securelevel. Reservations
 // exclude mounts, existing raw writes, and alias/whole-disk userspace writes.
 pub fn claim_swap(identity resource.BlockIdentity) ?int {
+	return claim_block_device(identity, true)
+}
+
+// A fixed file-to-block mapping is valid only while the outer filesystem's
+// metadata stays unchanged. Exclude raw writes even at securelevel zero.
+pub fn pin_file_backing(identity resource.BlockIdentity) ?int {
+	return claim_block_device(identity, false)
+}
+
+fn claim_block_device(identity resource.BlockIdentity, swap bool) ?int {
 	block_policy_lock.acquire()
 	defer { block_policy_lock.release() }
 	for extent in block_reconfigurations {
@@ -231,13 +243,23 @@ pub fn claim_swap(identity resource.BlockIdentity) ?int {
 	}
 	for entry in block_device_policies {
 		if identity.overlaps(entry.identity) && (entry.protected || entry.pending_mounts != 0
-			|| entry.active_writes != 0 || entry.swap_claimed) {
+			|| entry.active_writes != 0 || entry.swap_claimed || entry.file_backing) {
 			errno.set(errno.ebusy)
 			return none
 		}
 	}
-	block_device_policies[index].swap_claimed = true
+	if swap {
+		block_device_policies[index].swap_claimed = true
+	} else {
+		block_device_policies[index].file_backing = true
+	}
 	return index
+}
+
+pub fn unpin_file_backing(token int) {
+	block_policy_lock.acquire()
+	block_device_policies[token].file_backing = false
+	block_policy_lock.release()
 }
 
 pub fn release_swap(token int) {
@@ -284,7 +306,7 @@ fn reserve_block_extent_locked(identity resource.BlockIdentity) ?int {
 	}
 	for entry in block_device_policies {
 		if identity.overlaps(entry.identity) && (entry.protected || entry.pending_mounts != 0
-			|| entry.active_writes != 0 || entry.swap_claimed) {
+			|| entry.active_writes != 0 || entry.swap_claimed || entry.file_backing) {
 			errno.set(errno.ebusy)
 			return none
 		}

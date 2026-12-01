@@ -8,7 +8,9 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/reboot.h>
+#include <sys/stat.h>
 #include <unistd.h>
 _Static_assert(sizeof(int) == 4, "native descriptors, modes and reboot command");
 _Static_assert(sizeof(size_t) == 8 && sizeof(ssize_t) == 8 &&

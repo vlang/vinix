@@ -17,6 +17,7 @@ pub:
 	disk Guid
 	esp  Extent
 	root Extent
+	btrfs bool
 }
 
 // Accept the ordinary 128-entry GPT produced by disk partitioning tools. Both
@@ -53,6 +54,7 @@ pub fn prepared_pair(primary Header, table &Table, backup Header, mirror &Table,
 	}
 	mut esp := Extent{}
 	mut root := Extent{}
+	mut btrfs := false
 	for i in 0 .. table.entries.len {
 		entry := unsafe { &table.entries[i] }
 		if entry.kind.matches(Guid{}) { continue }
@@ -75,16 +77,18 @@ pub fn prepared_pair(primary Header, table &Table, backup Header, mirror &Table,
 			}
 			esp = Extent{ index: i, id: entry.id, first: entry.first, count: count }
 		}
-		if entry.named('Vinix System') {
+		is_btrfs := entry.named('Vinix Btrfs')
+		if is_btrfs || entry.named('Vinix System') {
 			if root.count != 0 || !entry.kind.matches(linux_data_type) || count < min_disk_bytes / sector_bytes
 				|| entry.flags & (u64(1) << 60) != 0 {
 				return none
 			}
 			root = Extent{ index: i, id: entry.id, first: entry.first, count: count }
+			btrfs = is_btrfs
 		}
 	}
 	if esp.count == 0 || root.count == 0 { return none }
-	return PreparedPair{ disk: primary.disk, esp: esp, root: root }
+	return PreparedPair{ disk: primary.disk, esp: esp, root: root, btrfs: btrfs }
 }
 
 // Hybrid MBR entries can describe other partitions over the same sectors.

@@ -2,12 +2,16 @@
 module sysdisk
 
 import block.partition
+import errno
 import fs
+import fs.btrfs
 import initramfs
 import lib
 import limine
 import memory
 import sysdisk.disklayout as layout
+
+const system_subvolume = '@vinix'
 
 struct PreparedTarget {
 	disk &fs.VFSNode = unsafe { nil }
@@ -31,7 +35,7 @@ fn read_prepared_pair(disk &fs.VFSNode, table &layout.Table, mirror &layout.Tabl
 
 fn prepared_id(pair layout.PreparedPair) string {
 	mut text := lib.new_text(128)
-	text.add('vinix-iso-partition-v1-')
+	text.add(if pair.btrfs { 'vinix-iso-btrfs-v1-' } else { 'vinix-iso-partition-v1-' })
 	for value in [pair.disk.low, pair.disk.high, pair.esp.id.low, pair.esp.id.high,
 		pair.root.id.low, pair.root.id.high]! {
 		text.add_radix(value, 16, 16)
@@ -39,7 +43,7 @@ fn prepared_id(pair layout.PreparedPair) string {
 	return lib.finish_text(text)
 }
 
-fn select_prepared_target(file &limine.LimineFile) ?PreparedTarget {
+fn select_prepared_target(file &limine.LimineFile, use_btrfs bool) ?PreparedTarget {
 	disks := whole_disks()
 	defer { unsafe { disks.free() } }
 	table := table_buffer()
@@ -52,9 +56,10 @@ fn select_prepared_target(file &limine.LimineFile) ?PreparedTarget {
 	for disk in disks {
 		if !writable_install_disk(disk) { continue }
 		pair := read_prepared_pair(disk, table, mirror) or { continue }
+		if pair.btrfs != use_btrfs { continue }
 		if is_installer_media(disk, file) or { return none } { continue }
 		if selected.disk != unsafe { nil } {
-			println('sysdisk: more than one disk has partitions named Vinix Boot and Vinix System')
+			println('sysdisk: more than one disk matches this partition installation')
 			return none
 		}
 		selected = PreparedTarget{ disk: disk, pair: pair }
@@ -63,18 +68,26 @@ fn select_prepared_target(file &limine.LimineFile) ?PreparedTarget {
 	return selected
 }
 
-fn install_prepared_partition() Outcome {
+fn install_prepared_partition(use_btrfs bool) Outcome {
 	file := limine.kernel_file()
 	if !limine.booted_with_uefi64() || file == unsafe { nil } {
 		println('sysdisk: partition installation requires booting the ISO in UEFI mode')
 		return .in_memory
 	}
-	target := select_prepared_target(file) or {
-		println('sysdisk: need one valid GPT disk with Vinix Boot and Vinix System partitions; running from initramfs')
+	target := select_prepared_target(file, use_btrfs) or {
+		println(if use_btrfs {
+			'sysdisk: need one valid GPT disk with Vinix Boot and Vinix Btrfs partitions; running from initramfs'
+		} else {
+			'sysdisk: need one valid GPT disk with Vinix Boot and Vinix System partitions; running from initramfs'
+		})
 		return .in_memory
 	}
 	result := prepare_partition_installation(target) or {
-		println('sysdisk: both prepared partitions must be empty or from this interrupted installation; running from initramfs')
+		println(if use_btrfs {
+			'sysdisk: need an empty EFI partition and initialized, exclusive @vinix/vinix-system.img, or a matching interrupted installation; running from initramfs'
+		} else {
+			'sysdisk: both prepared partitions must be empty or from this interrupted installation; running from initramfs'
+		})
 		return .in_memory
 	}
 	return result
@@ -83,7 +96,17 @@ fn install_prepared_partition() Outcome {
 fn prepare_partition_installation(target PreparedTarget) ?Outcome {
 	pair := target.pair
 	esp := partition.ensure_device(target.disk, pair.esp.index, pair.esp.first, pair.esp.count)?
-	root := partition.ensure_device(target.disk, pair.root.index, pair.root.first, pair.root.count)?
+	partition_device := partition.ensure_device(target.disk, pair.root.index, pair.root.first, pair.root.count)?
+	root := if pair.btrfs {
+		btrfs.open_system_image(partition_device, system_subvolume, layout.min_disk_bytes) or {
+			C.kprintf(c'sysdisk: Btrfs system image open failed (errno %llu)\n', errno.get())
+			return none
+		}
+	} else {
+		partition_device
+	}
+	mut accepted := false
+	defer { if pair.btrfs && !accepted { btrfs.close_unused_image(root) } }
 	id := prepared_id(pair) @[freed]
 	defer { unsafe { id.free() } }
 	mut seed := [1024]u8{}
@@ -99,6 +122,7 @@ fn prepare_partition_installation(target PreparedTarget) ?Outcome {
 		panic('sysdisk: the ISO has no valid boot image')
 	}
 	defer { image.release() }
+	accepted = true
 	// The seed binds any retry to these exact GPT identities. Record it before
 	// writing the ESP; neither partition can be mistaken for blank afterward.
 	if !pending && (!write_disk(root, &seed[0], 0, sizeof(seed)) || !flush_disk(root)) {
@@ -112,7 +136,11 @@ fn prepare_partition_installation(target PreparedTarget) ?Outcome {
 		}
 	}
 	if !flush_disk(esp) { panic('sysdisk: failed to flush the EFI partition; retry from the ISO') }
-	report('sysdisk: installing the system on', root, '')
+	if pair.btrfs {
+		report('sysdisk: installing the system in @vinix on', partition_device, '')
+	} else {
+		report('sysdisk: installing the system on', root, '')
+	}
 	provision_partition(root, &seed, id) or {
 		panic('sysdisk: failed to install the system partition; retry from the ISO')
 	}
@@ -134,7 +162,14 @@ fn mount_prepared_installation(disks []&fs.VFSNode, table &layout.Table, disk_id
 	}
 	if selected.disk == unsafe { nil } { return false }
 	pair := selected.pair
-	root := partition.ensure_device(selected.disk, pair.root.index, pair.root.first, pair.root.count) or { return false }
+	device := partition.ensure_device(selected.disk, pair.root.index, pair.root.first, pair.root.count) or { return false }
+	root := if pair.btrfs {
+		btrfs.open_system_image(device, system_subvolume, layout.min_disk_bytes) or {
+			panic('sysdisk: could not safely open @vinix/vinix-system.img')
+		}
+	} else {
+		device
+	}
 	mut boot_area := [1024]u8{}
 	if !read_disk(root, &boot_area[0], 0, sizeof(boot_area)) { return false }
 	for byte in boot_area {
@@ -145,6 +180,10 @@ fn mount_prepared_installation(disks []&fs.VFSNode, table &layout.Table, disk_id
 	id := prepared_id(pair) @[freed]
 	defer { unsafe { id.free() } }
 	mount_provisioned_partition(root, id) or { return false }
-	report('sysdisk: running from the installed SSD partition on', root, '')
+	if pair.btrfs {
+		report('sysdisk: running from the installed @vinix subvolume on', device, '')
+	} else {
+		report('sysdisk: running from the installed SSD partition on', device, '')
+	}
 	return true
 }
