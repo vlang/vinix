@@ -53,6 +53,20 @@
 - If a release went out without it, write the section and update the
   published notes with `gh release edit <tag> --notes-file <file>`.
 
+## Mobile app updates
+
+- For every Android or iOS app update released by this project, write a
+  version-specific changelog in English and Russian. Describe the user-visible
+  changes since the previous public version and cover the same changes in both
+  languages.
+- Show the localized changelog for the offered version on the app store
+  listing or in the in-app update prompt, wherever users get the update, so
+  they can read it before installing. Show the same localized changelog in a
+  What's New view on the first launch after a successful update.
+- Before releasing, verify that both languages show the right version's
+  changelog before installation and after updating from the previous public
+  version.
+
 ## Finding memory leaks in the kernel
 
 The kernel is V built with `-gc none -manualfree`: nothing is freed unless the
