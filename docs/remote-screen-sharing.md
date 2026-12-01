@@ -288,3 +288,22 @@ The checked archive `screen-unicode-proof.tar.gz` in
 `~/.local/state/vinix/section18-unicode-clipboard` preserves the tested
 patch, runner logs, complete guest workspaces, and input checksums. Its
 SHA-256 is `b763343ef31504ea712c54ab68fee4ef0bc0a4b678d2163d165033b46147da91`.
+
+### Viewer audio qualification
+
+The December 1, 2026 run tested `885b2188f4b19fabe0a54b8d4309df10e9be8352`.
+The screen-sharing socket tests passed under AddressSanitizer and
+UndefinedBehaviorSanitizer. The package audio tests and the headless
+compositor screen-sharing and input tests passed. Both QEMU guests refused
+the other UID, canceled an in-progress clip and played a newly approved clip
+after the worker released the device.
+
+| QEMU output | Approved frames recorded out of 12,000 | Canceled frames recorded out of 48,000 |
+| --- | ---: | ---: |
+| AArch64 VirtIO sound | 12,000 | 1,024 |
+| x86-64 Intel HDA | 12,000 | 462 |
+
+The checked archive `screen-audio-verified.tar.zst` in
+`~/.local/state/vinix/section18-screen-audio` preserves the complete guest
+workspaces, waveform captures, source patch, logs and kernel checksums.
+Its SHA-256 is `1ad1757801c26ae242703e814f5a6cd074838199b55aab135ba5e3ed1b238687`.
