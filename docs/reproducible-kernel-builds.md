@@ -52,11 +52,11 @@ on Apple Silicon macOS 27.2.
 | AArch64 | 37,574,936 | `85b243229aecf645666a8db88b54d234ece7a43b950c1f5cf9f15a16ee931d7a` |
 
 The verified archive is
-`/Volumes/V18RebuildProof/section18-kernel-reproducibility-922a33ab3.tar.zst`
+`~/.local/state/vinix/section18-kernel-reproducibility-922a33ab3.tar.zst`
 with SHA-256
 `64d113056ee4773e14d5d9281793597e28f7f03a00d61d74b55617e0f697ca05`.
-The RAM volume retains the archive and original proof while host disk space
-prevents copying them to persistent state. Decode with `zstd --long=28`.
+It retains the four ELFs, build logs, source archive, toolchain receipts and
+incremental control. Decode with `zstd --long=28`.
 
 An incremental control at `38c353a35` confirmed that repeating the same
 epoch leaves the object untouched and switching to an unset epoch recompiles
