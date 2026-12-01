@@ -2990,7 +2990,9 @@ records the native workflows and the remaining acceptance gates.
   The [VM manager's installer workflow](tools/development/virtual-machines.md#install-from-an-iso)
   booted Alpine installers on both architectures in host QEMU and installed
   and rebooted the AArch64 guest from its provisioned disk. An ordinary account
-  on AArch64 Vinix also booted and stopped the installer under native QEMU TCG.
+  on [AArch64 Vinix](tools/development/virtual-machines.md#vinix-hosted-aarch64-installer)
+  also installed Alpine under native QEMU TCG and verified file persistence
+  across two cold boots from the managed qcow2 disk.
 - [ ] Qualify local databases, web/server workloads, SSH development and CI;
   provide automation/scheduled jobs with credentials and permissions under control.
   [Git over SSH](tests/network/development.md) passed as an ordinary account
