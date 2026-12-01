@@ -7,11 +7,12 @@ import aarch64.virtio_input
 import aarch64.virtio_net
 import dev.e1000
 import socket.inet
+import apple.mtp
 import apple.wifi
 import apple.spi_keyboard
 import term
 
-// Poll UART, VirtIO and the built-in Apple SPI keyboard into the console.
+// Poll UART, VirtIO and the built-in Apple keyboards into the console.
 // Called from the scheduler's await() loop to avoid needing a separate thread.
 pub fn poll_uart_input() {
 	// Networking shares the scheduler's idle poll path with input devices, so
@@ -40,6 +41,11 @@ pub fn poll_uart_input() {
 	if apple_count > 0 {
 		add_to_buf(&apple_input[0], u64(apple_count), true)
 	}
+	// And so does that of the M5's.
+	mtp_count := mtp.poll(&apple_input[0], u64(apple_input.len), console_decckm, console_key_events)
+	if mtp_count > 0 {
+		add_to_buf(&apple_input[0], u64(mtp_count), true)
+	}
 	wifi.poll()
 }
 
@@ -50,6 +56,7 @@ pub fn initialise() {
 
 	// Initialize only after console/termios setup and before polling starts.
 	spi_keyboard.initialise()
+	mtp.initialise()
 	wifi.initialise()
 
 	// Register UART polling callback with the scheduler's await() loop.
@@ -59,9 +66,9 @@ pub fn initialise() {
 }
 
 // Caps Lock is kept by whichever keyboard toggled it: VirtIO and USB share one
-// state, the built-in Apple keyboard has its own.
+// state, the built-in Apple keyboards have their own.
 fn caps_lock_on() bool {
-	return vi_caps_active || spi_keyboard.caps_lock()
+	return vi_caps_active || spi_keyboard.caps_lock() || mtp.caps_lock()
 }
 
 fn num_lock_on() bool { return vi_num_active }

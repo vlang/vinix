@@ -74,7 +74,7 @@ fn encode_node(entry plist.Value, path string, mut data []u8, mut memory map[str
 			payload = 'wdt-not-in-qemu\x00'.bytes()
 		}
 		// QEMU has no coprocessors: nothing answers at their mailboxes.
-		if mask_qemu && path in ['/arm-io/smc', '/arm-io/ans'] && key == 'role' {
+		if mask_qemu && path in ['/arm-io/smc', '/arm-io/ans', '/arm-io/mtp'] && key == 'role' {
 			payload = 'NONE\x00'.bytes()
 		}
 		// The AIC is the one device of this Mac that QEMU is given, as memory
