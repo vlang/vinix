@@ -12,6 +12,7 @@ struct Receipt {
 	v            devcore.Pin
 	cc           devcore.Pin
 	cc_argv      []string
+	v_runtime    []devcore.Pin
 mut:
 	complete bool
 	binaries map[string]string
@@ -35,6 +36,15 @@ fn stage() ! {
 	if cc.len == 0 { return error('compiler argv must not be empty') }
 	cc[0] = os.find_abs_path_of_executable(cc[0])!
 	v := os.find_abs_path_of_executable(os.getenv_opt('VINIX_V_COMPILER') or { @VEXE })!
+	process_runtime := os.dir(os.real_path(v)) + '/vlib/os/execute_capture_nix.c'
+	mut runtime_pins := []devcore.Pin{}
+	mut runtime_sources := []string{}
+	if os.is_file(process_runtime) {
+		for path in [process_runtime, process_runtime.all_before_last('.') + '.h'] {
+			runtime_pins << devcore.Pin{path, devcore.file_hash(path)!}
+		}
+		runtime_sources << process_runtime
+	}
 	repository := os.dir(os.dir(os.dir(@FILE)))
 	devcore.fresh_directory(args[1])!
 	output := os.real_path(args[1])
@@ -47,6 +57,7 @@ fn stage() ! {
 		v:            devcore.Pin{v, devcore.file_hash(v)!}
 		cc:           devcore.Pin{cc[0], devcore.file_hash(cc[0])!}
 		cc_argv:      cc
+		v_runtime:    runtime_pins
 	}
 	manifest := output + '/development-tools.json'
 	os.write_file(manifest, json2.encode(receipt, prettify: true) + '\n')!
@@ -64,7 +75,8 @@ fn stage() ! {
 			repository + '/tools/development/' + source], repository, devcore.environment(0), 300, work + '/' + tool + '-v.log')!
 		if status != 0 { return error('V translation failed; see ${work}') }
 		binary := output + '/usr/bin/' + tool
-		linked := devcore.run([...cc, '-static', '-O2', '-std=gnu11', '-D_GNU_SOURCE', c, '-o',
+		linked := devcore.run([...cc, '-static', '-O2', '-std=gnu11', '-D_GNU_SOURCE', c,
+			...runtime_sources, '-o',
 			binary, '-lm', '-lpthread'],
 			repository, devcore.environment(0), 300, work + '/' + tool + '-cc.log')!
 		if linked != 0 { return error('native link failed; see ${work}') }
@@ -83,6 +95,9 @@ fn stage() ! {
 	}
 	devcore.verify(receipt.v)!
 	devcore.verify(receipt.cc)!
+	for pin in receipt.v_runtime {
+		devcore.verify(pin)!
+	}
 	receipt.complete = true
 	os.write_file(manifest, json2.encode(receipt, prettify: true) + '\n')!
 	os.rmdir_all(work)!
