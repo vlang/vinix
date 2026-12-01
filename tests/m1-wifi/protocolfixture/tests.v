@@ -193,11 +193,22 @@ fn check_apple_boot_layout() {
 
 fn test_firmware_timeout() {
 	unsafe {
-		fake := fixture()
-		fake.boot_timeout = 1
-		C.assert(start(fake) == i32(C.BW_ETIME))
-		C.assert(fake.stopped == 1 && fake.device.state == i32(C.BW_FAULT) && fake.time < 6000000)
-		destroy(fake)
+		// The firmware sees the device-tree MAC while it is still booting,
+		// even if the captured file omits the address or carries another one.
+		for nvram in [&char(c'boardrev=0x123\n'), &char(c'macaddr \t=02:aa:bb:cc:dd:ee\nboardrev=0x123\n')]! {
+			fake := fixture()
+			fake.boot_timeout = 1
+			C.assert(start_nvram_layout(fake, 0x534d4152, 0x100000, nvram) == i32(C.BW_ETIME))
+			C.assert(fake.stopped == 1 && fake.device.state == i32(C.BW_FAULT) && fake.time < 6000000)
+			packed := fake.tcm + 0x452000 - 48
+			C.assert(C.memcmp(packed, c'boardrev=0x123\x00macaddr=02:11:22:33:44:55\x00\x00\x00\x00', 44) == 0)
+			C.assert(le32(packed + 44) == 0xfff4000b && le32(packed - 4) == 0xfeedc0de)
+			destroy(fake)
+		}
+		duplicate := fixture()
+		C.assert(start_nvram_layout(duplicate, 0x534d4152, 0x100000,
+			&char(c'boardrev=0x123\nmacaddr=x\nmacaddr =y\n')) == i32(C.BW_EINVAL))
+		destroy(duplicate)
 	}
 }
 

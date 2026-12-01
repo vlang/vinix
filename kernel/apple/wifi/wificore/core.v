@@ -510,13 +510,33 @@ pub fn wifi_alloc_mem(d &C.bw_device, n uint, m &C.bw_mem) i32 {
 	}
 }
 
+const wifi_nvram_mac_len = uint(26) // macaddr=xx:xx:xx:xx:xx:xx followed by NUL
+
+fn wifi_nvram_write_mac(out &u8, mac &u8) {
+	unsafe {
+		C.memcpy(voidptr(out), voidptr(c'macaddr='), 8)
+		hex := &char(c'0123456789abcdef')
+		for i in 0 .. 6 {
+			pos := 8 + i * 3
+			out[pos] = u8(hex[mac[i] >> 4])
+			out[pos + 1] = u8(hex[mac[i] & 15])
+			out[pos + 2] = if i == 5 { u8(0) } else { `:` }
+		}
+	}
+}
+
 @[export: 'bw_nvram_pack']
 pub fn bw_nvram_pack(in_ &u8, n uint, out &u8, cap uint, used &uint) i32 {
+	return wifi_nvram_pack(in_, n, out, cap, used, unsafe { nil })
+}
+
+fn wifi_nvram_pack(in_ &u8, n uint, out &u8, cap uint, used &uint, mac &u8) i32 {
 	unsafe {
 	pos := uint(0)
 	w := uint(0)
 
 	lines := u32(0)
+	mut source_mac := false
 	if (uint(in_) == 0) || (uint(out) == 0) || (uint(used) == 0) || !n || n > uint(65536) || cap < uint(8) {
 		return i32(i32(Bw_error.bw_einval))
 	}
@@ -567,6 +587,13 @@ pub fn bw_nvram_pack(in_ &u8, n uint, out &u8, cap uint, used &uint) i32 {
 			|| wifi_increment_lines(&lines, u32(1)) > u32(1024) {
 			return i32(i32(Bw_error.bw_einval))
 		}
+		if !is_null(mac) && key_len == 7 && !C.memcmp(voidptr(in_ + a), voidptr(c'macaddr'), 7) {
+			if source_mac {
+				return i32(i32(Bw_error.bw_einval))
+			}
+			source_mac = true
+			continue
+		}
 		// No duplicate keys: ambiguous board calibration must not be guessed.
 
 		for q := uint(0); q < w; {
@@ -592,7 +619,17 @@ pub fn bw_nvram_pack(in_ &u8, n uint, out &u8, cap uint, used &uint) i32 {
 		w += suffix_len
 		out[w++] = u8(0)
 	}
-	if !lines || w > uint(65528) {
+	if !lines {
+		return i32(i32(Bw_error.bw_einval))
+	}
+	if !is_null(mac) {
+		if wifi_nvram_mac_len > cap - w {
+			return i32(i32(Bw_error.bw_enospc))
+		}
+		wifi_nvram_write_mac(out + w, mac)
+		w += wifi_nvram_mac_len
+	}
+	if w > uint(65528) {
 		return i32(i32(Bw_error.bw_einval))
 	}
 	padded := (w + uint(1) + uint(3)) & ~uint(3)
@@ -1161,7 +1198,8 @@ pub fn wifi_firmware_boot(d &C.bw_device, f &C.bw_firmware) i32 {
 	if e {
 		return e
 	}
-	e = bw_nvram_pack(f.nvram, f.nvram_len, packed.cpu, packed.len, &nvlen)
+	// Give the firmware the device-tree address at boot, as brcmfmac does.
+	e = wifi_nvram_pack(f.nvram, f.nvram_len, packed.cpu, packed.len, &nvlen, &f.mac[0])
 	if e {
 		return e
 	}

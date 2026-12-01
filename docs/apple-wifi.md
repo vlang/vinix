@@ -129,6 +129,30 @@ and reset changes. Logs, test receipts, and the deployment bundle are retained
 with checksums in `~/.local/state/vinix/m1-wifi-reset.iV8x1l/`. The new sequence
 still needs a hardware boot to confirm the outcome.
 
+### Omarchy's Apple Silicon Wi-Fi path
+
+Omarchy gets the Apple vendor firmware from the Asahi installer and makes it
+available from the EFI partition during early boot. Its `linux-aurora` kernel
+uses `brcmfmac` for the BCM4378. The driver resets the chip and polls for the
+shared-memory address with the same five-second deadline. [Omarchy's install
+flow](https://github.com/omacom/omarchy-mac-pkgs/blob/main/mac-manual/content/09-install-flow.md),
+[Aurora PCIe driver](https://github.com/omacom/linux-aurora/blob/integration/aurora/drivers/net/wireless/broadcom/brcm80211/brcmfmac/pcie.c)
+
+Aurora puts the device-tree MAC address into NVRAM before releasing the
+firmware CPU. The captured J313 board file has no `macaddr` entry. Vinix now
+adds its validated device-tree address when packing the boot NVRAM, replacing
+any single address in the board file before recalculating the length token.
+[Aurora's NVRAM packer](https://github.com/omacom/linux-aurora/blob/integration/aurora/drivers/net/wireless/broadcom/brcm80211/brcmfmac/firmware.c)
+
+Omarchy's recovery service reloads `brcmfmac` if Wi-Fi fails to reconnect after
+resume. [Omarchy's resume service](https://github.com/omacom/omarchy-mac-pkgs/blob/main/omarchy-mac/bin/omarchy-wifi-resume-fix)
+
+The new NVRAM fixture fails against `54d221b2f` and passes on the host and in
+an AArch64 QEMU guest. A host check on the captured J313 board file produced
+7,720 bytes with one MAC address and a valid length token. Evidence is retained
+with checksums in `~/.local/state/vinix/m1-wifi-nvram-mac.PLIFBN/`. The effect on
+the firmware startup timeout still needs a hardware test.
+
 ## Capture the running Mac's firmware selection
 
 While the J313 is running macOS and its Wi-Fi firmware is loaded:

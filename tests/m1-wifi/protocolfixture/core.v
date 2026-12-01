@@ -674,6 +674,10 @@ fn start(fake &Fake) i32 {
 }
 
 fn start_layout(fake &Fake, magic u32, ram_size u32) i32 {
+	return start_nvram_layout(fake, magic, ram_size, &char(c'boardrev=0x123\nmacaddr=02:11:22:33:44:55\n'))
+}
+
+fn start_nvram_layout(fake &Fake, magic u32, ram_size u32, nvram &char) i32 {
 	unsafe {
 		mut code := [128]u8{}
 		mut seed := [256]u8{}
@@ -681,7 +685,6 @@ fn start_layout(fake &Fake, magic u32, ram_size u32) i32 {
 		w32(&code[0], 0x352080)
 		w32(&code[0x6c], magic)
 		w32(&code[0x70], ram_size)
-		nvram := &char(c'boardrev=0x123\nmacaddr=02:11:22:33:44:55\n')
 		blob := [u8(1), u8(2), u8(3), u8(4)]!
 		fixture_firmware = C.bw_firmware{ nvram: &u8(nvram), code_len: sizeof(code), nvram_len: C.strlen(nvram), clm_len: sizeof(blob), txcap_len: sizeof(blob), calibration_len: sizeof(blob), seed_len: sizeof(seed), silicon_revision: 3, mac: [
 			u8(2),
