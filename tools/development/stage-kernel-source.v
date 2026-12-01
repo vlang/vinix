@@ -42,12 +42,9 @@ fn stage(repository string, state string, requested_revision string, architectur
 }
 
 fn main() {
-	original := os.args[1..]
-	explicit := original.len > 0 && original[0] in ['aarch64', 'x86_64']
-	architecture := if explicit { original[0] } else { 'aarch64' }
-	args := original[if explicit { 1 } else { 0 }..]
+	architecture, args := devcore.kernel_arch_option(os.args[1..]) or { eprintln(err); exit(2) }
 	if args.len !in [2, 3] {
-		eprintln('Usage: stage-kernel-source [aarch64|x86_64] VINIX-CHECKOUT NEW-STATE-DIRECTORY [FULL-COMMIT]')
+		eprintln('Usage: stage-kernel-source [--arch aarch64|x86_64] VINIX-CHECKOUT NEW-STATE-DIRECTORY [FULL-COMMIT]')
 		exit(2)
 	}
 	stage(args[0], args[1], if args.len == 3 { args[2] } else { '' }, architecture) or {

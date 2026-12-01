@@ -27,8 +27,11 @@ in separate private workspaces. It exports the recipe, runner receipts, logs
 and ELFs through a disposable ext2 evidence disk. The controller checks the
 UID, input and tool hashes, plan hash and each ELF's SHA-256 against its
 receipt. The x86-64 receipt also covers the native sampler executable and
-its generated C. Each candidate guest must reach the V test init. A different kernel
-SHA-256 leaves the reproducibility gate failing, with both results retained.
+its generated C. The x86-64 build guest runs its two private workspaces on two
+vCPUs with 12 GiB of RAM. It waits for both builders and copies their evidence
+one workspace at a time. Each candidate guest must reach the V test init. A
+different kernel SHA-256 leaves the reproducibility gate failing, with both
+results retained.
 
 ## Observed builds on 1 December 2026
 
@@ -97,6 +100,25 @@ The two compiler stage manifests and the complete kernel gate are retained
 with `SHA256SUMS` under
 `/Users/alex/.local/state/vinix/section17-repro.cbpK2j`. The AArch64 compiler
 binary pin is `6b244cd591039c4ef6d0592e1a17f539225f0297fede4fdaa436ca6f2c9e24cc`.
+The archived `run/initramfs.tar.gz` preserves the expanded build root. The
+`run/rootfs-archive.sha256` manifest pins the archive and the original and
+restored inventories, which match by bytes, sizes, modes and link targets.
+
+## x86-64 kernel build control
+
+On 1 December 2026 an x86-64 Vinix QEMU TCG guest generated the pinned
+plan as UID/GID 1000 using Alpine GCC 14.2.0, binutils 2.43.1 and the same
+V source revision as the ARM64 proof. The native sampler built and ran.
+Its generated C matched the independent host generation with SHA-256
+`faba70e0e6e00738acb95707c61e66c9320db36ba8c3624c63db2686504cf362`.
+
+With controller revision `0a9bcf515`, the first workspace finished the
+generated kernel translation unit, lwIP, uACPI and x86 assembly. The
+one-hour `vinix-build` deadline expired while GNU make built `cc-runtime.a`,
+before the final kernel link. The complete input and result archives,
+including the plan, incomplete receipt, native logs, compiler progress
+samples and original evidence volume, are retained with `SHA256SUMS` at
+`/Users/alex/.local/state/vinix/section17-x86-kernel-20261201`.
 
 Remaining qualification covers a full installed desktop boot, physical
 hardware, amd64, and the combined kernel, desktop, userland and packages

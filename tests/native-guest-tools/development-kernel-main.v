@@ -186,24 +186,26 @@ fn qualify(args []string) ! {
 		argv << ['-drive', 'if=ide,format=raw,file=' + state + '/root.ext2']
 		os.unsetenv('VINIX_CMDLINE')
 	}
-	argv[argv.index('-m') + 1] = if architecture == 'aarch64' { '8192' } else { '4096' }
+	argv[argv.index('-m') + 1] = if architecture == 'aarch64' { '8192' } else { '12288' }
 	os.write_file(state + '/qemu-build.json', json2.encode(argv) + '\n')!
 	fails := ['KERNEL SELFHOST FAIL', 'KERNEL PANIC']
 	debugfs := os.getenv_opt('VINIX_DEBUGFS') or { os.find_abs_path_of_executable('debugfs')! }
-	result := guesthost.boot(argv, launch.env, state, ['KERNEL SELFHOST PASS'], fails, 7200, true)!
+	build_timeout := if architecture == 'x86_64' { 2 * devcore.x86_kernel_step_timeout + 1800 } else { 7200 }
+	result := guesthost.boot(argv, launch.env, state, ['KERNEL SELFHOST PASS'], fails, build_timeout, true)!
 	mut names := ['kernel-plan.json', 'a.json', 'a.log', 'b.json', 'b.log']
 	if architecture == 'x86_64' {
 		for label in ['a', 'b'] {
 			names << [label + '.sampler-build.log', label + '.sampler-source.log', label + '.sampler-bin', label + '.sampler.c']
 		}
 	}
+	names << ['vinix-a', 'vinix-b']
 	if result != 0 {
 		for name in names {
 			retain(debugfs, state + '/root.ext2', name, state) or { eprintln(err) }
 		}
 		return error('native kernel build failed')
 	}
-	for name in [...names, 'vinix-a', 'vinix-b'] {
+	for name in names {
 		retain(debugfs, state + '/root.ext2', name, state)!
 	}
 	hashes := verify(state, source)!

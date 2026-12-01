@@ -4,6 +4,15 @@ module devcore
 import os
 
 const kernel_path = '/usr/bin:/bin'
+pub const x86_kernel_step_timeout = 7200
+
+pub fn kernel_arch_option(args []string) !(string, []string) {
+	if args.len == 0 || args[0] != '--arch' { return 'aarch64', args }
+	if args.len < 2 || args[1] !in ['aarch64', 'x86_64'] {
+		return error('--arch requires aarch64 or x86_64')
+	}
+	return args[1], args[2..]
+}
 
 fn kernel_command(name string) !Pin {
 	for directory in kernel_path.split(':') {
@@ -93,6 +102,7 @@ pub fn kernel_plan(architecture string, source Pin, v_root string, sdk_paths []s
 		inputs: inputs
 		tools: tools
 		epoch: 1700000000
+		timeout_seconds: if architecture == 'x86_64' { x86_kernel_step_timeout } else { 3600 }
 		environment: env
 		steps: steps
 	}

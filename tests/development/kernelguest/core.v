@@ -56,10 +56,9 @@ fn check(condition bool, phase &char) {
 	}
 }
 
-fn command_status(argv &&char, output &char) i32 {
+fn start_command(argv &&char, output &char) i32 {
 	unsafe {
 		pid := C.fork()
-		check(pid >= 0, c'fork')
 		if pid == 0 {
 			if output != nil {
 				fd := C.open(output, C.O_WRONLY | C.O_CREAT | C.O_EXCL, u32(0o600))
@@ -67,12 +66,30 @@ fn command_status(argv &&char, output &char) i32 {
 					&& C.close(fd) == 0, c'capture output')
 			}
 			C.execv(argv[0], argv)
-			check(false, c'exec command')
+			C.printf(c'KERNEL SELFHOST EXEC ERROR %s errno=%d\n', argv[0], *C.__errno_location())
+			C.fflush(nil)
+			C._exit(127)
 		}
-		mut status := i32(-1)
-		check(C.waitpid(pid, &status, 0) == pid, c'wait command')
-		return status
+		return pid
 	}
+}
+
+fn wait_command(pid i32) i32 {
+	if pid < 0 { return -1 }
+	mut status := i32(-1)
+	for {
+		if C.waitpid(pid, unsafe { &status }, 0) == pid { return status }
+		if unsafe { *C.__errno_location() } != C.EINTR { return -1 }
+	}
+	return -1
+}
+
+fn command_status(argv &&char, output &char) i32 {
+	pid := start_command(argv, output)
+	check(pid >= 0, c'fork')
+	status := wait_command(pid)
+	check(status >= 0, c'wait command')
+	return status
 }
 
 fn command(argv &&char, output &char) {
@@ -98,6 +115,35 @@ fn build_evidence(run i32, name &char, suffix &char, required bool) {
 	}
 }
 
+fn start_workspace(output &char) i32 {
+	unsafe {
+		C.printf(c'KERNEL SELFHOST BUILD %s\n', output)
+		C.fflush(nil)
+		build := [c'/usr/bin/vinix-build', c'build', c'/root/kernel-plan.json', output, &char(nil)]!
+		return start_command(&&char(voidptr(&build[0])), nil)
+	}
+}
+
+fn collect_workspace(index int, status i32) {
+	label := i32(`a`) + index
+	build_evidence(label, c'receipt.json', c'json', status == 0)
+	build_evidence(label, c'kernel.log', c'log', status == 0)
+	$if amd64 {
+		build_evidence(label, c'sampler-build.log', c'sampler-build.log', status == 0)
+		build_evidence(label, c'sampler-source.log', c'sampler-source.log', status == 0)
+		build_evidence(label, c'work/tests/native-generators/kernel-sampler', c'sampler-bin', status == 0)
+		build_evidence(label, c'work/kernel/obj/heap_benchmark.c', c'sampler.c', status == 0)
+	}
+	if status == 0 {
+		if index == 0 {
+			copy_evidence(c'/tmp/developer/a/work/kernel/bin/vinix', c'/root/vinix-a')
+		} else {
+			copy_evidence(c'/tmp/developer/b/work/kernel/bin/vinix', c'/root/vinix-b')
+		}
+	}
+	C.sync()
+}
+
 fn developer() {
 	unsafe {
 		check(C.setgroups(0, nil) == 0 && C.setgid(1000) == 0 && C.setuid(1000) == 0
@@ -110,7 +156,7 @@ fn developer() {
 		} $else {
 			c'/usr/aarch64-alpine-linux-musl/bin'
 		}
-		mut plan := [c'/usr/bin/vinix-build', c'kernel-plan', c'x86_64', c'/source', &hash[0], c'/usr/lib/vlang',
+		mut plan := [c'/usr/bin/vinix-build', c'kernel-plan', c'--arch', c'x86_64', c'/source', &hash[0], c'/usr/lib/vlang',
 			c'/usr/libexec/gcc', c'/usr/lib/gcc', c'/usr/include', c'/lib',
 			binutils, c'/usr/lib/libbfd-2.43.1.so',
 			c'/usr/lib/libopcodes-2.43.1.so', c'/usr/lib/libctf.so.0', c'/usr/lib/libjansson.so.4',
@@ -119,31 +165,28 @@ fn developer() {
 			c'/usr/lib/libsframe.so.1', &char(nil)]!
 		$if !amd64 {
 			// Preserve the implicit ARM64 CLI used by the earlier staged runner.
-			for i in 2 .. plan.len - 1 { plan[i] = plan[i + 1] }
+			for i in 2 .. plan.len - 2 { plan[i] = plan[i + 2] }
 		}
 		C.printf(c'KERNEL SELFHOST PLAN uid=%u gid=%u\n', C.getuid(), C.getgid())
 		C.fflush(nil)
 		command(&&char(voidptr(&plan[0])), c'/root/kernel-plan.json')
-		for i, output in [c'/tmp/developer/a', c'/tmp/developer/b']! {
-			C.printf(c'KERNEL SELFHOST BUILD %s\n', output)
-			C.fflush(nil)
-			build := [c'/usr/bin/vinix-build', c'build', c'/root/kernel-plan.json', output, &char(nil)]!
-			status := command_status(&&char(voidptr(&build[0])), nil)
-			label := i32(`a`) + i
-			build_evidence(label, c'receipt.json', c'json', true)
-			build_evidence(label, c'kernel.log', c'log', status == 0)
-			$if amd64 {
-				build_evidence(label, c'sampler-build.log', c'sampler-build.log', status == 0)
-				build_evidence(label, c'sampler-source.log', c'sampler-source.log', status == 0)
-				build_evidence(label, c'work/tests/native-generators/kernel-sampler', c'sampler-bin', status == 0)
-				build_evidence(label, c'work/kernel/obj/heap_benchmark.c', c'sampler.c', status == 0)
+		workspaces := [c'/tmp/developer/a', c'/tmp/developer/b']!
+		$if amd64 {
+			mut pids := [2]i32{}
+			for i, output in workspaces { pids[i] = start_workspace(output) }
+			mut statuses := [2]i32{}
+			for i, pid in pids { statuses[i] = wait_command(pid) }
+			mut passed := true
+			for i, status in statuses {
+				collect_workspace(i, status)
+				passed = passed && status == 0
 			}
-			C.sync()
-			check(status == 0, c'build')
-			if i == 0 {
-				copy_evidence(c'/tmp/developer/a/work/kernel/bin/vinix', c'/root/vinix-a')
-			} else {
-				copy_evidence(c'/tmp/developer/b/work/kernel/bin/vinix', c'/root/vinix-b')
+			check(passed, c'build')
+		} $else {
+			for i, output in workspaces {
+				status := wait_command(start_workspace(output))
+				collect_workspace(i, status)
+				check(status == 0, c'build')
 			}
 		}
 	}

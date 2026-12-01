@@ -394,14 +394,15 @@ with variable tracking disabled. Build results remain in the selected output.
 Compare the `kernel/bin/vinix` receipt entry across two fresh output directories.
 
 The [qualification controller](../../tests/development/native-kernel.md)
-checks the generic kernel targets. For x86-64, pass `x86_64` before the
-checkout path to `stage-kernel-source` and before the source path to
+checks the generic kernel targets. For x86-64, pass `--arch x86_64` before
+the checkout path to `stage-kernel-source` and before the source path to
 `vinix-build kernel-plan`. Use the native x86-64 compiler, Alpine SDK and
 `/usr/x86_64-alpine-linux-musl/bin`. The x86-64 plan also pins the SDK's C
 startup objects and libraries used to link an ordinary user program.
 The x86-64 source stage also contains the kernel sampler generator and its
 imports. Its plan compiles and runs the generator within each workspace
-before make links the generated sampler into the kernel. The complete
+before make links the generated sampler into the kernel. The x86-64 plan
+allows two hours per step for software-emulated builds. The complete
 installed-system rebuild remains open.
 
 ### Build runner validation
