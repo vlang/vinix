@@ -69,3 +69,13 @@ v -cc cc -path '@vlib|@vmodules|.|tools/accounts|build-support' run \
     tests/system-update-review "$image_manifest" "$release_signature" \
     /tmp/vinix-system-update "$new_fixture_directory"
 ```
+
+Revision `98dd8f17a` passed the two review cases and the existing release
+signature test. The integration fixture verified signed x86-64 and AArch64
+ISO bundles and produced byte-identical reviews before and after fingerprint
+approval. The bundles used minimal ISO files and a disposable workstation key.
+
+The complete fixture workspace, binaries and test logs are retained in
+`~/.local/state/vinix/section18-system-update.LFrUST`. Its verified adjacent
+`.inventory.json` has SHA-256
+`c19b84e1071e6e57be49fb57891d705af97af5250520c93a5088395a1ef7ea83`.
