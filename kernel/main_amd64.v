@@ -73,7 +73,9 @@ fn poll_network() {
 }
 
 fn kmain_thread() {
-	$if largepage_selftest ? { sched.selftest_largepage_smp() }
+	$if largepage_selftest ? {
+		sched.selftest_largepage_smp()
+	}
 	acpisync.scheduler_ready()
 	acpisync.test_native()
 	term.framebuffer_init()
@@ -106,7 +108,9 @@ fn kmain_thread() {
 	// slot, and with none the poll costs a test of a flag.
 	e1000.initialise()
 	rtl8169.initialise()
-	$if net_carrier_selftest ? { inet.carrier_selftest() }
+	$if net_carrier_selftest ? {
+		inet.carrier_selftest()
+	}
 	sched.set_device_poll_callback(voidptr(poll_network))
 	pipe.initialise(voidptr(userland.signal_broken_pipe))
 	futex.initialise()

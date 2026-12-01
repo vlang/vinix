@@ -64,40 +64,40 @@ const most_chunk_pages = u64(256)
 
 __global (
 	// The frames saved, ascending, and the frame each one's copy is in.
-	hib_origs  Words
-	hib_copies Words
+	hib_origs         Words
+	hib_copies        Words
 	// A bit for every frame the allocator has: it holds one of the copies.
-	hib_copy_bits Words
+	hib_copy_bits     Words
 	// How many pages the tables have room for, how many copies are taken,
 	// and how many pages the snapshot came to.
-	hib_capacity u64
-	hib_held     u64
-	hib_count    u64
+	hib_capacity      u64
+	hib_held          u64
+	hib_count         u64
 	// The page the loading kernel writes its report into, by address.
-	hib_handover u64
+	hib_handover      u64
 	// What the image is written through: a run of pages to gather pages in,
 	// how long it is, and two pages for the header and its reading back.
 	// Taken before the snapshot, like everything else the writing needs:
 	// after it, a request for memory that had the page cache give some back
 	// could wait for a lock whose holder is being held at the fence.
-	hib_buffer       u64
-	hib_buffer_pages u64
-	hib_scratch      u64
+	hib_buffer        u64
+	hib_buffer_pages  u64
+	hib_scratch       u64
 	// The machine as it was when the copies were prepared, and the clock.
-	hib_machine  Machine
-	hib_taken_at u64
+	hib_machine       Machine
+	hib_taken_at      u64
 	// Set in the kernel that takes the snapshot once the last page has been
 	// copied, so never seen set by the kernel inside the image.
-	hib_taken u32
+	hib_taken         u32
 	// How long the copying took.
-	hib_copy_ns u64
+	hib_copy_ns       u64
 	// Why the last attempt failed, and whether it left the device in a
 	// state nobody knows.
-	hib_failure      string
-	hib_write_unsure bool
+	hib_failure       string
+	hib_write_unsure  bool
 	// Images this kernel has written, and times it has woken from one.
-	hib_sequence u64
-	hib_resumes  u64
+	hib_sequence      u64
+	hib_resumes       u64
 	// The last image written: its pages, its bytes on the device, and how
 	// long writing took.
 	hib_last_pages    u64
@@ -105,10 +105,10 @@ __global (
 	hib_last_write_ns u64
 	hib_last_copy_ns  u64
 	// What the kernel that loaded the last image said.
-	hib_loader Handover
+	hib_loader        Handover
 	// What kind of image this kernel is writing. A boot-time kernel-session
 	// image sets it before prepare(); suspend to disk leaves it full.
-	hib_kind u64
+	hib_kind          u64
 )
 
 fn fail(why string) bool {
@@ -166,7 +166,9 @@ pub fn device_ready() bool {
 pub fn prepare() bool {
 	hib_failure = ''
 	release()
-	if fs.block_encryption_used() { return fail('block encryption was used; an unencrypted memory image is prohibited for this boot') }
+	if fs.block_encryption_used() {
+		return fail('block encryption was used; an unencrypted memory image is prohibited for this boot')
+	}
 	if page_size != block_bytes {
 		return fail('pages are not the size the image is written in')
 	}
@@ -251,7 +253,10 @@ pub fn set_taken_at(seconds u64) {
 pub fn take_snapshot() {
 	hib_count = 0
 	hib_taken = 0
-	if fs.block_encryption_used() { fail('block encryption was used; an unencrypted memory image is prohibited for this boot'); return }
+	if fs.block_encryption_used() {
+		fail('block encryption was used; an unencrypted memory image is prohibited for this boot')
+		return
+	}
 	started := devcore.now_ns()
 	frames := memory.pmm_page_count()
 	mut count := u64(0)
@@ -297,8 +302,7 @@ pub fn take_snapshot() {
 	wake.trace('disk: pages to copy', count)
 	for index in u64(0) .. count {
 		unsafe {
-			C.memcpy(voidptr(hib_copies.get(index) * page_size + higher_half), voidptr(
-				hib_origs.get(index) * page_size + higher_half), page_size)
+			C.memcpy(voidptr(hib_copies.get(index) * page_size + higher_half), voidptr(hib_origs.get(index) * page_size + higher_half), page_size)
 		}
 	}
 	hib_copy_ns = devcore.now_ns() - started
