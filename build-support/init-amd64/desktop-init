@@ -27,6 +27,9 @@ fi
 if [ -x /usr/libexec/vinix-security-audit-supervise ]; then
 	/usr/libexec/vinix-security-audit-supervise </dev/null &
 fi
+if [ -x /usr/libexec/vinix-diagnostics-boot ]; then
+	/usr/libexec/vinix-diagnostics-boot </dev/null &
+fi
 
 # /run is on the system disk and outlives a reboot. Drop last boot's answer
 # from vinix-version-check, then ask vinix-os.org again whether a newer Vinix

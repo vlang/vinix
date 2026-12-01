@@ -4,6 +4,7 @@ module sessiondaemon
 import desktop.sessioncore
 import desktop.sessionipc
 import desktop.serviceprocess
+import desktop.diagnosticlog
 import os
 import time
 
@@ -40,6 +41,7 @@ mut:
 	offers             [8]sessioncore.Clip
 	operation_lease    int
 	service_leases     [32]int
+	diagnostics        diagnosticlog.Journal
 }
 
 struct SessionDialogTicket {
@@ -125,6 +127,7 @@ pub fn run(home string, control int) {
 	}
 	os.chmod(path, 0o600) or { return }
 	mut daemon := &SessionDaemon{ home: home }
+	daemon.diagnostics = diagnosticlog.session(home) or { diagnosticlog.Journal{} }
 	mut control_live := true
 	daemon.exchange = &sessioncore.Exchange{}
 	policy_path := '${home}/.vinix-shell-policy'
@@ -277,6 +280,13 @@ fn (mut daemon SessionDaemon) services_tick() {
 			daemon.service_leases[i] = 0
 			// A dead service leader must not strand descendants through restart.
 			C.kill(-pid, C.SIGKILL)
+			service := daemon.supervisor.services[i]
+			if service.state != .stopping && !daemon.stop && service.enabled {
+				if event := diagnosticlog.process_failure(service.name.str(), pid, status) {
+					daemon.diagnostics.report(event)
+				}
+			}
+			daemon.diagnostics.report(diagnosticlog.event(.service_exited, service.name.str(), pid, status))
 			daemon.supervisor.exited(i, status, now)
 		}
 	}
@@ -286,11 +296,19 @@ fn (mut daemon SessionDaemon) services_tick() {
 		service := daemon.supervisor.services[command.index]
 		match command.operation {
 			.terminate { C.kill(-service.pid, C.SIGTERM) }
-			.kill { C.kill(-service.pid, C.SIGKILL) }
+			.kill {
+				C.kill(-service.pid, C.SIGKILL)
+				daemon.diagnostics.report(diagnosticlog.event(.service_stop_timeout, service.name.str(), service.pid, 0))
+			}
 			.start {
 				process := serviceprocess.start(service, daemon.home)
 				daemon.service_leases[command.index] = process.lease
 				daemon.supervisor.started(command.index, process.pid, now)
+				if process.pid > 0 {
+					daemon.diagnostics.report(diagnosticlog.event(.service_started, service.name.str(), process.pid, 0))
+				} else {
+					daemon.diagnostics.report(diagnosticlog.event(.service_start_failed, service.name.str(), 0, 0))
+				}
 			}
 		}
 	}

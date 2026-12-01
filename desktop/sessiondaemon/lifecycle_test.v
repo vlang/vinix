@@ -3,6 +3,7 @@
 // dependency restarts and lease cleanup without a display or UI dependency.
 module sessiondaemon
 
+import desktop.diagnosticlog
 import desktop.sessioncore
 import desktop.sessionipc
 import os
@@ -288,6 +289,9 @@ fn test_real_service_groups_restart_dependencies_and_broker_crash_cleanup() {
 		time.sleep(20 * time.millisecond)
 	}
 	assert session_test_service_pids() == [0, 0]!
+	journal := diagnosticlog.session(base)!
+	summary := journal.summary()!
+	assert summary.events.contains(diagnosticlog.Count{kind: .process_crash, count: 1})
 	assert sessionipc.session_call_ok('service.enable', ['0', '1'])
 	for _ in 0 .. 100 {
 		next = session_test_service_pids()

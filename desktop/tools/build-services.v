@@ -5,8 +5,8 @@ module main
 import os
 import crypto.sha256
 
-const service_names = ['vinix-session', 'vinix-timesync', 'vinix-service-runner']
-const service_sources = ['session', 'timesync', 'runner']
+const service_names = ['vinix-session', 'vinix-timesync', 'vinix-service-runner', 'vinix-diagnostics']
+const service_sources = ['session', 'timesync', 'runner', 'diagnostics']
 
 fn run(program string, args []string) ! {
 	mut process := os.new_process(program)
@@ -27,6 +27,10 @@ fn install_services(output string, staging string) ! {
 		os.cp(source, destination)!
 		os.chmod(destination, 0o755)!
 	}
+	os.mkdir_all(staging + '/usr/libexec')!
+	boot := staging + '/usr/libexec/vinix-diagnostics-boot'
+	if os.exists(boot) || os.is_link(boot) { os.rm(boot)! }
+	os.symlink('../bin/vinix-diagnostics', boot)!
 }
 
 // The editable in-guest desktop also needs every module it imports from this
@@ -177,7 +181,7 @@ fn main() {
 		}
 	}
 	for directory in ['services', 'sessiondaemon', 'sessionipc', 'serviceprocess', 'servicerunner',
-		'timesync', 'sessioncore', 'sessionruntime'] {
+		'timesync', 'sessioncore', 'sessionruntime', 'diagnosticlog'] {
 		mut files := os.walk_ext(root + '/desktop/' + directory, '.v')
 		files.sort()
 		for path in files {

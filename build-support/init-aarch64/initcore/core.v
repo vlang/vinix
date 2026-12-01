@@ -157,6 +157,7 @@ pub fn desktop_start() {
   restore_boot_volumes()
   if requested_power != 0 { apply_power_request() }
   start_helper(c'/usr/libexec/vinix-security-audit-supervise',true)
+  start_helper(c'/usr/libexec/vinix-diagnostics-boot',false)
   start_helper(c'/usr/bin/vinix-files-sync',false)
   start_helper(c'/usr/libexec/vinix-version-check',false)
   if C.vinit_wifi_enabled() != 0 {

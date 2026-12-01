@@ -25,6 +25,7 @@ module main
 
 import accountcore
 import authproto
+import desktop.diagnosticlog
 import os
 import sessioncore
 import tools.packages.pkgadmin
@@ -180,7 +181,10 @@ fn main() {
 			|| (args.len == 5 && args[3] != '--fallback-desktop') {
 			fail('usage: vinix-session graphical --desktop /usr/bin/vinix-desktop [--fallback-desktop /usr/bin/vinix-desktop]')
 		}
-		sessioncore.graphical(args[2], if args.len == 5 { args[4] } else { '' }) or { fail(err.msg()) }
+		sessioncore.graphical(args[2], if args.len == 5 { args[4] } else { '' }) or {
+			diagnosticlog.report_system(diagnosticlog.event(.desktop_start_failed, 'graphical-manager', C.getpid(), 0))
+			fail(err.msg())
+		}
 		return
 	}
 	if args.len >= 1 && args[0] == 'console' {

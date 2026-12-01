@@ -33,6 +33,7 @@ module sessioncore
 import accountcore
 import authclient
 import authproto
+import desktop.diagnosticlog
 import os
 
 #include <sys/socket.h>
@@ -233,6 +234,12 @@ fn (mut m Manager) find_session(uid u32) int {
 	return -1
 }
 
+fn report_child_failure(name string, pid int, status int) {
+	if event := diagnosticlog.process_failure(name, pid, status) {
+		diagnosticlog.report_system(event)
+	}
+}
+
 // Check a name and a password from the login screen. The answer is the
 // frame to send back; the user is set when the answer is yes.
 fn (m &Manager) check_login(request authproto.Frame) (authproto.Frame, ?accountcore.User) {
@@ -314,7 +321,10 @@ fn (mut m Manager) greet() (accountcore.User, []u8) {
 		for {
 			if manager_signal != 0 { break }
 			mut status := i32(0)
-			if C.waitpid(started.pid, &status, C.WNOHANG) == started.pid { break }
+			if C.waitpid(started.pid, &status, C.WNOHANG) == started.pid {
+				report_child_failure('greeter', started.pid, status)
+				break
+			}
 			if !readable(int(line[0]), 500) { continue }
 			mut request := authproto.read_frame(int(line[0])) or {
 				discard_manager_error(err)
@@ -447,6 +457,7 @@ fn (mut m Manager) attend(user accountcore.User, typed []u8) {
 		// The session's first process ending is the session ending.
 		mut status := i32(0)
 		if C.waitpid(session.pid, &status, C.WNOHANG) == session.pid {
+			report_child_failure('compositor', session.pid, status)
 			break
 		}
 		if !readable(session.control, 500) {
