@@ -129,6 +129,13 @@ The checksummed result bundle is at
 hashes, serial transcripts, image check and staging receipts. Its `SHA256SUMS`
 hash is `00419883234ca557d42cde30bb349a6831bb97b5e7670150f672536fa2c1bb83`.
 
+The Vinix-hosted arm64 control stopped at input preflight. It requires
+AArch64 ELF builds of `qemu-system-aarch64` and `qemu-img` with their runtime
+libraries. The nested-QEMU staging directory was absent, and the 28 November
+arm64 desktop initramfs lacked both executables. The available `vinix-vm` ELF,
+Vinix kernel, Limine, firmware and Alpine installer cover the other boot
+inputs. [Nested QEMU layer instructions](../../docs/qemu-nested.md)
+
 ## Networking, file sharing and guest queries
 
 Network access is disabled unless `network` is true. User-mode networking needs
