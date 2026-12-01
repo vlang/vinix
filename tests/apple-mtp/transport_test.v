@@ -622,6 +622,34 @@ fn test_a_sub_header_that_does_not_fit() {
 	assert r.good()
 }
 
+// A length that is no whole number of words is none, whatever its sum: 21 bytes, and the
+// checksum where rounding the length up would have it.
+fn test_a_length_that_is_not_aligned() {
+	for length in [21, 22, 23] {
+		mut r := rig.typing()
+		mut body := []u8{len: 36}
+		body[0] = 8
+		body[1] = 0x12
+		body[2] = u8(length)
+		body[5] = 2
+		body[10] = 10
+		body[16] = 1
+		body[19] = 4
+		mut sum := u32(0)
+		for i := 0; i < 32; i += 4 {
+			sum += machine.word32(body.data, u64(i))
+		}
+		for i in 0 .. 4 {
+			body[32 + i] = u8(~sum >> (8 * i))
+		}
+		r.m.push_bytes(body)
+		press_and_release(mut r, 5)
+		r.run(2_500_000)
+		assert r.taken() == [u8(`b`)]
+		assert r.good()
+	}
+}
+
 fn test_channels() {
 	// A channel that is not known is taken for reports, as in Linux.
 	mut r := rig.typing()
@@ -681,6 +709,19 @@ fn test_garbage_between_frames() {
 		press_and_release(mut r, 6)
 		r.poll()
 		assert r.taken().bytestr() == 'c'
+		assert r.good()
+	}
+	// Or short, and all of it there: it hides nothing that it seems to contain.
+	for length in [u8(0), 4, 8, 20, 24, 28, 32, 60, 100] {
+		mut r := rig.typing()
+		r.m.push_bytes([u8(8), 0x12, length, 0, 1, 2, 0, 0])
+		for key in 4 .. 10 {
+			press_and_release(mut r, u8(key))
+		}
+		for _ in 0 .. 4 {
+			r.poll()
+		}
+		assert r.taken().bytestr() == 'abcdef', '${length}'
 		assert r.good()
 	}
 	// While others keep coming it is two.
@@ -757,6 +798,31 @@ fn test_nothing_but_garbage() {
 	assert r.good()
 }
 
+// What begins like a frame at every place and is none, each of it long: one call sums up
+// only so much.
+fn test_one_call_does_so_much() {
+	mut r := rig.typing()
+	mut noise := []u8{}
+	for _ in 0 .. 512 {
+		noise << [u8(8), 0x12, 0, 0x10, 0, 2, 0, 0]
+	}
+	mut most := u64(0)
+	for _ in 0 .. 60 {
+		r.m.push_bytes(noise)
+		for _ in 0 .. 2 {
+			before := r.core.condition().dropped
+			r.poll()
+			now := r.core.condition().dropped - before
+			if now > most {
+				most = now
+			}
+		}
+	}
+	assert most > 100 && most < 400, '${most}'
+	assert !r.core.dead
+	assert r.good()
+}
+
 fn test_counts_that_are_nonsense() {
 	for value in [u32(0xffffffff), 0x10000, 0x80000000] {
 		mut r := rig.typing()
@@ -819,6 +885,19 @@ fn test_room_that_never_comes() {
 	r.m.fifo.free_lie = 0xffffffff
 	r.run(100_000)
 	assert r.m.fifo.words == 0
+	assert r.good()
+	// So does one of another interface.
+	r = rig.started()
+	r.m.hid.stm_never = true
+	r.run(20_000)
+	r.m.fifo.closed = true
+	r.m.ask_pin([u8(0xa0), 3, 13, 0, 3])
+	r.run(5_000)
+	r.m.later(0, .ready, 3, 0, 0)
+	r.run(5_000)
+	r.m.fifo.closed = false
+	r.run(50_000)
+	assert commands(r) == [whole[0], '0 80 a10df000e0a0030d0003', whole[1], whole[2]]
 	assert r.good()
 	// A frame that waits keeps the next one waiting.
 	r = rig.typing()

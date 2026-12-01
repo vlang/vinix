@@ -426,12 +426,19 @@ pub:
 	refused       bool
 	refused_how   u32
 	refused_where u64
+	// What came over the FIFO: bytes, good frames, and bytes of none.
+	received u64
+	good     u64
+	dropped  u64
 }
 
 pub fn (c &Core) condition() Condition {
 	refused := c.dart.version >= 0x0202 && c.dart_read(dart_exception + 4 * u64(c.board.stream / 32)) & (u32(1) << (c.board.stream % 32)) != 0
 	block := dart_stream_error + 0x40 * u64(c.board.stream)
 	return Condition{
+		received:      c.fifo.received
+		good:          c.fifo.good
+		dropped:       c.fifo.dropped
 		refused:       refused
 		refused_how:   if refused { c.dart_read(block) } else { u32(0) }
 		refused_where: if refused {

@@ -192,6 +192,11 @@ fn (mut m Machine) fifo_write(offset u64, value u32) {
 // A frame of the MTP's: channel, sequence number, interface, flags, code and data. What
 // the header and the padding hold else is nobody's business (and not zero).
 pub fn (mut m Machine) frame(channel u8, sequence u8, face u8, flags u8, code u32, data &u8, length u32) {
+	m.frame_said(channel, sequence, face, flags, code, data, length, length)
+}
+
+// One that says it is of another length.
+pub fn (mut m Machine) frame_said(channel u8, sequence u8, face u8, flags u8, code u32, data &u8, length u32, said u32) {
 	mut t := unsafe { &m.hid.scratch[0] }
 	padded := (length + 3) & ~u32(3)
 	body := padded + 8
@@ -206,8 +211,8 @@ pub fn (mut m Machine) frame(channel u8, sequence u8, face u8, flags u8, code u3
 		t[7] = 0x66
 		t[8] = flags
 		t[9] = 0x55
-		t[10] = u8(length)
-		t[11] = u8(length >> 8)
+		t[10] = u8(said)
+		t[11] = u8(said >> 8)
 		t[12] = u8(code)
 		t[13] = u8(code >> 8)
 		t[14] = u8(code >> 16)

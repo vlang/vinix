@@ -357,7 +357,9 @@ fn (mut m Machine) hid_acknowledge(index int, code u32, id u64) {
 		m.hid.data[0] ^= 0x80
 	}
 	if m.hid.acknowledge_wrong & 8 != 0 {
-		m.frame(0x11, sequence, f.number, f.flags, 0x4444, data, 0)
+		m.frame_said(0x11, sequence, f.number, f.flags, 0x4444, data, length, 0)
+		m.frame_said(0x11, sequence, f.number, f.flags, 0x4445, data, length, ((length + 3) & ~u32(3)) + 1)
+		m.frame(0x11, sequence, f.number, f.flags, 0x4446, data, 0)
 	}
 	if m.hid.acknowledge_wrong & 16 != 0 {
 		// On an interface that has nothing to acknowledge.
