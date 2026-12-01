@@ -415,6 +415,7 @@ fn main() {
 		if desktop.pending_external != '' {
 			titlebar_click = TitlebarClick{}
 			desktop.capture_close()
+			desktop.stop_screen_share()
 			command := desktop.pending_external
 			desktop.pending_external = ''
 			keyboard.close()
@@ -498,6 +499,7 @@ fn main() {
 			fb.present_damages(&desktop.canvas, old_cursor, new_cursor)
 			desktop.capture_presented(&desktop.canvas)
 			obs_capture_presented(&desktop.canvas)
+			desktop.tick_screen_share(true)
 			after_present := if options.stats { desktop_monotonic_us() } else { i64(0) }
 			sleep_to_next_frame(frame_started, options.frame_interval)
 			if options.stats {
@@ -514,6 +516,8 @@ fn main() {
 		// the same pixels. The wait is interruptible by either input descriptor;
 		// its timeout only drives application housekeeping.
 		if !desktop.dirty && !damage.valid() {
+			desktop.tick_screen_share(false)
+			if desktop.dirty { continue }
 			elapsed := monotonic_millis() - frame_started
 			app_interval := desktop.idle_wait_interval(options.idle_interval, options.frame_interval)
 			capture_interval := desktop.capture_idle_interval(app_interval, options.frame_interval)
@@ -578,6 +582,7 @@ fn main() {
 		}
 		desktop.capture_presented(&desktop.canvas)
 		obs_capture_presented(&desktop.canvas)
+		desktop.tick_screen_share(true)
 		after_present := if options.stats { desktop_monotonic_us() } else { i64(0) }
 		desktop.drag_damage = DamageRect{}
 
@@ -602,6 +607,7 @@ fn main() {
 
 	// Leave the console the way it was found rather than on top of a desktop
 	// that is no longer being redrawn.
+	desktop.stop_screen_share()
 	desktop.save_shell_session(true)
 	desktop.close_apps()
 	desktop.clipboard.close_request()

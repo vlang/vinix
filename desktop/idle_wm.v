@@ -162,6 +162,7 @@ fn (mut d Desktop) display_turn_off() {
 	if d.idle.display_off {
 		return
 	}
+	d.stop_screen_share()
 	d.idle.display_off = true
 	d.idle.blank_pending = true
 	d.idle.backlight_nits = d.idle.dim()

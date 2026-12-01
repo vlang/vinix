@@ -400,13 +400,18 @@ fn (mut app FramebufferApp) close() {
 // idle poll. Frame publication therefore wakes an otherwise idle desktop.
 fn (d &Desktop) wait_framebuffer_input(s &FramebufferServer, pointer_fd int, keyboard_fd int, milliseconds i64) {
 	if milliseconds <= 0 { return }
-	mut fds := [windowfb.max_clients + 3]C.pollfd{}
+	mut fds := [windowfb.max_clients + 4]C.pollfd{}
 	mut count := 0
 	for fd in [pointer_fd, keyboard_fd, s.listener.fd]! {
 		if fd >= 0 {
 			fds[count] = C.pollfd{ fd: fd, events: C.POLLIN }
 			count++
 		}
+	}
+	share_fd := d.screen_share.input_fd()
+	if share_fd >= 0 {
+		fds[count] = C.pollfd{ fd: share_fd, events: d.screen_share.input_events() }
+		count++
 	}
 	for c in s.pending {
 		if c != unsafe { nil } {
@@ -426,6 +431,7 @@ fn (d &Desktop) wait_framebuffer_input(s &FramebufferServer, pointer_fd int, key
 			count++
 		}
 	}
-	timeout := if milliseconds > 1000 { 1000 } else { int(milliseconds) }
+	limit := if share_fd >= 0 { i64(100) } else { i64(1000) }
+	timeout := int(if milliseconds > limit { limit } else { milliseconds })
 	C.poll(&fds[0], uint(count), timeout)
 }

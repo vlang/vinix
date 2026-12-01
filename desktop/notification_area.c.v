@@ -72,6 +72,7 @@ enum TrayFlyout {
 	battery
 	display
 	capture
+	share
 	overflow
 	// The input menu; keyboard_layout.v draws it.
 	input
@@ -531,6 +532,7 @@ fn (d &Desktop) tray_width() int {
 	if d.tray.overflow_count() > 0 {
 		width += tray_chevron_width + 2
 	}
+	if d.screen_share.phase() != .off { width += screen_share_badge_width }
 	return width
 }
 
@@ -562,6 +564,10 @@ fn (d &Desktop) tray_overflow_icon_element(id string, glyph string, x int, y int
 
 fn (d &Desktop) tray_elements(mut children []ui2.Element, x int, y int, height int) {
 	mut at := x
+	if d.screen_share.phase() != .off {
+		children << d.screen_share_badge(at, y, height)
+		at += screen_share_badge_width
+	}
 	if d.tray.overflow_count() > 0 {
 		if d.taskbar_luna() {
 			// Windows XP's is a round button of its own, which luna.v lights.
@@ -714,6 +720,9 @@ fn (mut d Desktop) handle_tray_action(action string) {
 			if id := d.open_capture_window() {
 				d.capture_from_window(id, capture_action_take_screenshot)
 			}
+		}
+		action_screen_share, action_screen_share_open, action_screen_share_invite, action_screen_share_approve, action_screen_share_stop {
+			d.handle_screen_share_action(action)
 		}
 		else {}
 	}
@@ -871,6 +880,13 @@ fn (mut d Desktop) tray_flyout_element() ?ui2.Element {
 			children << d.tray_flyout_button(action_tray_capture_open, tr('tray.capture.open'),
 				pad, 102, inner)
 			height = 144
+			if screen_share_available() {
+				children << d.tray_flyout_button(action_screen_share_open, tr('tray.share.title'), pad, 138, inner)
+				height += 36
+			}
+		}
+		.share {
+			height = d.screen_share_controls(mut children, pad, inner)
 		}
 		.overflow {
 			mut count := 0

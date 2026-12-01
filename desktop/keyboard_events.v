@@ -93,6 +93,16 @@ fn (mut d Desktop) pump_physical_key(mut keyboard Keyboard, key int, value int) 
 		keyboard.owners[key] = 0
 		return
 	}
+	// Super+L (Linux KEY_L) hands the seat back to the password greeter.
+	if effective == 38 && mods & 63 == 8 && desktop_managed_session {
+		if value == 1 {
+			d.switch_login_user()
+			keyboard.held = [256]bool{}
+			keyboard.aliases = [256]int{}
+			keyboard.owners = [256]int{}
+		}
+		return
+	}
 	// Linux KEY_W with Command uses the desktop's plain CSI-u shortcut.
 	// Ignore auto-repeat so holding the chord cannot close the next window.
 	if effective == 17 && mods & 63 == 8 && value != 0 {

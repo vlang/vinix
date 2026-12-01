@@ -8,6 +8,7 @@ const action_start_switch_user = 'start.switch_user'
 fn (mut d Desktop) switch_login_user() {
 	if !desktop_managed_session { return }
 	d.close_start_menu()
+	d.stop_screen_share()
 	// The manager revokes the seat and stops every process in this kernel
 	// login. Only a subsequent password check for this account may resume it.
 	loginchannel.command(loginchannel.op_switch) or {

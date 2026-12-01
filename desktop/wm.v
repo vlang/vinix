@@ -11,6 +11,7 @@ module main
 
 import gfx
 
+import desktop.remoteshare
 import ui2
 
 // Action ids are structured so the handler can read them back without a
@@ -194,6 +195,8 @@ mut:
 	// Screenshot and video requests originate in the native Capture app, but
 	// the compositor owns the pixels and the output stream.
 	capture CaptureService
+	screen_share remoteshare.Server
+	screen_share_failed bool
 	// Cmd-Tab's session: which windows it is stepping through and whether it
 	// has been held long enough to show them.
 	switcher Switcher
