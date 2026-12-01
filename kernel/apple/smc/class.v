@@ -160,7 +160,7 @@ mut:
 	limit_state  u32
 	limit_wanted u64
 	limit_result i32
-	// The same for a pin.
+	// The same for a pin, or another word somebody asked for.
 	pin_busy   u32
 	pin_state  u32
 	pin_key    u32
@@ -728,8 +728,34 @@ pub fn set_pin(pin u32, on bool) u64 {
 // the key and the word of those, as a function pKW4 of the node that needs it: the word
 // with the level, 0 or 1, in its low half (the M5's N1, apcie0/pci-bridge0).
 pub fn write_pin(key u32, value u32) u64 {
+	if key >> 24 != u32(`g`) {
+		return errno.enodev
+	}
+	return write_word(key, value)
+}
+
+// What the machine is about to do, or is to do at once (Linux, macsmc-reboot.c).
+pub enum MachineState as u32 {
+	will_restart = 0x72657374 // rest
+	restart      = 0x70687261 // phra
+	will_be_off  = 0x6f666677 // offw
+	off          = 0x6f666631 // off1
+}
+
+// Tell the SMC of it. 0, or an errno; of the two that are done at once nothing may come
+// back. May sleep.
+pub fn set_machine_state(state MachineState) u64 {
+	return write_word(smccore.key_mbse, u32(state))
+}
+
+// Whether there is an SMC that can be told anything.
+pub fn writable() bool {
+	return smc_class != unsafe { nil } && smc_class.enabled && katomic.load(&smc_class.ended) == 0
+}
+
+fn write_word(key u32, value u32) u64 {
 	mut class := smc_class
-	if class == unsafe { nil } || !class.enabled || key >> 24 != u32(`g`) {
+	if class == unsafe { nil } || !class.enabled {
 		return errno.enodev
 	}
 	if katomic.load(&class.ended) != 0 {
