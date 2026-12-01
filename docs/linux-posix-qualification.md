@@ -11601,7 +11601,8 @@ namespace. Vinix now supports that sequence.
   unmounts; pivot_root moves the lock. Only tmpfs, devpts, mqueue, ramfs and
   proc (own pid namespace, when a full proc is visible) may be mounted there,
   at most 128 mounts. mount_setattr(2) and openat2 RESOLVE_IN_ROOT, which
-  bubblewrap requires, are implemented; RESOLVE_BENEATH is still refused.
+  bubblewrap requires, are implemented. At that revision `RESOLVE_BENEATH`
+  was refused. See the [confined openat2 follow-up](#confined-openat2-beneath-paths).
 - A new network namespace has only its loopback, no IP sockets
   (EAFNOSUPPORT: one lwIP stack is shared) and its own abstract Unix names.
 - /sys/block and /dev/random exist, as bubblewrap's arguments assume.
@@ -11659,8 +11660,8 @@ passed all 15 ownership checks.
 The December 1, 2026 builds use Vinix base `0ecab55c7` plus the ownership
 change, V `675daad`, and QEMU 11.1.3. The AArch64 HVF and x86-64 TCG guests
 each pass the 15 ownership assertions and the full `userns` case, including
-the existing retention check. AArch64 also passes `statabi`, `statx` and
-`fsuid`. Vinix and Linux use the same probe ELF on each architecture. Build
+the existing retention check. Both also pass `statabi`, `statx` and `fsuid`.
+Vinix and Linux use the same probe ELF on each architecture. Build
 logs, probe ELFs, guest receipts and transcripts are retained in
 `~/.local/state/vinix/section17-container-ownership.b4Ymyt`.
 SHA-256 of `ownership.sha256` is
@@ -11674,3 +11675,34 @@ with `RESOLVE_NO_XDEV`, `RESOLVE_NO_MAGICLINKS` and `RESOLVE_NO_SYMLINKS`.
 The package list and serial output are in `docker-staging/packages` and
 `docker-native-serial.log` in the same evidence directory.
 [runc cgroup file lookup](https://github.com/opencontainers/runc/blob/v1.2.2/libcontainer/cgroups/file.go)
+
+### Confined openat2 BENEATH paths
+
+`openat2` supports `RESOLVE_BENEATH` for existing paths when the caller also
+requests `RESOLVE_NO_XDEV` and `RESOLVE_NO_SYMLINKS`. This is the flag set
+runc uses for cgroup v2 files. Lookup stays within the directory descriptor's
+mount and rejects absolute paths or a `..` component beyond the directory
+with `EXDEV`. An `O_PATH|O_NOFOLLOW` descriptor can name a final symlink
+without following it. Rename and mount writers serialize with the scoped
+lookup, and the resolved node is pinned through open. Creation and BENEATH
+combinations that allow crossing mounts or following symlinks return
+`EOPNOTSUPP`. [Linux pathname lookup](https://www.kernel.org/doc/html/latest/filesystems/path-lookup.html#resolution-restriction-flags)
+
+The same static `open` probe per architecture passed the BENEATH checks on
+Linux 6.12.51 and the AArch64 HVF and x86-64 TCG Vinix builds. It checks
+readable and writable descriptors, legal `..` inside the directory, absolute
+paths, leaving the directory, nested mounts, missing paths and final links.
+The Vinix checks also confirm creation is refused without creating a file.
+The earlier AArch64 kernel returned `EOPNOTSUPP` for the first existing-file
+open. The full native `open` regression passes on both architectures.
+
+With this lookup enabled, the Docker smoke reaches runc's `init` re-exec.
+Vinix returns `ETXTBSY` for `/proc/self/fd/6`, which names the cloned runc
+executable passed to the child. The BusyBox command still does not run.
+The package versions and daemon configuration are the same as the earlier
+Docker smoke. [runc init descriptor](https://github.com/opencontainers/runc/blob/v1.2.2/libcontainer/container_linux.go#L443-L535)
+
+Build and guest evidence is retained alongside the ownership evidence, with
+the Docker run in `beneath-docker-final-serial.log`. SHA-256 of
+`beneath.sha256` is
+`49f70adc575864153527ce5882bf79b0949ba56a9a0bceffb0c4e5db90242e09`.

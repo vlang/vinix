@@ -4,6 +4,7 @@ module openfixture
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <sys/mount.h>
 #include <sys/syscall.h>
@@ -15,6 +16,7 @@ fn C.__errno_location() &i32
 fn C.syscall(isize, ...) isize
 fn C.close(i32) i32
 fn C.open(&char, i32, ...) i32
+fn C.strcmp(&char, &char) i32
 fn C.mkdir(&char, u32) i32
 fn C.symlink(&char, &char) i32
 fn C.fstat(i32, &C.stat) i32
@@ -45,6 +47,51 @@ fn open_at_result(dirfd i32, path &char, how voidptr, size usize, expected i32) 
 		if result >= 0 { C.close(i32(result)) }
 		if !valid { C.printf(c'LINUX OPEN FAIL: dirfd=%d path=%s result=%ld errno=%d expected=%d\n', dirfd, path, result, actual_errno, expected) }
 		return valid
+	}
+}
+
+fn beneath_existing(reference bool) bool {
+	unsafe {
+		if C.mkdir(c'/tmp/open-beneath', 0o700) != 0
+			|| C.mkdir(c'/tmp/open-beneath/child', 0o700) != 0
+			|| C.mkdir(c'/tmp/open-beneath/mount', 0o700) != 0
+			|| C.mount(c'tmpfs', c'/tmp/open-beneath/mount', c'tmpfs', 0, nil) != 0
+			|| C.symlink(c'value', c'/tmp/open-beneath/link') != 0 {
+			return false
+		}
+		value := C.open(c'/tmp/open-beneath/value', C.O_RDWR | C.O_CREAT | C.O_EXCL, 0o600)
+		if value < 0 { return false }
+		C.close(value)
+		dir := C.open(c'/tmp/open-beneath', C.O_PATH | C.O_DIRECTORY)
+		if dir < 0 { return false }
+		defer { C.close(dir) }
+		mut how := How{flags: u64(C.O_CLOEXEC), resolve: 0x0f}
+		if !open_at_result(dir, c'value', &how, 24, 0)
+			|| !open_at_result(dir, c'child/../value', &how, 24, 0)
+			|| !open_at_result(dir, c'child/../', &how, 24, 0)
+			|| !open_at_result(dir, c'/tmp/open-beneath/value', &how, 24, C.EXDEV)
+			|| !open_at_result(dir, c'..', &how, 24, C.EXDEV)
+			|| !open_at_result(dir, c'child/../../open-beneath/value', &how, 24, C.EXDEV)
+			|| !open_at_result(dir, c'mount', &how, 24, C.EXDEV)
+			|| !open_at_result(dir, c'absent', &how, 24, C.ENOENT)
+			|| !open_at_result(dir, c'link', &how, 24, C.ELOOP) {
+			return false
+		}
+		how.flags = u64(C.O_WRONLY | C.O_CLOEXEC)
+		if !open_at_result(dir, c'value', &how, 24, 0) { return false }
+		how.flags = u64(C.O_PATH | C.O_NOFOLLOW)
+		if !open_at_result(dir, c'link', &how, 24, 0) { return false }
+		if !reference {
+			how.flags = u64(C.O_WRONLY | C.O_CREAT)
+			how.mode = 0o600
+			if !open_at_result(dir, c'absent', &how, 24, C.EOPNOTSUPP)
+				|| C.access(c'/tmp/open-beneath/absent', C.F_OK) != -1
+				|| *C.__errno_location() != C.ENOENT {
+				return false
+			}
+		}
+		C.puts(c'LINUX OPEN BENEATH: PASS')
+		return true
 	}
 }
 
@@ -334,8 +381,14 @@ fn in_root() bool {
 }
 
 @[export: 'main']
-pub fn run() i32 {
+pub fn run(argc i32, argv &&char) i32 {
 	unsafe {
+		if argc > 1 && C.strcmp(argv[1], c'--reference') == 0 {
+			if !beneath_existing(true) { return 1 }
+			C.puts(c'LINUX OPEN REFERENCE: PASS')
+			C.fflush(nil)
+			for { C.pause() }
+		}
 		fd := C.open(c'/tmp/linux-open-target', C.O_CREAT | C.O_RDWR, u32(0o600))
 		if fd < 0 { C.puts(c'LINUX OPEN FAIL: create'); return 1 }
 		C.close(fd)
@@ -374,12 +427,12 @@ pub fn run() i32 {
 		if !open_result(c'/tmp/linux-open-target', &how, 24, C.EINVAL) { return 1 }
 		how.resolve = 0x18
 		if !open_result(c'/tmp/linux-open-target', &how, 24, C.EINVAL) { return 1 }
-		// RESOLVE_BENEATH and RESOLVE_CACHED are not enforced, so refused.
+		// Unconfined BENEATH combinations and cache-only lookup are refused.
 		for constraint in [u64(8), 32, 9, 10, 12, 38]! {
 			how.resolve = constraint
 			if !open_result(c'/tmp/linux-open-dir/link/linux-open-target', &how, 24, C.EOPNOTSUPP) { return 1 }
 		}
-		if !in_root() || !path_without_open() { return 1 }
+		if !in_root() || !path_without_open() || !beneath_existing(false) { return 1 }
 		C.puts(c'LINUX OPEN: PASS'); C.fflush(nil)
 		for { C.pause() }
 	}

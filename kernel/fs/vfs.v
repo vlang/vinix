@@ -31,6 +31,7 @@ pub const seek_hole = 4
 pub const resolve_no_xdev = u64(0x01)
 pub const resolve_no_magiclinks = u64(0x02)
 pub const resolve_no_symlinks = u64(0x04)
+pub const resolve_beneath = u64(0x08)
 // Resolve as if the descriptor's directory were the root (openat2).
 pub const resolve_in_root = u64(0x10)
 
@@ -264,7 +265,7 @@ fn reduce_node_resolved(node &VFSNode, follow_symlinks bool, depth int, effectiv
 		}
 		// A magic link can lead anywhere: a lookup scoped to a root refuses it
 		// (Linux returns EXDEV).
-		if resolve & resolve_in_root != 0 {
+		if resolve & (resolve_in_root | resolve_beneath) != 0 {
 			errno.set(errno.exdev)
 			return unsafe { nil }
 		}
@@ -296,7 +297,7 @@ fn reduce_node_resolved(node &VFSNode, follow_symlinks bool, depth int, effectiv
 			errno.set(errno.eloop)
 			return unsafe { nil }
 		}
-		if resolve & resolve_in_root != 0 {
+		if resolve & (resolve_in_root | resolve_beneath) != 0 {
 			errno.set(errno.exdev)
 			return unsafe { nil }
 		}
@@ -331,6 +332,10 @@ fn walk_path_on_mount(parent &VFSNode, path string, depth int, effective bool, i
 }
 
 fn walk_path_resolved(parent &VFSNode, path string, depth int, effective bool, identity &lib.MountContext, resolve u64) (&VFSNode, &VFSNode, string) {
+	return walk_path_bounded(parent, path, depth, effective, identity, resolve, unsafe { nil })
+}
+
+fn walk_path_bounded(parent &VFSNode, path string, depth int, effective bool, identity &lib.MountContext, resolve u64, boundary &VFSNode) (&VFSNode, &VFSNode, string) {
 	if depth > 64 { errno.set(errno.eloop); return unsafe { nil }, unsafe { nil }, '' }
 	if path.len > 4096 { errno.set(errno.einval); return unsafe { nil }, unsafe { nil }, '' }
 	if path.len == 0 {
@@ -381,6 +386,10 @@ fn walk_path_resolved(parent &VFSNode, path string, depth int, effective bool, i
 		check_access(current_node, access_exec, effective) or { return unsafe { nil }, unsafe { nil }, '' }
 		mut new_node := &VFSNode(unsafe { nil })
 		if elem_str == '..' {
+			if current_node == boundary {
+				errno.set(errno.exdev)
+				return unsafe { nil }, unsafe { nil }, ''
+			}
 			// The way out of a directory depends on how it was reached: see
 			// logical_parent().
 			previous_mount := lib.mount_context_top(identity)
@@ -1226,6 +1235,28 @@ pub fn syscall_openat(gpr_state voidptr, dirfd int, path charptr, flags int, mod
 	return syscall_openat_resolved(gpr_state, dirfd, path, flags, mode, 0)
 }
 
+// Resolve existing names on one mount without following links. The directory
+// boundary, its descendants and the final node remain coherent while rename
+// and mount writers wait for the VFS lock. The open owns a node reference
+// before letting those writers proceed.
+fn open_beneath_node(dirfd int, path string, follow_links bool, identity &lib.MountContext, resolve u64) ?&VFSNode {
+	if path[0] == `/` {
+		errno.set(errno.exdev)
+		return none
+	}
+	vfs_lock.acquire()
+	defer { vfs_lock.release() }
+	parent := parent_and_mount_for(dirfd, path, identity)?
+	boundary := reduce_node_resolved(parent, false, 0, true, identity, resolve)
+	if boundary == unsafe { nil } { return none }
+	_, found, _ := walk_path_bounded(boundary, path, 0, true, identity, resolve, boundary)
+	if found == unsafe { nil } { return none }
+	node := reduce_node_resolved(found, follow_links, 0, true, identity, resolve)
+	if node == unsafe { nil } { return none }
+	retain_handle_node(voidptr(node))
+	return node
+}
+
 pub fn syscall_openat_resolved(_ voidptr, dirfd int, _path charptr, requested_flags int, mode u32, resolve u64) (u64, u64) {
 	// Linux open/openat ignore access, creation and status flags with O_PATH.
 	// Normalize before any mutation or permission decision. openat2 rejects
@@ -1238,7 +1269,12 @@ pub fn syscall_openat_resolved(_ voidptr, dirfd int, _path charptr, requested_fl
 	if flags & (resource.o_creat | resource.o_directory) == (resource.o_creat | resource.o_directory) {
 		return errno.err, errno.einval
 	}
-	if resolve & ~(resolve_no_xdev | resolve_no_magiclinks | resolve_no_symlinks | resolve_in_root) != 0 {
+	if resolve & ~(resolve_no_xdev | resolve_no_magiclinks | resolve_no_symlinks | resolve_beneath | resolve_in_root) != 0 {
+		return errno.err, errno.eopnotsupp
+	}
+	beneath := resolve & resolve_beneath != 0
+	beneath_required := resolve_no_xdev | resolve_no_symlinks
+	if beneath && (resolve & beneath_required != beneath_required || flags & resource.o_creat != 0) {
 		return errno.err, errno.eopnotsupp
 	}
 	mut current_thread := proc.current_thread()
@@ -1278,12 +1314,18 @@ pub fn syscall_openat_resolved(_ voidptr, dirfd int, _path charptr, requested_fl
 	}
 
 	open_mount := unsafe { &lib.MountContext(C.vinix_stack_alloc(sizeof(lib.MountContext))) }
-	parent := parent_and_mount_for(dirfd, path, open_mount) or { return errno.err, errno.get() }
-	parent_mount := unsafe { &lib.MountContext(C.vinix_stack_alloc(sizeof(lib.MountContext))) }
-	lib.copy_mount_context(parent_mount, open_mount)
-
-	creat_flags := flags & resource.file_creation_flags_mask
 	require_directory := path[path.len - 1] == `/`
+	creat_flags := flags & resource.file_creation_flags_mask
+	exclusive_create := creat_flags & (resource.o_creat | resource.o_excl) == (resource.o_creat | resource.o_excl)
+	// A trailing slash makes the last name a directory component; NOFOLLOW
+	// only controls a final basename, and cannot return that symlink itself.
+	follow_links := (flags & resource.o_nofollow == 0 && !exclusive_create) || require_directory
+	parent := if beneath { unsafe { &VFSNode(nil) } } else {
+		parent_and_mount_for(dirfd, path, open_mount) or { return errno.err, errno.get() }
+	}
+	parent_mount := unsafe { &lib.MountContext(C.vinix_stack_alloc(sizeof(lib.MountContext))) }
+	if !beneath { lib.copy_mount_context(parent_mount, open_mount) }
+
 	if require_directory && creat_flags & resource.o_creat != 0 {
 		// Resolve the prefix first so missing/non-directory prefixes retain
 		// their errors. open(O_CREAT) cannot create a regular name ending '/'.
@@ -1291,39 +1333,39 @@ pub fn syscall_openat_resolved(_ voidptr, dirfd int, _path charptr, requested_fl
 		if prefix == unsafe { nil } { return errno.err, errno.get() }
 		return errno.err, errno.eisdir
 	}
-	// A trailing slash makes the last name a directory component; NOFOLLOW
-	// only controls a final basename, and cannot return that symlink itself.
-	exclusive_create := creat_flags & (resource.o_creat | resource.o_excl) == (resource.o_creat | resource.o_excl)
-	follow_links := (flags & resource.o_nofollow == 0 && !exclusive_create) || require_directory
-
 	mut created := false
-	mut node := get_node_resolved(parent, path, follow_links, open_mount, resolve) or {
-		if creat_flags & resource.o_creat == 0 {
+	mut node := if beneath {
+		open_beneath_node(dirfd, path, follow_links, open_mount, resolve) or {
 			return errno.err, errno.get()
 		}
-		if errno.get() != errno.enoent {
-			return errno.err, errno.get()
-		}
-		// The Alpine package database creates executables directly with openat;
-		// preserve the requested permission bits instead of forcing every new
-		// regular file to 0644.
-		created = true
-		lib.copy_mount_context(open_mount, parent_mount)
-		new_node := internal_create_resolved(parent, path,
-			stat.ifreg | (mode & 0o7777), policy_open_access(flags), open_mount, resolve, follow_links) or {
-			// Another creator can publish after the initial lookup. A plain
-			// O_CREAT open then uses that file; O_EXCL still reports EEXIST.
-			if errno.get() != errno.eexist || creat_flags & resource.o_excl != 0 {
+	} else {
+		get_node_resolved(parent, path, follow_links, open_mount, resolve) or {
+			if creat_flags & resource.o_creat == 0 || errno.get() != errno.enoent {
 				return errno.err, errno.get()
 			}
-			created = false
+			// The Alpine package database creates executables directly with openat;
+			// preserve the requested permission bits instead of forcing every new
+			// regular file to 0644.
+			created = true
 			lib.copy_mount_context(open_mount, parent_mount)
-			get_node_resolved(parent, path, follow_links, open_mount, resolve) or {
-				return errno.err, errno.get()
+			new_node := internal_create_resolved(parent, path,
+				stat.ifreg | (mode & 0o7777), policy_open_access(flags), open_mount, resolve, follow_links) or {
+				// Another creator can publish after the initial lookup. A plain
+				// O_CREAT open then uses that file; O_EXCL still reports EEXIST.
+				if errno.get() != errno.eexist || creat_flags & resource.o_excl != 0 {
+					return errno.err, errno.get()
+				}
+				created = false
+				lib.copy_mount_context(open_mount, parent_mount)
+				get_node_resolved(parent, path, follow_links, open_mount, resolve) or {
+					return errno.err, errno.get()
+				}
 			}
+			new_node
 		}
-		new_node
 	}
+	pinned_node := node
+	defer { if beneath { release_handle_node(voidptr(pinned_node)) } }
 	if !created && creat_flags & resource.o_creat != 0 && creat_flags & resource.o_excl != 0 {
 		return errno.err, errno.eexist
 	}
@@ -1338,9 +1380,11 @@ pub fn syscall_openat_resolved(_ voidptr, dirfd int, _path charptr, requested_fl
 
 	// O_PATH|O_NOFOLLOW holds the link itself, including dangling and procfs
 	// magic links. Following it here would replace the requested inode.
-	node = reduce_node_resolved(node, follow_links, 0, true, open_mount, resolve)
-	if unsafe { node == 0 } {
-		return errno.err, errno.get()
+	if !beneath {
+		node = reduce_node_resolved(node, follow_links, 0, true, open_mount, resolve)
+		if unsafe { node == 0 } {
+			return errno.err, errno.get()
+		}
 	}
 	// A file the call just made was judged by its name before it was made.
 	if !created && !policy_check(node, policy_open_access(flags)) {
