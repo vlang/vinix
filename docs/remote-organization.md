@@ -39,6 +39,35 @@ account locks and expiration through PAM. A locally configured user
 `authorized_keys` entry remains an independent credential with its own rules.
 [OpenSSH authorized key and certificate rules](https://man.openbsd.org/sshd#AUTHORIZED_KEYS_FILE_FORMAT)
 
+### Review enrollment with LDAP
+
+A workstation can look up a proposed enrollment in an organization's LDAP
+directory. Select the LDAP server and base DN, and obtain its PEM trust bundle
+from the directory administrator. The base must allow anonymous searches for
+`uid` and `mail` on `inetOrgPerson` entries over TLS. Choose a base where
+directory administrators maintain both attributes. Each eligible account has
+one case-sensitive `uid` and one `mail` value suitable as its SSH principal.
+
+```sh
+v -cc cc -path '@vlib|@vmodules|.|tools/accounts' \
+    -o /tmp/vinix-ssh-directory tools/ssh-directory
+/tmp/vinix-ssh-directory directory.example.org 636 ldap-ca.pem \
+    'ou=people,dc=example,dc=org' alice
+```
+
+The tool uses LDAPS and checks the named server's certificate against the
+supplied bundle. It reports the server, trust bundle digest, search base,
+account and principal after the `uid` and `mail` searches each return the same
+unique mapping. The result preserves the principal's case. OpenSSL development
+headers and libraries are required to build the workstation command.
+
+Review the returned account and principal together. Enroll that pair with
+the account command on each selected Vinix host and provide the independently
+verified Ed25519 SSH authority as above. The workstation result is a proposal.
+Vinix authorizes enrollment locally and uses the local enrollment during login.
+Review again before enrolling a changed directory mapping. Revoke the local
+enrollment when the organization withdraws access.
+
 ## Check and renew a user certificate
 
 To check a candidate Ed25519 user certificate against the current enrollment,
@@ -199,9 +228,30 @@ The archive matched the original workspace's bytes, paths, types, modes and
 link targets. Its SHA-256 is
 `5b86a9d912a55df447d09534ead514c2d08cd0da34c74593414c494e1510fffb`.
 
+### Live LDAP fixture
+
+Use a local OpenLDAP installation with the LDIF backend, its schema directory
+and OpenSSL on `PATH`. The fixture starts a disposable LDAP server and a TLS
+relay over loopback so the test uses explicit PEM trust on different slapd
+builds. Workstation deployments point the command at the directory's LDAPS
+listener.
+
+```sh
+v -cc cc -path '@vlib|@vmodules|.' -o /tmp/vinix-directory-fixture \
+    tests/network/ssh-directory/run.v
+/tmp/vinix-directory-fixture /tmp/vinix-ssh-directory \
+    /path/to/slapd /path/to/slapadd /path/to/schema /path/to/new-state-dir
+```
+
+The fixture checks an exact lookup and refusal for an untrusted CA, a
+certificate name mismatch, an absent search base, a case-folded account
+match, duplicate accounts, a shared principal, multiple or missing mail
+values, and a missing account. The parser tests also cover malformed framing
+and unsolicited referrals.
+
 Use reviewed local hostname mappings for managed static name resolution.
 [Managed host mappings](managed-hosts.md)
 
-The directory principal is provisioned explicitly on each host. Live
-directory lookup, automatic issuance, enrollment and revocation, and fleet
-orchestration of system image updates remain open.
+The directory principal is provisioned explicitly on each host. Automatic
+issuance, enrollment and revocation, and fleet orchestration of system image
+updates remain open.

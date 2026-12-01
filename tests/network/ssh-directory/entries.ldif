@@ -1,0 +1,60 @@
+dn: dc=example,dc=test
+objectClass: top
+objectClass: domain
+dc: example
+
+dn: cn=Alice,dc=example,dc=test
+objectClass: inetOrgPerson
+cn: Alice
+sn: Test
+uid: alice
+mail: Alice.Cert@example.test
+
+dn: cn=Case,dc=example,dc=test
+objectClass: inetOrgPerson
+cn: Case
+sn: Test
+uid: Case
+mail: case@example.test
+
+dn: cn=Duplicate One,dc=example,dc=test
+objectClass: inetOrgPerson
+cn: Duplicate One
+sn: Test
+uid: duplicate
+mail: one@example.test
+
+dn: cn=Duplicate Two,dc=example,dc=test
+objectClass: inetOrgPerson
+cn: Duplicate Two
+sn: Test
+uid: duplicate
+mail: two@example.test
+
+dn: cn=Multiple,dc=example,dc=test
+objectClass: inetOrgPerson
+cn: Multiple
+sn: Test
+uid: multiple
+mail: north@example.test
+mail: south@example.test
+
+dn: cn=Missing,dc=example,dc=test
+objectClass: inetOrgPerson
+cn: Missing
+sn: Test
+uid: missing
+
+dn: cn=Shared First,dc=example,dc=test
+objectClass: inetOrgPerson
+cn: Shared First
+sn: Test
+uid: first
+mail: shared@example.test
+
+dn: cn=Shared Second,dc=example,dc=test
+objectClass: inetOrgPerson
+cn: Shared Second
+sn: Test
+uid: second
+mail: Shared@example.test

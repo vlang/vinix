@@ -16,7 +16,8 @@ pub:
 	fingerprint string
 }
 
-fn valid_ssh_principal(principal string) bool {
+// Accept a case-sensitive principal that can be stored in an enrollment.
+pub fn valid_ssh_principal(principal string) bool {
 	if principal.len == 0 || principal.len > 128 {
 		return false
 	}
