@@ -49,6 +49,69 @@ fn organization_denied(options []string, identity string, label string) ! {
 	}
 }
 
+fn enrollment_snapshot(status string) !string {
+	snapshot := checked(['/usr/sbin/vinix-account', 'ssh-snapshot', 'org-test'])!
+	prefix := 'vinix-ssh-enrollment\t1\t${status.trim_space()}\t'
+	if !snapshot.starts_with(prefix) || !snapshot.ends_with('\n') || snapshot.len != prefix.len + 65 {
+		return error('the snapshot omitted the installed SSH account, authority or revision')
+	}
+	return snapshot
+}
+
+fn reviewed_revocation(work string, options []string, identity string, enrollment []string, authority string, status string) ! {
+	account := '/usr/sbin/vinix-account'
+	personal := work + '/personal'
+	home := '/home/org-test'
+	keys := home + '/.ssh/authorized_keys'
+	marker := home + '/personal-file'
+	checked(['/usr/bin/ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', personal])!
+	os.mkdir(home + '/.ssh', mode: 0o700)!
+	personal_key := os.read_file(personal + '.pub')!
+	os.write_file(keys, personal_key)!
+	os.chmod(keys, 0o600)!
+	os.write_file(marker, 'personal data\n')!
+	checked(['/bin/busybox', 'chown', '-R', 'org-test:org-test', home + '/.ssh', marker])!
+	login := ['/usr/bin/ssh', ...options, '-i', personal, 'org-test@127.0.0.1',
+		'/bin/busybox cat personal-file']
+	if checked(login)!.trim_space().all_after_last('\n') != 'personal data' {
+		return error('the independent SSH key did not reach the local account')
+	}
+	mut local_files := map[string]string{}
+	for path in ['/etc/passwd', '/etc/group', '/etc/shadow'] {
+		local_files[path] = os.read_file(path)!
+	}
+	// The workstation fixture qualifies the live directory report. Here the
+	// report carries the actual installed account tool's host-local snapshot.
+	report := work + '/directory-absence.tsv'
+	review := 'vinix-ssh-reconciliation\t1\nserver\tdirectory.example.test:636\ntrust-sha256\t${'0'.repeat(64)}\nbase\tdc=example,dc=test\nresult\tabsent\ndirectory-principal\t-\n'
+	first := enrollment_snapshot(status)!
+	os.write_file(report, review + first)!
+	account_with_input(enrollment, authority)!
+	current := enrollment_snapshot(status)!
+	refused := account_input(['ssh-revoke-reviewed', 'org-test'], report)
+	if current == first || refused.exit_code != 1 || !refused.output.contains('differs from the current account enrollment')
+		|| enrollment_snapshot(status)! != current {
+		return error('a stale absence report affected an identical restaged enrollment')
+	}
+	checked(['/usr/bin/ssh', ...options, '-i', identity, 'org-test@127.0.0.1', '/bin/true'])!
+	os.write_file(report, review + current)!
+	account_with_input(['ssh-revoke-reviewed', 'org-test'], report)!
+	if account_input(['ssh-revoke-reviewed', 'org-test'], report).exit_code != 1 {
+		return error('the account tool allowed replay of a completed revocation')
+	}
+	organization_denied(options, identity, 'certificate accepted after reviewed revocation')!
+	if checked(login)!.trim_space().all_after_last('\n') != 'personal data'
+		|| os.read_file(keys)! != personal_key {
+		return error('reviewed revocation changed the independent SSH key or home data')
+	}
+	for path, before in local_files {
+		if os.read_file(path)! != before {
+			return error('reviewed revocation changed ${path}')
+		}
+	}
+	println('VINIX REVIEWED SSH RECONCILIATION: PASS')
+}
+
 fn workstation_certificate_smoke(options []string, principal string) ! {
 	work := '/root/workstation-issuer'
 	if !os.is_dir(work) { return }
@@ -175,6 +238,8 @@ fn organization_smoke(work string, common []string) ! {
 		return error('certificate preflight accepted a revoked enrollment')
 	}
 	organization_denied(options, identity, 'certificate for a revoked enrollment accepted')!
+	account_with_input(enrollment, authority + '.pub')!
+	reviewed_revocation(work, options, identity, enrollment, authority + '.pub', status)!
 	account_with_input(enrollment, authority + '.pub')!
 	checked([account, 'remove', '--remove-home', 'org-test'])!
 	account_with_input(['add', 'org-test'], '/dev/null')!

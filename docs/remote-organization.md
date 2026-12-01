@@ -213,7 +213,12 @@ account-file modes. It checks
 login and terminal access, forwarding refusal, invalid and expired
 certificates, account locks, revocation and reuse of a removed UID. It checks
 the certificate preflight against the same enrollment and several refused
-certificates. The serial pass marker is `VINIX ORGANIZATION SSH: PASS`.
+certificates. It also applies a fixture directory absence report using the
+installed account command. An identical restage invalidates the older report.
+A current report removes the organization certificate grant while leaving
+the account files, home data and independent SSH key usable. The serial pass
+markers are `VINIX REVIEWED SSH RECONCILIATION: PASS` and
+`VINIX ORGANIZATION SSH: PASS`.
 [Guest fixture](../tests/network/sshd-organization-smoke.v)
 
 ```sh
