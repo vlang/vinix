@@ -8,7 +8,10 @@ import aarch64.firmware
 import aarch64.kio
 import aarch64.wdt
 import apple.ans
+import apple.smc
 import devcore
+import devicetree
+import gpu.dcp
 import lib
 import memory
 import sched
@@ -30,10 +33,15 @@ fn platform_prepare() bool {
 	return ans.shutdown()
 }
 
-// PSCI where there is firmware to answer it: every virtual machine. An Apple
-// machine has none for this, and switching one off is the SMC's business,
-// which this kernel cannot yet ask.
+// Apple hardware has no PSCI system-off service. Its SMC handles power off.
 fn platform_power_off() {
+	if wdt.present() || devicetree.is_apple_adt() {
+		smc.power_off()
+		return
+	}
+	$if applesmc_selftest ? {
+		smc.power_off()
+	}
 	cpu.psci_call(cpu.psci_system_off)
 }
 
@@ -72,6 +80,10 @@ fn platform_start() {
 	}
 	sched.new_kernel_thread(voidptr(qemu_events), unsafe { nil }, true)
 	C.kprintf(c'syspower: power button through the event device at 0x%llx\n', base)
+}
+
+fn platform_idle_resume() {
+	dcp.restore_panel_brightness()
 }
 
 // No machine this runs on has a suspend to RAM the kernel can ask for.

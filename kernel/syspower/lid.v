@@ -39,13 +39,13 @@ pub fn lid_found(closed bool) {
 // The lid moved.
 pub fn lid(closed bool) {
 	before := katomic.load(&syspower_lid_state)
-	katomic.store(mut &syspower_lid_state, if closed { u32(2) } else { u32(1) })
-	if !closed {
-		wakesrc.report(.lid)
+	after := if closed { u32(2) } else { u32(1) }
+	if before == after {
 		return
 	}
-	if before == 2 {
-		// Firmware saying it twice is not two closings.
+	katomic.store(mut &syspower_lid_state, after)
+	if !closed {
+		wakesrc.report(.lid)
 		return
 	}
 	katomic.inc(mut &syspower_lid_closes)
@@ -59,6 +59,14 @@ pub fn lid(closed bool) {
 		}
 	}
 	event.trigger(mut syspower_wake, false)
+}
+
+// A controller that loses the lid must release a sleeper waiting on it.
+pub fn lid_lost() {
+	katomic.store(mut &syspower_lid_state, u32(0))
+	if wakesrc.allowed(.lid) {
+		wakesrc.abort_wait()
+	}
 }
 
 pub fn lid_state_name() string {
@@ -87,5 +95,5 @@ fn lid_closed_action() {
 	if katomic.load(&syspower_lid_state) != 2 || syspower_lid_action == .ignore {
 		return
 	}
-	enter_sleep(if mem_is_deep() { SleepDepth.deep } else { SleepDepth.idle })
+	enter_sleep_for(if mem_is_deep() { SleepDepth.deep } else { SleepDepth.idle }, true)
 }

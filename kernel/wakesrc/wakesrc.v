@@ -47,6 +47,7 @@ __global (
 	wakesrc_armed u32
 	// The source that ended the last sleep, plus one; zero for none.
 	wakesrc_last  u32
+	wakesrc_abort u32
 	wakesrc_event eventstruct.Event
 	wakesrc_ready bool
 )
@@ -154,13 +155,24 @@ pub fn sleeping() bool {
 	return katomic.load(&wakesrc_armed) != 0
 }
 
-// Start listening: from here on an allowed report counts as a wakeup. Called
-// before the devices are suspended, so that an event arriving while they go
-// down is not lost.
+// Start listening: from here on an allowed report counts as a wakeup.
 pub fn arm() {
 	ensure()
 	katomic.store(mut &wakesrc_last, u32(0))
+	katomic.store(mut &wakesrc_abort, u32(0))
 	katomic.store(mut &wakesrc_armed, u32(1))
+}
+
+// End the wait after a platform wake source becomes unavailable.
+pub fn abort_wait() {
+	if katomic.load(&wakesrc_armed) != 0 {
+		katomic.store(mut &wakesrc_abort, u32(1))
+		event.trigger(mut wakesrc_event, false)
+	}
+}
+
+pub fn wait_aborted() bool {
+	return katomic.load(&wakesrc_abort) != 0
 }
 
 // Whether something has asked for a wakeup since arm().
@@ -172,7 +184,7 @@ pub fn pending() bool {
 pub fn wait() {
 	for {
 		generation := event.generation(mut wakesrc_event)
-		if pending() {
+		if pending() || wait_aborted() {
 			return
 		}
 		event.await_one_from_generation(mut wakesrc_event, true, generation) or {}

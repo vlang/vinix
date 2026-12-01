@@ -28,6 +28,7 @@
 //	                               that one, with these bytes
 //	    remove <key>               take a key away
 //	    protect <key>              make a key one that may not be written
+//	    lid-cycle|lid-fails <ms>   close the lid, then open it or report an invalid state
 //	    fault none|silent|ignore-writes
 //	                               answer nothing from now on; take a written
 //	                               value and keep the old one
@@ -49,12 +50,29 @@ __global (
 	smc_sim      smccore.Sim
 	// The thread's exchanges and the test's commands come from two threads.
 	smc_sim_lock klock.Lock
+	smc_sim_lid_change_ns u64
+	smc_sim_lid_next u8
+	smc_sim_boot_stage = u8(0x30)
+	smc_sim_shutdown = u8(0xa0)
+	smc_sim_pmu_write_register u32
+	smc_sim_pmu_response_words int
+	smc_sim_pmu_read_value u8
 )
 
 fn sim_send(_ voidptr, word u64, endpoint u8) i32 {
 	smc_sim_lock.acquire()
+	if smc_sim_lid_change_ns != 0 && devcore.now_ns() >= smc_sim_lid_change_ns {
+		smc_sim.update(smccore.key_msld, u64(smc_sim_lid_next))
+		smc_sim_lid_change_ns = 0
+	}
 	taken := smc_sim.send(word, endpoint)
+	verified := taken && endpoint == 32 && u32(word >> 32) == smccore.key_mbse
+		&& word & 0xff == 0x11 && smc_sim.writes == 2 && smc_sim_boot_stage == 0
+		&& smc_sim_shutdown == 0xa8 && smc_sim.value_of(smccore.key_mbse) == u64(mbse_off1)
 	smc_sim_lock.release()
+	if verified {
+		print('apple-smc: simulated power-off sequence verified\n')
+	}
 	return if taken { i32(1) } else { i32(0) }
 }
 
@@ -92,12 +110,78 @@ fn selftest_initialise() {
 		bare = has_word(choice, 'bare')
 	}
 	smc_sim.laptop(!bare, !bare, !bare)
+	// Power features are opt-in so the telemetry scenarios keep the same SMC.
+	if (devcore.boot_option('vinix.apple_lid=') or { '' }) == '1' {
+		smc_sim.put(smccore.key_msld, smccore.sim_type_flag, smccore.flag_readable, 1, 0)
+	}
+	if selftest_pmu_enabled() {
+		smc_sim.put(smccore.key_mbse, smccore.sim_type_ui32, smccore.flag_writable, 4, 0)
+	}
 	print('apple-smc: self-test kernel: the SMC is simulated, no mailbox is touched\n')
 	mut dev := &Battery{
 		state:     memory.malloc(u64(smccore.vinix_smc_state_size()))
 		snapshots: map[u64]Snapshot{}
 	}
 	start(mut dev, sim_send, sim_recv, smccore.sim_sram_base, smccore.sim_sram_size, true)
+}
+
+fn selftest_pmu_enabled() bool {
+	return (devcore.boot_option('vinix.apple_smc_sim=') or { '' }) == 'poweroff'
+}
+
+// Model the SPMI FIFO words, including the completion before read data.
+fn selftest_pmu_command(word u32) {
+	if smc_sim_pmu_response_words != 0 {
+		return
+	}
+	if smc_sim_pmu_write_register != 0 {
+		register := smc_sim_pmu_write_register
+		smc_sim_pmu_write_register = 0
+		if word <= 255 && selftest_pmu_write(register, u8(word)) {
+			smc_sim_pmu_read_value = 0
+			smc_sim_pmu_response_words = 1
+		}
+		return
+	}
+	match word {
+		0x9f018f30, 0x9f0f8f30 {
+			smc_sim_pmu_write_register = word >> 16
+		}
+		0x9f018f38, 0x9f0f8f38 {
+			smc_sim_pmu_read_value = if word == 0x9f018f38 { smc_sim_boot_stage } else { smc_sim_shutdown }
+			smc_sim_pmu_response_words = 2
+		}
+		else {}
+	}
+}
+
+fn selftest_pmu_response() ?u32 {
+	if smc_sim_pmu_response_words == 0 {
+		return none
+	}
+	smc_sim_pmu_response_words--
+	if smc_sim_pmu_response_words == 0 {
+		return u32(smc_sim_pmu_read_value)
+	}
+	return u32(0)
+}
+
+fn selftest_pmu_write(register u32, value u8) bool {
+	smc_sim_lock.acquire()
+	action := smc_sim.value_of(smccore.key_mbse)
+	writes := smc_sim.writes
+	smc_sim_lock.release()
+	if register == sera_boot_stage && value == 0 && action == u64(mbse_offw) && writes == 1 {
+		smc_sim_boot_stage = value
+		return true
+	}
+	if register == sera_shutdown && smc_sim_boot_stage == 0 {
+		if value == 0xa8 && action == u64(mbse_offw) && writes == 1 {
+			smc_sim_shutdown = value
+			return true
+		}
+	}
+	return false
 }
 
 // The first word of `text` and what follows it: views, not copies.
@@ -160,6 +244,21 @@ fn store_selftest(_ voidptr, data &u8, length u64) u64 {
 	command, after := first_word(fs.sysfs_word(data, length))
 	first, after_first := first_word(after)
 	second, _ := first_word(after_first)
+	if command == 'lid-cycle' || command == 'lid-fails' {
+		ms := fs.sysfs_unsigned(first.str, u64(first.len)) or { return errno.einval }
+		if ms == 0 || ms > 10000 || second.len != 0 {
+			return errno.einval
+		}
+		smc_sim_lock.acquire()
+		present := smc_sim.find(smccore.key_msld) >= 0
+		if present {
+			smc_sim.update(smccore.key_msld, 1)
+			smc_sim_lid_next = if command == 'lid-cycle' { u8(0) } else { u8(2) }
+			smc_sim_lid_change_ns = devcore.now_ns() + ms * devcore.millisecond
+		}
+		smc_sim_lock.release()
+		return if present { u64(0) } else { u64(errno.enoent) }
+	}
 	mut bytes := [32]u8{}
 	mut result := u64(errno.einval)
 	smc_sim_lock.acquire()

@@ -32,12 +32,12 @@ pub enum Action {
 	halt
 }
 
-__global (
-	// Set by the first transition to get past its flush. A second caller --
-	// init and a power button, say -- waits for the first rather than
-	// shutting the devices down twice.
-	syspower_transition u32
-)
+const transition_idle = u32(0)
+const transition_sleep = u32(1)
+const transition_shutdown = u32(2)
+
+// Sleep and shutdown both take exclusive ownership of the devices.
+__global syspower_transition u32
 
 pub fn action_name(action Action) string {
 	return match action {
@@ -51,14 +51,12 @@ pub fn action_name(action Action) string {
 // nothing changed when cached writes could not be flushed, false with the
 // devices already stopped when firmware would not let go of the machine.
 pub fn transition(action Action) bool {
-	// Not in the middle of a sleep. Whoever is carrying one out has the
-	// devices down and the bindings frozen, and for a suspend to disk ends
-	// it by switching the machine off itself: a second thread that set off
-	// now would take the right to do that and then wait, for good, on what
-	// the first is holding. It waits here instead, holding nothing.
-	for sleeping() {
+	// Wait for the active transition before flushing. Suspend to disk holds
+	// ownership through the power-off at the end of its own sequence.
+	for !katomic.cas(mut &syspower_transition, transition_idle, transition_shutdown) {
 		devcore.sleep_ms(100)
 	}
+	defer { katomic.store(mut &syspower_transition, transition_idle) }
 	// Nothing leaves the machine with unwritten data: a failed flush refuses
 	// the transition rather than completing it.
 	if !pagecache.sync_all() {
@@ -68,16 +66,11 @@ pub fn transition(action Action) bool {
 }
 
 // The transition without the flush: steps 2 and 3. For transition(), and for
-// a suspend to disk, which has flushed the filesystems before it took its
-// image of memory and must not have them written to after.
+// a suspend to disk, which has flushed the filesystems before taking its
+// memory image. Both callers already own the transition.
 fn carry_out(action Action) bool {
 	if !platform_prepare() {
 		return false
-	}
-	if !katomic.cas(mut &syspower_transition, u32(0), u32(1)) {
-		for {
-			devcore.sleep_ms(1000)
-		}
 	}
 	name := action_name(action)
 	C.kprintf(c'syspower: %.*s: stopping devices\n', i32(name.len), name.str)

@@ -11,6 +11,9 @@ fn platform_prepare() bool {
 	return true
 }
 
+fn platform_idle_resume() {
+}
+
 // ACPI's soft off.
 fn platform_power_off() {
 	uacpi.power_off()

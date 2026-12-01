@@ -18,6 +18,9 @@
 // floating point: a float is taken apart as the 32 bits it is.
 module core
 
+pub const key_msld = u32(0x4d534c44) // MSLD  lid closed
+pub const key_mbse = u32(0x4d425345) // MBSE  system power event
+
 // The battery.
 pub const key_b0rm = u32(0x4230524d) // B0RM  remaining charge, mAh
 pub const key_b0fc = u32(0x42304643) // B0FC  charge when full, mAh

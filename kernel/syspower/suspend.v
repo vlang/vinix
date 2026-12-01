@@ -105,8 +105,6 @@ pub mut:
 }
 
 __global (
-	// One sleep at a time; a second request is refused.
-	syspower_sleeping   u32
 	syspower_stats      SleepStats
 	syspower_rehearsal  Rehearsal
 	syspower_test_delay u64
@@ -188,11 +186,15 @@ fn sleep_plan(kind SleepDepth) SleepPlan {
 // rehearsed) and came back, false if the sleep was refused, with the reason
 // in the statistics. Called from a thread, never from an interrupt.
 pub fn enter_sleep(kind SleepDepth) bool {
-	if !katomic.cas(mut &syspower_sleeping, u32(0), u32(1)) {
+	return enter_sleep_for(kind, false)
+}
+
+fn enter_sleep_for(kind SleepDepth, from_lid bool) bool {
+	if !katomic.cas(mut &syspower_transition, transition_idle, transition_sleep) {
 		return false
 	}
 	defer {
-		katomic.store(mut &syspower_sleeping, u32(0))
+		katomic.store(mut &syspower_transition, transition_idle)
 	}
 	mut plan := SleepPlan{}
 	$if linuxkpi ? {
@@ -294,6 +296,11 @@ pub fn enter_sleep(kind SleepDepth) bool {
 	// release of the key that asked for the sleep, the click that chose it
 	// from a menu -- is not a reason to come straight back.
 	wakesrc.arm()
+	if from_lid && !powering_down && katomic.load(&syspower_lid_state) != 2 {
+		// The lid could have opened while the filesystems and devices were
+		// going down, before wake reporting was armed.
+		wakesrc.abort_wait()
+	}
 	asleep := devcore.now_ns()
 
 	mut slept := true
@@ -325,6 +332,7 @@ pub fn enter_sleep(kind SleepDepth) bool {
 		}
 	} else {
 		platform_idle_sleep()
+		slept = !wakesrc.wait_aborted()
 	}
 
 	woke := devcore.now_ns()
@@ -341,6 +349,9 @@ pub fn enter_sleep(kind SleepDepth) bool {
 		print('syspower: CPU protections changed across a sleep; restored\n')
 	}
 	devcore.resume_all()
+	if !powering_down {
+		platform_idle_resume()
+	}
 	devcore.set_power_lost(false)
 	devcore.thaw_bindings()
 	if powering_down {
@@ -370,8 +381,10 @@ pub fn enter_sleep(kind SleepDepth) bool {
 	if !slept {
 		fail_sleep('platform', '', if going_disk {
 			platform_hibernate_failure()
-		} else {
+		} else if going_deep {
 			platform_deep_failure()
+		} else {
+			'lid opened during suspend or became unavailable'
 		})
 		return false
 	}
@@ -408,7 +421,7 @@ pub fn enter_sleep(kind SleepDepth) bool {
 
 // Whether a sleep is in progress.
 pub fn sleeping() bool {
-	return katomic.load(&syspower_sleeping) != 0
+	return katomic.load(&syspower_transition) == transition_sleep
 }
 
 // Suspend to idle: the calling thread waits for a wake source, and with

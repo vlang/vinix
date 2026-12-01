@@ -307,8 +307,9 @@ fn kmain_thread(qemu_platform bool, acpi_platform bool) {
 		}
 	}
 
-	// Experimental, read-only SMC battery client; independent of GPU/DCP.
+	// The SMC also handles platform power on supported Apple hardware.
 	if enable_apple_battery {
+		smc.configure_lid(syspower.lid_found, syspower.lid, syspower.lid_lost)
 		smc.initialise()
 	}
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Independent RTKit/SMC mailbox model and original protocol golden cases.
+@[has_globals]
 module fixture
 #include "fixture-v-abi.h"
 const base = u64(0x23fe00000)
@@ -11,9 +12,11 @@ const key_b0av = u32(0x42304156)
 const key_b0ac = u32(0x42304143)
 const key_b0ap = u32(0x42304150)
 struct Message { word u64 ep u8 }
+// The goldens drive one controller at a time. A fresh Fake starts with an
+// empty queue, and enqueue writes each slot before rx reads it.
+__global smc_fixture_queue [512]Message
 struct Fake {
 mut:
- queue [512]Message
  head u32 tail u32
  ticks u64 step u64 sram_reply u64 buffer_address u64
  min_version u32 max_version u32 map_group u32 percent u32 reply_length u32 smc_status u32
@@ -52,7 +55,7 @@ fn message(kind u64, payload u64) u64 { return (kind << 52) | payload }
 fn enqueue(f &Fake, ep u8, word u64) {
  unsafe {
   C.assert(f.tail - f.head < 512)
-  f.queue[f.tail % 512] = Message{word: word, ep: ep}
+  smc_fixture_queue[f.tail % 512] = Message{word: word, ep: ep}
   f.tail++
  }
 }
@@ -154,7 +157,7 @@ pub fn rx(context voidptr, word &u64, ep &u8) i32 {
    *word = 0x18
    return 1
   }
-  m := f.queue[f.head % 512]
+  m := smc_fixture_queue[f.head % 512]
   f.head++;
   *word = m.word
   *ep = m.ep

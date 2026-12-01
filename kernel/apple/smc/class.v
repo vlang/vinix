@@ -42,18 +42,15 @@
 // is the power supply class's business, which waits for five seconds of
 // agreement before it acts.
 //
-// Writing. Two kinds of key are ever written. CHWA, and only when a program
-// writes charge_control_end_threshold: 80 or 100, the two values that key has.
+// Telemetry writes CHWA when a program sets charge_control_end_threshold
+// to 80 or 100, the two values that key has.
 // The request is handed to the thread, which writes, reads the key back and
-// reports whether it took. And a pin, gPxx, for a driver whose device the SMC
-// powers (set_pin): handed over the same way, and not read back.
+// reports whether it took. The same worker handles gPxx pin writes for
+// the devices the SMC powers and MBSE for the final platform shutdown.
 //
 // Sleep. The driver is on the device list (platform, `apple-smc`, driver
-// `macsmc`) so that it is told of a sleep: the thread then leaves the SMC
-// alone until the machine is back, and what it last published stands
-// meanwhile, since nothing of the kernel's should take a sleep for a sensor
-// that failed. Nothing of the SMC's can end a sleep here: its notifications
-// are not switched on.
+// `macsmc`). The thread parks telemetry during sleep and refreshes it on
+// resume. With lid polling enabled, it still reads MSLD as a wake source.
 //
 // `vinix.apple_smc=` on the command line takes words, with commas between:
 // `legacy` leaves all of this out and the two device nodes as they always
@@ -126,6 +123,10 @@ mut:
 	filter    smccore.Filter
 	passed    bool
 	passed_at u64
+	lid_poll   bool
+	lid_known  bool
+	lid_closed bool
+	lid_errors u8
 
 	// Everybody's, under `l`.
 	l            klock.Lock
@@ -165,6 +166,9 @@ mut:
 	pin_key    u32
 	pin_value  u32
 	pin_result i32
+	// The platform asks the worker to issue the final shutdown sequence.
+	power_off_state u32
+	pmu             Pmu
 
 	// What was registered, once.
 	has_battery bool
@@ -248,9 +252,6 @@ fn class_probe(mut dev Battery, simulated bool, capacity i32) {
 		class.no_limit = has_word(choice, 'nolimit')
 	}
 	smc_class = class
-	if !class.enabled {
-		return
-	}
 	mut wired := false
 	$if applesmc_selftest ? {
 		wired = selftest_shmem(dev.state)
@@ -264,6 +265,12 @@ fn class_probe(mut dev Battery, simulated bool, capacity i32) {
 	if !wired {
 		class.enabled = false
 		print('apple-smc: no way into the shared memory; power supplies, sensors and fans left out\n')
+	}
+	if wired {
+		class.pmu = probe_pmu()
+	}
+	class.probe_lid(dev.state)
+	if !class.enabled {
 		return
 	}
 	failure := smccore.discover(dev.state, mut class.machine, class.no_sensors, class.no_limit)
@@ -492,7 +499,7 @@ fn (mut class Class) tell_supplies() {
 	}
 }
 
-// Whether the thread is to leave the SMC alone on this turn.
+// Whether the thread is to leave telemetry and user requests parked.
 fn (mut class Class) stay_parked() bool {
 	if katomic.load(&class.park) != 0 {
 		katomic.store(mut &class.parked, u32(1))
@@ -560,6 +567,7 @@ fn (mut class Class) round(state voidptr, capacity i32, flags u32, voltage i32, 
 
 // The thread is ending: the SMC stopped answering.
 fn (mut class Class) gone() {
+	class.lose_lid()
 	failure := smccore.vinix_smc_failure(battery_device.state)
 	class.l.acquire()
 	class.failed = true

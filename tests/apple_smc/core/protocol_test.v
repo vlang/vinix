@@ -45,6 +45,26 @@ fn test_a_signed_current_keeps_its_sign() {
 	bench.free()
 }
 
+fn test_resume_refreshes_capacity_and_power_before_the_cache_expires() {
+	mut bench := started_bench(true, true, true)
+	defer { bench.free() }
+	mut flags := u32(0)
+	mut voltage := i32(0)
+	mut current := i32(0)
+	mut power := i32(0)
+	assert vinix_smc_refresh(bench.state) == 62
+	assert vinix_smc_refresh_power(bench.state, &flags, &voltage, &current, &power) == 0
+	assert current == 1500
+	bench.sim.scene(.unplugged)
+	assert vinix_smc_refresh(bench.state) == 62
+	assert vinix_smc_refresh_power(bench.state, &flags, &voltage, &current, &power) == 0
+	assert current == 1500
+	invalidate_telemetry(bench.state)
+	assert vinix_smc_refresh(bench.state) == 60
+	assert vinix_smc_refresh_power(bench.state, &flags, &voltage, &current, &power) == 0
+	assert voltage == 11700 && current == -1200 && power == -14000
+}
+
 fn test_a_key_is_described() {
 	mut bench := started_bench(true, true, true)
 	mut size := u8(0)

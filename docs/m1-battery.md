@@ -1,4 +1,4 @@
-# Apple SMC: battery, charger, temperatures and fans (experimental)
+# Apple SMC battery, sensors and power management
 
 An Apple Silicon machine's battery gauge, charger, temperature sensors and
 fans are behind its System Management Controller, a coprocessor reached
@@ -11,10 +11,9 @@ places:
   `/sys/class/thermal` and `/sys/class/hwmon`
   ([hardware platform](hardware-platform.md)).
 
-**None of this has run on a Mac.** It is tested against a simulated SMC, on
-the build machine and in QEMU, which has no SMC of its own. What that does
-and does not show is under [Validation](#validation); what to look at on the
-real machine first is under [On an M1](#on-an-m1).
+Vinix's telemetry, lid suspend and power-off paths still need physical validation.
+The host and QEMU tests use a simulated SMC. See [Validation](#validation)
+and [On an M1](#on-an-m1).
 
 The driver is on by default on ARM64 and declines a device tree without a
 compatible Apple SMC. `vinix.apple_battery=0` on the kernel command line
@@ -23,7 +22,7 @@ switches the whole driver off and `=1` on again; the last one wins.
 
 | Word | Effect |
 | --- | --- |
-| `legacy` | only the two device nodes, and on the wire only what they need: the request for the shared memory's address and reads of the percentage (`BUIC`, or `BRSC` where there is none) and the three telemetry keys. No power supply, no zone, no key described or written. The driver is still on the device list and still leaves the SMC alone across a sleep |
+| `legacy` | Publishes the two device nodes and skips telemetry class discovery. The separate lid and platform power-off paths remain available. |
 | `nosensors` | no temperatures and no fans: their keys are not asked about |
 | `nolimit` | the charge limit key is neither read nor written, and there is no `charge_control_end_threshold` |
 
@@ -230,18 +229,32 @@ work they would have gone on. `vinix.apple_smc=legacy` is the way back.
 
 ### Sleep
 
-The driver is on the device list (`/sys/devices/platform/apple-smc`, driver
-`macsmc`), so a sleep reaches it: from suspend to resume the thread leaves
-the SMC alone, and on resume the first reading is waited for (up to a second
-and a half) before programs run again. What was last published stands while
-the machine is away, so that the kernel's own polling does not take a sleep
-for a sensor that failed. The percentage is believed at once after a sleep,
-however far it moved.
+The `macsmc` driver parks telemetry during suspend and keeps its last
+published readings available. On resume it forces a fresh read of battery
+capacity and power, and waits up to 1.5 seconds for the first poll before
+thawing userspace. On the M1 Air, the DCP backlight driver also queues the
+last requested brightness again when its transport is active.
 
-Nothing of the SMC's can end a sleep: its notifications are not switched on,
-so a battery that runs out while the machine is suspended to idle is not
-noticed until something else wakes it. Coming back from a sleep that cut the
-SMC's power is not handled at all.
+`vinix.apple_lid=1` enables lid polling when the SMC answers `MSLD`.
+`/sys/power/lid/state` shows `open`, `closed`, or `unknown`, and
+`/sys/power/lid/action` accepts `suspend` or `ignore`. With `suspend`, closing
+the lid enters suspend to idle. The SMC worker continues polling the lid
+while telemetry is parked. Opening it wakes the machine when `lid` is
+enabled in `/sys/class/wakeup`. If the lid opens while devices are still
+suspending, or the enabled lid wake source becomes unavailable during idle
+suspend, the kernel abandons the wait and resumes the devices. Battery
+telemetry resumes on wake. The lid option stays off by default pending
+hardware testing. Suspend to RAM remains unavailable on ARM64.
+
+### Power off
+
+On a t8103 system whose device tree describes the SPMI controller and Sera
+PMU, a normal power-off flushes filesystems and shuts down ANS and the other
+devices before the SMC worker sends `MBSE=offw`. The worker records a clean
+boot stage in the PMU, verifies its stay-off bit, then sends `MBSE=off1`.
+When firmware returns without cutting power, the kernel reports the result
+and halts. QEMU still powers off through PSCI. The watchdog still handles
+restart on Apple hardware.
 
 ## Keys
 
@@ -344,6 +357,17 @@ Before trusting it, in this order:
    that its own charge limit setting agrees; then write 100.
 7. A sleep (`echo freeze > /sys/power/state` with a wake alarm set): `parks`
    one higher afterwards, `late_parks` 0, and the battery read at once.
+8. Boot with `vinix.apple_lid=1`. Set `/sys/power/lid/action` to `ignore`
+   and check the lid state while closing and reopening it. Then select
+   `suspend`, set a wake alarm as a fallback, and run repeated lid cycles
+   on battery and on the charger. Check `last_wake` and `last_depth` in
+   `/sys/power/suspend_stats` for `lid` and `s2idle`. After each resume, check
+   the display and brightness, internal keyboard and trackpad, Wi-Fi,
+   speakers, USB and an SSD read and write. Record the battery drain over a
+   longer sleep separately.
+9. Run normal power-off from an SSD boot. Verify the Mac stays off until the
+   power button is pressed, then verify the SSD mounts cleanly and the last
+   test data is intact.
 
 ## Primary protocol references
 
@@ -355,6 +379,8 @@ Before trusting it, in this order:
 - Key commands: https://github.com/torvalds/linux/blob/master/drivers/mfd/macsmc.c
 - Battery and charger: https://github.com/AsahiLinux/linux/blob/asahi/drivers/power/supply/macsmc-power.c
 - Sensors and fans: https://github.com/torvalds/linux/blob/master/drivers/hwmon/macsmc-hwmon.c
+- Lid state: [Linux macsmc-input driver submission](https://lists.infradead.org/pipermail/linux-arm-kernel/2025-December/1087384.html)
+- Power-off sequence and PMU: [Linux macsmc-reboot driver](https://code.googlesource.com/linux/torvalds/linux/+/de03b17ec046d81c4713bc54306579b9024fc513/drivers/power/reset/macsmc-reboot.c), [t8103 device tree](https://raw.githubusercontent.com/AsahiLinux/linux/asahi/arch/arm64/boot/dts/apple/t8103.dtsi) and [SPMI controller](https://raw.githubusercontent.com/torvalds/linux/master/drivers/spmi/spmi-apple-controller.c)
 
 The device nodes were originally prepared against
 cf9d952376ca96af721a182b3604a07742717050 and integrated on top of the

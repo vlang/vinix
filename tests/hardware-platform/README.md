@@ -37,6 +37,7 @@ here runs any.
 | `suspend-deep-ec` | x86_64 | Needs the same kernel (`-d acpiec_selftest`) and uses `acpi-ec-selftest`'s machine and tables. The chipset's event reaches the driver before any sleep; then, after a suspend to RAM ended by the alarm, a value set in the simulated controller is read through `/sys/class/power_supply` with no exchange timing out, and an event the chipset raises (the host adds a processor) is heard -- its enable bit went with the power, and only the way back from S3 sets it again. A second sleep, with `power/wakeup` of the device `disabled`, must leave a lid that shut for it found on resume by exactly one query, and the chipset's event heard once more afterwards. The simulated controller must have seen no breach of the protocol. The controller is the kernel's own memory and loses no power: this is about the chipset's general purpose events and the driver's suspend and resume across S3, not about a controller. |
 | `apple-smc-selftest` | aarch64 | Needs a kernel built with `-d applesmc_selftest`, in which a simulated Apple SMC answers in place of the mailbox; see [below](#the-apple-smc-self-test). |
 | `apple-smc-selftest-bare`, `-options`, `-legacy` | aarch64 | The same kernel: an SMC with no fan and no charge limit; `vinix.apple_smc=nosensors,nolimit`; `vinix.apple_smc=legacy`. |
+| `apple-smc-lid-power` | aarch64 | A simulated lid checks ignore mode, repeated suspend and lid wake, wake masking, telemetry after resume, and recovery from a failed lid read. The simulated SPMI controller checks the clean boot stage, stay-off bit and both SMC shutdown commands before QEMU powers off through PSCI. |
 | `qmp-powerdown` | aarch64, x86_64 | The guest waits, with no handler for the power-off request; the controller sends `system_powerdown`; the kernel powers the machine off within 30 s. |
 | `power-button-init` | aarch64, x86_64 | The guest is an init that handles the power-off request (`SIGUSR2`). The controller sends `system_powerdown`; the press must reach init as that signal instead of turning the machine off under it, and init then powers off. |
 | `restart` | aarch64, x86_64 | `reboot(2)` with the restart command resets the machine: QEMU's `SHUTDOWN` event must say `guest-reset`. |
@@ -545,7 +546,8 @@ rsync -a --delete --exclude /bin/ --exclude /obj/ --exclude /cc-runtime-x86_64/ 
 make -C build-aarch64-selftest ARCH=aarch64 CC=clang LIMINE_MP=1 V="$V" "VFLAGS=-d applesmc_selftest" -j8
 tests/hardware-platform/run --arch aarch64 --kernel build-aarch64-selftest/bin/vinix \
     --scenario apple-smc-selftest --scenario apple-smc-selftest-bare \
-    --scenario apple-smc-selftest-options --scenario apple-smc-selftest-legacy
+    --scenario apple-smc-selftest-options --scenario apple-smc-selftest-legacy \
+    --scenario apple-smc-lid-power
 ```
 
 ```

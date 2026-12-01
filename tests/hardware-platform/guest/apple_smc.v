@@ -39,6 +39,10 @@ const smc_keys = '/sys/devices/platform/apple-smc/smc/keys'
 const smc_control = '/sys/devices/platform/apple-smc/smc/selftest'
 const smc_state = '/sys/devices/platform/apple-smc/smc/selftest_state'
 const smc_limit = '/sys/class/power_supply/macsmc-battery/charge_control_end_threshold'
+const lid_state_path = '/sys/power/lid/state'
+const lid_action_path = '/sys/power/lid/action'
+const lid_wakeup_path = '/sys/class/wakeup/wakeup2/'
+const lid_alarm_path = '/sys/class/rtc/rtc0/wakealarm'
 
 __global smc_power_off_asked = false
 
@@ -93,6 +97,57 @@ fn smc_expect(mut t Test, path string, wanted string, milliseconds int) {
 	if !smc_wait_word(path, wanted, milliseconds) {
 		t.check(false, '${path} is "${read_word(path)}" and not "${wanted}" after ${milliseconds} ms')
 	}
+}
+
+fn scenario_apple_smc_lid_power(mut t Test) {
+	smc_check_word(mut t, lid_state_path, 'open')
+	smc_check_word(mut t, lid_wakeup_path + 'name', 'lid')
+	write_text(lid_action_path, 'ignore') or { t.check(false, 'ignore lid: ${err}') }
+	smc_sim(mut t, 'set MSLD 01')
+	smc_expect(mut t, lid_state_path, 'closed', 2000)
+	// Repeated reads of the same closed lid must not count as transitions.
+	sleep_ms(400)
+	smc_check_word(mut t, '/sys/power/lid/closes', '1')
+	t.check(stat_word('success') == '0', 'ignored lid caused suspend')
+	smc_sim(mut t, 'set MSLD 00')
+	smc_expect(mut t, lid_state_path, 'open', 2000)
+	write_text(lid_action_path, 'suspend') or { t.check(false, 'enable lid suspend: ${err}') }
+
+	// Reopening happens inside the simulated SMC while guest userspace is frozen.
+	for cycle in 1 .. 4 {
+		write_text(lid_alarm_path, '+5') or { t.check(false, 'lid fallback alarm: ${err}') }
+		smc_sim(mut t, 'lid-cycle 1500')
+		smc_expect(mut t, stats + 'success', cycle.str(), 6500)
+		t.check(stat_word('last_wake') == 'lid', 'cycle ${cycle}: wake by ${stat_word('last_wake')}')
+		smc_check_word(mut t, lid_state_path, 'open')
+		smc_check_word(mut t, '/sys/power/lid/closes', (cycle + 1).str())
+		smc_check_word(mut t, smc_battery + 'capacity', '62')
+		smc_check_word(mut t, smc_charger + 'online', '1')
+		write_text(lid_alarm_path, '0') or { t.check(false, 'cancel lid fallback alarm: ${err}') }
+	}
+	smc_check_word(mut t, lid_wakeup_path + 'wakeup_count', '3')
+	write_text(lid_wakeup_path + 'enabled', 'disabled') or { t.check(false, 'disable lid wake: ${err}') }
+	write_text(lid_alarm_path, '+4') or { t.check(false, 'lid mask alarm: ${err}') }
+	smc_sim(mut t, 'lid-cycle 1500')
+	smc_expect(mut t, stats + 'success', '4', 5500)
+	smc_check_word(mut t, stats + 'last_wake', 'alarm')
+	smc_check_word(mut t, lid_wakeup_path + 'wakeup_count', '3')
+	smc_check_word(mut t, lid_state_path, 'open')
+	smc_check_word(mut t, stats + 'fail', '0')
+
+	write_text(lid_wakeup_path + 'enabled', 'enabled') or { t.check(false, 'enable lid wake: ${err}') }
+	write_text(lid_alarm_path, '+5') or { t.check(false, 'lid failure fallback: ${err}') }
+	smc_sim(mut t, 'lid-fails 1500')
+	smc_expect(mut t, stats + 'fail', '1', 6500)
+	smc_check_word(mut t, lid_state_path, 'unknown')
+	smc_check_word(mut t, stats + 'last_failed_reason', 'lid opened during suspend or became unavailable')
+	smc_check_word(mut t, stats + 'success', '4')
+	smc_sim(mut t, 'set MSLD 00')
+	smc_expect(mut t, lid_state_path, 'open', 2000)
+	t.check(smc_count(smc_status, 'parks') == 5, 'SMC did not park telemetry on every sleep')
+	t.check(smc_count(smc_state, 'violations') == 0, 'SMC mailbox protocol violation')
+	t.info('three lid wakes, one masked lid with alarm wake, and recovery after a lid read failure')
+	// The harness checks MBSE/PMU ordering when finish() requests power off.
 }
 
 // The directories of the SMC's zone: in /sys/class/thermal and in

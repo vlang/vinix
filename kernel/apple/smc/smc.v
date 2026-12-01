@@ -10,9 +10,8 @@
 // /dev/battery-power; docs/m1-battery.md), and then the keys of class.v --
 // the battery and the charger for /sys/class/power_supply, the temperatures
 // and fans for /sys/class/thermal and /sys/class/hwmon. Everybody else reads
-// what that thread last published. Nothing is ever written to the SMC but
-// the charge limit, only when a program writes it, and the pins other drivers'
-// devices are powered by.
+// what that thread last published. The worker also handles lid polling,
+// charge limit and GPIO writes, and the platform's final power-off request.
 //
 // The mailbox words, the keys and what they mean are in core/, which has no
 // kernel in it and is tested on the build machine (tests/apple_smc/core).
@@ -336,7 +335,17 @@ fn service() {
 	for {
 		event.await_one(mut timer.event, true) or {}
 		timer.disarm()
-		// While the machine's devices are suspended the SMC is left alone.
+		if katomic.cas(mut &c.power_off_state, power_off_requested, power_off_started) {
+			c.issue_power_off(dev.state)
+			katomic.store(mut &c.power_off_state, power_off_done)
+			break
+		}
+		c.poll_lid(dev.state)
+		if smccore.vinix_smc_failure(dev.state) < 0 {
+			C.kprintf(c'apple-smc: battery service stopped: %s\n', smccore.vinix_smc_error(smccore.vinix_smc_failure(dev.state)))
+			break
+		}
+		// Park telemetry and requests, with lid polling still available.
 		if c.stay_parked() {
 			timer.when = time.TimeSpec{tv_nsec: 100_000_000}
 			timer.arm()
@@ -344,6 +353,9 @@ fn service() {
 		}
 		// No Resource spinlock during firmware waits: Vinix spinlocks mask
 		// interrupts. This worker alone owns the mutable protocol state.
+		if katomic.load(&c.parked) != 0 {
+			smccore.invalidate_telemetry(dev.state)
+		}
 		mut result := smccore.vinix_smc_poll(dev.state, 64)
 		capacity := if result >= 0 { smccore.vinix_smc_refresh(dev.state) } else { result }
 		sampled_at := smccore.vinix_smc_sample_time(dev.state)

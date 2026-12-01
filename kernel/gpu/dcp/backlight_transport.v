@@ -1484,6 +1484,15 @@ fn real_backlight_worker() {
 	sched.dequeue_and_die()
 }
 
+// Suspend to idle preserves the transport and scanout. Give firmware the
+// last brightness request again in case it dropped its applied level.
+pub fn restore_panel_brightness() {
+	mut transport := real_panel_transport
+	if transport != unsafe { nil } {
+		transport.device.reapply()
+	}
+}
+
 fn start_real_backlight(mut transport RealTransport) bool {
 	if !transport.wait_backlight_ready() {
 		println('dcp-backlight: firmware did not publish a usable backlight service/scale')

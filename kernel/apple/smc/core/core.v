@@ -518,6 +518,16 @@ pub fn vinix_smc_poll(state voidptr, budget u32) i32 {
 	}
 }
 
+// The first pass after resume should sample the hardware again even if the
+// previous readings are less than a second old.
+pub fn invalidate_telemetry(state voidptr) {
+	unsafe {
+		s := &Smc_state(state)
+		s.sampled = 0
+		s.power_sampled = 0
+	}
+}
+
 @[export: 'vinix_smc_refresh']
 pub fn vinix_smc_refresh(state voidptr) i32 {
 	unsafe {
