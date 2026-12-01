@@ -9,15 +9,18 @@ enum ActivityView {
 	gpu
 	energy
 	startup
+	groups
 }
 
+const activity_view_keys = ['activity.view.processes', 'activity.view.resources', 'activity.view.gpu',
+	'activity.view.energy', 'activity.view.startup', 'activity.view.groups']!
+
 fn (a &ActivityApp) build_view_tabs(mut children []ui2.Element, width int) {
-	keys := ['activity.view.processes', 'activity.view.resources', 'activity.view.gpu',
-		'activity.view.energy', 'activity.view.startup']!
 	if width < 480 {
 		if a.search_focused { return }
 		children << ui2.Element{
-			...activity_toolbar_button('activity.view.next', tr(keys[int(a.view)]), 112, 36, width - 122, true)
+			...activity_toolbar_button('activity.view.next', tr(activity_view_keys[int(a.view)]), 112, 36,
+				width - 122, true)
 			tooltip: tr('activity.view.next')
 		}
 		return
@@ -27,9 +30,12 @@ fn (a &ActivityApp) build_view_tabs(mut children []ui2.Element, width int) {
 	left := if width >= 640 { 360 } else { 270 }
 	span := width - left - activity_padding
 	chosen := if a.inspector_open { -1 } else { int(a.view) }
-	control_segment_groove(mut children, left, 35, span, keys.len, chosen)
-	for index, key in keys {
-		children << control_segment(key, tr(key), left, 35, span, keys.len, index, index == chosen)
+	control_segment_groove(mut children, left, 35, span, activity_view_keys.len, chosen)
+	for index, key in activity_view_keys {
+		children << ui2.Element{
+			...control_segment(key, tr(key), left, 35, span, activity_view_keys.len, index, index == chosen)
+			tooltip: tr(key)
+		}
 	}
 }
 
@@ -42,6 +48,7 @@ fn (mut a ActivityApp) build_view_body(mut children []ui2.Element, width int, he
 			.gpu { 220 }
 			.energy { 210 }
 			.startup { 150 }
+			.groups { a.groups.content_height() }
 			else { 1 }
 		}
 	}
@@ -58,6 +65,7 @@ fn (mut a ActivityApp) build_view_body(mut children []ui2.Element, width int, he
 			.gpu { a.gpu.build(inner_width, inner_height) }
 			.energy { a.energy.build(inner_width, inner_height) }
 			.startup { a.startup.build(inner_width, inner_height) }
+			.groups { a.groups.build(inner_width, inner_height, a.panel_scroll, a.panel_height) }
 			else { ui2.Element{} }
 		}
 	}
@@ -142,26 +150,26 @@ fn (mut a ActivityApp) panel_pointer_event(phase AppPointerPhase, button AppPoin
 	return true
 }
 
+fn (mut a ActivityApp) switch_view(view ActivityView) {
+	if a.view == .groups && view != .groups { a.groups.clear() }
+	a.view = view
+	a.inspector_open = false
+	a.columns_open = false
+	a.search_focused = false
+	a.panel_scroll = 0
+	a.panel_dragging = false
+	if view == .groups && !a.monitor.paused { a.groups.sample(&a.monitor, '/proc') }
+}
+
 fn (mut a ActivityApp) handle_view(action string) bool {
 	if action == 'activity.view.next' {
-		a.view = unsafe { ActivityView((int(a.view) + 1) % 5) }
-		a.inspector_open = false
-		a.columns_open = false
-		a.search_focused = false
-		a.panel_scroll = 0
-		a.panel_dragging = false
+		next := unsafe { ActivityView((int(a.view) + 1) % activity_view_keys.len) }
+		a.switch_view(next)
 		return true
 	}
-	keys := ['activity.view.processes', 'activity.view.resources', 'activity.view.gpu',
-		'activity.view.energy', 'activity.view.startup']!
-	for index, key in keys {
+	for index, key in activity_view_keys {
 		if action == key {
-			a.view = unsafe { ActivityView(index) }
-			a.inspector_open = false
-			a.columns_open = false
-			a.search_focused = false
-			a.panel_scroll = 0
-			a.panel_dragging = false
+			a.switch_view(unsafe { ActivityView(index) })
 			return true
 		}
 	}

@@ -777,6 +777,7 @@ const activity_pid_column = 52
 struct ActivityApp {
 mut:
 	monitor           ActivityMonitor
+	groups            ActivityGroups
 	resources         ActivityResources
 	inspector         ActivityInspector
 	controls          ActivityControls
@@ -842,6 +843,7 @@ fn (mut a ActivityApp) sample_panels() {
 	a.resources.checkpoint_history(a.resources.last_ms, false)
 	a.gpu.sample(mut a.resources)
 	a.energy.sample(&a.monitor)
+	if a.view == .groups && !a.inspector_open { a.groups.sample(&a.monitor, '/proc') }
 	if a.inspector_open { a.refresh_inspector() }
 }
 
@@ -898,7 +900,7 @@ fn (mut a ActivityApp) build(size ui2.Rect) !ui2.Element {
 	children << ui2.view('', ui2.rect(0, 0, f64(width), f64(activity_toolbar_height)), ui2.BoxStyle{
 		bg: body_panel
 	}, [])
-	can_kill := a.monitor.can_kill_selected()
+	can_kill := a.view != .groups && a.monitor.can_kill_selected()
 	if a.monitor.selected_pid == 0 { a.kill_failed = false }
 	label := tr('activity.kill')
 	children << activity_icon_enabled(activity_toolbar_icon(activity_action_kill, label, 'builtin:close',
@@ -1181,7 +1183,7 @@ fn (mut a ActivityApp) handle(event_id string) ! {
 	}
 	match event_id {
 		activity_action_kill {
-			if !a.monitor.can_kill_selected() {
+			if a.view == .groups || !a.monitor.can_kill_selected() {
 				return
 			}
 			a.kill_failed = !desktop_kill_process(a.monitor.selected_pid)

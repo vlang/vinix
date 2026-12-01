@@ -18,13 +18,14 @@ fn test_activity_view_navigation_preserves_process_selection() {
 	app.search_focused = true
 	app.columns_open = true
 	for index, action in ['activity.view.processes', 'activity.view.resources', 'activity.view.gpu',
-		'activity.view.energy', 'activity.view.startup'] {
+		'activity.view.energy', 'activity.view.startup', 'activity.view.groups'] {
 		app.inspector_open = true
 		assert app.handle_view(action)
 		assert int(app.view) == index
 		assert !app.inspector_open && !app.search_focused && !app.columns_open
 		assert app.monitor.selected_pid == 42
 	}
+	assert app.handle_view('activity.view.next') && app.view == .processes
 	assert !app.handle_view('unknown')
 	app.inspector_open = true
 	assert app.handle_view(activity_inspect_close)
@@ -38,6 +39,7 @@ fn test_activity_alternate_views_replace_process_body_and_place_below_toolbar() 
 		ActivityView.resources: 'activity.resources'
 		ActivityView.gpu:       'activity.gpu.body'
 		ActivityView.energy:    'activity.energy'
+		ActivityView.groups:    'activity.groups'
 	} {
 		app.view = view
 		tree := app.build(ui2.rect(0, 0, 900, 640))!

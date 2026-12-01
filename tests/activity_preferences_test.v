@@ -37,7 +37,7 @@ fn test_activity_preferences_roundtrip_uses_stable_names_and_validates_all_choic
 		}
 	}
 	for interval in [i64(500), 1000, 2000, 5000]! {
-		for view in [ActivityView.processes, .resources, .gpu, .energy, .startup]! {
+		for view in [ActivityView.processes, .resources, .gpu, .energy, .startup, .groups]! {
 			p := ActivityViewPreferences{interval_ms: interval, view: view}
 			text := activity_encode_view_preferences(p) or { panic('valid view rejected') }
 			assert (activity_parse_view_preferences(text) or { panic('valid view parse failed') }) == p

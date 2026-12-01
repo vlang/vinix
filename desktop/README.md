@@ -864,6 +864,12 @@ logical file bytes, foreground physical disk bytes and Internet socket payload
 bytes with cumulative totals and rates. Export writes a diagnostic report to
 the user's home directory through a synced temporary file.
 
+**Groups** summarizes the current process snapshot by full cgroup path. Each
+row shows member count and the members' cumulative CPU time, GPU time and
+resident memory. The view reports skipped processes and leaves GPU time
+unavailable when a member lacks a GPU counter.
+[Activity Monitor group verification](../tests/activity-monitor/README.md#groups)
+
 Resources graphs show machine CPU history, per-core CPU history, physical
 memory and kernel memory pressure, disk transfers and Internet socket traffic.
 The kernel exports cumulative counters; userspace computes differences over

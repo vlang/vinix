@@ -2320,6 +2320,18 @@ activity.view.resources
 activity.view.startup
 启动项
 -----
+activity.view.groups
+分组
+-----
+activity.groups.scope
+当前成员合计
+-----
+activity.groups.skipped
+当前成员合计 · 跳过的进程：{0}
+-----
+activity.groups.rss
+物理内存
+-----
 activity.startup.launch_ms
 {0} 毫秒
 -----

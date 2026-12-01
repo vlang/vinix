@@ -2320,6 +2320,18 @@ activity.view.resources
 activity.view.startup
 起動
 -----
+activity.view.groups
+グループ
+-----
+activity.groups.scope
+現在のメンバーの合計
+-----
+activity.groups.skipped
+現在のメンバーの合計 · 除外したプロセス: {0}
+-----
+activity.groups.rss
+物理メモリ
+-----
 activity.startup.launch_ms
 {0} ms
 -----

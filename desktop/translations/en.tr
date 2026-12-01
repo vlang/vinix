@@ -2321,6 +2321,18 @@ Resources
 activity.view.startup
 Startup
 -----
+activity.view.groups
+Groups
+-----
+activity.groups.scope
+Totals for current members
+-----
+activity.groups.skipped
+Totals for current members · Skipped processes: {0}
+-----
+activity.groups.rss
+Resident memory
+-----
 activity.startup.launch_ms
 {0} ms
 -----

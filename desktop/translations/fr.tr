@@ -2320,6 +2320,18 @@ Ressources
 activity.view.startup
 Démarrage
 -----
+activity.view.groups
+Groupes
+-----
+activity.groups.scope
+Totaux des membres actuels
+-----
+activity.groups.skipped
+Totaux des membres actuels · Processus ignorés : {0}
+-----
+activity.groups.rss
+Mémoire résidente
+-----
 activity.startup.launch_ms
 {0} ms
 -----

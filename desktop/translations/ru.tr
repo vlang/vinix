@@ -2321,6 +2321,18 @@ activity.view.resources
 activity.view.startup
 Автозапуск
 -----
+activity.view.groups
+Группы
+-----
+activity.groups.scope
+Сумма по текущим участникам
+-----
+activity.groups.skipped
+Сумма по текущим участникам · Пропущено процессов: {0}
+-----
+activity.groups.rss
+Резидентная память
+-----
 activity.startup.launch_ms
 {0} мс
 -----

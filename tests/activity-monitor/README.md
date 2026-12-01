@@ -62,6 +62,30 @@ the final snapshot.
 The Energy tab shows system-wide battery measurements. Per-process energy
 instrumentation remains open.
 
+## Groups
+
+Open **Groups** in Activity Monitor to see the processes in the current
+snapshot grouped by their full unified cgroup path as reported by procfs.
+Each row shows process count, cumulative CPU and GPU time in seconds, and
+the sum of the members' resident set sizes. Shared pages can contribute to
+multiple members' resident sets. CPU and GPU totals include work done before
+a member entered the group. Totals can fall when members leave or exit.
+
+Group sampling runs while the view is active. It requires the process table
+and the procfs status before and after a membership read to agree on a nonzero
+accounting ID. The skipped count covers unavailable identities and records
+beyond the snapshot limit. A member without a GPU counter makes its group's
+GPU total unavailable. The view applies the caller's procfs permissions.
+
+The Activity host test runner includes `tests/activity_groups_test.v` for
+grouping, unavailable data, PID reuse, rendering and view navigation. The
+allocation tracker also exercises repeated group sampling and scrolled frames.
+The headless Activity stage from `715e1a4c2` with the Groups changes passed all
+77 host cases, including the six-language font check, and all four lifetime
+cases. The Groups test retained zero bytes after 24 sampling and drawing
+cycles. The logs are under
+`~/.local/state/vinix/activity-resource-groups-20261201`.
+
 ## Private resource history
 
 The Resources tab can keep up to 60 aggregate CPU, memory, disk and network

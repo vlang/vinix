@@ -34,7 +34,7 @@ mut:
 fn activity_preferences_valid(p ActivityViewPreferences) bool {
 	return int(p.sort) >= 0 && int(p.sort) <= int(ActivitySort.gpu_time)
 		&& int(p.filter) >= 0 && int(p.filter) < int(ActivityFilter.selected)
-		&& int(p.view) >= 0 && int(p.view) <= int(ActivityView.startup)
+		&& int(p.view) >= 0 && int(p.view) <= int(ActivityView.groups)
 		&& int(p.resource_tab) >= 0 && int(p.resource_tab) <= int(ActivityResourceTab.network)
 		&& p.columns & 1 != 0 && p.columns & ~activity_all_columns == 0
 		&& p.interval_ms in [i64(500), 1000, 2000, 5000]!
@@ -74,7 +74,7 @@ fn activity_filter_code(filter ActivityFilter) string {
 fn activity_view_code(view ActivityView) string {
 	return match view {
 		.processes { 'processes' } .resources { 'resources' } .gpu { 'gpu' }
-		.energy { 'energy' } .startup { 'startup' }
+		.energy { 'energy' } .startup { 'startup' } .groups { 'groups' }
 	}
 }
 
@@ -139,6 +139,7 @@ fn activity_parse_view_preferences(record string) ?ActivityViewPreferences {
 				p.view = match value {
 					'processes' { ActivityView.processes } 'resources' { ActivityView.resources }
 					'gpu' { ActivityView.gpu } 'energy' { ActivityView.energy } 'startup' { ActivityView.startup }
+					'groups' { ActivityView.groups }
 					else { return none }
 				}
 			}
