@@ -2976,6 +2976,9 @@ container and a practical hardware-accelerated guest OS on supported hosts.
 
 ### 18. Remote work, administration and system observability
 
+The [implementation and qualification notes](docs/remote-administration-qualification.md)
+record available workflows and the remaining acceptance gates.
+
 - [ ] Provide authenticated remote desktop and screen sharing, explicit consent,
   session locking and controlled clipboard/file/device redirection.
 - [ ] Support organization identities/directories, certificate enrollment, policy,
