@@ -122,6 +122,12 @@ pub fn open_concatenated(path string) !Reader {
 	return reader
 }
 
+pub fn open_concatenated_bounded(path string, metadata_limit i64) !Reader {
+	mut reader := open_concatenated(path)!
+	reader.metadata_limit = metadata_limit
+	return reader
+}
+
 // Boot module inputs are deliberately uncompressed, matching tar's r: mode.
 pub fn open_plain(path string) !Reader {
 	return open_filtered(path, false)

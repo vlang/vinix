@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 module main
 
+import apkprovenance
 import crypto.sha256
 import json2
 import os
@@ -50,6 +51,7 @@ struct Image {
 	alpine_release         string @[omitempty]
 	license_notices        []string
 	signed_package_receipt ?Artifact @[omitempty]
+	alpine_network        ?apkprovenance.Layer @[omitempty]
 	members                []Member
 }
 
@@ -137,7 +139,7 @@ fn artifact(path string) !Artifact {
 	}
 }
 
-fn capture_archive(path string, iso Artifact, receipt ?Artifact) !Image {
+fn capture_archive(path string, iso Artifact, architecture string, receipt ?Artifact) !Image {
 	initramfs := artifact(path)!
 	mut reader := tarstream.open_boot_ustar(path)!
 	defer { reader.close() }
@@ -146,6 +148,7 @@ fn capture_archive(path string, iso Artifact, receipt ?Artifact) !Image {
 	mut notice_paths := []string{}
 	mut alpine_release := ''
 	mut installed_release := ''
+	mut alpine_receipt := []u8{}
 	mut buffer := []u8{len: 64 * 1024}
 	for {
 		item := reader.next() or {
@@ -163,6 +166,10 @@ fn capture_archive(path string, iso Artifact, receipt ?Artifact) !Image {
 		}
 		names[name] = true
 		mut digest := ''
+		is_alpine_receipt := name == apkprovenance.network_receipt_path
+		if is_alpine_receipt && (!item.regular() || item.size == 0 || item.size > apkprovenance.max_receipt_bytes) {
+			return error('invalid Alpine network provenance member')
+		}
 		if item.regular() {
 			is_marker := name in ['/etc/alpine-release', '/etc/vinix-release']!
 			if is_marker && item.size > 256 {
@@ -175,6 +182,7 @@ fn capture_archive(path string, iso Artifact, receipt ?Artifact) !Image {
 					break
 				}
 				hash.write(buffer[..n])!
+				if is_alpine_receipt { alpine_receipt << buffer[..n] }
 				if is_marker {
 					value := buffer[..n].bytestr()
 					if name == '/etc/alpine-release' {
@@ -212,6 +220,15 @@ fn capture_archive(path string, iso Artifact, receipt ?Artifact) !Image {
 	}
 	members.sort(a.path < b.path)
 	notice_paths.sort()
+	alpine_network := if alpine_receipt.len > 0 {
+		mut files := map[string]string{}
+		for member in members {
+			if member.type == 'file' { files[member.path] = member.sha256 }
+		}
+		?apkprovenance.Layer(apkprovenance.match_image(alpine_receipt.bytestr(), architecture, files)!)
+	} else {
+		none
+	}
 	return Image{
 		iso:                    iso
 		initramfs:              initramfs
@@ -219,6 +236,7 @@ fn capture_archive(path string, iso Artifact, receipt ?Artifact) !Image {
 		alpine_release:         alpine_release.trim_space()
 		license_notices:        notice_paths
 		signed_package_receipt: receipt
+		alpine_network:          alpine_network
 		members:                members
 	}
 }
@@ -244,7 +262,7 @@ fn capture_image(iso_path string, architecture string, receipt_path string) !Ima
 	if pkgcore.hash_file(iso_path)! != iso.sha256 {
 		return error('ISO changed while capturing its initramfs')
 	}
-	return capture_archive(path, iso, receipt)
+	return capture_archive(path, iso, architecture, receipt)
 }
 
 fn manifest_text(manifest Manifest) string {

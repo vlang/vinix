@@ -222,6 +222,13 @@ if [ -e "$STAGING/usr/bin/gtk3-demo" ] \
     exit 1
 fi
 
+PROVENANCE_TMP="$(mktemp "$BUILD_DIR/.alpine-network.XXXXXX")"
+trap 'rm -f "$PROVENANCE_TMP"' EXIT
+"$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/alpine-provenance.v" \
+    "$ALPINE_ARCH" "$ALPINE_MIRROR" "$BUILD_DIR/packages" "$DOWNLOADS" > "$PROVENANCE_TMP"
+install -d -m755 "$STAGING/usr/share/vinix/provenance"
+install -m644 "$PROVENANCE_TMP" "$STAGING/usr/share/vinix/provenance/alpine-network.json"
+
 echo
 echo "staged: $(du -sh "$STAGING" | cut -f1)"
 echo "packages: $(wc -l < "$BUILD_DIR/packages" | tr -d ' ')"

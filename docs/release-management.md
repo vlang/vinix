@@ -79,9 +79,18 @@ Use `package-receipt verify-receipt ISO RECEIPT` to recheck the signed selection
 [Release package receipts](../tools/packages/SDK.md#release-image-configuration)
 
 The inventory describes the boot archive and hashes the entire ISO,
-including the installer. The Alpine layer is assembled from prebuilt
-artifacts and the release image carries an empty installed-package database.
-Complete per-file Alpine package attribution, external
+including the installer. A rebuilt network tools layer embeds the exact APK
+selections at `/usr/share/vinix/provenance/alpine-network.json`. Its receipt
+records the APK archive SHA-256, package version, architecture, declared license,
+and Alpine recipe name and commit when available. The image manifest's
+`alpine_network` field binds that receipt and lists the regular files whose
+paths and SHA-256 match each APK in the finished ISO. Removed files, aliases
+and files replaced by later overlays are outside that list. The release
+image's package-manager database can remain empty.
+[Alpine package metadata](https://github.com/alpinelinux/apk-tools/blob/master/doc/apk-package.5.scd)
+
+The receipt records the source inputs used by the network layer. Alpine
+signature verification, coverage of other prebuilt layers, external
 toolchain and layer pins, project-signed ISO checksums, and byte-identical
 rebuilds remain open. Consult the release's package receipt and the fixed
 source revision when auditing the available provenance.
@@ -118,3 +127,18 @@ and a receipt changed during boot testing. The signed-package fixture
 passed 35 receipt controls per architecture. The images, fixtures and logs are
 in `~/.local/state/vinix/section18-release.EmqRUY/`. Its `SHA256SUMS` has digest
 `cedf5da0fa9518be0045d32e37957c865e063532f9b38c9c60fb17be0f3c51ce`.
+
+### Alpine network layer
+
+The network builders staged 37 APKs on each architecture. The ISO inventory
+tool reproduced byte-identical manifests for both network-layer fixtures and
+matched 368 regular files per fixture, including OpenSSH's PAM server, Git
+and curl. It rejected an architecture mismatch and reverified both earlier
+production images against their original manifests. The fixtures exercise
+staging and inventory verification without booting a desktop.
+
+The fixture image records use source revision `2d8498bed484a49c0c51db36a5b56cbceb31c758`.
+The build logs, selected archives and ISO fixtures are in
+`~/.local/state/vinix/section18-alpine-provenance`. The verified workspace
+inventory beside it has SHA-256
+`c7147ba7c9c935ec4660a156f34c2cf3394d3fc9c3207b094f5417ede84a5fe7`.
