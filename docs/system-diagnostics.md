@@ -52,8 +52,30 @@ the selected scope. The output contains no times, identifiers, paths, exit
 codes or process IDs. Kernel messages, command arguments, environment
 variables, application stdout and credentials are outside the journal schema.
 Application reports come from the compositor's owned protocol channels.
-Unsupervised processes and hosted surfaces have separate lifecycles. Stack
-traces and core dumps require separate diagnostics.
+
+## Inspect a process or thread
+
+Use `inspect` for a single observation of a native, hosted or unsupervised
+process. Select the process leader by default or supply one of its thread IDs.
+
+```sh
+vinix-diagnostics inspect 2471
+vinix-diagnostics inspect 2471 --thread 2476
+```
+
+The command prints a version 1 JSON object with `pid`, `tid`, `threads` and
+the sampled scheduling `state`. `syscall_number` gives the architecture's
+call number when a stable in-flight sample is available.
+The state and the syscall are sampled separately. A sleeping task can have
+no published syscall, and a sleeping state alone is normal for much software.
+
+The command uses the kernel's existing process-inspection credentials,
+namespace, mandatory access and dumpability checks. It keeps the selected
+task's syscall descriptor open across collection. The kernel rejects a
+sample if the task exits, exec replaces it or its number is reused. Inspect
+prints only the listed fields and erases the temporary raw read buffers. Its
+output stays separate from the diagnostic journals and aggregate exports.
+[Process inspection on Vinix](../tests/process-inspection/README.md#blocked-syscall-snapshots)
 
 ## Verification
 
@@ -72,11 +94,28 @@ that local reports and export preserve their respective scopes.
 
 ```sh
 v -nocache -path '@vlib|@vmodules|tests/hardware-platform' \
-  run tests/diagnostics/run.v --arch aarch64 --kernel /path/to/kernel
+  run tests/diagnostics/run.v --arch aarch64 --kernel /path/to/kernel --scenario diagnostics
 ```
 
 Use `--arch x86_64` and an x86_64 kernel for the same scenario on amd64.
 The controller uses the [hardware test compiler and emulator options](../tests/hardware-platform/README.md).
+
+Use `--scenario process-diagnostics` with a kernel that supports blocked
+syscall snapshots. The guest samples a real pipe-blocked process and thread
+as UID 1000, checks a stopped process and verifies permission refusal for a
+root-owned process and a same-user process with dumpability disabled. It
+also checks exited-task refusal and keeps raw syscall data out of reports.
+
+On December 1, 2026, `process-diagnostics` and `diagnostics` passed on
+AArch64 HVF and x86-64 TCG. The userspace source base was `b7a4e8087`.
+The retained workspaces contain the tested source patch, kernels, build
+outputs and serial logs. Their verified inventory receipts are stored beside
+each workspace under `~/.local/state/vinix/`.
+
+| Architecture | Workspace | Inventory receipt SHA-256 |
+| --- | --- | --- |
+| AArch64 | `pdi18a4` | `d06e4e854f5f99e545e99710938c6344954cc32aa43d16d9c758210dd141da52` |
+| x86-64 | `pdi18x4` | `1325ada179bd2ea8f0e19de276e5b39997553df90c9fb8447bceb08984cb4631` |
 
 The desktop's app-process integration fixture also has an
 `--app-diagnostics-integration` mode. It launches real children that die,

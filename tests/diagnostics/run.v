@@ -32,6 +32,13 @@ fn main() {
 			required: required
 			ending:   .poweroff
 			timeout:  if binaries.len == 0 { 35 } else { 90 }
+		}, hwhost.Scenario{
+			name:     'process-diagnostics'
+			about:    'UID-scoped task snapshots, observed waits, and redacted syscall data'
+			arches:   ['aarch64', 'x86_64']
+			required: ['HWTEST START process-diagnostics', 'HWTEST PASS process-diagnostics']
+			ending:   .poweroff
+			timeout:  60
 		}]
 	}
 	exit(hwhost.run_suite(suite, os.args[1..], @FILE))

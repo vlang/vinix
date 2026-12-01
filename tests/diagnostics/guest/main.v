@@ -114,12 +114,22 @@ fn test_guest() ! {
 }
 
 fn main() {
-	report('HWTEST START diagnostics')
-	test_guest() or {
-		report('HWTEST FAIL diagnostics: ${err.msg()}')
+	scenario := os.read_file('/etc/hwtest-scenario') or { 'diagnostics' }
+	name := scenario.trim_space()
+	report('HWTEST START ${name}')
+	test_scenario(name) or {
+		report('HWTEST FAIL ${name}: ${err.msg()}')
 		C.reboot(0x4321fedc)
 		return
 	}
-	report('HWTEST PASS diagnostics')
+	report('HWTEST PASS ${name}')
 	C.reboot(0x4321fedc)
+}
+
+fn test_scenario(name string) ! {
+	match name {
+		'diagnostics' { test_guest()! }
+		'process-diagnostics' { test_process_guest()! }
+		else { return error('unknown diagnostics scenario') }
+	}
 }
