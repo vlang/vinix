@@ -2411,6 +2411,9 @@ activity.inspector.final_usage
 activity.inspector.history_counters
 Получено {0} Б · Отправлено {1} Б · Пробуждения {2}
 -----
+activity.inspector.idle_dispatches
+Запуски после простоя {0}
+-----
 activity.search.done
 Закрыть поиск
 -----

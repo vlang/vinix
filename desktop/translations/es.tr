@@ -2411,6 +2411,9 @@ Al terminar · Tiempo de CPU {0} · Tiempo de GPU {1} · Pico de memoria {2}
 activity.inspector.history_counters
 Recibidos {0} B · Enviados {1} B · Activaciones por eventos {2}
 -----
+activity.inspector.idle_dispatches
+Turnos tras inactividad {0}
+-----
 activity.search.done
 Cerrar búsqueda
 -----

@@ -2410,6 +2410,9 @@ activity.inspector.final_usage
 activity.inspector.history_counters
 受信 {0} B · 送信 {1} B · イベントによる再開 {2}
 -----
+activity.inspector.idle_dispatches
+アイドルからの実行回数 {0}
+-----
 activity.search.done
 検索を閉じる
 -----

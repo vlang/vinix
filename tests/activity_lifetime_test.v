@@ -50,7 +50,7 @@ fn test_activity_inspector_releases_cached_line_rebuilds_and_frames() {
 	inspector.cgroup = '/session/desktop'.clone()
 	for index in 1 .. 5 {
 		inspector.diagnostics.apply(&ActivityRow{memory_bytes: 4000}, u64(index * 1000),
-			ActivityInspectorIoSnapshot{}, u64(index))
+			ActivityInspectorIoSnapshot{}, u64(index), u64(index))
 	}
 	begin_frame_elements()
 	warm := inspector.build(900, 540)

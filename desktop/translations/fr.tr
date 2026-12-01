@@ -2410,6 +2410,9 @@ activity.inspector.final_usage
 activity.inspector.history_counters
 Reçus {0} o · Envoyés {1} o · Réveils sur événement {2}
 -----
+activity.inspector.idle_dispatches
+Sélections après inactivité {0}
+-----
 activity.search.done
 Fermer la recherche
 -----

@@ -2410,6 +2410,9 @@ activity.inspector.final_usage
 activity.inspector.history_counters
 接收 {0} B · 发送 {1} B · 事件恢复 {2}
 -----
+activity.inspector.idle_dispatches
+空闲后调度 {0} 次
+-----
 activity.search.done
 关闭搜索
 -----

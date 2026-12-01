@@ -49,6 +49,15 @@ including timer and signal returns. They exclude immediate reads, scheduler
 preemption, and the number of physical CPU wakeups. The GPU counter is
 available on backends that publish per-process engine time.
 
+History also displays **Dispatches from idle** when the kernel publishes
+`idle_dispatches` in the authorized process I/O snapshot. When a CPU's
+scheduler finds no eligible thread, it marks that CPU and credits its next
+dispatch to the selected process. A kernel task can consume the mark, and
+an idle period can pass without an instruction that enters a hardware sleep
+state. The statistic describes scheduling activity. Hardware wakeups and
+energy need separate measurements. AArch64's idle-stack handoff to an
+already runnable thread leaves the counter alone.
+
 `/dev/process-exits` retains the most recent 256 exits for the current boot as
 versioned records. Each record holds the wait status, accounting ID, monotonic
 timestamp, CPU time, completed GPU time, peak resident bytes, network bytes and
@@ -61,6 +70,18 @@ the final snapshot.
 
 The Energy tab shows system-wide battery measurements. Per-process energy
 instrumentation remains open.
+
+### Idle dispatch qualification
+
+```sh
+v -path '@vlib|@vmodules|tests/hardware-platform' run tests/activity-monitor/idle-dispatches/run.v \
+  --arch aarch64 --kernel /path/to/vinix --state-dir /path/to/state
+```
+
+Use `x86_64` with the matching kernel for the other target. The single-CPU
+guest checks idle dispatches and event returns during sleeps, ordinary
+handoffs while two processes stay runnable, fresh counters after fork, and
+the ordinary account's process inspection boundary.
 
 ## Groups
 

@@ -412,6 +412,7 @@ pub mut:
 	net_recv_bytes u64
 	net_send_bytes u64
 	event_wakeups u64
+	idle_dispatches u64
 	// Serializes per-thread accounting and the shared CPU timers, including
 	// simultaneous ticks from threads running on different CPUs.
 	cpu_lock klock.Lock

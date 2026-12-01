@@ -686,6 +686,7 @@ fn scheduler_timer_handler(_gpr_state voidptr) {
 		proc.set_current_thread(cpu_local.cpu_number, unsafe { nil })
 		publish_dispatch_priority(cpu_local.cpu_number, unsafe { nil }, now_ns)
 		katomic.store(mut &cpu_local.is_idle, true)
+		cpu_local.idle_dispatch_pending = true
 		kernel_pagemap.switch_to()
 		// Nothing was running here: this is await()'s own poll asking for work
 		// and finding none, so returning to its loop is exactly right.
@@ -693,6 +694,10 @@ fn scheduler_timer_handler(_gpr_state voidptr) {
 	}
 
 	current_thread = next_thread
+	if cpu_local.idle_dispatch_pending {
+		cpu_local.idle_dispatch_pending = false
+		proc.account_idle_dispatch(current_thread.process)
+	}
 	publish_dispatch_priority(cpu_local.cpu_number, current_thread, now_ns)
 	trace_gpu_restore := trace_gpu_next || trace_gpu_interrupt
 	if trace_gpu_restore {

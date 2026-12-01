@@ -104,6 +104,9 @@ pub mut:
 	// Zero is unresolved, one observed unaffected, two observed affected.
 	// Only the owning CPU writes this, before its online acknowledgement.
 	linuxkpi_l1tf_sample u32
+	// Set by the owning CPU after it finds no eligible thread. A dispatch
+	// consumes the marker exactly once, even if no hardware wait occurred.
+	idle_dispatch_pending bool
 }
 
 __global (

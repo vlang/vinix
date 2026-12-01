@@ -368,10 +368,14 @@ fn (mut inspector ActivityInspector) sample_process(row &ActivityRow, sampled_ns
 		return
 	}
 	inspector.cgroup = replace_activity_text(inspector.cgroup, path)
+	counter_source := if identity_ok && accounting_id != 0 && inspector.io_available {
+		inspector.io_raw
+	} else {
+		''
+	}
 	inspector.diagnostics.apply(row, sampled_ns, inspector.io.totals,
-		if identity_ok && accounting_id != 0 && inspector.io_available {
-			activity_resource_field(inspector.io_raw, 'event_wakeups')
-		} else { none })
+		activity_resource_field(counter_source, 'event_wakeups'),
+		activity_resource_field(counter_source, 'idle_dispatches'))
 	if row.state == `Z` {
 		inspector.mark_exited()
 	}

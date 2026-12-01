@@ -61,6 +61,9 @@ pub mut:
 	// Which memory node this CPU belongs to. Zero on a machine with one node,
 	// which is every machine until numa.attach_cpus() says otherwise.
 	numa_node u32
+	// Set by the owning CPU after it finds no eligible thread. The idle
+	// stack handoff to an already runnable replacement does not set it.
+	idle_dispatch_pending bool
 }
 
 __global (

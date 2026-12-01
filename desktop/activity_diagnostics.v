@@ -15,13 +15,14 @@ fn activity_exit_record(accounting_id u64) ?ActivityExitRecord {
 }
 
 struct ActivityDiagnosticSample {
-	at_ns          u64
-	cpu_ns         u64
-	gpu_ns         u64
-	rss_bytes      u64
-	received_bytes ?u64
-	sent_bytes     ?u64
-	wakeups        ?u64
+	at_ns           u64
+	cpu_ns          u64
+	gpu_ns          u64
+	rss_bytes       u64
+	received_bytes  ?u64
+	sent_bytes      ?u64
+	wakeups         ?u64
+	idle_dispatches ?u64
 }
 
 struct ActivityDiagnostics {
@@ -33,7 +34,7 @@ mut:
 }
 
 fn (mut history ActivityDiagnostics) apply(row &ActivityRow, at_ns u64,
-	io ActivityInspectorIoSnapshot, wakeups ?u64) {
+	io ActivityInspectorIoSnapshot, wakeups ?u64, idle_dispatches ?u64) {
 	if at_ns == 0 { return }
 	if history.count > 0 {
 		latest := history.sample_at(0)
@@ -49,6 +50,7 @@ fn (mut history ActivityDiagnostics) apply(row &ActivityRow, at_ns u64,
 		received_bytes: if io.valid[4] { io.values[4] } else { none }
 		sent_bytes:     if io.valid[5] { io.values[5] } else { none }
 		wakeups:        wakeups
+		idle_dispatches: idle_dispatches
 	}
 	history.next = (history.next + 1) % activity_diagnostic_samples
 	if history.count < activity_diagnostic_samples { history.count++ }
@@ -110,6 +112,15 @@ fn (mut inspector ActivityInspector) rebuild_diagnostics() {
 		activity_inspector_append_lines(mut inspector.diagnostic_lines, timestamp, columns)
 		activity_inspector_append_lines(mut inspector.diagnostic_lines, usage, columns)
 		activity_inspector_append_lines(mut inspector.diagnostic_lines, counters, columns)
+		if dispatches := point.idle_dispatches {
+			count := dispatches.str()
+			line := tr_fill('activity.inspector.idle_dispatches', count)
+			activity_inspector_append_lines(mut inspector.diagnostic_lines, line, columns)
+			unsafe {
+				count.free()
+				line.free()
+			}
+		}
 		unsafe {
 			at.free()
 			cpu.free()

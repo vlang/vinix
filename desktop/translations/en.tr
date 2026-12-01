@@ -2411,6 +2411,9 @@ At exit · CPU time {0} · GPU time {1} · Peak memory {2}
 activity.inspector.history_counters
 Received {0} B · Sent {1} B · Event wakeups {2}
 -----
+activity.inspector.idle_dispatches
+Dispatches from idle {0}
+-----
 activity.search.done
 Close search
 -----

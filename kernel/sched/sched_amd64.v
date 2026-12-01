@@ -330,6 +330,7 @@ fn scheduler_isr(_ u32, gpr_state &cpulocal.GPRState) {
 		cpu.set_gs_base(u64(&cpu_local.cpu_number))
 		cpu.set_kernel_gs_base(u64(&cpu_local.cpu_number))
 		katomic.store(mut &cpu_local.is_idle, true)
+		cpu_local.idle_dispatch_pending = true
 		kernel_pagemap.switch_to()
 		memory.note_active_pagemap(cpu_local.cpu_number, u64(kernel_pagemap.top_level))
 		cpu_local.tss.ist3 = cpu_local.idle_pf_stack
@@ -344,6 +345,10 @@ fn scheduler_isr(_ u32, gpr_state &cpulocal.GPRState) {
 	// Include dispatch from idle: it may retain a previous process's predictor
 	// state. Run before hooks or context restoration consume the new thread.
 	current_thread = next_thread
+	if cpu_local.idle_dispatch_pending {
+		cpu_local.idle_dispatch_pending = false
+		proc.account_idle_dispatch(current_thread.process)
+	}
 	publish_dispatch_priority(cpu_local.cpu_number, current_thread, now_ns)
 	$if linuxkpi ? {
 		if from_idle {
