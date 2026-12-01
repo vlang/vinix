@@ -2872,11 +2872,12 @@ pub fn syscall_fchownat(_ voidptr, dirfd int, _path charptr, uid u32, gid u32, f
 			if read_only_on_description(node, &fd.handle.mount) { return errno.err, errno.erofs }
 			if !attr_allows_metadata(node) { return errno.err, errno.get() }
 		}
-		if !may_chown(res.stat.uid, uid, gid) {
+		global_uid, global_gid := chown_ids(uid, gid) or { return errno.err, errno.get() }
+		if !may_chown(res.stat.uid, global_uid, global_gid) {
 			return errno.err, errno.eperm
 		}
 		res = handle_resource_to_change(fd.handle.node, res) or { return errno.err, errno.get() }
-		change_owner(mut res, uid, gid) or { return errno.err, errno.get() }
+		change_owner(mut res, global_uid, global_gid) or { return errno.err, errno.get() }
 		if fd.handle.node != unsafe { nil } {
 			inotify_emit(unsafe { &VFSNode(fd.handle.node) }, '', in_attrib, 0)
 		}
@@ -2896,12 +2897,13 @@ pub fn syscall_fchownat(_ voidptr, dirfd int, _path charptr, uid u32, gid u32, f
 	if read_only_on_mount(node, identity) { return errno.err, errno.erofs }
 	if !attr_allows_metadata(node) { return errno.err, errno.get() }
 	mut res := node.resource
-	if !may_chown(res.stat.uid, uid, gid) {
+	global_uid, global_gid := chown_ids(uid, gid) or { return errno.err, errno.get() }
+	if !may_chown(res.stat.uid, global_uid, global_gid) {
 		return errno.err, errno.eperm
 	}
 	res = resource_to_change(node) or { return errno.err, errno.get() }
 
-	change_owner(mut res, uid, gid) or { return errno.err, errno.get() }
+	change_owner(mut res, global_uid, global_gid) or { return errno.err, errno.get() }
 	inotify_emit(node, '', in_attrib, 0)
 
 	return 0, 0
@@ -2920,11 +2922,12 @@ pub fn syscall_fchown(_ voidptr, fdnum int, uid u32, gid u32) (u64, u64) {
 		if read_only_on_description(node, &fd.handle.mount) { return errno.err, errno.erofs }
 		if !attr_allows_metadata(node) { return errno.err, errno.get() }
 	}
-	if !may_chown(res.stat.uid, uid, gid) {
+	global_uid, global_gid := chown_ids(uid, gid) or { return errno.err, errno.get() }
+	if !may_chown(res.stat.uid, global_uid, global_gid) {
 		return errno.err, errno.eperm
 	}
 	res = handle_resource_to_change(fd.handle.node, res) or { return errno.err, errno.get() }
-	change_owner(mut res, uid, gid) or { return errno.err, errno.get() }
+	change_owner(mut res, global_uid, global_gid) or { return errno.err, errno.get() }
 	if fd.handle.node != unsafe { nil } {
 		inotify_emit(unsafe { &VFSNode(fd.handle.node) }, '', in_attrib, 0)
 	}

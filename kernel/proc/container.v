@@ -580,14 +580,23 @@ pub fn set_process_oom_score_adj(pid int, value int) {
 // Linux's overflow uid and gid: what an id no mapping covers reads as.
 pub const overflow_id = u32(65534)
 
+// A mapping is immutable once its inside ID is published. Read that ID
+// before reading the corresponding global ID.
+fn mapped_inside_id(ns &Namespace, group bool) i64 {
+	return if group { katomic.load(&ns.gid_inside) } else { katomic.load(&ns.uid_inside) }
+}
+
 // The id `global` as a process in user namespace `ns` sees it.
 pub fn visible_id(ns &Namespace, global u32, group bool) u32 {
 	if unsafe { ns == nil } || is_initial_namespace(ns) {
 		return global
 	}
-	inside := if group { ns.gid_inside } else { ns.uid_inside }
+	inside := mapped_inside_id(ns, group)
+	if inside < 0 {
+		return overflow_id
+	}
 	mapped := if group { ns.gid_global } else { ns.uid_global }
-	if mapped >= 0 && i64(global) == mapped {
+	if i64(global) == mapped {
 		return u32(inside)
 	}
 	return overflow_id
@@ -598,9 +607,9 @@ pub fn global_id(ns &Namespace, id u32, group bool) ?u32 {
 	if unsafe { ns == nil } || is_initial_namespace(ns) {
 		return id
 	}
-	inside := if group { ns.gid_inside } else { ns.uid_inside }
-	mapped := if group { ns.gid_global } else { ns.uid_global }
+	inside := mapped_inside_id(ns, group)
 	if inside >= 0 && i64(id) == inside {
+		mapped := if group { ns.gid_global } else { ns.uid_global }
 		return u32(mapped)
 	}
 	return none
@@ -624,11 +633,11 @@ pub fn id_map_text(pid int, group bool) string {
 		return '         0          0 4294967295\n'
 	}
 	user := process.ns.user
-	inside := if group { user.gid_inside } else { user.uid_inside }
-	mapped := if group { user.gid_global } else { user.uid_global }
+	inside := mapped_inside_id(user, group)
 	if inside < 0 {
 		return ''
 	}
+	mapped := if group { user.gid_global } else { user.uid_global }
 	outside := visible_id(unsafe { &Namespace(user.parent_ns) }, u32(mapped), group)
 	// Linux's format: three right-aligned ten-wide fields.
 	// On the stack: a plain local builder would be moved to the heap.
@@ -688,7 +697,7 @@ pub fn write_id_map(pid int, group bool, inside i64, outside i64, count i64) ? {
 	mut user := configurable_user_namespace(pid, if group { cap_setgid } else { cap_setuid })?
 	writer := current_thread().process
 	own := if group { writer.egid } else { writer.euid }
-	current := if group { user.gid_inside } else { user.uid_inside }
+	current := mapped_inside_id(user, group)
 	if current >= 0 || count != 1 || inside < 0 || inside >= i64(u32(0xffffffff))
 		|| outside < 0 || outside >= i64(u32(0xffffffff)) || (group && !user.setgroups_deny) {
 		errno.set(errno.eperm)
@@ -703,11 +712,11 @@ pub fn write_id_map(pid int, group bool, inside i64, outside i64, count i64) ? {
 		return none
 	}
 	if group {
-		user.gid_inside = inside
 		user.gid_global = i64(global)
+		katomic.store(mut &user.gid_inside, inside)
 	} else {
-		user.uid_inside = inside
 		user.uid_global = i64(global)
+		katomic.store(mut &user.uid_inside, inside)
 	}
 }
 
@@ -717,7 +726,7 @@ pub fn write_setgroups(pid int, deny bool) ? {
 	lock_table()
 	defer { unlock_table() }
 	mut user := configurable_user_namespace(pid, cap_sys_admin)?
-	if user.gid_inside >= 0 || (user.setgroups_deny && !deny) {
+	if mapped_inside_id(user, true) >= 0 || (user.setgroups_deny && !deny) {
 		errno.set(errno.eperm)
 		return none
 	}

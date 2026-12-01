@@ -33,7 +33,14 @@ fn stat_description(mut handle file.Handle, statbuf &stat.Stat, mount_info &Stat
 
 fn stat_resource(mut res resource.Resource, statbuf &stat.Stat) (u64, u64) {
 	snapshot := resource.snapshot_stat(mut res) or { return errno.err, errno.get() }
-	unsafe { *statbuf = snapshot }
+	process := proc.current_thread().process
+	uid := proc.own_visible_id(process, snapshot.uid, false)
+	gid := proc.own_visible_id(process, snapshot.gid, true)
+	unsafe {
+		*statbuf = snapshot
+		statbuf.uid = uid
+		statbuf.gid = gid
+	}
 	return 0, 0
 }
 

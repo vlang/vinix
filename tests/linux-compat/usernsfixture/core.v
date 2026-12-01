@@ -36,6 +36,17 @@ module usernsfixture
 
 struct C.pthread_t {}
 
+struct C.stat {
+	st_uid u32
+	st_gid u32
+}
+
+struct C.statx {
+	stx_mask u32
+	stx_uid  u32
+	stx_gid  u32
+}
+
 fn C.pthread_create(&C.pthread_t, voidptr, fn (voidptr) voidptr, voidptr) i32
 fn C.pthread_join(C.pthread_t, voidptr) i32
 fn C.pipe(&i32) i32
@@ -65,6 +76,12 @@ fn C.strlen(&char) usize
 fn C.setgroups(usize, voidptr) i32
 fn C.prctl(i32, ...) i32
 fn C.mount(&char, &char, &char, u64, voidptr) i32
+fn C.stat(&char, &C.stat) i32
+fn C.fstat(i32, &C.stat) i32
+fn C.fstatat(i32, &char, &C.stat, i32) i32
+fn C.chown(&char, u32, u32) i32
+fn C.fchown(i32, u32, u32) i32
+fn C.fchownat(i32, &char, u32, u32, i32) i32
 fn C.umount2(&char, i32) i32
 fn C.mknod(&char, u32, u64) i32
 fn C.sethostname(&char, usize) i32
@@ -89,6 +106,7 @@ fn C.free(voidptr)
 
 const clone_namespaces = u64(0x10000000) | 0x00020000 | 0x20000000 | 0x08000000 | 0x04000000 | 0x40000000
 const abstract_length = 20
+const unchanged_owner = u32(0xffffffff)
 
 struct State {
 mut:
@@ -224,6 +242,38 @@ fn capability_effective_has(bit int) bool {
 	}
 }
 
+fn owner_is(info &C.stat, uid u32, gid u32) bool {
+	return info.st_uid == uid && info.st_gid == gid
+}
+
+fn sandbox_ownership(mut s State, fd i32) {
+	unsafe {
+		path := c'/tmp/ns/open/ownership'
+		mut info := C.stat{}
+		mut extended := C.statx{}
+		check(mut s, c'stat maps both file owners', C.stat(path, &info) == 0 && owner_is(&info, 0, 0), i64(info.st_uid))
+		check(mut s, c'fstat maps both file owners', C.fstat(fd, &info) == 0 && owner_is(&info, 0, 0), i64(info.st_uid))
+		check(mut s, c'fstatat maps open file owners', C.fstatat(fd, c'', &info, C.AT_EMPTY_PATH) == 0 && owner_is(&info, 0, 0), i64(info.st_uid))
+		statx := C.syscall(isize(C.SYS_statx), C.AT_FDCWD, path, 0, 0x18, &extended)
+		check(mut s, c'statx maps pathname owners', statx == 0 && extended.stx_mask & 0x18 == 0x18
+			&& extended.stx_uid == 0 && extended.stx_gid == 0, i64(extended.stx_uid))
+		statx_fd := C.syscall(isize(C.SYS_statx), fd, c'', C.AT_EMPTY_PATH, 0x18, &extended)
+		check(mut s, c'statx maps descriptor owners', statx_fd == 0 && extended.stx_mask & 0x18 == 0x18
+			&& extended.stx_uid == 0 && extended.stx_gid == 0, i64(extended.stx_uid))
+		check(mut s, c'unmapped host owner is overflow', C.stat(c'/tmp/ns/secret', &info) == 0
+			&& owner_is(&info, 65534, 65534), i64(info.st_uid))
+		check(mut s, c'chown names mapped gid', C.chown(path, unchanged_owner, 0) == 0, 0)
+		check(mut s, c'fchown names mapped uid', C.fchown(fd, 0, unchanged_owner) == 0, 0)
+		check(mut s, c'fchownat names both mapped owners', C.fchownat(fd, c'', 0, 0, C.AT_EMPTY_PATH) == 0, 0)
+		check(mut s, c'chown unchanged owners', C.chown(path, unchanged_owner, unchanged_owner) == 0, 0)
+		bad_uid := failure(i64(C.chown(path, 1000, unchanged_owner)))
+		check(mut s, c'chown rejects unmapped uid', bad_uid == -C.EINVAL, bad_uid)
+		bad_gid := failure(i64(C.fchown(fd, unchanged_owner, 1000)))
+		check(mut s, c'fchown rejects unmapped gid', bad_gid == -C.EINVAL, bad_gid)
+		check(mut s, c'refusal preserves mapped owners', C.fstat(fd, &info) == 0 && owner_is(&info, 0, 0), i64(info.st_uid))
+	}
+}
+
 // Inside the new namespaces, before and after the pivot into a private root.
 fn sandboxed(reference bool) i32 {
 	unsafe {
@@ -245,6 +295,10 @@ fn sandboxed(reference bool) i32 {
 		check(mut s, c'setgroups now deny', file_is(c'/proc/self/setgroups', c'deny\n'), 0)
 		check(mut s, c'root in its namespace', C.getuid() == 0 && C.geteuid() == 0 && C.getgid() == 0, i64(C.getuid()))
 		check(mut s, c'namespace CAP_SYS_ADMIN', capability_effective_has(21), 0)
+		mut ownership := State{}
+		owner_fd := C.open(c'/tmp/ns/open/ownership', C.O_RDONLY)
+		check(mut ownership, c'open caller-owned file', owner_fd >= 0, i64(owner_fd))
+		sandbox_ownership(mut ownership, owner_fd)
 		// Namespace capabilities give nothing over the host.
 		secret := failure(i64(C.open(c'/tmp/ns/secret', C.O_RDONLY)))
 		check(mut s, c'root file still private', secret == -C.EACCES, secret)
@@ -353,9 +407,14 @@ fn sandboxed(reference bool) i32 {
 		check(mut s, c'nested gid map', write_file(c'/proc/self/gid_map', c'1000 0 1') > 0, 0)
 		check(mut s, c'nested map text', file_is(c'/proc/self/uid_map', c'      1000          0          1\n'), 0)
 		check(mut s, c'real ids again', C.getuid() == 1000 && C.getgid() == 1000, i64(C.getuid()))
+		mut info := C.stat{}
+		check(mut ownership, c'nested namespace maps the same descriptor', C.fstat(owner_fd, &info) == 0
+			&& owner_is(&info, 1000, 1000), i64(info.st_uid))
+		C.close(owner_fd)
+		C.printf(c'LINUX USERNS OWNERSHIP: checks=%d failures=%d\n', ownership.checks, ownership.failures)
 		C.printf(c'LINUX USERNS SANDBOX: checks=%d failures=%d\n', s.checks, s.failures)
 		C.fflush(nil)
-		return if s.failures == 0 { 0 } else { 1 }
+		return if s.failures == 0 && ownership.failures == 0 { 0 } else { 1 }
 	}
 }
 
@@ -378,6 +437,14 @@ fn unprivileged(reference bool) i32 {
 		plain := failure(i64(C.syscall(isize(C.SYS_unshare), u64(0x00020000))))
 		check(mut s, c'mount namespace needs privilege', plain == -C.EPERM, plain)
 		check(mut s, c'host abstract socket reachable', connect_abstract() == 0, connect_abstract())
+		owner_path := c'/tmp/ns/open/ownership'
+		owner_fd := C.open(owner_path, C.O_WRONLY | C.O_CREAT | C.O_EXCL, 0o600)
+		if owner_fd < 0 {
+			C.puts(c'LINUX USERNS FAIL: create caller-owned file')
+			C.fflush(nil)
+			return 1
+		}
+		C.close(owner_fd)
 		child := i32(C.syscall(isize(C.SYS_clone), clone_namespaces | u64(C.SIGCHLD), nil, nil, nil, nil))
 		if child == 0 {
 			C._exit(sandboxed(reference))
@@ -391,9 +458,14 @@ fn unprivileged(reference bool) i32 {
 		C.gethostname(name, 63)
 		check(mut s, c'host hostname kept', C.strcmp(name, c'host') == 0, 0)
 		check(mut s, c'host mounts kept', C.access(c'/tmp/ns/cover/hidden', C.F_OK) != 0, 0)
+		mut info := C.stat{}
+		owner_kept := C.stat(owner_path, &info) == 0 && owner_is(&info, 1000, 1000)
+		if !owner_kept {
+			C.puts(c'LINUX USERNS FAIL: host file owners changed')
+		}
 		C.printf(c'LINUX USERNS CHILD: checks=%d failures=%d\n', s.checks, s.failures)
 		C.fflush(nil)
-		return if s.failures == 0 { 0 } else { 1 }
+		return if s.failures == 0 && owner_kept { 0 } else { 1 }
 	}
 }
 

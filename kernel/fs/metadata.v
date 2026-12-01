@@ -1,8 +1,25 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 module fs
 
+import errno
+import proc
 import resource
 import time
+
+// Resolve chown arguments into the IDs used by inode metadata and permission
+// checks. The all-ones argument keeps that field unchanged in every namespace.
+fn chown_ids(uid u32, gid u32) ?(u32, u32) {
+	user := proc.current_thread().process.ns.user
+	global_uid := if uid == u32(-1) { uid } else { proc.global_id(user, uid, false) or {
+		errno.set(errno.einval)
+		return none
+	} }
+	global_gid := if gid == u32(-1) { gid } else { proc.global_id(user, gid, true) or {
+		errno.set(errno.einval)
+		return none
+	} }
+	return global_uid, global_gid
+}
 
 fn change_owner(mut res resource.Resource, uid u32, gid u32) ? {
 	// -1 leaves that owner unchanged; chown with no selected owner is a no-op.

@@ -11633,7 +11633,44 @@ The focused run artifacts and their checksum list are in
 `namespace-focused.sha256` is
 `0ac05414ae7714500f1d8ba7cd0b0961d972b3bedb07e93823122698839ca7fb`.
 
-Not supported: several map extents, id translation in stat, credentials
-passed over sockets and /proc status, setns into a user or network
-namespace, IP networking inside a network namespace, idmapped mounts, and
-freeing namespaces and mount trees, which Vinix does not do yet.
+Open work includes several map extents, credential IDs in socket messages
+and `/proc` status, entering user and network namespaces with `setns`, IP
+networking inside network namespaces, idmapped mounts, and reclamation of
+namespace and mount trees.
+
+### User namespace file ownership
+
+`stat`, `fstat`, `fstatat` and `statx` report ownership in the caller's user
+namespace. An unmapped owner reads as 65534. `chown`, `fchown` and `fchownat`
+resolve supplied IDs in that same namespace, preserve the `-1` sentinel for
+each omitted field, and return `EINVAL` for an unmapped requested owner on an
+otherwise writable file. The VFS checks permissions and stores ownership
+using the filesystem IDs. The one-entry UID and GID maps publish the global
+ID before making the inside ID visible to readers.
+
+The V `userns` fixture checks a regular file created by UID/GID 1000, which
+reads as `0:0` by path and descriptor in the sandbox. It verifies overflow
+on a root-owned file, mapped ownership requests, independent UID and GID
+refusals, and the same open file across a nested user namespace transition.
+The original caller reads `1000:1000` after the sandbox exits. The two Vinix
+controls stopped on ownership mismatches, while the Linux 6.12.51 references
+passed all 15 ownership checks.
+
+The December 1, 2026 builds use Vinix base `0ecab55c7` plus the ownership
+change, V `675daad`, and QEMU 11.1.3. The AArch64 HVF and x86-64 TCG guests
+each pass the 15 ownership assertions and the full `userns` case, including
+the existing retention check. AArch64 also passes `statabi`, `statx` and
+`fsuid`. Vinix and Linux use the same probe ELF on each architecture. Build
+logs, probe ELFs, guest receipts and transcripts are retained in
+`~/.local/state/vinix/section17-container-ownership.b4Ymyt`.
+SHA-256 of `ownership.sha256` is
+`62537a295930e36c033b004f45facf2a77a8db08c44fd6d7f6a00f3670ec2ab2`.
+
+The separate AArch64 smoke starts Docker 27.3.1 with containerd 2.0.0 and
+imports the offline BusyBox image. The first container fails during runc
+1.2.2 creation. Its descriptor-relative `openat2` call for `cgroup.freeze`
+receives `EOPNOTSUPP`. For cgroup v2, runc requests `RESOLVE_BENEATH` together
+with `RESOLVE_NO_XDEV`, `RESOLVE_NO_MAGICLINKS` and `RESOLVE_NO_SYMLINKS`.
+The package list and serial output are in `docker-staging/packages` and
+`docker-native-serial.log` in the same evidence directory.
+[runc cgroup file lookup](https://github.com/opencontainers/runc/blob/v1.2.2/libcontainer/cgroups/file.go)

@@ -1955,7 +1955,7 @@ fn owner_options_mapped(options string) bool {
 		if !user && !option.starts_with('gid=') {
 			continue
 		}
-		mapped := if user { process.ns.user.uid_inside } else { process.ns.user.gid_inside }
+		mapped := if user { katomic.load(&process.ns.user.uid_inside) } else { katomic.load(&process.ns.user.gid_inside) }
 		value := unsafe { tos(option.str + 4, option.len - 4) }
 		if mapped < 0 || value.len == 0 || value.i64() != mapped {
 			return false
