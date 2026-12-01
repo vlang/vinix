@@ -40,7 +40,7 @@ apple-boot/build-image              # -> apple-boot/build/vinix-apple.bin
 `build-image` takes `--kernel`, `--initramfs` (a ustar archive), `--cmdline`
 and, for an image without `--initramfs`, `--n1-firmware`. Without `--initramfs` the image carries the native V `reportcore` as
 PID 1, which prints what the kernel found and stays up: the first boots on a
-new Mac have no keyboard to type at. It warns when the kernel binary is
+new Mac may have no keyboard to type at. It warns when the kernel binary is
 older than its sources.
 
 ## Test
@@ -162,10 +162,13 @@ the watchdog; a machine that could not be switched off halts and says so, and
 the power button does it. The console has a line from `apple-power:` with what
 iBoot left there, and one for whatever went wrong.
 
-There is no keyboard or trackpad driver for the M5's MTP yet, and the GPU and
-display coprocessor are left alone (`vinix.apple_gpu` and `vinix.apple_dcp`
-stay off). `vinix.apple_wifi=1` starts the Wi-Fi, Apple's N1, from a firmware
-file that `--n1-firmware` puts into the image ([Wi-Fi](../docs/apple-n1.md)).
+The built-in keyboard of a MacBook Pro with an M5 Pro or Max, which hangs on a
+coprocessor (the MTP), is started at boot and has not been tried on one yet
+([keyboard](../docs/apple-mtp-keyboard.md)); `vinix.apple_keyboard=0` leaves it
+alone. There is no trackpad driver, and the GPU and display coprocessor are left
+alone (`vinix.apple_gpu` and `vinix.apple_dcp` stay off). `vinix.apple_wifi=1`
+starts the Wi-Fi, Apple's N1, from a firmware file that `--n1-firmware` puts into
+the image ([Wi-Fi](../docs/apple-n1.md)).
 
 ### Keeping files on the SSD
 
