@@ -721,7 +721,8 @@ fn (mut d Desktop) handle_tray_action(action string) {
 				d.capture_from_window(id, capture_action_take_screenshot)
 			}
 		}
-		action_screen_share, action_screen_share_open, action_screen_share_invite, action_screen_share_approve, action_screen_share_stop {
+		action_screen_share, action_screen_share_open, action_screen_share_invite, action_screen_share_approve,
+			action_screen_share_control, action_screen_share_stop {
 			d.handle_screen_share_action(action)
 		}
 		else {}

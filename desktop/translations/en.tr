@@ -5175,3 +5175,12 @@ Stop sharing
 -----
 tray.share.failed
 Could not open a screen sharing socket.
+-----
+tray.share.control
+Share with control
+-----
+tray.share.control_active
+Viewer controls the keyboard and pointer.
+-----
+tray.share.control_short
+Remote control

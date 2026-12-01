@@ -5165,3 +5165,12 @@ tray.share.stop
 -----
 tray.share.failed
 画面共有ソケットを開けませんでした。
+-----
+tray.share.control
+操作も共有
+-----
+tray.share.control_active
+キーボードとポインタを操作できます。
+-----
+tray.share.control_short
+操作共有中

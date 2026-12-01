@@ -5166,3 +5166,12 @@ Dejar de compartir
 -----
 tray.share.failed
 No se pudo abrir el socket de pantalla.
+-----
+tray.share.control
+Compartir con control
+-----
+tray.share.control_active
+El visitante controla el teclado y el ratón.
+-----
+tray.share.control_short
+Control remoto

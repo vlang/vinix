@@ -89,7 +89,7 @@ fn session_test(ready_pipe int) ! {
 	if readable(viewer.fd, 0) { return error('viewer received data before consent') }
 	pixels := [u32(0x123456)]!
 	frame := remoteshare.Frame{ pixels: unsafe { &pixels[0] }, width: 1, height: 1, stride: 1 }
-	if !server.approve(frame, 130) { return error('local approval failed') }
+	if !server.approve_with_access(frame, 130, .control) { return error('local control approval failed') }
 	server.tick(frame, true, 140)
 	if read_bytes(viewer.fd, version.len)!.bytestr() != version {
 		return error('server version mismatch')
@@ -113,6 +113,20 @@ fn session_test(ready_pipe int) ! {
 	server.tick(frame, true, 210)
 	if read_bytes(viewer.fd, 20)![16..] != [u8(0x56), 0x34, 0x12, 0] {
 		return error('shared pixels differ from the composed frame')
+	}
+	send_bytes(viewer.fd, [u8(4), 1, 0, 0, 0, 0, 0, 97, 5, 1, 0, 0, 0, 0])!
+	server.tick(frame, false, 220)
+	key := server.take_input() or { return error('approved keyboard input was dropped') }
+	click := server.take_input() or { return error('approved pointer input was dropped') }
+	if key != remoteshare.InputEvent{ kind: .key, key: 97, down: true }
+		|| click != remoteshare.InputEvent{ kind: .pointer, buttons: 1 } {
+		return error('approved input differs from the RFB messages')
+	}
+	server.revoke_control()
+	send_bytes(viewer.fd, [u8(4), 1, 0, 0, 0, 0, 0, 98])!
+	server.tick(frame, false, 230)
+	if server.input_pending() || server.controlling() || server.phase() != .sharing {
+		return error('revoking control failed to preserve view-only sharing')
 	}
 	server.stop()
 	expect_eof(viewer.fd)!

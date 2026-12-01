@@ -5165,3 +5165,12 @@ Arrêter le partage
 -----
 tray.share.failed
 Impossible d’ouvrir le socket de partage.
+-----
+tray.share.control
+Partager avec contrôle
+-----
+tray.share.control_active
+Clavier et souris contrôlés à distance.
+-----
+tray.share.control_short
+Contrôle distant

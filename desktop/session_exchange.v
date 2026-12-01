@@ -9,6 +9,7 @@ fn session_offer_data(kind sessioncore.DataKind, data string, sensitive bool) bo
 }
 
 fn (d &Desktop) session_sender_has_gesture(pid int) bool {
+	if d.screen_share.controlling() { return false }
 	if monotonic_millis() - d.hub.gesture_at > 5000 { return false }
 	for window in d.windows {
 		if window.id != d.focus || window.app_index < 0 || window.app_index >= d.apps.len {
@@ -23,6 +24,7 @@ fn (d &Desktop) session_sender_has_gesture(pid int) bool {
 }
 
 fn (mut d Desktop) mark_session_gesture() {
+	if d.screen_share.controlling() { return }
 	d.hub.gesture_at = monotonic_millis()
 	d.hub.gesture_pid = 0
 	for window in d.windows {

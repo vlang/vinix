@@ -13,12 +13,34 @@ const consent_ms = 30_000
 const handshake_ms = 10_000
 const write_timeout_ms = 10_000
 const write_budget = 128 * 1024
+const input_capacity = 8
 
 pub enum Phase {
 	off
 	waiting
 	consent
 	sharing
+}
+
+pub enum Access {
+	view_only
+	control
+}
+
+pub enum InputKind {
+	key
+	pointer
+}
+
+// Pointer coordinates refer to the original framebuffer, before downsampling.
+pub struct InputEvent {
+pub:
+	kind InputKind
+	key u32
+	down bool
+	x int
+	y int
+	buttons u8
 }
 
 enum Protocol {
@@ -33,6 +55,7 @@ mut:
 	listener      windowfb.Listener
 	peer_fd       int = -1
 	state         Phase
+	access        Access
 	deadline      i64
 	protocol      Protocol
 	width         int
@@ -52,9 +75,39 @@ mut:
 	region        Rect
 	changed       bool
 	next_frame    i64
+	inputs        [input_capacity]InputEvent
+	input_head    int
+	input_count   int
 }
 
 pub fn (s &Server) phase() Phase { return s.state }
+
+pub fn (s &Server) controlling() bool { return s.state == .sharing && s.access == .control }
+
+pub fn (s &Server) input_pending() bool { return s.input_count != 0 }
+
+pub fn (mut s Server) revoke_control() {
+	s.access = .view_only
+	s.inputs = [input_capacity]InputEvent{}
+	s.input_head = 0
+	s.input_count = 0
+}
+
+pub fn (mut s Server) take_input() ?InputEvent {
+	if !s.controlling() || s.input_count == 0 { return none }
+	position := s.input_head
+	event := s.inputs[position]
+	s.inputs[position] = InputEvent{}
+	s.input_head = (position + 1) % input_capacity
+	s.input_count--
+	return event
+}
+
+fn (mut s Server) enqueue_input(event InputEvent) {
+	position := (s.input_head + s.input_count) % input_capacity
+	s.inputs[position] = event
+	s.input_count++
+}
 
 pub fn (s &Server) input_fd() int {
 	return if s.state == .waiting { s.listener.fd } else { s.peer_fd }
@@ -119,6 +172,10 @@ fn (mut s Server) accept(now i64) {
 }
 
 pub fn (mut s Server) approve(frame Frame, now i64) bool {
+	return s.approve_with_access(frame, now, .view_only)
+}
+
+pub fn (mut s Server) approve_with_access(frame Frame, now i64, access Access) bool {
 	if s.state != .consent { return false }
 	if now >= s.deadline || !frame.valid() {
 		s.stop()
@@ -129,6 +186,7 @@ pub fn (mut s Server) approve(frame Frame, now i64) bool {
 	s.source_height = frame.height
 	s.format = default_format()
 	s.output = []u8{len: max(24 + desktop_name.len, 16 + s.width * s.height * 4)}
+	s.access = access
 	s.state = .sharing
 	s.deadline = now + handshake_ms
 	for i, byte in version { s.output[i] = byte }
@@ -220,7 +278,8 @@ fn (mut s Server) handshake(now i64) bool {
 fn (mut s Server) read_client() bool {
 	// A bounded number of messages is processed per compositor pass. Giving
 	// precedence to a queued frame also preserves pixel-format ordering.
-	for _ in 0 .. 8 {
+	for _ in 0 .. input_capacity {
+		if s.input_count == input_capacity { break }
 		if s.discard > 0 {
 			chunk := min(s.discard, s.input.len)
 			result := s.receive(chunk)
@@ -266,12 +325,31 @@ fn (mut s Server) read_client() bool {
 				s.requested = true
 				s.force_frame = s.force_frame || s.input[1] == 0
 			}
+			4 {
+				if s.controlling() {
+					if s.input[1] > 1 { return false }
+					s.enqueue_input(InputEvent{ kind: .key, key: get_u32(data, 4), down: s.input[1] == 1 })
+				}
+				for i in 1 .. length { s.input[i] = 0 }
+			}
+			5 {
+				if s.controlling() {
+					x := get_u16(data, 2)
+					y := get_u16(data, 4)
+					if x >= s.width || y >= s.height { return false }
+					s.enqueue_input(InputEvent{
+						kind: .pointer
+						x: x * (s.source_width - 1) / max(1, s.width - 1)
+						y: y * (s.source_height - 1) / max(1, s.height - 1)
+						buttons: s.input[1]
+					})
+				}
+			}
 			6 {
 				length_to_discard := get_u32(data, 4)
 				if length_to_discard > max_clipboard { return false }
 				s.discard = int(length_to_discard)
 			}
-			// The sharing server has no compositor input or clipboard callbacks.
 			else {}
 		}
 		s.used = 0

@@ -669,8 +669,20 @@ fn (mut d Desktop) pump_pointer(mut pointer PointerDevice, width int, height int
 	// by reporting an empty coordinate range. Without a device there is nothing
 	// to draw a cursor for.
 	if packet.max_x <= 0 || packet.max_y <= 0 {
-		d.pointer_present = false
+		if !d.screen_share.controlling() { d.pointer_present = false }
 		return TitlebarClick{}
+	}
+	moved := pointer.moved(packet)
+	if d.screen_share.controlling() {
+		if d.screen_share_input.wait_for_local_release {
+			// The consent button granted control on its down edge. Finish
+			// that local click before applying input from the new viewer.
+			d.screen_share_input.wait_for_local_release = packet.buttons != 0
+		} else if moved || packet.pressed != 0 || packet.scroll != 0 || packet.scroll_x != 0 {
+			d.revoke_screen_share_control()
+		} else {
+			return titlebar_click
+		}
 	}
 	d.pointer_present = true
 	// A packet that only turns the display back on is not also a move or a

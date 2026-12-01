@@ -399,7 +399,7 @@ fn (mut app FramebufferApp) close() {
 // Add the listener, pending handshakes and client sockets to the compositor's
 // idle poll. Frame publication therefore wakes an otherwise idle desktop.
 fn (d &Desktop) wait_framebuffer_input(s &FramebufferServer, pointer_fd int, keyboard_fd int, milliseconds i64) {
-	if milliseconds <= 0 { return }
+	if milliseconds <= 0 || d.screen_share.input_pending() { return }
 	mut fds := [windowfb.max_clients + 4]C.pollfd{}
 	mut count := 0
 	for fd in [pointer_fd, keyboard_fd, s.listener.fd]! {

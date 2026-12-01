@@ -5165,3 +5165,12 @@ tray.share.stop
 -----
 tray.share.failed
 无法打开屏幕查看套接字。
+-----
+tray.share.control
+允许操控
+-----
+tray.share.control_active
+观看者可以操作键盘和指针。
+-----
+tray.share.control_short
+操控中

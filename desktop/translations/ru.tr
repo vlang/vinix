@@ -5166,3 +5166,12 @@ tray.share.stop
 -----
 tray.share.failed
 Не удалось открыть сокет показа экрана.
+-----
+tray.share.control
+Показать с управлением
+-----
+tray.share.control_active
+Зритель управляет мышью и клавиатурой.
+-----
+tray.share.control_short
+Управление

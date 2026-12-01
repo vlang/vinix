@@ -36,7 +36,19 @@ const button_back = u32(0x48) // BTN_SIDE (HID button 4) or BTN_BACK
 
 struct PointerDevice {
 mut:
-	fd int = -1
+	fd             int = -1
+	last_x         i32
+	last_y         i32
+	position_known bool
+}
+
+// Keep the device position separate from where a viewer moved the cursor.
+fn (mut p PointerDevice) moved(packet PointerPacket) bool {
+	changed := !p.position_known || p.last_x != packet.x || p.last_y != packet.y
+	p.last_x = packet.x
+	p.last_y = packet.y
+	p.position_known = true
+	return changed
 }
 
 fn open_pointer(path string) PointerDevice {

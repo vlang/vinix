@@ -44,8 +44,9 @@ fn no_bytes_available(fd int) bool {
 	return C.recv(fd, &byte, 1, C.MSG_PEEK) < 0 && C.errno in [C.EAGAIN, C.EWOULDBLOCK]!
 }
 
-fn finish_handshake(mut server Server, peer_fd int, frame Frame, now i64) ! {
-	assert server.approve(frame, now)
+fn finish_handshake(mut server Server, peer_fd int, frame Frame, now i64, access Access) ! {
+	if access == .view_only { assert server.approve(frame, now) }
+	else { assert server.approve_with_access(frame, now, access) }
 	server.tick(frame, true, now)
 	assert read_bytes(peer_fd, version.len)! == version.bytes()
 	send_bytes(peer_fd, 'RFB 0'.bytes())
@@ -81,13 +82,15 @@ fn test_consent_and_view_only_rfb() ! {
 	frame := Frame{ pixels: unsafe { &pixels[0] }, width: 4, height: 2, stride: 5 }
 	server.tick(frame, true, 200)
 	assert no_bytes_available(peer.fd)
-	finish_handshake(mut server, peer.fd, frame, 300)!
+	finish_handshake(mut server, peer.fd, frame, 300, .view_only)!
 
 	// A key, pointer click and split clipboard message have no side effects.
 	send_bytes(peer.fd, [u8(4), 1, 0, 0, 0, 0, 0, 97, 5, 1, 0, 1, 0, 0, 6, 0, 0, 0, 0, 0, 0, 3,
 		97])
 	server.tick(frame, false, 310)
 	assert no_bytes_available(peer.fd)
+	assert !server.input_pending()
+	assert !server.approve_with_access(frame, 311, .control)
 	send_bytes(peer.fd, [u8(98), 99, 3, 0, 0, 1, 0, 0, 0, 2, 0, 1])
 	server.tick(frame, false, 320)
 	update := read_bytes(peer.fd, 24)!
@@ -146,7 +149,7 @@ fn test_bounded_backpressure_discards_pending_frame_on_disconnect() ! {
 	defer { peer.close() }
 	pixels := []u32{len: max_width * max_height}
 	frame := Frame{ pixels: pixels.data, width: max_width, height: max_height, stride: max_width }
-	finish_handshake(mut server, peer.fd, frame, 200)!
+	finish_handshake(mut server, peer.fd, frame, 200, .view_only)!
 	buffer_size := 4096
 	assert C.setsockopt(server.input_fd(), C.SOL_SOCKET, C.SO_SNDBUF, &buffer_size, u32(sizeof(int))) == 0
 	send_bytes(peer.fd, [u8(3), 0, 0, 0, 0, 0, 2, 128, 1, 224])
@@ -163,9 +166,44 @@ fn test_geometry_change_ends_the_grant() ! {
 	defer { peer.close() }
 	pixels := [u32(0), 0]!
 	frame := Frame{ pixels: unsafe { &pixels[0] }, width: 2, height: 1, stride: 2 }
-	finish_handshake(mut server, peer.fd, frame, 200)!
+	finish_handshake(mut server, peer.fd, frame, 200, .view_only)!
 	server.tick(Frame{ ...frame, width: 1 }, true, 300)
 	assert server.phase() == .off
 	mut byte := u8(0)
 	assert C.recv(peer.fd, &byte, 1, 0) == 0
+}
+
+fn test_control_delivers_ordered_input_and_can_be_revoked() ! {
+	mut server := Server{}
+	defer { server.stop() }
+	mut peer := connect_test_peer(mut server, 100)!
+	defer { peer.close() }
+	pixels := []u32{len: 1280 * 960}
+	frame := Frame{ pixels: pixels.data, width: 1280, height: 960, stride: 1280 }
+	finish_handshake(mut server, peer.fd, frame, 200, .control)!
+	assert server.controlling()
+	send_bytes(peer.fd, [u8(4), 1, 0])
+	server.tick(frame, false, 210)
+	assert !server.input_pending()
+	send_bytes(peer.fd, [u8(0), 0, 0, 0, 97, 5, 1, 2, 127, 1, 223, 4, 0, 0, 0, 0, 0, 0, 97])
+	server.tick(frame, false, 220)
+	assert server.take_input()? == InputEvent{ kind: .key, key: 97, down: true }
+	assert server.take_input()? == InputEvent{ kind: .pointer, x: 1279, y: 959, buttons: 1 }
+	assert server.take_input()? == InputEvent{ kind: .key, key: 97 }
+	assert !server.input_pending()
+
+	for key in 0 .. input_capacity + 2 {
+		send_bytes(peer.fd, [u8(4), 1, 0, 0, 0, 0, 0, u8(key)])
+	}
+	server.tick(frame, false, 230)
+	assert server.input_count == input_capacity
+	assert server.take_input()?.key == 0
+	server.tick(frame, false, 240)
+	assert server.input_count == input_capacity
+	assert server.take_input()?.key == 1
+	server.revoke_control()
+	assert server.phase() == .sharing && !server.controlling() && !server.input_pending()
+	server.tick(frame, false, 250)
+	assert !server.input_pending()
+	assert !server.approve_with_access(frame, 260, .control)
 }
