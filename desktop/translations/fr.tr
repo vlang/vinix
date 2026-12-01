@@ -5174,3 +5174,21 @@ Clavier et souris contrôlés à distance.
 -----
 tray.share.control_short
 Contrôle distant
+-----
+tray.share.text.send
+Envoyer le texte copié
+-----
+tray.share.text.receive
+Recevoir le texte distant
+-----
+tray.share.text.discard
+Écarter le texte distant
+-----
+tray.share.text.copy
+Copier le texte distant
+-----
+tray.share.text.waiting
+En attente du texte distant.
+-----
+tray.share.text.failed
+Échec du transfert de texte.

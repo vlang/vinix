@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+module remoteshare
+
+const cut_text_header = 8
+const clipboard_consent_ms = 30_000
+
+pub enum ClipboardPhase {
+	idle
+	waiting
+	received
+}
+
+struct ClipboardTransfer {
+mut:
+	input           [2 * max_clipboard]u8
+	input_len       int
+	phase           ClipboardPhase
+	deadline        i64
+	reading         bool
+	output          [cut_text_header + max_clipboard]u8
+	output_len      int
+	output_deadline i64
+	writing         bool
+}
+
+// RFB 3.8 cut text uses Latin-1. Accept printable text, LF, and tabs.
+fn clipboard_character(byte u8) bool {
+	return byte in [`\n`, `\t`]! || (byte >= 32 && byte < 127) || byte >= 160
+}
+
+fn (mut clip ClipboardTransfer) clear_input() {
+	for i in 0 .. clip.input_len { clip.input[i] = 0 }
+	clip.input_len = 0
+	clip.phase = .idle
+	clip.deadline = 0
+	clip.reading = false
+}
+
+fn (mut clip ClipboardTransfer) read_chunk(bytes &u8, count int) {
+	for i in 0 .. count {
+		byte := unsafe { bytes[i] }
+		if !clipboard_character(byte) {
+			clip.clear_input()
+			return
+		}
+		if byte >= 160 {
+			clip.input[clip.input_len] = 0xc0 | (byte >> 6)
+			clip.input_len++
+			clip.input[clip.input_len] = 0x80 | (byte & 0x3f)
+		} else {
+			clip.input[clip.input_len] = byte
+		}
+		clip.input_len++
+	}
+}
+
+fn (mut clip ClipboardTransfer) prepare_output(text string) bool {
+	mut at := 0
+	for at < text.len {
+		mut byte := text[at]
+		at++
+		if byte == `\r` {
+			if at < text.len && text[at] == `\n` { at++ }
+			byte = `\n`
+		} else if byte >= 128 {
+			// A representable non-ASCII character is exactly two UTF-8 bytes.
+			if byte !in [u8(0xc2), 0xc3]! || at == text.len || text[at] & 0xc0 != 0x80 {
+				clip.clear_output()
+				return false
+			}
+			byte = (byte & 0x1f) << 6 | (text[at] & 0x3f)
+			at++
+		}
+		if !clipboard_character(byte) || clip.output_len == max_clipboard {
+			clip.clear_output()
+			return false
+		}
+		clip.output[cut_text_header + clip.output_len] = byte
+		clip.output_len++
+	}
+	clip.output[0] = 3 // ServerCutText
+	clip.output[6] = u8(clip.output_len >> 8)
+	clip.output[7] = u8(clip.output_len)
+	return true
+}
+
+fn (mut clip ClipboardTransfer) clear_output() {
+	for i in 0 .. cut_text_header + clip.output_len { clip.output[i] = 0 }
+	clip.output_len = 0
+}
+
+pub fn (s &Server) clipboard_available() bool {
+	return s.state == .sharing && s.protocol == .ready && s.access == .view_only
+}
+
+pub fn (s &Server) clipboard_phase() ClipboardPhase { return s.clipboard.phase }
+
+pub fn (mut s Server) arm_clipboard(now i64) bool {
+	if !s.clipboard_available() || s.clipboard.phase != .idle || s.cut_remaining != 0 || s.used != 0 {
+		return false
+	}
+	s.clipboard.phase = .waiting
+	s.clipboard.deadline = now + clipboard_consent_ms
+	return true
+}
+
+pub fn (mut s Server) take_clipboard(now i64) ?string {
+	if s.clipboard.deadline != 0 && now >= s.clipboard.deadline { s.discard_received_clipboard() }
+	if !s.clipboard_available() || s.clipboard.phase != .received { return none }
+	text := unsafe { tos(&s.clipboard.input[0], s.clipboard.input_len).clone() }
+	s.clipboard.clear_input()
+	return text
+}
+
+pub fn (mut s Server) discard_received_clipboard() {
+	if s.clipboard.reading {
+		// Keep the framing count to drain the rest of the message.
+		for i in 0 .. s.used { s.input[i] = 0 }
+	}
+	s.clipboard.clear_input()
+}
+
+pub fn (mut s Server) send_clipboard(text string, now i64) bool {
+	if !s.clipboard_available() || s.clipboard.output_len != 0 || s.clipboard.writing
+		|| text.len == 0 || text.len > 2 * max_clipboard {
+		return false
+	}
+	if !s.clipboard.prepare_output(text) { return false }
+	s.clipboard.output_deadline = now + clipboard_consent_ms
+	return true
+}
+
+fn (mut s Server) clear_clipboard_packet() {
+	if !s.clipboard.writing { return }
+	for i in 0 .. s.length { s.output[i] = 0 }
+	s.length = 0
+	s.sent = 0
+	s.clipboard.writing = false
+	s.clipboard.output_deadline = 0
+}
+
+pub fn (mut s Server) revoke_clipboard() {
+	s.discard_received_clipboard()
+	s.revoke_clipboard_output()
+}
+
+fn (mut s Server) revoke_clipboard_output() {
+	if s.clipboard.output_len != 0 { s.clipboard.clear_output() }
+	s.clipboard.output_deadline = 0
+	// A partial wire message cannot be retracted or followed by pixels.
+	if s.clipboard.writing && s.sent > 0 && s.sent < s.length {
+		s.stop()
+		return
+	}
+	s.clear_clipboard_packet()
+}
+
+fn (mut s Server) queue_clipboard(now i64) {
+	length := cut_text_header + s.clipboard.output_len
+	for i in 0 .. length { s.output[i] = s.clipboard.output[i] }
+	s.clipboard.clear_output()
+	s.clipboard.writing = true
+	s.queue(length, now)
+}

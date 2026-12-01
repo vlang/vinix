@@ -8,8 +8,10 @@ login and encrypts the connection to the machine.
    and **Invite an SSH viewer**. Capture may be in the hidden icons menu.
 2. On the viewer's machine, open an SSH tunnel using the same Vinix account.
    In this example, `1000` is the UID of the graphical account. Run `id -u` on
-   Vinix to find that account's UID. The SSH service must allow local Unix
-   socket forwarding for this account.
+   Vinix to find that account's UID. Enable local forwarding for the selected
+   account with both `AllowTcpForwarding local` and
+   `AllowStreamLocalForwarding local` in its `Match User` block.
+   [OpenSSH server configuration](https://man.openbsd.org/sshd_config#AllowStreamLocalForwarding)
 
    ```sh
    ssh -N -L 127.0.0.1:5901:/run/user/1000/vinix-session.1000/screen-share user@vinix
@@ -31,21 +33,40 @@ takes over the physical display, or the desktop exits. It streams the composed
 desktop at up to 640 × 480 and five frames per second. The viewer can see the
 whole desktop. In control mode they can type, click, scroll, drag, and use
 window chrome. Sharing controls, the greeter, the Start menu, and system file
-choosers require local input. Clipboard, file and device redirection stay off.
+choosers require local input.
+
+## Clipboard text
+
+Use the red taskbar badge to open the sharing panel during a view-only share.
+The local session must allow app clipboard access.
+
+- Copy text on Vinix and select **Send clipboard text** to send it once.
+  This action is available for ordinary text in the current clipboard.
+- Select **Receive viewer text**, then have the viewer copy and send text
+  using its clipboard-sharing feature. Select **Copy viewer text** to put the
+  received text in the local clipboard, or **Discard viewer text** to clear the
+  pending transfer. Copied viewer text is sensitive and excluded from clipboard
+  history and later sends.
+
+The panel supports up to 4 KiB of printable Latin-1 text per transfer, plus
+tabs and line breaks within that limit. Each transfer expires after 30 seconds
+and is canceled when the panel closes, the session locks or sharing ends.
+[RFB clipboard message format](https://www.rfc-editor.org/rfc/rfc6143.html#section-7.5.6)
 
 ## Verification
 
 ```sh
-v -enable-globals -path '@vlib|@vmodules|.' test desktop/remoteshare
-desktop/tools/test-window-experience.sh screen_share_input
+v -gc none -manualfree -enable-globals -path '@vlib|@vmodules|.' test desktop/remoteshare
+desktop/tools/test-window-experience.sh screen_share_clipboard screen_share_input
 ```
 
 The socket tests exercise the permission mode, one-shot listener, approval,
 denial and consent expiration, fragmented RFB handshake and commands,
 view-only input handling, the ordered control queue and local revocation,
-pixel format negotiation, display-size revocation and stalled connections.
-The compositor test checks application dispatch, release of mouse capture,
-and refusal to route remote events to local shell or sharing controls.
+pixel format negotiation, display-size revocation, stalled connections, and
+bounded clipboard encoding, consent and revocation. The compositor tests
+check application dispatch, release of mouse capture, local-only shell and
+sharing controls, and explicit installation of sensitive clipboard text.
 
 Run the socket and credential integration check with a built Vinix kernel.
 The suite accepts `aarch64` and `x86_64` and uses the hardware-platform suite's
@@ -60,8 +81,13 @@ The guest runs the production sharing server as UID 1000. It verifies that a
 UID 0 socket peer is refused even when it can reach the endpoint. It then
 approves a same-account peer, checks the RFB framebuffer bytes and control
 events, and verifies that revocation preserves view-only access until the
-share is closed. End-to-end qualification still requires an
-installed SSH server and the graphical consent, stop and Super+L controls.
+share is closed. It checks one-shot clipboard transfers and revocation
+over the same connection.
+
+The live transport fixture uses the packaged OpenSSH server and a local
+approval signal. Graphical consent, stop and Super+L can be exercised
+on an installed desktop using the workflow above.
+[Packaged OpenSSH transport fixture](../tests/remote-screen-sharing/ssh/README.md)
 
 On 2026-12-01 the host tests passed with manual memory management, the
 AArch64 desktop built as a static executable, and the QEMU socket checks
@@ -76,3 +102,12 @@ and their verified `.inventory.json` receipts are under `~/.local/state/vinix`.
 | --- | --- | --- |
 | AArch64 | `section18-screen-control-arm64` | `9ccbc0670318b0f672d53b782fe1490849a4b5e768df29e623443229bbb4fa8e` |
 | x86-64 | `section18-screen-control-amd64` | `6f6f765b50da78cef882dac37d9677cbed07820d3387e0532b27d9d5db8b7bce` |
+
+The clipboard tests passed on 2026-12-01 with nine native RFB tests, three
+headless compositor tests, both focused translation tests, and the production
+RFB backend on AArch64 and x86-64 QEMU guests. The workspace
+`~/.local/state/vinix/section18-screen-clipboard.Cepn0Q` contains the logs,
+kernel checksums, and tested source hashes based on revision
+`b7a4e80873d09b6a1d030938a2350534a82dec16`. Its verified sibling
+`.inventory.json` receipt has SHA-256
+`4c9ffa7702db5de95daf495e4fa157a7e667a9c21f5b26038f1b2e9131f18c95`.

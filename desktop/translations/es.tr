@@ -5175,3 +5175,21 @@ El visitante controla el teclado y el ratón.
 -----
 tray.share.control_short
 Control remoto
+-----
+tray.share.text.send
+Enviar texto copiado
+-----
+tray.share.text.receive
+Recibir texto del visor
+-----
+tray.share.text.discard
+Descartar texto del visor
+-----
+tray.share.text.copy
+Copiar texto del visor
+-----
+tray.share.text.waiting
+Esperando texto del visor.
+-----
+tray.share.text.failed
+No se pudo transferir el texto.

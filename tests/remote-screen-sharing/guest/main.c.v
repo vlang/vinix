@@ -67,6 +67,32 @@ fn expect_eof(fd int) ! {
 	}
 }
 
+fn clipboard_test(mut server remoteshare.Server, viewer_fd int, frame remoteshare.Frame) ! {
+	offer := [u8(6), 0, 0, 0, 0, 0, 0, 1, 0xe9]
+	send_bytes(viewer_fd, offer)!
+	server.tick(frame, false, 240)
+	if server.clipboard_phase() != .idle || readable(viewer_fd, 0) {
+		return error('viewer initiated a clipboard transfer without local consent')
+	}
+	if !server.arm_clipboard(250) { return error('local clipboard receive was refused') }
+	send_bytes(viewer_fd, offer)!
+	server.tick(frame, false, 260)
+	text := server.take_clipboard(260) or { return error('accepted text is missing') }
+	defer { unsafe { text.free() } }
+	if text != 'é' || server.take_clipboard(260) != none {
+		return error('clipboard decoding or one-shot receive failed')
+	}
+	if !server.send_clipboard('ü', 270) { return error('local clipboard send was refused') }
+	server.tick(frame, false, 270)
+	if read_bytes(viewer_fd, 9)! != [u8(3), 0, 0, 0, 0, 0, 0, 1, 0xfc] {
+		return error('server sent incorrect clipboard text')
+	}
+	if !server.send_clipboard('pending', 280) { return error('second local send was refused') }
+	server.revoke_clipboard()
+	server.tick(frame, false, 290)
+	if readable(viewer_fd, 0) { return error('clipboard data was sent after revocation') }
+}
+
 fn session_test(ready_pipe int) ! {
 	if C.setgid(session_uid) != 0 || C.setuid(session_uid) != 0 || C.geteuid() != session_uid {
 		return error('fixture could not enter the ordinary desktop account')
@@ -128,6 +154,7 @@ fn session_test(ready_pipe int) ! {
 	if server.input_pending() || server.controlling() || server.phase() != .sharing {
 		return error('revoking control failed to preserve view-only sharing')
 	}
+	clipboard_test(mut server, viewer.fd, frame)!
 	server.stop()
 	expect_eof(viewer.fd)!
 }

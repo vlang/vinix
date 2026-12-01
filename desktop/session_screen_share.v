@@ -10,6 +10,10 @@ const action_screen_share_invite = 'tray.share.invite'
 const action_screen_share_approve = 'tray.share.approve'
 const action_screen_share_control = 'tray.share.control'
 const action_screen_share_stop = 'tray.share.stop'
+const action_screen_share_send_text = 'tray.share.text.send'
+const action_screen_share_receive_text = 'tray.share.text.receive'
+const action_screen_share_copy_text = 'tray.share.text.copy'
+const action_screen_share_discard_text = 'tray.share.text.discard'
 const screen_share_badge_width = 100
 
 fn screen_share_available() bool {
@@ -35,10 +39,15 @@ fn (mut d Desktop) stop_screen_share() {
 
 fn (mut d Desktop) tick_screen_share(presented bool) {
 	before := d.screen_share.phase()
+	clipboard_before := d.screen_share.clipboard_phase()
+	clipboard_available_before := d.screen_share.clipboard_available()
 	if before == .off { return }
 	if !d.running || d.idle.display_off || d.idle.sleep_requested {
 		d.stop_screen_share()
 		return
+	}
+	if d.tray.flyout != .share || !d.hub.policy.clipboard_apps {
+		d.screen_share.revoke_clipboard()
 	}
 	d.screen_share.tick(d.screen_share_frame(), presented, monotonic_millis())
 	after := d.screen_share.phase()
@@ -54,7 +63,13 @@ fn (mut d Desktop) tick_screen_share(presented bool) {
 			}
 		}
 	}
-	if after == before { return }
+	if after == before {
+		if d.tray.flyout == .share && (clipboard_before != d.screen_share.clipboard_phase()
+			|| clipboard_available_before != d.screen_share.clipboard_available()) {
+			d.dirty = true
+		}
+		return
+	}
 	if after == .consent {
 		d.open_tray_flyout(.share, action_screen_share)
 	} else if after == .off {
@@ -103,9 +118,47 @@ fn (mut d Desktop) handle_screen_share_action(action string) {
 			}
 		}
 		action_screen_share_stop { d.stop_screen_share() }
+		action_screen_share_send_text, action_screen_share_receive_text, action_screen_share_copy_text,
+			action_screen_share_discard_text {
+			d.screen_share_failed = !d.screen_share_clipboard_action(action, monotonic_millis())
+		}
 		else { return }
 	}
 	d.dirty = true
+}
+
+fn (d &Desktop) screen_share_clipboard_allowed() bool {
+	return d.running && !d.idle.display_off && !d.idle.sleep_requested && d.tray.flyout == .share
+		&& d.hub.policy.clipboard_apps && d.screen_share.clipboard_available()
+}
+
+fn (d &Desktop) screen_share_has_sendable_text() bool {
+	if d.hub.clipboard == unsafe { nil } { return false }
+	clip := &d.hub.clipboard.current
+	return clip.len > 0 && clip.kind == .text && !clip.sensitive
+}
+
+fn (mut d Desktop) screen_share_clipboard_action(action string, now i64) bool {
+	if !d.screen_share_clipboard_allowed() { return false }
+	match action {
+		action_screen_share_send_text {
+			if !d.screen_share_has_sendable_text() { return false }
+			return d.screen_share.send_clipboard(d.hub.clipboard.current.data(), now)
+		}
+		action_screen_share_receive_text { return d.screen_share.arm_clipboard(now) }
+		action_screen_share_discard_text { d.screen_share.discard_received_clipboard() }
+		action_screen_share_copy_text {
+			text := d.screen_share.take_clipboard(now) or { return false }
+			defer { unsafe { text.free() } }
+			d.clipboard.close_request()
+			if !d.clipboard.set_local_text(text) { return false }
+			// Install the explicitly accepted text for local paste. Its sensitive
+			// classification keeps it out of history and out of later sends.
+			d.record_session_copy(text, C.getpid(), true)
+		}
+		else { return false }
+	}
+	return true
 }
 
 fn (d &Desktop) screen_share_badge(x int, y int, height int) ui2.Element {
@@ -151,9 +204,37 @@ fn (d &Desktop) screen_share_controls(mut children []ui2.Element, pad int, width
 		.sharing {
 			children << tray_flyout_line(if d.screen_share.controlling() { tr('tray.share.control_active') }
 			else { tr('tray.share.active') }, pad, 40, width, false)
+			if d.screen_share_clipboard_allowed() {
+				return d.screen_share_clipboard_controls(mut children, pad, width)
+			}
 			children << d.tray_flyout_button(action_screen_share_stop, tr('tray.share.stop'), pad,
 				66, width)
 			return 108
 		}
 	}
+}
+
+fn (d &Desktop) screen_share_clipboard_controls(mut children []ui2.Element, pad int, width int) int {
+	if d.screen_share_has_sendable_text() {
+		children << d.tray_flyout_button(action_screen_share_send_text, tr('tray.share.text.send'), pad,
+			66, width)
+	}
+	if d.screen_share.clipboard_phase() == .idle {
+		children << d.tray_flyout_button(action_screen_share_receive_text, tr('tray.share.text.receive'), pad,
+			102, width)
+	} else {
+		children << d.tray_flyout_button(action_screen_share_discard_text, tr('tray.share.text.discard'), pad,
+			102, width)
+		if d.screen_share.clipboard_phase() == .received {
+			children << d.tray_flyout_button(action_screen_share_copy_text, tr('tray.share.text.copy'), pad,
+			138, width)
+		} else {
+			children << tray_flyout_line(tr('tray.share.text.waiting'), pad, 144, width, true)
+		}
+	}
+	if d.screen_share_failed {
+		children << tray_flyout_line(tr('tray.share.text.failed'), pad, 174, width, true)
+	}
+	children << d.tray_flyout_button(action_screen_share_stop, tr('tray.share.stop'), pad, 202, width)
+	return 244
 }

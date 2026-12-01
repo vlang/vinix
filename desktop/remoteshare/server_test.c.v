@@ -182,6 +182,9 @@ fn test_control_delivers_ordered_input_and_can_be_revoked() ! {
 	frame := Frame{ pixels: pixels.data, width: 1280, height: 960, stride: 1280 }
 	finish_handshake(mut server, peer.fd, frame, 200, .control)!
 	assert server.controlling()
+	assert !server.clipboard_available()
+	assert !server.arm_clipboard(200)
+	assert !server.send_clipboard('local text', 200)
 	send_bytes(peer.fd, [u8(4), 1, 0])
 	server.tick(frame, false, 210)
 	assert !server.input_pending()
@@ -206,4 +209,150 @@ fn test_control_delivers_ordered_input_and_can_be_revoked() ! {
 	server.tick(frame, false, 250)
 	assert !server.input_pending()
 	assert !server.approve_with_access(frame, 260, .control)
+}
+
+fn test_clipboard_requires_one_local_send_or_receive_per_transfer() ! {
+	mut server := Server{}
+	defer { server.stop() }
+	mut peer := connect_test_peer(mut server, 100)!
+	defer { peer.close() }
+	pixels := [u32(0)]!
+	frame := Frame{ pixels: unsafe { &pixels[0] }, width: 1, height: 1, stride: 1 }
+	assert !server.arm_clipboard(100)
+	assert !server.send_clipboard('local text', 100)
+	finish_handshake(mut server, peer.fd, frame, 200, .view_only)!
+
+	// Arming cannot reclassify a message that has already started.
+	send_bytes(peer.fd, [u8(6), 0, 0, 0, 0, 0, 0, 2, `a`])
+	server.tick(frame, false, 250)
+	assert !server.arm_clipboard(250)
+	send_bytes(peer.fd, [u8(`b`)])
+	server.tick(frame, false, 251)
+	assert server.clipboard_phase() == .idle
+	assert no_bytes_available(peer.fd)
+
+	assert server.arm_clipboard(260)
+	send_bytes(peer.fd, [u8(6), 0, 0, 0, 0, 0, 0, 3, `M`])
+	server.tick(frame, false, 270)
+	assert server.clipboard_phase() == .waiting
+	assert server.take_clipboard(270) == none
+	send_bytes(peer.fd, [u8(0xfc), `\n`, 6, 0, 0, 0, 0, 0, 0, 1, `x`])
+	server.tick(frame, false, 280)
+	assert server.clipboard_phase() == .received
+	assert !server.arm_clipboard(280)
+	text := server.take_clipboard(280)?
+	assert text == 'Mü\n'
+	unsafe { text.free() }
+	assert server.take_clipboard(281) == none
+	assert no_bytes_available(peer.fd)
+
+	assert !server.send_clipboard('unsupported €', 290)
+	assert !server.send_clipboard('unsafe \x1b', 290)
+	assert !server.send_clipboard('', 290)
+	assert server.send_clipboard('Café\r\n\t', 290)
+	assert !server.send_clipboard('second send', 290)
+	assert no_bytes_available(peer.fd)
+	server.tick(frame, false, 290)
+	assert read_bytes(peer.fd, 14)! == [u8(3), 0, 0, 0, 0, 0, 0, 6, `C`, `a`, `f`, 0xe9, `\n`, `\t`]
+	server.tick(frame, false, 291)
+	assert no_bytes_available(peer.fd)
+	assert server.output[..14] == []u8{len: 14}
+}
+
+fn test_clipboard_enforces_bounds_and_expires_or_revokes_transfers() ! {
+	mut server := Server{}
+	defer { server.stop() }
+	mut peer := connect_test_peer(mut server, 100)!
+	defer { peer.close() }
+	pixels := [u32(0)]!
+	frame := Frame{ pixels: unsafe { &pixels[0] }, width: 1, height: 1, stride: 1 }
+	finish_handshake(mut server, peer.fd, frame, 200, .view_only)!
+
+	assert server.arm_clipboard(300)
+	send_bytes(peer.fd, [u8(6), 0, 0, 0, 0, 0, 0, 3, `a`, 0, `b`])
+	server.tick(frame, false, 301)
+	assert server.clipboard_phase() == .idle
+	assert server.clipboard.input[0] == 0
+	assert server.take_clipboard(301) == none
+
+	assert server.arm_clipboard(310)
+	mut wire := []u8{len: cut_text_header + max_clipboard, init: 0xe9}
+	wire[0] = 6
+	for index in 1 .. cut_text_header { wire[index] = 0 }
+	wire[6] = u8(max_clipboard >> 8)
+	send_bytes(peer.fd, wire)
+	for _ in 0 .. 4 { server.tick(frame, false, 320) }
+	assert server.clipboard_phase() == .received
+	text := server.take_clipboard(320)?
+	assert text == 'é'.repeat(max_clipboard)
+	assert server.send_clipboard(text, 320)
+	server.tick(frame, false, 320)
+	wire[0] = 3
+	assert read_bytes(peer.fd, wire.len)! == wire
+	unsafe { text.free() }
+	assert !server.send_clipboard('a'.repeat(max_clipboard + 1), 320)
+	assert no_bytes_available(peer.fd)
+
+	assert server.arm_clipboard(400)
+	send_bytes(peer.fd, [u8(6), 0, 0, 0, 0, 0, 0, 1, `a`])
+	server.tick(frame, false, 401)
+	assert server.clipboard_phase() == .received
+	assert server.take_clipboard(400 + clipboard_consent_ms) == none
+	assert server.clipboard_phase() == .idle
+
+	assert server.arm_clipboard(40_000)
+	send_bytes(peer.fd, [u8(6), 0, 0, 0, 0, 0, 0, 2, `a`])
+	server.tick(frame, false, 40_001)
+	assert server.input[0] == `a`
+	server.tick(frame, false, 40_000 + clipboard_consent_ms)
+	assert server.clipboard_phase() == .idle
+	assert server.input[0] == 0
+	assert !server.arm_clipboard(70_000)
+	send_bytes(peer.fd, [u8(`b`)])
+	server.tick(frame, false, 70_001)
+	assert server.take_clipboard(70_001) == none
+
+	assert server.arm_clipboard(80_000)
+	send_bytes(peer.fd, [u8(6), 0, 0, 0, 0, 0, 0, 1, `b`])
+	server.tick(frame, false, 80_001)
+	assert server.send_clipboard('expiry', 80_001)
+	server.tick(frame, false, 80_001 + clipboard_consent_ms)
+	assert server.clipboard_phase() == .idle
+	assert no_bytes_available(peer.fd)
+
+	assert server.arm_clipboard(120_000)
+	send_bytes(peer.fd, [u8(6), 0, 0, 0, 0, 0, 0, 1, `c`])
+	server.tick(frame, false, 120_001)
+	assert server.send_clipboard('revocation', 120_001)
+	server.revoke_control()
+	assert server.clipboard_phase() == .idle
+	server.tick(frame, false, 120_002)
+	assert no_bytes_available(peer.fd)
+	assert server.phase() == .sharing
+
+	assert server.send_clipboard('stop', 120_003)
+	server.stop()
+	assert server.clipboard_phase() == .idle
+	mut byte := u8(0)
+	assert C.recv(peer.fd, &byte, 1, 0) == 0
+}
+
+fn test_clipboard_revocation_closes_a_partially_written_transport_message() ! {
+	mut server := Server{}
+	defer { server.stop() }
+	mut peer := connect_test_peer(mut server, 100)!
+	defer { peer.close() }
+	pixels := [u32(0)]!
+	frame := Frame{ pixels: unsafe { &pixels[0] }, width: 1, height: 1, stride: 1 }
+	finish_handshake(mut server, peer.fd, frame, 200, .view_only)!
+
+	assert server.send_clipboard('pending', 300)
+	server.queue_clipboard(300)
+	send_bytes(server.input_fd(), server.output[..cut_text_header])
+	server.sent = cut_text_header
+	server.revoke_clipboard()
+	assert server.phase() == .off
+	assert read_bytes(peer.fd, cut_text_header)! == [u8(3), 0, 0, 0, 0, 0, 0, 7]
+	mut byte := u8(0)
+	assert C.recv(peer.fd, &byte, 1, 0) == 0
 }

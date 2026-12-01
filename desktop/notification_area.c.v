@@ -630,6 +630,7 @@ fn (mut d Desktop) open_tray_flyout(flyout TrayFlyout, anchor string) {
 	d.close_start_menu()
 	d.close_taskbar_preview()
 	d.hide_tooltip()
+	if d.tray.flyout == .share && flyout != .share { d.screen_share.revoke_clipboard() }
 	d.tray.flyout = flyout
 	d.tray.flyout_anchor = replace_owned(d.tray.flyout_anchor, anchor)
 	if flyout != .overflow && flyout != .capture && flyout != .input {
@@ -643,6 +644,7 @@ fn (mut d Desktop) close_tray_flyout() {
 	if d.tray.flyout == .none_ {
 		return
 	}
+	if d.tray.flyout == .share { d.screen_share.revoke_clipboard() }
 	d.tray.flyout = .none_
 	d.tray.flyout_width = 0
 	d.tray.flyout_height = 0
@@ -722,7 +724,8 @@ fn (mut d Desktop) handle_tray_action(action string) {
 			}
 		}
 		action_screen_share, action_screen_share_open, action_screen_share_invite, action_screen_share_approve,
-			action_screen_share_control, action_screen_share_stop {
+			action_screen_share_control, action_screen_share_stop, action_screen_share_send_text,
+			action_screen_share_receive_text, action_screen_share_copy_text, action_screen_share_discard_text {
 			d.handle_screen_share_action(action)
 		}
 		else {}

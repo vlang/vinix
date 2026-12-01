@@ -65,7 +65,8 @@ mut:
 	format        PixelFormat
 	input         [4 + max_encodings * 4]u8
 	used          int
-	discard       int
+	cut_remaining int
+	clipboard     ClipboardTransfer
 	output        []u8
 	length        int
 	sent          int
@@ -87,6 +88,7 @@ pub fn (s &Server) controlling() bool { return s.state == .sharing && s.access =
 pub fn (s &Server) input_pending() bool { return s.input_count != 0 }
 
 pub fn (mut s Server) revoke_control() {
+	s.revoke_clipboard()
 	s.access = .view_only
 	s.inputs = [input_capacity]InputEvent{}
 	s.input_head = 0
@@ -116,7 +118,7 @@ pub fn (s &Server) input_fd() int {
 pub fn (s &Server) input_events() i16 {
 	if s.state == .waiting { return C.POLLIN }
 	if s.state != .sharing { return 0 }
-	return if s.sent < s.length { C.POLLOUT } else { C.POLLIN }
+	return if s.sent < s.length || s.clipboard.output_len > 0 { C.POLLOUT } else { C.POLLIN }
 }
 
 pub fn (s &Server) pending_frame() bool { return s.requested && (s.force_frame || s.changed) }
@@ -138,6 +140,7 @@ pub fn (mut s Server) invite(now i64) ! {
 pub fn (mut s Server) stop() {
 	s.listener.close()
 	if s.peer_fd >= 0 { sessionipc.desktop_close(s.peer_fd) }
+	s.clear_clipboard_packet()
 	if s.output.cap > 0 { unsafe { s.output.free() } }
 	s = Server{}
 }
@@ -185,7 +188,7 @@ pub fn (mut s Server) approve_with_access(frame Frame, now i64, access Access) b
 	s.source_width = frame.width
 	s.source_height = frame.height
 	s.format = default_format()
-	s.output = []u8{len: max(24 + desktop_name.len, 16 + s.width * s.height * 4)}
+	s.output = []u8{len: max(cut_text_header + max_clipboard, 16 + s.width * s.height * 4)}
 	s.access = access
 	s.state = .sharing
 	s.deadline = now + handshake_ms
@@ -280,12 +283,17 @@ fn (mut s Server) read_client() bool {
 	// precedence to a queued frame also preserves pixel-format ordering.
 	for _ in 0 .. input_capacity {
 		if s.input_count == input_capacity { break }
-		if s.discard > 0 {
-			chunk := min(s.discard, s.input.len)
+		if s.cut_remaining > 0 {
+			chunk := min(s.cut_remaining, s.input.len)
 			result := s.receive(chunk)
 			if result <= 0 { return result == 0 }
+			if s.clipboard.reading { s.clipboard.read_chunk(unsafe { &s.input[0] }, chunk) }
 			for index in 0 .. chunk { s.input[index] = 0 }
-			s.discard -= chunk
+			s.cut_remaining -= chunk
+			if s.cut_remaining == 0 && s.clipboard.reading {
+				s.clipboard.reading = false
+				s.clipboard.phase = .received
+			}
 			s.used = 0
 			continue
 		}
@@ -346,9 +354,10 @@ fn (mut s Server) read_client() bool {
 				}
 			}
 			6 {
-				length_to_discard := get_u32(data, 4)
-				if length_to_discard > max_clipboard { return false }
-				s.discard = int(length_to_discard)
+				text_length := get_u32(data, 4)
+				if text_length > max_clipboard { return false }
+				s.cut_remaining = int(text_length)
+				s.clipboard.reading = text_length > 0 && s.clipboard.phase == .waiting
 			}
 			else {}
 		}
@@ -383,14 +392,26 @@ pub fn (mut s Server) tick(frame Frame, presented bool, now i64) {
 			}
 		}
 	}
+	if s.clipboard.deadline != 0 && now >= s.clipboard.deadline { s.discard_received_clipboard() }
+	if s.clipboard.output_deadline != 0 && now >= s.clipboard.output_deadline {
+		s.revoke_clipboard_output()
+		if s.state == .off { return }
+	}
 	s.changed = s.changed || presented
 	if !s.flush(now) {
 		s.stop()
 		return
 	}
 	if s.sent < s.length { return }
+	s.clear_clipboard_packet()
 	if s.protocol != .ready {
 		if !s.handshake(now) { s.stop() }
+		return
+	}
+	if s.clipboard.output_len != 0 {
+		s.queue_clipboard(now)
+		if !s.flush(now) { s.stop() }
+		else if s.sent == s.length { s.clear_clipboard_packet() }
 		return
 	}
 	if !s.read_client() {

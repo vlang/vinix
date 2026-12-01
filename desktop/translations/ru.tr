@@ -5175,3 +5175,21 @@ tray.share.control_active
 -----
 tray.share.control_short
 Управление
+-----
+tray.share.text.send
+Отправить текст из буфера
+-----
+tray.share.text.receive
+Принять текст зрителя
+-----
+tray.share.text.discard
+Отбросить текст зрителя
+-----
+tray.share.text.copy
+Копировать текст зрителя
+-----
+tray.share.text.waiting
+Ожидание текста зрителя.
+-----
+tray.share.text.failed
+Не удалось передать текст.

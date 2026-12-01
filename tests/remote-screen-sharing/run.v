@@ -12,7 +12,7 @@ fn main() {
 		module_paths: ['.']
 		scenarios:    [hwhost.Scenario{
 			name:     'screen-sharing'
-			about:    'same-account Unix peer credentials, local consent and framebuffer revocation'
+			about:    'same-account Unix peer credentials, local consent, clipboard and framebuffer revocation'
 			arches:   ['aarch64', 'x86_64']
 			required: ['HWTEST START screen-sharing', 'HWTEST PASS screen-sharing']
 			ending:   .poweroff

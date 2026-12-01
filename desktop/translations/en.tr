@@ -5184,3 +5184,21 @@ Viewer controls the keyboard and pointer.
 -----
 tray.share.control_short
 Remote control
+-----
+tray.share.text.send
+Send clipboard text
+-----
+tray.share.text.receive
+Receive viewer text
+-----
+tray.share.text.discard
+Discard viewer text
+-----
+tray.share.text.copy
+Copy viewer text
+-----
+tray.share.text.waiting
+Waiting for viewer text.
+-----
+tray.share.text.failed
+Clipboard transfer failed.
