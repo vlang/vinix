@@ -930,6 +930,7 @@ fn show_status(_ voidptr, mut text lib.Text) {
 	}
 	text.add_byte(`\n`)
 	status_line(mut text, 'simulated', flag(class.simulated))
+	status_line(mut text, 'lid_polling', flag(class.lid_poll))
 	status_line(mut text, 'classes', flag(class.enabled))
 	status_line(mut text, 'battery', flag(class.battery != unsafe { nil }))
 	status_line(mut text, 'charger', flag(class.charger != unsafe { nil }))

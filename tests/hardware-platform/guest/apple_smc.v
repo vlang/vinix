@@ -101,6 +101,8 @@ fn smc_expect(mut t Test, path string, wanted string, milliseconds int) {
 
 fn scenario_apple_smc_lid_power(mut t Test) {
 	smc_check_word(mut t, lid_state_path, 'open')
+	smc_check_word(mut t, lid_action_path, '[suspend] ignore')
+	t.check(smc_count(smc_status, 'lid_polling') == 1, 'default M1 Air lid polling is disabled')
 	smc_check_word(mut t, lid_wakeup_path + 'name', 'lid')
 	write_text(lid_action_path, 'ignore') or { t.check(false, 'ignore lid: ${err}') }
 	smc_sim(mut t, 'set MSLD 01')
@@ -148,6 +150,16 @@ fn scenario_apple_smc_lid_power(mut t Test) {
 	t.check(smc_count(smc_state, 'violations') == 0, 'SMC mailbox protocol violation')
 	t.info('three lid wakes, one masked lid with alarm wake, and recovery after a lid read failure')
 	// The harness checks MBSE/PMU ordering when finish() requests power off.
+}
+
+fn scenario_apple_smc_lid_off(mut t Test) {
+	smc_check_word(mut t, lid_state_path, 'unknown')
+	smc_sim(mut t, 'set MSLD 01')
+	sleep_ms(400)
+	smc_check_word(mut t, lid_state_path, 'unknown')
+	smc_check_word(mut t, '/sys/power/lid/closes', '0')
+	t.check(smc_count(smc_status, 'lid_polling') == 0, 'the opt-out did not disable lid polling')
+	t.check(stat_word('success') == '0', 'the opt-out allowed a lid-triggered suspend')
 }
 
 // The directories of the SMC's zone: in /sys/class/thermal and in

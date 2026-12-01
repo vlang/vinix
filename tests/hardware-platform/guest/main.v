@@ -34,6 +34,7 @@ fn run_scenario(name string, mut t Test) bool {
 		'apple-smc-selftest-legacy' { scenario_apple_smc_selftest_legacy(mut t) }
 		'apple-smc-selftest-options' { scenario_apple_smc_selftest_options(mut t) }
 		'apple-smc-lid-power' { scenario_apple_smc_lid_power(mut t) }
+		'apple-smc-lid-off' { scenario_apple_smc_lid_off(mut t) }
 		'ahci' { scenario_ahci(mut t) }
 		'cpu-power' { scenario_cpu_power(mut t) }
 		'cpu-power-simulated' { scenario_cpu_power_simulated(mut t) }

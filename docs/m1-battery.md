@@ -235,7 +235,9 @@ capacity and power, and waits up to 1.5 seconds for the first poll before
 thawing userspace. On the M1 Air, the DCP backlight driver also queues the
 last requested brightness again when its transport is active.
 
-`vinix.apple_lid=1` enables lid polling when the SMC answers `MSLD`.
+The M1 Air enables lid polling by default when the SMC answers `MSLD`.
+`vinix.apple_lid=0` disables polling. `vinix.apple_lid=1` requests it on
+other machines with a supported SMC.
 `/sys/power/lid/state` shows `open`, `closed`, or `unknown`, and
 `/sys/power/lid/action` accepts `suspend` or `ignore`. With `suspend`, closing
 the lid enters suspend to idle. The SMC worker continues polling the lid
@@ -243,8 +245,9 @@ while telemetry is parked. Opening it wakes the machine when `lid` is
 enabled in `/sys/class/wakeup`. If the lid opens while devices are still
 suspending, or the enabled lid wake source becomes unavailable during idle
 suspend, the kernel abandons the wait and resumes the devices. Battery
-telemetry resumes on wake. The lid option stays off by default pending
-hardware testing. Suspend to RAM remains unavailable on ARM64.
+telemetry resumes on wake. If the state stays `unknown`, `lid_polling` in
+`/sys/devices/platform/apple-smc/smc/status` shows whether the lid probe
+succeeded. `/proc/bootlog` records an unreadable or invalid `MSLD` response.
 
 ### Power off
 
@@ -328,6 +331,12 @@ x86-64. The local evidence archive is
 `~/.local/state/vinix/m1-power-773b60f06.tar.gz` with SHA-256
 `c7ef211609d5f5868e087427dac9792e1ae81cd4fb62cf6e5dfcd06f26efa87e`.
 
+QEMU passed lid wake with the default settings, the boot opt-out, legacy
+SMC reporting and standard ARM64 suspend on baseline `13160180e` with this
+change applied. The local evidence archive is
+`~/.local/state/vinix/m1-lid-default-20261201.5dind7.tar.gz` with SHA-256
+`0f65ff783eddbd6c9b60eb2999fa4d59b0d8bb672a7c47232a43e57f26687480`.
+
 Physical M1 Air validation remains open for mailbox and PMU behavior, sensor
 accuracy, sleep power draw and device recovery.
 
@@ -356,8 +365,9 @@ Before trusting it, in this order:
    that its own charge limit setting agrees; then write 100.
 7. A sleep (`echo freeze > /sys/power/state` with a wake alarm set): `parks`
    one higher afterwards, `late_parks` 0, and the battery read at once.
-8. Boot with `vinix.apple_lid=1`. Set `/sys/power/lid/action` to `ignore`
-   and check the lid state while closing and reopening it. Then select
+8. Check that `/sys/power/lid/state` reads `open` on a normal M1 Air boot.
+   Set `/sys/power/lid/action` to `ignore` and check the lid state while
+   closing and reopening it. Then select
    `suspend`, set a wake alarm as a fallback, and run repeated lid cycles
    on battery and on the charger. Check `last_wake` and `last_depth` in
    `/sys/power/suspend_stats` for `lid` and `s2idle`. After each resume, check

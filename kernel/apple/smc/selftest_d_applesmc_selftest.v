@@ -110,11 +110,11 @@ fn selftest_initialise() {
 		bare = has_word(choice, 'bare')
 	}
 	smc_sim.laptop(!bare, !bare, !bare)
-	// Power features are opt-in so the telemetry scenarios keep the same SMC.
-	if (devcore.boot_option('vinix.apple_lid=') or { '' }) == '1' {
+	// The M1 Air profile has the lid key even when polling is disabled.
+	if selftest_m1_air() || devcore.boot_flag('vinix.apple_lid=', false) {
 		smc_sim.put(smccore.key_msld, smccore.sim_type_flag, smccore.flag_readable, 1, 0)
 	}
-	if selftest_pmu_enabled() {
+	if selftest_m1_air() {
 		smc_sim.put(smccore.key_mbse, smccore.sim_type_ui32, smccore.flag_writable, 4, 0)
 	}
 	print('apple-smc: self-test kernel: the SMC is simulated, no mailbox is touched\n')
@@ -125,7 +125,7 @@ fn selftest_initialise() {
 	start(mut dev, sim_send, sim_recv, smccore.sim_sram_base, smccore.sim_sram_size, true)
 }
 
-fn selftest_pmu_enabled() bool {
+fn selftest_m1_air() bool {
 	return (devcore.boot_option('vinix.apple_smc_sim=') or { '' }) == 'poweroff'
 }
 

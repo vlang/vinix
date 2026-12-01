@@ -5,6 +5,7 @@ module smc
 
 import apple.smc.core as smccore
 import devcore
+import devicetree
 
 __global (
 	smc_lid_found   fn (bool) = unsafe { nil }
@@ -19,18 +20,35 @@ pub fn configure_lid(found fn (bool), changed fn (bool), lost fn ()) {
 	smc_lid_lost = lost
 }
 
+fn lid_default() bool {
+	$if applesmc_selftest ? {
+		return selftest_m1_air()
+	}
+	root := devicetree.find_node('/') or { return false }
+	compatible := devicetree.get_string_list(root, 'compatible') or { return false }
+	defer { unsafe { compatible.free() } }
+	return 'apple,j313' in compatible && 'apple,t8103' in compatible
+}
+
 fn (mut class Class) probe_lid(state voidptr) {
-	if (devcore.boot_option('vinix.apple_lid=') or { '' }) != '1' || smc_lid_found == unsafe { nil } {
+	if smc_lid_found == unsafe { nil } || !devcore.boot_flag('vinix.apple_lid=', lid_default()) {
 		return
 	}
 	mut value := u8(0)
-	if smccore.vinix_smc_read_key(state, smccore.key_msld, 1, &value) == 0 && value <= 1 {
-		class.lid_poll = true
-		class.lid_known = true
-		class.lid_closed = value == 1
-		smc_lid_found(class.lid_closed)
-		print('apple-smc: lid polling enabled\n')
+	result := smccore.vinix_smc_read_key(state, smccore.key_msld, 1, &value)
+	if result != 0 {
+		C.kprintf(c'apple-smc: lid probe could not read MSLD (result %d)\n', result)
+		return
 	}
+	if value > 1 {
+		C.kprintf(c'apple-smc: lid probe got invalid MSLD value %u\n', u32(value))
+		return
+	}
+	class.lid_poll = true
+	class.lid_known = true
+	class.lid_closed = value == 1
+	smc_lid_found(class.lid_closed)
+	print('apple-smc: lid polling enabled\n')
 }
 
 // Only this read continues while the telemetry worker is parked. The same

@@ -26,7 +26,7 @@ mut:
 
 fn probe_pmu() Pmu {
 	$if applesmc_selftest ? {
-		return Pmu{ simulated: selftest_pmu_enabled() }
+		return Pmu{ simulated: selftest_m1_air() }
 	}
 	controller := devicetree.find_compatible('apple,t8103-spmi') or { return Pmu{} }
 	pmic := devicetree.find_compatible('apple,sera-pmic') or { return Pmu{} }
