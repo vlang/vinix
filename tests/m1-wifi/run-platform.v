@@ -8,22 +8,22 @@ import applehost
 import json2
 import os
 
-
 const original_revision = '09e70d945ca7d63ebc4969213994afab9e7e1dbe'
 // V emits pointer differences as casts through a 32-bit int in generated C;
 // the fixtures only compare nearby pointers, so that diagnostic is noise here.
-const quiet = ['-Wno-unused-function', '-Wno-unused-parameter', '-Wno-unused-label', '-Wno-pointer-to-int-cast', '-fwrapv', '-fno-strict-aliasing']
+const quiet = ['-Wno-unused-function', '-Wno-unused-parameter', '-Wno-unused-label',
+	'-Wno-pointer-to-int-cast', '-fwrapv', '-fno-strict-aliasing']
 
 struct Config {
-	env map[string]string
-	root string
-	work string
-	host_arch string
+	env         map[string]string
+	root        string
+	work        string
+	host_arch   string
 	caller_arch string
-	arch string
-	build_only bool
-	kernel string
-	guest string
+	arch        string
+	build_only  bool
+	kernel      string
+	guest       string
 }
 
 fn join(groups ...[]string) []string {
@@ -38,6 +38,7 @@ fn append_path(parent string, name string) string {
 }
 
 fn (c Config) path(name string) string { return append_path(c.root, name) }
+
 fn (c Config) output(name string) string { return append_path(c.work, name) }
 
 fn (c Config) inherited(argv []string) ! {
@@ -49,13 +50,15 @@ fn (c Config) capture(argv []string, directory string, binary bool) !string {
 }
 
 fn strings(values []string) json2.Any { return json2.Any(hosttest.strings(values)) }
+
 fn hashes(path string) !string { return hosttest.sha(path)! }
+
 fn hashes_text(text string) string { return sha256.hexhash(text) }
 
 fn json_write(path string, value json2.Any) ! {
 	fixturehost.write(path, json2.encode(value,
-		prettify: true
-		indent_string: '  '
+		prettify:       true
+		indent_string:  '  '
 		escape_unicode: true
 	) + '\n')!
 }
@@ -82,13 +85,19 @@ fn text_lines(text string) []string {
 	mut value := ''
 	mut skip_lf := false
 	for ch in text.runes() {
-		if skip_lf && ch == `\n` { skip_lf = false; continue }
+		if skip_lf && ch == `\n` {
+			skip_lf = false
+			continue
+		}
 		skip_lf = false
-		if ch in [`\n`, `\r`, rune(11), rune(12), rune(28), rune(29), rune(30), rune(133), rune(0x2028), rune(0x2029)] {
+		if ch in [`\n`, `\r`, rune(11), rune(12), rune(28), rune(29), rune(30), rune(133),
+			rune(0x2028), rune(0x2029)] {
 			values << value
 			value = ''
 			skip_lf = ch == `\r`
-		} else { value += ch.str() }
+		} else {
+			value += ch.str()
+		}
 	}
 	if value != '' { values << value }
 	return values
@@ -99,9 +108,17 @@ fn text_lines(text string) []string {
 fn imports_forbidden(text string, fixture bool) bool {
 	mut word := ''
 	for ch in (text + ' ').runes() {
-		if hosttest.module_word_rune(ch) { word += ch.str(); continue }
+		if hosttest.module_word_rune(ch) {
+			word += ch.str()
+			continue
+		}
 		name := if word.starts_with('_') { word[1..] } else { word }
-		if name in ['malloc', 'realloc', 'memdup', 'v_malloc'] || name.starts_with('new_array') || (!fixture && name in ['calloc', 'free']) { return true }
+		if name in ['malloc', 'realloc', 'memdup', 'v_malloc'] || name.starts_with('new_array') || (!fixture && name in [
+			'calloc',
+			'free',
+		]) {
+			return true
+		}
 		word = ''
 	}
 	return false
@@ -119,7 +136,8 @@ fn metadata(here string, name string) string {
 }
 
 fn (c Config) provider(name string, arch string) ! {
-	c.inherited([c.path('tests/m1-wifi/compile-provider'), c.output(name + '.c'), '--kind', 'platform', '--arch', arch])!
+	c.inherited([c.path('tests/m1-wifi/compile-provider'), c.output(name + '.c'), '--kind', 'platform',
+		'--arch', arch])!
 }
 
 fn (c Config) fixture(name string, arch string, guest bool) ! {
@@ -135,17 +153,22 @@ fn allocation_sites(text string, name string) int {
 	chars := text.runes()
 	mut index := 0
 	for index < chars.len {
-		if !hosttest.module_word_rune(chars[index]) { index++; continue }
+		if !hosttest.module_word_rune(chars[index]) {
+			index++
+			continue
+		}
 		start := index
 		for index < chars.len && hosttest.module_word_rune(chars[index]) { index++ }
-		if index < chars.len && chars[index] == `(` && chars[start..index].string() == name { count++ }
+		if index < chars.len && chars[index] == `(` && chars[start..index].string() == name {
+			count++
+		}
 	}
 	return count
 }
 
 fn test_markers(text string) []string {
 	mut markers := []string{}
-	for line in text.split("\n") {
+	for line in text.split('\n') {
 		if !line.starts_with('fn test_') { continue }
 		chars := line['fn test_'.len..].runes()
 		mut end := 0
@@ -163,24 +186,26 @@ fn (c Config) host() !map[string]json2.Any {
 	original := c.capture(['git', 'show', original_revision + ':tests/m1-wifi/platform_test.c'], c.root, true)!
 	os.mkdir(original_directory)!
 	fixturehost.write(append_path(original_directory, 'platform_test.c'), original)!
-	original_header := c.capture(['git', 'show', original_revision + ':tests/m1-wifi/platform_fixture.h'], c.root, true)!
+	original_header := c.capture(['git', 'show',
+		original_revision + ':tests/m1-wifi/platform_fixture.h'], c.root, true)!
 	fixturehost.write(append_path(original_directory, 'platform_fixture.h'), original_header)!
 	provider := c.path('kernel/apple/wifi/m1core/core.v')
 	hosttest.module_copy_file(metadata(here, 'platform-native-abi.h'), c.output('platform-native-abi.h'))!
 	hosttest.module_copy_file(append_path(here, 'platform_fixture.h'), c.output('platform_fixture.h'))!
 	provider_sha := hashes(provider)!
 	mut providers := map[string]json2.Any{}
-	for path in ['kernel/apple/wifi/wificore/core.v', 'kernel/apple/wifi/m1core/core.v', 'tests/m1-wifi/platform_fixture.v'] {
+	for path in ['kernel/apple/wifi/wificore/core.v', 'kernel/apple/wifi/m1core/core.v',
+		'tests/m1-wifi/platform_fixture.v'] {
 		providers[path] = hashes(c.path(path))!
 	}
 	mut receipt := map[string]json2.Any{
-		'original_revision': json2.Any(original_revision)
-		'original_sha256': json2.Any(hashes_text(original))
-		'original_lines': json2.Any(byte_lines(original))
-		'provider_sha256': json2.Any(provider_sha)
-		'host_arch': json2.Any(c.host_arch)
+		'original_revision':      json2.Any(original_revision)
+		'original_sha256':        json2.Any(hashes_text(original))
+		'original_lines':         json2.Any(byte_lines(original))
+		'provider_sha256':        json2.Any(provider_sha)
+		'host_arch':              json2.Any(c.host_arch)
 		'original_header_sha256': json2.Any(hashes_text(original_header))
-		'provider_sources': json2.Any(providers)
+		'provider_sources':       json2.Any(providers)
 	}
 	mut files := os.ls(append_path(here, 'platformfixture'))!
 	files.sort()
@@ -196,14 +221,27 @@ fn (c Config) host() !map[string]json2.Any {
 	c.fixture('fixture', c.host_arch, false)!
 	quotes := ['-iquote', c.path('kernel/c'), '-iquote', here]
 	mut host := [hosttest.env_default('CC', 'clang')]
-	$if darwin { host << ['-arch', if c.host_arch == 'arm64' { 'arm64' } else { 'x86_64' }] }
-	host << ['-std=gnu11', '-O2', '-g', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-fno-omit-frame-pointer']
+	$if darwin {
+		host << ['-arch', if c.host_arch == 'arm64' { 'arm64' } else { 'x86_64' }]
+	}
+	host << ['-std=gnu11', '-O2', '-g', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined',
+		'-fno-omit-frame-pointer']
 	for name in ['core', 'fixture'] {
-		extra := if name == 'core' { ['-DVINIX_V_RUNTIME', '-ffreestanding', '-fno-builtin'] } else { []string{} }
-		c.inherited(join(host, quiet, quotes, ['-iquote', c.work], extra, ['-c', c.output(name + '.c'), '-o', c.output(name + '.o')]))!
+		extra := if name == 'core' {
+			['-DVINIX_V_RUNTIME', '-ffreestanding', '-fno-builtin']
+		} else {
+			[]string{}
+		}
+		c.inherited(join(host, quiet, quotes, ['-iquote', c.work], extra, ['-c', c.output(name + '.c'),
+			'-o', c.output(name + '.o')]))!
 		receipt[name + '_imports'] = c.audit(c.output(name + '.o'), name == 'fixture', 'nm')!
 	}
-	c.inherited(join(host, quotes, [append_path(original_directory, 'platform_test.c'), c.output('core.o'), '-o', c.output('original-host')]))!
+	c.inherited(join(host, quotes, [
+		append_path(original_directory, 'platform_test.c'),
+		c.output('core.o'),
+		'-o',
+		c.output('original-host'),
+	]))!
 	c.inherited(join(host, [c.output('fixture.o'), c.output('core.o'), '-o', c.output('v-host')]))!
 	mut env := c.env.clone()
 	env['UBSAN_OPTIONS'] = 'halt_on_error=1'
@@ -212,16 +250,23 @@ fn (c Config) host() !map[string]json2.Any {
 	if actual != expected { return error('Original/V platform output mismatch') }
 	fixturehost.write(c.output('original.stdout'), expected)!
 	fixturehost.write(c.output('v.stdout'), actual)!
-	if actual != '8 platform policy groups passed (simulated MMIO, not hardware)\n' { return error('Unexpected platform golden output') }
+	if actual != '8 platform policy groups passed (simulated MMIO, not hardware)\n' {
+		return error('Unexpected platform golden output')
+	}
 	generated := hosttest.module_read_text(c.output('fixture.c'))!
 	mut sites := map[string]json2.Any{}
 	for name in ['posix_memalign', 'free'] { sites[name] = allocation_sites(generated, name) }
-	if (sites['posix_memalign']!).int() != 2 || (sites['free']!).int() != 2 { return error('Changed platform allocation ownership sites') }
+	if (sites['posix_memalign']!).int() != 2 || (sites['free']!).int() != 2 {
+		return error('Changed platform allocation ownership sites')
+	}
 	receipt['explicit_allocation_sites'] = sites
 	receipt['stdout'] = actual
 	receipt['fixture_generated_sha256'] = hashes_text(generated)
 	json_write(c.output('validation.json'), json2.Any(receipt))!
-	return {'receipt': json2.Any(receipt), 'text': json2.Any(actual)}
+	return {
+		'receipt': json2.Any(receipt)
+		'text':    json2.Any(actual)
+	}
 }
 
 fn (c Config) native_build(receipt map[string]json2.Any, actual string) !string {
@@ -234,12 +279,23 @@ fn (c Config) native_build(receipt map[string]json2.Any, actual string) !string 
 		mut versions := os.ls(gcc_root)!
 		versions.sort()
 		if versions.len == 0 { return error('No AArch64 GCC runtime') }
-		[hosttest.env_default('CC_AARCH64', '/opt/homebrew/opt/llvm/bin/clang'), '--target=aarch64-linux-musl', '--sysroot=' + c.path('build-aarch64-userland/sysroot'), '--gcc-install-dir=' + append_path(gcc_root, versions.last())]
-	} else { [hosttest.env_default('CC_AMD64', '/opt/homebrew/Cellar/musl-cross/0.9.11/libexec/bin/x86_64-linux-musl-gcc')] }
-	flags := join(['-std=gnu11', '-O2', '-g', '-Wall', '-Wextra', '-Werror'], quiet, quotes, ['-iquote', c.work])
+		[hosttest.env_default('CC_AARCH64', '/opt/homebrew/opt/llvm/bin/clang'),
+			'--target=aarch64-linux-musl', '--sysroot=' + c.path('build-aarch64-userland/sysroot'),
+			'--gcc-install-dir=' + append_path(gcc_root, versions.last())]
+	} else {
+		[hosttest.env_default('CC_AMD64', '/opt/homebrew/Cellar/musl-cross/0.9.11/libexec/bin/x86_64-linux-musl-gcc')]
+	}
+	flags := join(['-std=gnu11', '-O2', '-g', '-Wall', '-Wextra', '-Werror'], quiet, quotes, [
+		'-iquote',
+		c.work,
+	])
 	mut imports := map[string]json2.Any{}
 	for name in ['core-native', 'fixture-native'] {
-		mut extra := if name == 'core-native' { ['-DVINIX_V_RUNTIME', '-ffreestanding', '-fno-builtin'] } else { []string{} }
+		mut extra := if name == 'core-native' {
+			['-DVINIX_V_RUNTIME', '-ffreestanding', '-fno-builtin']
+		} else {
+			[]string{}
+		}
 		if name == 'core-native' && c.arch == 'x86_64' { extra << '-Wno-array-parameter' }
 		c.inherited(join(cc, flags, extra, ['-c', c.output(name + '.c'), '-o', c.output(name + '.o')]))!
 		imports[name] = c.audit(c.output(name + '.o'), name == 'fixture-native', '/opt/homebrew/opt/llvm/bin/llvm-nm')!
@@ -248,19 +304,35 @@ fn (c Config) native_build(receipt map[string]json2.Any, actual string) !string 
 	applehost.serial(serial, c.arch, join(cc, flags))!
 	linker := if c.arch == 'aarch64' { ['-fuse-ld=lld'] } else { []string{} }
 	init := c.output('native-init')
-	c.inherited(join(cc, linker, ['-static', c.output('fixture-native.o'), c.output('core-native.o'), serial, '-o', init]))!
+	c.inherited(join(cc, linker, ['-static', c.output('fixture-native.o'), c.output('core-native.o'),
+		serial, '-o', init]))!
 	mut markers := test_markers(hosttest.module_read_text(metadata(c.path('tests/m1-wifi/platformfixture'), 'tests.v'))!)
 	markers << text_lines(actual)
 	if markers.len != 9 { return error('Expected nine native platform markers') }
 	command := applehost.guest_command(c.root, init, c.arch, c.kernel, c.guest, '3600', markers, []string{})
-	json_write(c.output('native-inputs.json'), json2.Any({'arch': json2.Any(c.arch), 'provider_sha256': receipt['provider_sha256']!, 'object_imports': json2.Any(imports), 'fixture_sha256': json2.Any(hashes(init)!), 'kernel_sha256': json2.Any(hashes(append_path(c.kernel, 'bin/vinix'))!), 'expected_markers': strings(markers), 'command': strings(command)}))!
-	if !c.build_only { applehost.guest(init, c.arch, c.kernel, c.guest, '3600', markers, []string{})!; return 'PASS all 8 native M1 MMIO policy groups ' + c.arch }
+	json_write(c.output('native-inputs.json'), json2.Any({
+		'arch':             json2.Any(c.arch)
+		'provider_sha256':  receipt['provider_sha256']!
+		'object_imports':   json2.Any(imports)
+		'fixture_sha256':   json2.Any(hashes(init)!)
+		'kernel_sha256':    json2.Any(hashes(append_path(c.kernel, 'bin/vinix'))!)
+		'expected_markers': strings(markers)
+		'command':          strings(command)
+	}))!
+	if !c.build_only {
+		applehost.guest(init, c.arch, c.kernel, c.guest, '3600', markers, []string{})!
+		return 'PASS all 8 native M1 MMIO policy groups ' + c.arch
+	}
 	return 'PASS strict native M1 MMIO fixture objects/ELF ' + c.arch
 }
 
 fn (c Config) phase(name string, state map[string]json2.Any) !map[string]json2.Any {
 	if name == 'host' { return c.host()! }
-	if name == 'native' { return {'text': json2.Any(c.native_build(state['receipt']!.as_map(), state['text']!.str())!)} }
+	if name == 'native' {
+		return {
+			'text': json2.Any(c.native_build(state['receipt']!.as_map(), state['text']!.str())!)
+		}
+	}
 	return error('Unknown platform phase')
 }
 
