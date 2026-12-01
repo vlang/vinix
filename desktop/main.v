@@ -391,14 +391,7 @@ fn main() {
 		desktop.poll_framebuffer_server(mut framebuffer_server)
 		desktop.poll_apps()
 		desktop.poll_shell_services()
-		if frame_started-desktop.session.last_output_check>=2000 {
-			desktop.session.last_output_check=frame_started
-			if fb.output_geometry_changed() {
-				fb.close()
-				fb=open_desktop_outputs(options.framebuffer) or { Framebuffer{} }
-				if fb.fd>=0 { desktop.recover_display_outputs(&fb) }
-			}
-		}
+		desktop.refresh_display_outputs(mut fb, options.framebuffer, frame_started)
 		desktop.save_shell_session(false)
 		// Keep a drag's pointer-only damage separate from independent changes
 		// (a clock tick, an app frame, keyboard input, etc.). A partial compose

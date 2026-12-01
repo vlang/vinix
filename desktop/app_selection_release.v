@@ -196,6 +196,7 @@ fn (mut d Desktop) choose_first_run_release(mut fb Framebuffer, mut pointer Poin
 	mut dirty := true
 	for state.choice == .pending {
 		if !dirty { desktop_wait_for_input(pointer.fd, keyboard.fd, idle_interval) }
+		if d.refresh_display_outputs(mut fb, fb.identity.str(), monotonic_millis()) { dirty = true }
 		power := desktop_pending_power_action()
 		if power == .reload_desktop { d.end_session(power); return .none }
 		if power != .keep_running { desktop_power_apply(power) }

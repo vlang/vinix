@@ -227,6 +227,7 @@ fn (mut d Desktop) run_greeter(mut fb Framebuffer, mut pointer PointerDevice, mu
 	for {
 		if !dirty { desktop_wait_for_input(pointer.fd, keyboard.fd, 100) }
 		now := monotonic_millis()
+		if d.refresh_display_outputs(mut fb, fb.identity.str(), now) { dirty = true }
 		if state.tick(now) { dirty = true }
 		if desktop_pending_power_action() != .keep_running { return }
 		if packet := pointer.poll() {

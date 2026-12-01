@@ -44,10 +44,10 @@ fn simple_init() {
 	println('simplefb: initialized')
 }
 
-fn do_register(config &SimpleFBConfig) {
-	info := api.FramebufferInfo{
+pub fn framebuffer_info(config &SimpleFBConfig) api.FramebufferInfo {
+	return api.FramebufferInfo{
 		base:     voidptr(config.physical_address)
-		size:     config.stride * config.height
+		size:     u64(config.stride) * config.height
 		driver:   &simplefb_driver
 		fixed:    api.FBFixScreenInfo{
 			id:          [16]u8{}
@@ -95,9 +95,11 @@ fn do_register(config &SimpleFBConfig) {
 			reserved:       [4]u32{}
 		}
 	}
+}
 
+fn do_register(config &SimpleFBConfig) {
 	// An option carries no error to print; register_device says why it failed.
-	simplefb_driver.register_device(info) or {
+	simplefb_driver.register_device(framebuffer_info(config)) or {
 		C.kprintf(c'simplefb: failed to register framebuffer device\n')
 	}
 }

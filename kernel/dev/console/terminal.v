@@ -501,10 +501,11 @@ fn (mut this Console) ioctl(handle voidptr, request u64, argp voidptr) ?int {
 				size.ws_xpixel = this.winsize_xpixel
 				size.ws_ypixel = this.winsize_ypixel
 			} else {
-				size.ws_row = u16(terminal_rows)
-				size.ws_col = u16(terminal_cols)
-				size.ws_xpixel = u16(framebuffer_width)
-				size.ws_ypixel = u16(framebuffer_height)
+				rows, cols, width, height := term.console_geometry()
+				size.ws_row = rows
+				size.ws_col = cols
+				size.ws_xpixel = width
+				size.ws_ypixel = height
 			}
 			if !usercopy.copy_to_user(u64(argp), voidptr(&size), sizeof(ioctl.WinSize)) {
 				errno.set(errno.efault)

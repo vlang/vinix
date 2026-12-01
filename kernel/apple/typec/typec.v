@@ -23,6 +23,7 @@ import memory
 import resource
 import sched
 import stat
+import term
 import time
 
 const fifo_tx = u32(0x00)
@@ -444,13 +445,13 @@ fn service() {
 			if result == 1 {
 				println('apple-typec: external display attached (debounced Type-C mode)')
 				event.trigger(mut controller.event, false)
-				if hotplug_handler != unsafe { nil } {
+				if !term.switch_firmware_display(true) && hotplug_handler != unsafe { nil } {
 					hotplug_handler(true)
 				}
 			} else if result == 2 {
 				println('apple-typec: external display detached (debounced Type-C mode)')
 				event.trigger(mut controller.event, false)
-				if hotplug_handler != unsafe { nil } {
+				if !term.switch_firmware_display(false) && hotplug_handler != unsafe { nil } {
 					hotplug_handler(false)
 				}
 			}
@@ -541,6 +542,10 @@ pub fn initialise() bool {
 	controller.stat.mode = 0o444 | stat.ifchr
 	fs.devtmpfs_add_device(controller, 'display-hpd')
 	C.printf(c'apple-typec: polling %d Type-C ports on I2C 0x%llx\n', controller.address_count, plan.i2c.base)
+	if compatible(root, 'apple,j313') && term.prepare_firmware_display_switch() {
+		println('display: internal and external firmware framebuffers available for live switching')
+		term.switch_firmware_display(connected())
+	}
 	spawn service()
 	return true
 }

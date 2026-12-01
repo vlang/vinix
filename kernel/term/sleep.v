@@ -24,6 +24,7 @@
 module term
 
 import memory
+import limine
 
 fn C.memcpy(dest voidptr, source voidptr, length uint) voidptr
 fn C.memset(dest voidptr, value i32, length uint) voidptr
@@ -32,17 +33,11 @@ __global (
 	// The physical address of each page of the picture put away.
 	screen_pages      &u64
 	screen_page_count u64
+	screen_saved_framebuffer &limine.LimineFramebuffer = unsafe { nil }
 	screen_dark       bool
 	screen_sleeps     u64
 	screen_refusals   u64
 )
-
-fn screen_bytes() u64 {
-	if framebuffer_tag == unsafe { nil } {
-		return 0
-	}
-	return u64(framebuffer_tag.pitch) * u64(framebuffer_tag.height)
-}
 
 fn screen_release(mut list &u64, count u64) {
 	for i in 0 .. count {
@@ -56,10 +51,14 @@ fn screen_release(mut list &u64, count u64) {
 // the screen is then as it was. Called with nothing left to draw: userspace
 // frozen and the devices down.
 pub fn screen_sleep() bool {
-	bytes := screen_bytes()
-	if bytes == 0 || screen_dark {
+	terminal_print_lock.acquire()
+	fb := framebuffer_tag
+	dark := screen_dark
+	terminal_print_lock.release()
+	if fb == unsafe { nil } || dark {
 		return false
 	}
+	bytes := fb.pitch * fb.height
 	count := (bytes + page_size - 1) / page_size
 	// Freed by screen_wake().
 	mut list := unsafe { &u64(memory.malloc_packed_fallible(count * 8)) }
@@ -78,10 +77,15 @@ pub fn screen_sleep() bool {
 			list[i] = u64(page)
 		}
 	}
-	picture := unsafe { &u8(framebuffer_tag.address) }
+	picture := unsafe { &u8(fb.address) }
 	// With the console's lock: a line being drawn is finished first, and
 	// from the moment the screen is dark no other is started (print()).
 	terminal_print_lock.acquire()
+	if voidptr(fb) != voidptr(framebuffer_tag) || screen_dark {
+		terminal_print_lock.release()
+		screen_release(mut list, count)
+		return false
+	}
 	for i in 0 .. count {
 		offset := i * page_size
 		length := if bytes - offset < page_size { bytes - offset } else { page_size }
@@ -90,6 +94,7 @@ pub fn screen_sleep() bool {
 	unsafe { C.memset(picture, 0, uint(bytes)) }
 	screen_pages = list
 	screen_page_count = count
+	screen_saved_framebuffer = unsafe { fb }
 	screen_dark = true
 	terminal_print_lock.release()
 	screen_sleeps++
@@ -98,14 +103,16 @@ pub fn screen_sleep() bool {
 
 // Put the picture back. Nothing happens if the screen was not made dark.
 pub fn screen_wake() {
+	terminal_print_lock.acquire()
 	if !screen_dark {
+		terminal_print_lock.release()
 		return
 	}
-	bytes := screen_bytes()
+	fb := screen_saved_framebuffer
+	bytes := fb.pitch * fb.height
 	mut list := screen_pages
 	count := screen_page_count
-	picture := unsafe { &u8(framebuffer_tag.address) }
-	terminal_print_lock.acquire()
+	picture := unsafe { &u8(fb.address) }
 	for i in 0 .. count {
 		offset := i * page_size
 		length := if bytes - offset < page_size { bytes - offset } else { page_size }
@@ -113,7 +120,11 @@ pub fn screen_wake() {
 	}
 	screen_pages = unsafe { nil }
 	screen_page_count = 0
+	screen_saved_framebuffer = unsafe { nil }
 	screen_dark = false
+	if voidptr(fb) != voidptr(framebuffer_tag) && !terminal_graphics_mode && flanterm_ctx != unsafe { nil } {
+		C.flanterm_full_refresh(flanterm_ctx)
+	}
 	terminal_print_lock.release()
 	screen_release(mut list, count)
 }

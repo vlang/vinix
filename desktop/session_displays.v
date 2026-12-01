@@ -140,6 +140,23 @@ fn (mut d Desktop) recover_display_outputs(fb &Framebuffer) {
 	d.dirty = true
 }
 
+fn (mut d Desktop) refresh_display_outputs(mut fb Framebuffer, primary_path string, now i64) bool {
+	if now - d.session.last_output_check < 2000 { return false }
+	d.session.last_output_check = now
+	if !fb.output_geometry_changed() { return false }
+	mut next := open_desktop_outputs(primary_path) or {
+		unsafe { err.free() }
+		return false
+	}
+	// Keep the console in graphics mode while exchanging framebuffer mappings.
+	next.graphics_claimed = fb.graphics_claimed
+	fb.graphics_claimed = false
+	fb.close()
+	fb = next
+	d.recover_display_outputs(&fb)
+	return true
+}
+
 fn (d &Desktop) window_display_area(index int) sessioncore.Rect {
 	if d.session.state.display_count == 0 || index < 0 || index >= d.windows.len {
 		return sessioncore.Rect{ w: d.canvas.width, h: desktop_usable_height(d.canvas.height, d.taskbar_height()) }

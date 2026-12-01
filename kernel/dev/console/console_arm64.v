@@ -9,7 +9,7 @@ import dev.e1000
 import socket.inet
 import apple.wifi
 import apple.spi_keyboard
-import flanterm as _
+import term
 
 // Poll UART, VirtIO and the built-in Apple SPI keyboard into the console.
 // Called from the scheduler's await() loop to avoid needing a separate thread.
@@ -44,7 +44,7 @@ pub fn poll_uart_input() {
 }
 
 pub fn initialise() {
-	C.flanterm_set_callback(flanterm_ctx, voidptr(flanterm_callback))
+	term.set_console_callback(voidptr(flanterm_callback))
 
 	setup_console()
 

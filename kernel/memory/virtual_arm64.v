@@ -814,6 +814,26 @@ pub fn declare_framebuffer(phys u64, len u64) {
 	vmm_framebuffer_len = len
 }
 
+// Only a framebuffer entry gets the late uncached mapping in vmm_init.
+// A second GOP surface can be exposed to userspace if the entire page-aligned
+// span belongs to such an entry, including the tail of its last user page.
+pub fn framebuffer_span_mapped(phys u64, len u64) bool {
+	if memmap_req.response == unsafe { nil } || len == 0 || phys % page_size != 0
+		|| len > ~u64(0) - (page_size - 1) || lib.align_up(len, page_size) > ~u64(0) - phys {
+		return false
+	}
+	end := phys + lib.align_up(len, page_size)
+	memmap := memmap_req.response
+	for i := u64(0); i < memmap.entry_count; i++ {
+		entry := unsafe { memmap.entries[i] }
+		if entry.@type == limine.limine_memmap_framebuffer && phys >= entry.base
+			&& end - entry.base <= entry.length {
+			return true
+		}
+	}
+	return false
+}
+
 // Is the page at `page` inside a memory map entry that describes memory, as
 // opposed to a hole or a reserved range? `first` is the first entry that does
 // not end at or below the page.

@@ -26,6 +26,7 @@ pub mut:
 	initialized  bool
 	node_created bool
 	info         api.FramebufferInfo
+	box          &resource.Resource = unsafe { nil }
 }
 
 const fbdev_max_device_count = 32
@@ -33,7 +34,37 @@ const fbdev_max_device_count = 32
 __global (
 	fbdev_lock  klock.Lock
 	fbdev_nodes [fbdev_max_device_count]FramebufferNode
+	fbdev_standby FramebufferNode
+	// 0: fixed fb0, 1: switchable fb0 on its boot surface, 2: on standby.
+	fbdev_route = u32(0)
 )
+
+// Pin each open description to one physical surface. An inherited mapping
+// stays on its original buffer even if another task switches /dev/fb0.
+fn (mut this FramebufferNode) open(_flags int) ?&resource.Resource {
+	if voidptr(this) == voidptr(&fbdev_nodes[0]) && katomic.load(&fbdev_route) == 2 {
+		return fbdev_standby.box
+	}
+	return this.box
+}
+
+pub fn configure_standby(info api.FramebufferInfo) bool {
+	if fbdev_nodes[0].node_created || katomic.load(&fbdev_route) != 0 {
+		return false
+	}
+	fbdev_standby.info = info
+	fbdev_standby.can_mmap = true
+	fbdev_standby.box = &resource.Resource(unsafe { &fbdev_standby })
+	mmap.register_uncached_resource(voidptr(&fbdev_standby))
+	katomic.store(mut &fbdev_route, u32(1))
+	return true
+}
+
+pub fn show_standby(standby bool) {
+	if katomic.load(&fbdev_route) != 0 {
+		katomic.store(mut &fbdev_route, if standby { u32(2) } else { u32(1) })
+	}
+}
 
 fn (mut this FramebufferNode) mmap(_handle voidptr, page u64, _flags int) voidptr {
 	offset := page * page_size
@@ -86,6 +117,12 @@ fn (mut this FramebufferNode) write(_handle voidptr, buf voidptr, loc u64, count
 fn (mut this FramebufferNode) ioctl(handle voidptr, request u64, argp voidptr) ?int {
 	match request {
 		ioctl.fbioget_vscreeninfo {
+			route := katomic.load(&fbdev_route)
+			if (route == 2 && voidptr(this) == voidptr(&fbdev_nodes[0]))
+				|| (route == 1 && voidptr(this) == voidptr(&fbdev_standby)) {
+				errno.set(errno.enodev)
+				return none
+			}
 			if !usercopy.copy_to_user(u64(argp), voidptr(&this.info.variable), sizeof(api.FBVarScreenInfo)) {
 				errno.set(errno.efault)
 				return none
@@ -160,13 +197,17 @@ fn create_device_node(index u64) ? {
 	node.stat.mode = 0o666 | stat.ifchr
 	node.can_mmap = true
 	node.node_created = true
+	node.box = &resource.Resource(unsafe { node })
 
 	mmap.register_uncached_resource(voidptr(node))
 	// The device node keeps the name.
 	mut name := lib.new_text(8)
 	name.add('fb')
 	name.add_unsigned(index)
-	fs.devtmpfs_add_device(node, name.str())
+	fs.devtmpfs_add_device(node.box, name.str())
+	if index == 0 && katomic.load(&fbdev_route) != 0 {
+		fbdev_standby.stat = node.stat
+	}
 	C.kprintf(c'fbdev: created device node /dev/fb%llu\n', u64(index))
 }
 

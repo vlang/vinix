@@ -24,6 +24,7 @@ __global (
 	framebuffer_index       = u64(0)
 	framebuffer_selected    = false
 	framebuffer_external    = false
+	standby_context         voidptr
 	// Graphics mode: a userland program owns the framebuffer, so the kernel
 	// terminal must not draw. Without it every console line (a program's
 	// stderr, a kernel message) scrolls flanterm, which repaints every text
@@ -38,6 +39,12 @@ fn C.flanterm_full_refresh(context voidptr)
 
 pub fn graphics_mode() bool {
 	return terminal_graphics_mode
+}
+
+pub fn console_geometry() (u16, u16, u16, u16) {
+	terminal_print_lock.acquire()
+	defer { terminal_print_lock.release() }
+	return u16(terminal_rows), u16(terminal_cols), u16(framebuffer_width), u16(framebuffer_height)
 }
 
 // Pick the framebuffer used by the console and /dev/fb0. In external-display
@@ -372,40 +379,40 @@ pub fn initialise() {
 	framebuffer_width = framebuffer_tag.width
 	framebuffer_height = framebuffer_tag.height
 
-	flanterm_ctx = unsafe {
-		C.flanterm_fb_init(voidptr(memory.malloc), voidptr(memory.free), framebuffer_tag.address,
-			framebuffer_width, framebuffer_height, framebuffer_tag.pitch, framebuffer_tag.red_mask_size,
-			framebuffer_tag.red_mask_shift, framebuffer_tag.green_mask_size, framebuffer_tag.green_mask_shift,
-			framebuffer_tag.blue_mask_size, framebuffer_tag.blue_mask_shift, nil, nil,
-			nil, nil, nil, nil, nil, nil, 0, 0, 1, 0, 0, 0)
-	}
+	flanterm_ctx = new_framebuffer_context(framebuffer_tag)
 
 	C.flanterm_get_dimensions(flanterm_ctx, &terminal_cols, &terminal_rows)
 }
 
-pub fn framebuffer_init() {
-	if framebuffer_tag == unsafe { nil } {
-		return
+fn new_framebuffer_context(fb &limine.LimineFramebuffer) voidptr {
+	unsafe {
+		return C.flanterm_fb_init(voidptr(memory.malloc), voidptr(memory.free), fb.address,
+			fb.width, fb.height, fb.pitch, fb.red_mask_size, fb.red_mask_shift, fb.green_mask_size,
+			fb.green_mask_shift, fb.blue_mask_size, fb.blue_mask_shift, nil, nil,
+			nil, nil, nil, nil, nil, nil, 0, 0, 1, 0, 0, 0)
 	}
-	sfb_config := simple.SimpleFBConfig{
-		physical_address: u64(framebuffer_tag.address)
-		width:            u32(framebuffer_width)
-		height:           u32(framebuffer_height)
-		stride:           u32(framebuffer_tag.pitch)
-		bits_per_pixel:   u32(framebuffer_tag.bpp)
+}
+
+fn framebuffer_config(fb &limine.LimineFramebuffer) simple.SimpleFBConfig {
+	return simple.SimpleFBConfig{
+		physical_address: u64(fb.address)
+		width:            u32(fb.width)
+		height:           u32(fb.height)
+		stride:           u32(fb.pitch)
+		bits_per_pixel:   u32(fb.bpp)
 		red:              api.FBBitfield{
-			offset:    framebuffer_tag.red_mask_shift
-			length:    framebuffer_tag.red_mask_size
+			offset:    fb.red_mask_shift
+			length:    fb.red_mask_size
 			msb_right: 0
 		}
 		green:            api.FBBitfield{
-			offset:    framebuffer_tag.green_mask_shift
-			length:    framebuffer_tag.green_mask_size
+			offset:    fb.green_mask_shift
+			length:    fb.green_mask_size
 			msb_right: 0
 		}
 		blue:             api.FBBitfield{
-			offset:    framebuffer_tag.blue_mask_shift
-			length:    framebuffer_tag.blue_mask_size
+			offset:    fb.blue_mask_shift
+			length:    fb.blue_mask_size
 			msb_right: 0
 		}
 		transp:           api.FBBitfield{
@@ -414,8 +421,12 @@ pub fn framebuffer_init() {
 			msb_right: 0
 		}
 	}
+}
 
-	simple.register_simple_framebuffer(sfb_config)
+pub fn framebuffer_init() {
+	if framebuffer_tag != unsafe { nil } {
+		simple.register_simple_framebuffer(framebuffer_config(framebuffer_tag))
+	}
 }
 
 pub fn print(s voidptr, len u64) {
@@ -430,6 +441,9 @@ pub fn print(s voidptr, len u64) {
 	// light it, and be painted over when the picture comes back.
 	if !terminal_graphics_mode && !screen_dark {
 		C.flanterm_write(flanterm_ctx, s, len)
+		if standby_context != unsafe { nil } {
+			C.flanterm_write(standby_context, s, len)
+		}
 	}
 	terminal_print_lock.release()
 }

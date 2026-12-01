@@ -435,6 +435,7 @@ fn (mut d Desktop) ensure_registered_user(mut fb Framebuffer, mut pointer Pointe
 		if !dirty {
 			desktop_wait_for_input(pointer.fd, keyboard.fd, idle_interval)
 		}
+		if d.refresh_display_outputs(mut fb, fb.identity.str(), monotonic_millis()) { dirty = true }
 		power := desktop_pending_power_action()
 		if power == .reload_desktop {
 			d.end_session(power)
