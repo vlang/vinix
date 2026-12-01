@@ -153,12 +153,85 @@ framebuffer as the console, and the initramfs as its root. The SMC is asked
 for the battery, the temperatures and the fans
 ([battery](../docs/m1-battery.md)); `vinix.apple_battery=0` leaves it alone.
 `vinix.apple_ans=1` starts the SSD, read-only unless one Linux partition of it
-is named ([SSD](../docs/apple-ans.md)).
+is named ([SSD](../docs/apple-ans.md), and below).
+
+A restart and switching off go through the SMC, after the SSD and the devices
+have been stopped and iBoot has been told in the power chip's scratchpad that
+the system came to its end. If the SMC does not answer, a restart is done by
+the watchdog; a machine that could not be switched off halts and says so, and
+the power button does it. The console has a line from `apple-power:` with what
+iBoot left there, and one for whatever went wrong.
 
 There is no keyboard or trackpad driver for the M5's MTP yet, and the GPU and
 display coprocessor are left alone (`vinix.apple_gpu` and `vinix.apple_dcp`
 stay off). `vinix.apple_wifi=1` starts the Wi-Fi, Apple's N1, from a firmware
 file that `--n1-firmware` puts into the image ([Wi-Fi](../docs/apple-n1.md)).
+
+### Keeping files on the SSD
+
+Without this everything is in RAM and gone after a restart. Vinix needs a
+partition of its own, made from macOS; it never makes, moves or resizes one,
+and writes to no other. Have a backup: this changes the partition map of the
+disk macOS is on.
+
+`diskutil list internal` shows the APFS container and the partition it is in,
+`disk0s2` in what follows. Take what Vinix is to have from its size:
+
+```
+sudo diskutil apfs resizeContainer disk0s2 <new size, e.g. 970g>
+sudo diskutil addPartition disk0s2 %0FC63DAF-8483-4772-8E79-3D69D8477DE4% %noformat% 0
+diskutil list internal              # the new "Linux Filesystem", e.g. disk0s4
+diskutil info disk0s4 | grep "Partition UUID"
+```
+
+Then either the whole system lives there, or only the files of `/root`.
+
+**The whole system**, which takes a partition of 4 GiB at least and an image
+whose initramfs is one that can be installed (`--initramfs` of the desktop;
+not the one `build-image` makes itself). A mark at the beginning of the
+partition lets the first start format it and put the initramfs there. Check
+the name of the partition twice: this erases it.
+
+```
+(printf VINIX-SSD-PROVISION-V1; head -c 4074 /dev/zero) | sudo dd of=/dev/rdisk0s4 bs=4096
+apple-boot/build-image --initramfs <tar> --cmdline "vinix.apple_speakers=0 \
+    vinix.serror=report vinix.disk=apple-ssd vinix.apple_ans=1 \
+    vinix.ans_rw=PARTUUID=<the partition UUID>"
+```
+
+The mark is gone after that, and every later start runs from the partition.
+
+**Only `/root`**, with the initramfs as the root as before:
+
+1. **Make the filesystem** with e2fsprogs (`brew install e2fsprogs`). Check
+   the name of the partition twice: this erases it.
+
+   ```
+   sudo $(brew --prefix e2fsprogs)/sbin/mke2fs -t ext2 -b 4096 -I 256 \
+       -O filetype,sparse_super,large_file,^has_journal,^resize_inode,^dir_index \
+       /dev/disk0s4
+   ```
+
+2. **Name it to the kernel**, and install the image again:
+
+   ```
+   apple-boot/build-image --cmdline "vinix.apple_speakers=0 vinix.serror=report \
+       vinix.apple_ans=1 vinix.persist=PARTUUID=<the partition UUID>"
+   ```
+
+It is mounted at `/root`, and the start stops if it cannot be. After the
+machine was switched off without Vinix being told, the filesystem has to be
+checked before it is mounted again: `sudo $(brew --prefix
+e2fsprogs)/sbin/e2fsck -f /dev/disk0s4` from macOS. What it can hold, and what
+it cannot, is in [apple-ans-rw-root.md](../docs/apple-ans-rw-root.md).
+
+Start once with `vinix.apple_ans=1` alone before that. It writes nothing to
+the SSD and lists what it found, with the UUID of every partition.
+
+None of this has run on an M5. What was run is the whole of it in QEMU with
+this Mac's own tree, against the models of the SSD, the SMC, the power chip and
+the keyboard that the host tests have: what was written before a restart was
+there after it, both ways, and `e2fsck` found nothing to say about the second.
 
 An M4 or M5 does not say where an SError came from: the registers that hold it
 are locked there, and the kernel does not touch them. With
