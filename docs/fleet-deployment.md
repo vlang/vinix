@@ -133,3 +133,15 @@ a substituted SSH pin, a wrong administrator password and changed staged lock
 bytes each fail. It compares individual audit results before and after applying
 each review through a host PTY. Each guest verifies the installed payloads, the
 preserved baseline package, and the privileged action's audit attribution.
+
+Revision `32cf2c956` passed with two AArch64 HVF guests and two x86-64 TCG
+guests under QEMU 11.1.3. The first authorized apply produced one matched host
+and one drifted host. The second produced two matches. The local stand-in
+fixture also passed. The QEMU tests used local repositories and one
+hypervisor. Production network and fleet rollout remain open.
+
+The workspaces, source patch, build and serial logs, and kernel hashes are
+retained under `~/.local/state/vinix/section18-fleet-guest-final`. Both
+compressed workspace archives matched their complete input trees. The verified
+adjacent `.inventory.json` has SHA-256
+`cbf24546e43e1c88d0c7aea9d208048a4d6e598ecf9eaeccdf5598861c480aca`.
