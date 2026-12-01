@@ -403,6 +403,10 @@ done
     x86_64 "$V" "$CLANG" "$SYSROOT" "$UI2_SOURCE" \
     "${VINIX_FUSECODE_CACHE:-$BUILD_DIR/fusecode}" "$STAGING"
 
+VINIX_UI2_SOURCE="$UI2_SOURCE" "$SCRIPT_DIR/build-support/run-v-tool.sh" \
+    "$SCRIPT_DIR/desktop/tools/build-airdrop.v" amd64 "$STAGING/usr/bin/vinix-airdrop" \
+    "$CLANG" "$SYSROOT" "$GCCLIB"
+
 # Images carry no dictionary data (29 MiB); the Dictionary app says so.
 
 echo "==> Wallpapers..."

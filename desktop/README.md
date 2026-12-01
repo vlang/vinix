@@ -564,6 +564,37 @@ coordinates in its environment; neither `DISPLAY` nor `WAYLAND_DISPLAY` is set.
 The on-demand Alpine package continues to supply Blender's shared data and
 runtime libraries.
 
+## Vinix AirDrop
+
+Vinix AirDrop ships with the ARM64 and amd64 desktop images. Open it from
+Start or search for AirDrop. Build and open the Finder-launchable macOS app
+from the repository root.
+
+```sh
+build-support/run-v-tool.sh desktop/tools/build-airdrop.v macos
+open "build/Vinix AirDrop.app"
+```
+
+Connect both devices to the same Wi-Fi network and open Vinix AirDrop on
+both. On the recipient, choose **Receive** and **Turn on Receive**. On the
+sender, choose a file and select the recipient. Verify that the eight-digit
+codes on the two screens match, then choose **Codes match** on the sender
+and **Accept file** on the recipient. Received files go to Downloads by
+default. An existing file keeps its name and the new file gets a numbered suffix.
+Use **Change** under **Receive** to save to another folder.
+
+The recipient is discoverable for up to five minutes and accepts one file
+of up to 32 GiB per session. Discovery uses IPv4 UDP broadcast and encrypted
+transfers use TCP, both on port 43182. If discovery is filtered, enter the
+recipient's IPv4 address manually. On macOS, grant Vinix AirDrop local network
+access when prompted. The two clients use the Vinix AirDrop protocol.
+
+Run the protocol and file-handling tests with the same builder.
+
+```sh
+build-support/run-v-tool.sh desktop/tools/build-airdrop.v test
+```
+
 ## The file browser
 
 `files.v` is Vinix's own application, and it reads a real

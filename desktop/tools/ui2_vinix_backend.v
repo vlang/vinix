@@ -102,6 +102,8 @@ __global vinix_toggle_groups = map[string]string{}
 __global vinix_scroll_values = map[string]f64{}
 __global vinix_key_consumed = false
 __global vinix_refresh_requested = true
+pub type VinixPollFn = fn () bool
+__global vinix_poll_handler = VinixPollFn(unsafe { nil })
 
 fn vinix_put_u8(mut out []u8, value u8) {
 	out << value
@@ -151,15 +153,18 @@ fn vinix_read_exact(fd int, count int) ?[]u8 {
 	if fd < 0 || count < 0 {
 		return none
 	}
-	mut result := []u8{cap: count}
-	for result.len < count {
-		chunk, read := os.fd_read(fd, count - result.len)
-		if read <= 0 {
+	result := []u8{len: count}
+	mut done := 0
+	for done < count {
+		n := int(C.read(fd, unsafe { &u8(result.data) + done }, uint(count - done)))
+		if n < 0 && C.errno == C.EINTR {
+			continue
+		}
+		if n <= 0 {
+			unsafe { result.free() }
 			return none
 		}
-		for byte in chunk.bytes() {
-			result << byte
-		}
+		done += n
 	}
 	return result
 }
@@ -167,7 +172,7 @@ fn vinix_read_exact(fd int, count int) ?[]u8 {
 fn vinix_write_all(fd int, data []u8) {
 	mut done := 0
 	for done < data.len {
-		written := int(C.write(fd, unsafe { &data.data[done] }, uint(data.len - done)))
+		written := int(C.write(fd, unsafe { &u8(data.data) + done }, uint(data.len - done)))
 		if written > 0 {
 			done += written
 			continue
@@ -200,6 +205,7 @@ fn vinix_default_state() []u8 {
 
 fn vinix_send_response(fd int, ok bool, state []u8, payload []u8) {
 	mut header := []u8{cap: vinix_response_header_size}
+	defer { unsafe { header.free() } }
 	vinix_put_u32(mut header, vinix_app_magic)
 	vinix_put_u8(mut header, vinix_app_version)
 	vinix_put_u8(mut header, if ok { u8(0) } else { u8(1) })
@@ -852,23 +858,30 @@ fn vinix_handle_key(input string) {
 }
 
 fn vinix_serve(request_fd int, response_fd int) {
-	mut state := vinix_default_state()
-	vinix_send_response(response_fd, true, state, vinix_window_hello())
+	initial_state := vinix_default_state()
+	hello := vinix_window_hello()
+	vinix_send_response(response_fd, true, initial_state, hello)
+	unsafe {
+		initial_state.free()
+		hello.free()
+	}
 	vinix_running = true
 	for vinix_running {
 		header := vinix_read_exact(request_fd, vinix_request_header_size) or { break }
+		defer { unsafe { header.free() } }
 		if vinix_take_u32(header, 0) != vinix_app_magic || header[4] != vinix_app_version {
 			break
 		}
 		command_value := header[5]
 		width := vinix_take_i32(header, 8)
 		height := vinix_take_i32(header, 12)
-		state = header[16..16 + vinix_state_size].clone()
+		state := unsafe { header[16..16 + vinix_state_size] }
 		payload_length := int(vinix_take_u32(header, 16 + vinix_state_size))
 		if payload_length < 0 || payload_length > vinix_max_payload {
 			break
 		}
 		payload := vinix_read_exact(request_fd, payload_length) or { break }
+		defer { unsafe { payload.free() } }
 		command := unsafe { VinixCommand(command_value) }
 		match command {
 			.build {
@@ -886,6 +899,7 @@ fn vinix_serve(request_fd int, response_fd int) {
 				mut encoded := []u8{cap: 16 * 1024}
 				vinix_encode_element(root, mut encoded)
 				vinix_send_response(response_fd, true, state, encoded)
+				unsafe { encoded.free() }
 			}
 			.handle {
 				vinix_handle_action(payload.bytestr())
@@ -896,11 +910,13 @@ fn vinix_serve(request_fd int, response_fd int) {
 				vinix_send_response(response_fd, true, state, []u8{})
 			}
 			.poll {
-				vinix_send_response(response_fd, true, state, [u8(if vinix_refresh_requested {
-					1
+				changed := if voidptr(vinix_poll_handler) != unsafe { nil } {
+					vinix_poll_handler()
 				} else {
-					0
-				})])
+					false
+				}
+				flag := u8(changed || vinix_refresh_requested)
+				vinix_send_response(response_fd, true, state, unsafe { (&flag).vbytes(1) })
 			}
 			.pointer {
 				if payload.len == 28 {
@@ -971,6 +987,10 @@ pub fn refresh() {
 
 pub fn request_refresh() {
 	vinix_refresh_requested = true
+}
+
+pub fn set_vinix_poll_handler(handler VinixPollFn) {
+	vinix_poll_handler = handler
 }
 
 pub fn refresh_element(_id string, _element Element) {

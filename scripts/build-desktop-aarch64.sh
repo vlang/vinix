@@ -1884,6 +1884,10 @@ done
     aarch64 "$V" "$LLVM_BIN/clang" "$SYSROOT" "$UI2_SOURCE" \
     "${VINIX_FUSECODE_CACHE:-$APP_CACHE_DIR/fusecode}" "$STAGING"
 
+VINIX_UI2_SOURCE="$UI2_SOURCE" "$SCRIPT_DIR/build-support/run-v-tool.sh" \
+    "$SCRIPT_DIR/desktop/tools/build-airdrop.v" arm64 "$STAGING/usr/bin/vinix-airdrop" \
+    "$LLVM_BIN/clang" "$SYSROOT" "$GCCLIB"
+
 # Images carry no dictionary data (29 MiB); the Dictionary app says so.
 rm -rf "$STAGING/usr/share/vinix/dictionary"
 
@@ -1998,6 +2002,7 @@ CONTENT_KEY_INPUTS=(
     "$BUILD_DIR/vinix-desktop"
     "$MESA_DESKTOP_CONTENT"
     "$BUILD_DIR/wifi-ctl"
+    "$STAGING/usr/bin/vinix-airdrop"
     "$BUILD_DIR/wallpapers"
     "$SCRIPT_DIR/desktop"
     "$SCRIPT_DIR/build-support/security-tools"

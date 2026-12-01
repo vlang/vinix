@@ -17,6 +17,10 @@ pub fn staged_source(name string, source string) !json2.Any {
 		// headless platform does.
 		return json2.Any(read(source, '')!.replace('} \$else \$if macos {', '} \$else \$if macos && !ui2_headless ? {').bytes().hex())
 	}
+	if name == 'key_modifiers_default.c.v' {
+		// There is no Sokol input state in a Vinix headless client.
+		return json2.Any(read(source, '')!.replace('return g_key_modifiers', 'return KeyModifiers{}').bytes().hex())
+	}
 	if name in ['monitor_linux.v', 'monitor_nix.v'] {
 		// The compositor has fbdev outputs, not an X11 connection. ui2 uses
 		// zero for an unknown refresh rate, including its other headless ports.
