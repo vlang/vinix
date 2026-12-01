@@ -227,3 +227,23 @@ under `~/.local/state/vinix/section18-ruby-provenance`. The retained
 `91fca1cd908e6d38b5e4d8ee04b0778f30eb05d85cc4a01583f5289be82050e8`.
 Its verified adjacent inventory receipt has SHA-256
 `17ce6bc51157c9a0f0f44313abf1480b025b6274758e6deeb939b19e6db52cb9`.
+
+### Go toolchain verification
+
+The production AArch64 builder at `22e08bf16` staged Go 1.23.9 and recorded
+nine selected Alpine v3.21 APKs. Replaying the receipt from those archives
+produced identical bytes. The three-entry ISO fixture matched the original
+`go` binary to its APK, omitted the altered `gofmt` from its match list, and
+produced identical manifest bytes on consecutive captures.
+
+Three V test files passed. Earlier 898-entry AArch64 and 7,206-entry x86-64
+fixture manifests also verified. The run qualifies Go staging and the small
+ISO used for the manifest check.
+
+The complete stage, APKs, fixture ISO, source patch and logs are in
+`~/.local/state/vinix/section18-go-provenance/go-overlay-proof.tar.zst`.
+The restored workspace matched all 5,997 paths, file bytes, types, modes,
+link targets, and the `ld.gold` hard-link group. The archive has SHA-256
+`2291e9fb609cf1d21d1c76c1b44c9e0349c23bfe3f0189949c8011aef5c33e87`.
+The verified adjacent inventory receipt has SHA-256
+`d8cc5a6a5f8957e41d8547339ebe57948cb629ef1a045990190f54d530782548`.
