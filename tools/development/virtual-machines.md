@@ -440,3 +440,31 @@ All nine host VM/QMP test files pass with QEMU 11.1.1 and V `be2eb40`.
 The updated CLI also builds as static Linux ELF64 for AArch64 and x86_64,
 with both machine IDs checked. Source/compiler/binary hashes, logs and the
 receipt are retained locally in `/tmp/vinix-vm-channels-build-29279`.
+
+## Alpine guest integration check
+
+The qualification runner boots a pinned Alpine Standard 3.22.2 ISO through
+`vinix-vm`. It installs Alpine's signed OpenSSH and QEMU guest-agent packages
+from the read-only share without using the guest network for installation.
+The guest verifies the share contents and gets `EROFS` when it attempts a
+write. The runner checks that the real guest agent enables exactly the five
+configured read-only RPCs and returns Alpine OS and interface details. It then
+uses a test key and a pinned SSH host key to log in as `vmcheck` through the
+loopback forward and read the same file.
+
+Choose `ARCH` (`aarch64` or `x86_64`), `ACCEL`, `FIRMWARE_DIR`, the verified
+`ALPINE_ISO` and its `ISO_SHA256`. Use a short writable `VM_QUALIFY` directory
+with room for an ISO copy and writable firmware state.
+
+```sh
+v -cc cc run tools/development/vmfixture/native-repository.v \
+  "$VM_QUALIFY/repo" --guest "$ARCH"
+(cd "$VM_QUALIFY/repo" && shasum -a 256 -c SHA256SUMS)
+v -enable-globals -cc cc run tools/development/qualify-vm.v \
+  "$ARCH" "$ACCEL" "$FIRMWARE_DIR" "$ALPINE_ISO" "$ISO_SHA256" \
+  "$VM_QUALIFY/repo" "$VM_QUALIFY/run"
+```
+
+Use a retained repository to replay exact APK versions. The run directory
+contains the serial transcript, four agent replies and the SSH readback.
+[Alpine release media](https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/)
