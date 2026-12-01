@@ -678,6 +678,11 @@ fn native(repo string, work string, sysroot string, sdk string, arch string, var
 		&& !generated.contains('void v_brotli_unpoison_noop(') {
 		browser_flags << '-Dv_brotli_unpoison_noop=compress__brotli__unpoison_noop'
 	}
+	// The amd64 SDK's musl predates roundeven. Use Vox's V rounding fallback
+	// when Clang would otherwise lower its builtin to that libc symbol.
+	if arch == 'x86_64' && generated.contains('double math__round_to_even(') {
+		browser_flags << '-D__builtin_roundeven=math__round_to_even'
+	}
 	flags_stamp := work + '/vox.o.flags'
 	if !os.is_file(work + '/vox.o') || (os.read_file(stamp) or { '' }) != fingerprint || (os.read_file(flags_stamp) or { '' }) != browser_flags.join('\n') {
 		run([llvm + '/clang', ...browser_flags, '-O0', '-c', work + '/vox.c', '-o', work + '/vox.o'])!
