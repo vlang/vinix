@@ -161,36 +161,50 @@ fn parse_entry(input []u8, account string) !Review {
 		}
 	}
 	if uid != account { return error('LDAP uid does not exactly match the requested account') }
-	if !accountcore.valid_ssh_principal(principal) || principal.count('@') != 1
-		|| principal.starts_with('@') || principal.ends_with('@') {
+	if !valid_directory_principal(principal) {
 		return error('LDAP mail is not a valid SSH principal')
 	}
 	return Review{uid, principal}
 }
 
-fn search_unique(mut ssl openssl.SSLConn, id u8, base string, field string, value string, account string) !Review {
+fn valid_directory_principal(principal string) bool {
+	return accountcore.valid_ssh_principal(principal) && principal.count('@') == 1
+		&& !principal.starts_with('@') && !principal.ends_with('@')
+}
+
+fn search_unique(mut ssl openssl.SSLConn, id u8, base string, field string, value string, account string) !(bool, Review) {
 	ssl.write(search(id, base, field, value))!
 	first := reply(mut ssl, id)!
 	if first.tag == 0x65 {
 		success(first, 0x65)!
-		return error('directory match not found')
+		return false, Review{}
 	}
 	if first.tag != 0x64 { return error('LDAP search returned an unexpected response') }
 	found := parse_entry(first.payload, account)!
 	last := reply(mut ssl, id)!
 	if last.tag == 0x64 { return error('directory match is ambiguous') }
 	success(last, 0x65)!
-	return found
+	return true, found
 }
 
-fn exchange(mut ssl openssl.SSLConn, base string, account string) !Review {
+fn exchange(mut ssl openssl.SSLConn, base string, account string, enrolled_principal string) !(bool, Review) {
 	// Anonymous LDAPv3 simple bind. A successful TLS handshake and name
 	// check have already completed before sending the directory queries.
 	ssl.write(message(1, 0x60, [u8(0x02), 1, 3, 0x04, 0, 0x80, 0]))!
 	success(reply(mut ssl, 1)!, 0x61)!
-	found := search_unique(mut ssl, 2, base, 'uid', account, account)!
-	reverse := search_unique(mut ssl, 3, base, 'mail', found.principal, account)!
-	if reverse != found { return error('LDAP principal changed during review') }
-	ssl.write(message(4, 0x42, []u8{})) or {}
-	return found
+	found, mapping := search_unique(mut ssl, 2, base, 'uid', account, account)!
+	if found {
+		exists, reverse := search_unique(mut ssl, 3, base, 'mail', mapping.principal, account)!
+		if !exists || reverse != mapping {
+			return error('LDAP principal changed during review')
+		}
+	} else if enrolled_principal != '' {
+		principal_exists, _ := search_unique(mut ssl, 3, base, 'mail', enrolled_principal, account)!
+		account_exists, _ := search_unique(mut ssl, 4, base, 'uid', account, account)!
+		if principal_exists || account_exists {
+			return error('LDAP enrollment mapping changed during review')
+		}
+	}
+	ssl.write(message(5, 0x42, []u8{})) or {}
+	return found, mapping
 }

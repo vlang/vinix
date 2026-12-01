@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 module accountcore
 
+import crypto.rand
+import crypto.sha256
+
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -63,7 +66,11 @@ fn ssh_identity_name(user User) !string {
 // Writers hold the same exclusive account store lock as user administration.
 pub fn (s Store) enroll_organization_ssh(user User, principal string, public_key string, fingerprint string) ! {
 	name := ssh_identity_name(user)!
-	content := organization_ssh_line(principal, public_key, fingerprint)!
+	line := organization_ssh_line(principal, public_key, fingerprint)!
+	// Store a new generation in the authorized_keys comment. Restaging the
+	// same CA and principal must invalidate even an otherwise identical review.
+	generation := rand.bytes(16)!.hex()
+	content := line[..line.len - 1] + ssh_enrollment_generation + generation + '\n'
 	dir := s.open_organization_ssh_dir(true)!
 	defer { C.close(dir) }
 	temporary := '.' + name + '.new'
@@ -104,16 +111,29 @@ pub fn (s Store) enroll_organization_ssh(user User, principal string, public_key
 }
 
 pub fn (s Store) organization_ssh_identity(user User) !(bool, SshOrganizationIdentity) {
+	enrolled, identity, _ := s.read_organization_ssh(user)!
+	return enrolled, identity
+}
+
+pub fn (s Store) organization_ssh_snapshot(user User) !SshEnrollmentSnapshot {
+	enrolled, identity, revision := s.read_organization_ssh(user)!
+	if !enrolled {
+		return error('account has no organization SSH enrollment')
+	}
+	return SshEnrollmentSnapshot{user.name, user.uid, identity.principal, identity.fingerprint, revision}
+}
+
+fn (s Store) read_organization_ssh(user User) !(bool, SshOrganizationIdentity, string) {
 	name := ssh_identity_name(user)!
 	dir := s.open_organization_ssh_dir(false)!
 	if dir < 0 {
-		return false, SshOrganizationIdentity{}
+		return false, SshOrganizationIdentity{}, ''
 	}
 	defer { C.close(dir) }
 	fd := C.openat(dir, name.str, C.O_RDONLY | C.O_NONBLOCK | C.O_NOFOLLOW | C.O_CLOEXEC)
 	if fd < 0 {
 		if C.errno == C.ENOENT {
-			return false, SshOrganizationIdentity{}
+			return false, SshOrganizationIdentity{}, ''
 		}
 		return error('cannot open organization SSH enrollment')
 	}
@@ -124,7 +144,10 @@ pub fn (s Store) organization_ssh_identity(user User) !(bool, SshOrganizationIde
 		return error('organization SSH enrollment must have a trusted owner and permissions')
 	}
 	content := read_ssh_ca_fd(fd)!
-	return true, decode_organization_ssh(content)!
+	identity := decode_organization_ssh(content)!
+	// Include the file identity for legacy records written without a generation.
+	revision := sha256.hexhash('${name}\n${u64(info.st_dev)} ${u64(info.st_ino)} ${info.st_ctime}\n${content}')
+	return true, identity, revision
 }
 
 // Missing files are already revoked. Only the named entry in the pinned
@@ -155,6 +178,11 @@ pub fn read_ssh_ca_fd(fd int) !string {
 pub fn read_ssh_certificate_fd(fd int) !string {
 	mut data := [max_ssh_certificate_input + 1]u8{}
 	return read_ssh_public_fd(fd, mut data[..], 'SSH user certificate')
+}
+
+pub fn read_ssh_reconciliation_fd(fd int) !string {
+	mut data := [2049]u8{}
+	return read_ssh_public_fd(fd, mut data[..], 'SSH reconciliation input')
 }
 
 fn read_ssh_public_fd(fd int, mut data []u8, kind string) !string {

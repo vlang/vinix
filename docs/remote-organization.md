@@ -68,6 +68,49 @@ Vinix authorizes enrollment locally and uses the local enrollment during login.
 Review again before enrolling a changed directory mapping. Revoke the local
 enrollment when the organization withdraws access.
 
+### Reconcile an existing enrollment with LDAP
+
+Export a snapshot for one enrolled account on the Vinix host. The snapshot
+includes the account name and UID, case-sensitive principal, SSH authority
+fingerprint, and a digest that identifies the local enrollment.
+
+```sh
+sudo /usr/sbin/vinix-account ssh-snapshot alice > alice.enrollment.tsv
+```
+
+Transfer the snapshot to the workstation and specify the same directory
+server, trust bundle and search base used for enrollment. Use a base with
+authoritative visibility for the account's `uid` and the enrolled `mail`
+principal. The command accepts one snapshot with a mail-shaped principal.
+
+```sh
+/tmp/vinix-ssh-directory --reconcile directory.example.org 636 ldap-ca.pem \
+    'ou=people,dc=example,dc=org' < alice.enrollment.tsv > alice.review.tsv
+```
+
+The report includes the endpoint, trust digest, search base, result and
+original snapshot. `match` confirms the current principal. `drift` shows
+the directory's new principal for review before a separate `ssh-enroll`.
+`absent` requires successful empty searches for the exact `uid` and enrolled
+`mail`, followed by a second empty `uid` search over the same verified TLS
+connection. Connection, TLS and search failures, ambiguous results and a
+principal reassigned to another account produce an error with empty output.
+
+Read the report, check the directory provenance and confirm the withdrawal
+with the organization. Keep the reviewed file under administrator control.
+When the result is `absent`, the administrator can apply it explicitly on
+the original Vinix host.
+
+```sh
+sudo /usr/sbin/vinix-account ssh-revoke-reviewed alice < alice.review.tsv
+```
+
+The command verifies the report's account, UID and enrollment against the
+current store under its exclusive lock. It removes only the matching
+organization SSH enrollment. Local accounts, passwords, groups and home
+directories remain available. Restaging an enrollment requires a fresh
+review, even when the principal and authority stay the same.
+
 ## Check and renew a user certificate
 
 To check a candidate Ed25519 user certificate against the current enrollment,
@@ -237,10 +280,13 @@ builds. Workstation deployments point the command at the directory's LDAPS
 listener.
 
 ```sh
+v -cc cc -path '@vlib|@vmodules|.|tools/accounts' \
+    -o /tmp/vinix-account tools/accounts/account.v
 v -cc cc -path '@vlib|@vmodules|.' -o /tmp/vinix-directory-fixture \
-    tests/network/ssh-directory/run.v
+    tests/network/ssh-directory
 /tmp/vinix-directory-fixture /tmp/vinix-ssh-directory \
-    /path/to/slapd /path/to/slapadd /path/to/schema /path/to/new-state-dir
+    /path/to/slapd /path/to/slapadd /path/to/schema /path/to/new-state-dir \
+    /tmp/vinix-account
 ```
 
 The fixture checks an exact lookup and refusal for an untrusted CA, a
@@ -248,6 +294,12 @@ certificate name mismatch, an absent search base, a case-folded account
 match, duplicate accounts, a shared principal, multiple or missing mail
 values, and a missing account. The parser tests also cover malformed framing
 and unsolicited referrals.
+
+The reconciliation cases use an isolated account store and verify match,
+principal drift, absence, and refusal for LDAP ambiguity and failures.
+They check that stale or misaddressed reports leave enrollments intact and
+that a reviewed revocation preserves local account data and neighboring
+enrollments.
 
 The ten live cases passed on macOS with the packaged OpenLDAP server using
 revision `65103efd1`. Four parser checks passed with AddressSanitizer and

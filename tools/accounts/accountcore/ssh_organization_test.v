@@ -20,6 +20,15 @@ fn test_organization_authority_accepts_only_a_pinned_key_and_literal_principal()
 		principal:   test_principal
 		fingerprint: test_ca_fingerprint
 	}
+	generated := content.trim_right('\n') + ssh_enrollment_generation + 'a'.repeat(32) + '\n'
+	assert decode_organization_ssh(generated)! == decode_organization_ssh(content)!
+	for invalid in [generated.replace('a'.repeat(32), 'f'.repeat(31)),
+		generated.replace('a'.repeat(32), 'A'.repeat(32)), generated.trim_right('\n') + ' injected\n',
+		generated + content] {
+		if _ := decode_organization_ssh(invalid) {
+			assert false, 'accepted a malformed enrollment generation'
+		}
+	}
 	for principal in ['', '*', '!root', 'team,root', 'person\nroot', 'x" command="bad',
 		'a'.repeat(129)] {
 		if _ := organization_ssh_line(principal, test_ca_public, test_ca_fingerprint) {

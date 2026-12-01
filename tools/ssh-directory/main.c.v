@@ -15,7 +15,7 @@ import time
 
 fn C.fstat(int, &C.stat) int
 
-const usage = 'Usage\n  vinix-ssh-directory HOST PORT TRUST_PEM BASE_DN ACCOUNT\n'
+const usage = 'Usage\n  vinix-ssh-directory HOST PORT TRUST_PEM BASE_DN ACCOUNT\n  vinix-ssh-directory --reconcile HOST PORT TRUST_PEM BASE_DN < ENROLLMENT.tsv\n'
 const ca_limit = 128 * 1024
 const wire_timeout = 10 * time.second
 
@@ -75,7 +75,7 @@ fn read_trust(path string) !string {
 	return data[..used].bytestr()
 }
 
-fn lookup(host string, port int, pem string, base string, account string) !Review {
+fn lookup(host string, port int, pem string, base string, account string, enrolled_principal string) !(bool, Review) {
 	mut tcp := net.dial_tcp('${host}:${port}')!
 	defer { tcp.close() or {} }
 	tcp.set_read_timeout(wire_timeout)
@@ -83,22 +83,38 @@ fn lookup(host string, port int, pem string, base string, account string) !Revie
 	defer { ssl.close() or {} }
 	ssl.connect(mut tcp, host)!
 	ssl.set_read_deadline(time.now().add(wire_timeout))
-	return exchange(mut ssl, base, account)
+	return exchange(mut ssl, base, account, enrolled_principal)
 }
 
-fn run(args []string) ! {
-	if args.len == 0 || args == ['--help'] || args == ['help'] {
+fn run(arguments []string) ! {
+	if arguments.len == 0 || arguments == ['--help'] || arguments == ['help'] {
 		print(usage)
 		return
 	}
-	if args.len != 5 { return error(usage) }
-	host, port, trust, base, account := args[0], directory_port(args[1])!, args[2], args[3], args[4]
+	reconcile := arguments[0] == '--reconcile'
+	args := if reconcile { arguments[1..] } else { arguments }
+	if args.len != (if reconcile { 4 } else { 5 }) { return error(usage) }
+	host, port, trust, base := args[0], directory_port(args[1])!, args[2], args[3]
 	if !valid_host(host) { return error('expected a DNS name or IPv4 address for the LDAP server') }
 	if !valid_base(base) { return error('invalid LDAP search base') }
-	if !accountcore.valid_name(account) { return error('invalid Vinix account name') }
 	pem := read_trust(trust)!
-	review := lookup(host, port, pem, base, account)!
-	println('vinix-ssh-directory\t1\nserver\t${host}:${port}\ntrust-sha256\t${sha256.hexhash(pem)}\nbase\t${base}\naccount\t${review.account}\nprincipal\t${review.principal}')
+	provenance := 'server\t${host}:${port}\ntrust-sha256\t${sha256.hexhash(pem)}\nbase\t${base}'
+	if reconcile {
+		snapshot := accountcore.parse_ssh_enrollment_snapshot(accountcore.read_ssh_reconciliation_fd(0)!)!
+		if !valid_directory_principal(snapshot.principal) {
+			return error('enrollment principal must be a valid directory mail value')
+		}
+		found, review := lookup(host, port, pem, base, snapshot.account, snapshot.principal)!
+		result := if !found { 'absent' } else if review.principal == snapshot.principal { 'match' } else { 'drift' }
+		principal := if found { review.principal } else { '-' }
+		print('${accountcore.ssh_directory_review_header}\n${provenance}\nresult\t${result}\ndirectory-principal\t${principal}\n${snapshot.encode()}')
+		return
+	}
+	account := args[4]
+	if !accountcore.valid_name(account) { return error('invalid Vinix account name') }
+	found, review := lookup(host, port, pem, base, account, '')!
+	if !found { return error('directory match not found') }
+	println('vinix-ssh-directory\t1\n${provenance}\naccount\t${review.account}\nprincipal\t${review.principal}')
 }
 
 fn main() {

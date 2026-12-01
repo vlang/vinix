@@ -8,6 +8,7 @@ const ssh_ca_algorithm = 'ssh-ed25519'
 const ssh_ca_header = [u8(0), 0, 0, 11, `s`, `s`, `h`, `-`, `e`, `d`, `2`, `5`, `5`, `1`, `9`,
 	0, 0, 0, 32]!
 const ssh_ca_options = 'restrict,pty,cert-authority,principals="'
+const ssh_enrollment_generation = ' vinix-enrollment='
 pub const max_ssh_ca_input = 1024
 
 pub struct SshOrganizationIdentity {
@@ -82,12 +83,21 @@ fn decode_organization_ssh(text string) !SshOrganizationIdentity {
 	if !text.starts_with(ssh_ca_options) || !text.ends_with('\n') {
 		return error('unrecognized organization SSH enrollment')
 	}
-	separator := text.index_after('" ', ssh_ca_options.len) or {
+	mut line := text
+	if marker := text.index(ssh_enrollment_generation) {
+		generation := text[marker + ssh_enrollment_generation.len..text.len - 1]
+		if generation.len != 32 || generation.bytes().any((it < `0` || it > `9`)
+			&& (it < `a` || it > `f`)) {
+			return error('invalid organization SSH enrollment generation')
+		}
+		line = text[..marker] + '\n'
+	}
+	separator := line.index_after('" ', ssh_ca_options.len) or {
 		return error('unrecognized organization SSH principal')
 	}
-	principal := text[ssh_ca_options.len..separator]
-	_, fingerprint := ssh_ed25519_public_key(text[separator + 2..])!
-	if organization_ssh_line(principal, text[separator + 2..], fingerprint)! != text {
+	principal := line[ssh_ca_options.len..separator]
+	_, fingerprint := ssh_ed25519_public_key(line[separator + 2..])!
+	if organization_ssh_line(principal, line[separator + 2..], fingerprint)! != line {
 		return error('unrecognized organization SSH enrollment')
 	}
 	return SshOrganizationIdentity{

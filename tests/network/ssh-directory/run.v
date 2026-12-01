@@ -26,6 +26,7 @@ const base = 'dc=example,dc=test'
 
 struct Fixture {
 	lookup  string
+	account string
 	slapd   string
 	work    string
 	results string
@@ -167,6 +168,9 @@ fn exercise(pid int, context voidptr) ! {
 		}
 		println('PASS ${item.name}')
 	}
+	if f.account != '' {
+		exercise_reconciliation(f)!
+	}
 	// The SDK retains and reaps the owned PID after the callback.
 	if C.kill(pid, C.SIGTERM) != 0 { return os.error_posix() }
 }
@@ -181,10 +185,11 @@ fn run_proxy(pid int, context voidptr) ! {
 }
 
 fn fixture(args []string) ! {
-	if args.len != 5 {
-		return error('expected DIRECTORY_COMMAND SLAPD SLAPADD SCHEMA_DIR NEW_STATE_DIR')
+	if args.len !in [5, 6] {
+		return error('expected DIRECTORY_COMMAND SLAPD SLAPADD SCHEMA_DIR NEW_STATE_DIR [ACCOUNT_COMMAND]')
 	}
 	lookup, slapd, slapadd, schema, results := os.abs_path(args[0]), os.abs_path(args[1]), os.abs_path(args[2]), os.abs_path(args[3]), os.abs_path(args[4])
+	account := if args.len == 6 { os.abs_path(args[5]) } else { '' }
 	os.mkdir(results, mode: 0o700)!
 	work := sourcecommand.temporary('vinix-ssh-directory')!
 	defer { os.rmdir_all(work) or {} }
@@ -223,7 +228,7 @@ fn fixture(args []string) ! {
 	backend := vacant_port()!
 	mut frontend := vacant_port()!
 	for frontend == backend { frontend = vacant_port()! }
-	f := Fixture{lookup, slapd, work, results, backend, frontend}
+	f := Fixture{lookup, account, slapd, work, results, backend, frontend}
 	_ = sourcecommand.run_logged_owned([f.slapd, '-d', '1', '-f', '${work}/slapd.conf', '-h',
 		'ldap://127.0.0.1:${backend}/'], {}, unsafe { nil }, '${results}/slapd.log', false, work, run_proxy,
 		unsafe { &f }, 0.5)!

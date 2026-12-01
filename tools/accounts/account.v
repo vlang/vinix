@@ -20,8 +20,10 @@
 //	vinix-account ssh-enroll NAME PRINCIPAL SHA256:FINGERPRINT
 //	                                     the SSH authority public key on standard input
 //	vinix-account ssh-status NAME
+//	vinix-account ssh-snapshot NAME
 //	vinix-account ssh-check-certificate NAME < USER-cert.pub
 //	vinix-account ssh-revoke NAME
+//	vinix-account ssh-revoke-reviewed NAME < DIRECTORY-ABSENCE.tsv
 //	vinix-account list
 //	vinix-account check
 //
@@ -64,6 +66,8 @@ fn usage() {
 	eprintln('usage: vinix-account [--root DIR] init | add [--admin] NAME [FULL-NAME [admin|standard]] | remove [--remove-home] NAME | passwd NAME | admin NAME on|off | lock NAME on|off | rename NAME FULL-NAME | make-home NAME | list | check')
 	eprintln('       vinix-account [--root DIR] ssh-enroll NAME PRINCIPAL SHA256:FINGERPRINT < AUTHORITY.pub')
 	eprintln('       vinix-account [--root DIR] ssh-status NAME | ssh-revoke NAME')
+	eprintln('       vinix-account [--root DIR] ssh-snapshot NAME')
+	eprintln('       vinix-account [--root DIR] ssh-revoke-reviewed NAME < DIRECTORY-ABSENCE.tsv')
 	eprintln('       vinix-account [--root DIR] ssh-check-certificate NAME < USER-cert.pub')
 	exit(2)
 }
@@ -293,9 +297,10 @@ fn (t Tool) organization_ssh(command string, args []string) ! {
 	public_input := match command {
 		'ssh-enroll' { accountcore.read_ssh_ca_fd(0)! }
 		'ssh-check-certificate' { accountcore.read_ssh_certificate_fd(0)! }
+		'ssh-revoke-reviewed' { accountcore.read_ssh_reconciliation_fd(0)! }
 		else { '' }
 	}
-	held := t.store.lock(command in ['ssh-enroll', 'ssh-revoke'])!
+	held := t.store.lock(command in ['ssh-enroll', 'ssh-revoke', 'ssh-revoke-reviewed'])!
 	defer { held.release() }
 	db := t.store.load()!
 	user := db.user(args[0]) or { return error('no user ${args[0]}') }
@@ -307,6 +312,18 @@ fn (t Tool) organization_ssh(command string, args []string) ! {
 		'ssh-revoke' {
 			t.store.clear_organization_ssh(user)!
 			println('revoked organization SSH access for ${user.name} (${user.uid})')
+		}
+		'ssh-snapshot' {
+			print(t.store.organization_ssh_snapshot(user)!.encode())
+		}
+		'ssh-revoke-reviewed' {
+			reviewed := accountcore.parse_ssh_directory_absence(public_input)!
+			current := t.store.organization_ssh_snapshot(user)!
+			if current != reviewed {
+				return error('reviewed SSH enrollment differs from the current account enrollment')
+			}
+			t.store.clear_organization_ssh(user)!
+			println('revoked reviewed organization SSH access for ${user.name} (${user.uid})')
 		}
 		'ssh-check-certificate' {
 			enrolled, identity := t.store.organization_ssh_identity(user)!
@@ -413,7 +430,7 @@ fn main() {
 			tool.store.load() or { fail(err.msg()) }
 			println('vinix-account: the account database is consistent')
 		}
-		'ssh-enroll', 'ssh-status', 'ssh-revoke', 'ssh-check-certificate' {
+		'ssh-enroll', 'ssh-status', 'ssh-revoke', 'ssh-snapshot', 'ssh-revoke-reviewed', 'ssh-check-certificate' {
 			tool.organization_ssh(command, rest) or { fail(err.msg()) }
 		}
 		else {
