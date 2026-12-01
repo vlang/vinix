@@ -101,7 +101,7 @@ fn finish(reply authproto.Frame) {
 }
 
 fn own_name() string {
-	reply := authclient.ask(socket_path(), authproto.op_info) or {
+	reply := authclient.ask_root(socket_path(), authproto.op_info) or {
 		eprintln('vinix-auth: ${err.msg()}')
 		exit(1)
 	}
@@ -125,7 +125,7 @@ fn main() {
 			exit(if args.len == 1 && sshauth.account_allowed() { 0 } else { 1 })
 		}
 		'info' {
-			reply := authclient.ask(socket_path(), authproto.op_info) or {
+			reply := authclient.ask_root(socket_path(), authproto.op_info) or {
 				eprintln('vinix-auth: ${err.msg()}')
 				exit(1)
 			}
@@ -139,7 +139,7 @@ fn main() {
 		'verify' {
 			name := if args.len > 1 { args[1] } else { own_name() }
 			password := read_secret('Password for ${name}: ')
-			reply := authclient.ask(socket_path(), authproto.op_verify, name.bytes(), password) or {
+			reply := authclient.ask_root(socket_path(), authproto.op_verify, name.bytes(), password) or {
 				eprintln('vinix-auth: ${err.msg()}')
 				exit(1)
 			}
@@ -156,7 +156,7 @@ fn main() {
 					exit(2)
 				}
 			}
-			reply := authclient.ask(socket_path(), authproto.op_change_password, name.bytes(),
+			reply := authclient.ask_root(socket_path(), authproto.op_change_password, name.bytes(),
 				old, new) or {
 				eprintln('vinix-auth: ${err.msg()}')
 				exit(1)
@@ -170,7 +170,7 @@ fn main() {
 			if args.len != 2 {
 				usage()
 			}
-			reply := authclient.ask(socket_path(), authproto.op_describe, args[1].bytes()) or {
+			reply := authclient.ask_root(socket_path(), authproto.op_describe, args[1].bytes()) or {
 				eprintln('vinix-auth: ${err.msg()}')
 				exit(1)
 			}
@@ -191,7 +191,7 @@ fn main() {
 			if rest.len == 0 {
 				usage()
 			}
-			described := authclient.ask(socket_path(), authproto.op_describe, rest[0].bytes()) or {
+			described := authclient.ask_root(socket_path(), authproto.op_describe, rest[0].bytes()) or {
 				eprintln('vinix-auth: ${err.msg()}')
 				exit(1)
 			}
@@ -212,7 +212,7 @@ fn main() {
 			for argument in rest[1..] {
 				fields << argument.bytes()
 			}
-			reply := authclient.ask(socket_path(), authproto.op_run, ...fields) or {
+			reply := authclient.ask_root(socket_path(), authproto.op_run, ...fields) or {
 				eprintln('vinix-auth: ${err.msg()}')
 				exit(1)
 			}

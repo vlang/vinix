@@ -14,6 +14,10 @@ import os
 
 const programs = [
 	hwhost.Program{
+		source: 'tools/accounts/admin.v'
+		path:   'usr/bin/vinix-admin'
+	},
+	hwhost.Program{
 		source: 'tools/packages/main.v'
 		path: 'usr/bin/vinix-package'
 	},
@@ -128,6 +132,8 @@ scrypt_ln = 10
 		directories: ['run', 'home', 'var/log', 'usr/share/vinix/actions', 'tmp:1777']
 		scenarios:   [
 			scenario('accounts', 'the account database, homes nobody else can read, and sessions that are not root'),
+			scenario('admin', 'administrative CLI routing, account and hostname changes, and authenticated audit records'),
+			scenario('managed-hosts', 'local hostname mappings, stale review refusal, resolver behavior and authenticated audit records'),
 			scenario('packages', 'signed application installation and an isolated account handoff from the root package frontend'),
 			scenario('elevation', 'the authentication service: passwords, throttling, actions and who may run them'),
 			scenario('sudo', 'administrator command execution, stream handoff and denial'),

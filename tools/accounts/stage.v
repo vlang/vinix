@@ -23,6 +23,7 @@ fn build_input_paths(repository string, v string, compiler string) !map[string]s
 	}
 	source_inputs(repository + '/tools/accounts', 'accounts/', mut paths)!
 	source_inputs(repository + '/tools/packages', 'packages/', mut paths)!
+	source_inputs(repository + '/desktop/diagnosticlog', 'diagnosticlog/', mut paths)!
 	source_inputs(os.dir(os.real_path(v)) + '/vlib', 'vlib/', mut paths)!
 	source_inputs(os.dir(os.real_path(v)) + '/thirdparty', 'thirdparty/', mut paths)!
 	for name in os.ls(repository + '/tools/accounts/actions')! {
@@ -117,7 +118,7 @@ fn stage() ! {
 		input_paths = build_input_paths(repository, v, compiler)!
 		for name, path in input_paths { input_hashes[name] = file_digest(path)! }
 	}
-	mut programs := ['authd', 'account', 'system', 'auth', 'sudo']
+	mut programs := ['authd', 'account', 'system', 'auth', 'sudo', 'admin']
 	if include_session { programs << 'session' }
 	// V's Linux process pipes live in an external runtime object. Manual C
 	// links must include it, just as the compiler's normal linker does.
@@ -147,7 +148,7 @@ fn stage() ! {
 			return error('compiler produced a wrong-architecture account executable')
 		}
 		name := if program == 'sudo' { 'sudo' } else { 'vinix-' + program }
-		destination := if program in ['auth', 'sudo'] { 'usr/bin/' } else { 'usr/sbin/' }
+		destination := if program in ['auth', 'sudo', 'admin'] { 'usr/bin/' } else { 'usr/sbin/' }
 		installer.put(binary, destination + name, 0o755)!
 		if evidence != '' {
 			proof.put(source, program + '/' + program + '.c', 0o644)!

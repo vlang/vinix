@@ -1,0 +1,4 @@
+description = Check the account database
+auth = admin
+exec = /usr/sbin/vinix-account
+arg = check

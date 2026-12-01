@@ -1,0 +1,4 @@
+description = List user accounts and their login status
+auth = admin
+exec = /usr/sbin/vinix-account
+arg = list

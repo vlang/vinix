@@ -165,10 +165,14 @@ fn account_inventory(paths map[string]string) !map[string]string {
 	}
 	inventory(root + '/tools/accounts', 'accounts/', true, mut expected)!
 	inventory(root + '/tools/packages', 'packages/', true, mut expected)!
+	inventory(root + '/desktop/diagnosticlog', 'diagnosticlog/', true, mut expected)!
 	inventory(os.dir(v) + '/vlib', 'vlib/', true, mut expected)!
 	inventory(os.dir(v) + '/thirdparty', 'thirdparty/', true, mut expected)!
 	for name in os.ls(root + '/tools/accounts/actions')! {
 		expected['action/' + name] = root + '/tools/accounts/actions/' + name
+	}
+	for name in ['passwd', 'group', 'shadow'] {
+		expected['default/' + name] = root + '/tools/accounts/defaults/' + name
 	}
 	return expected
 }
@@ -222,14 +226,14 @@ pub fn accounts(directory string, staging string, architecture string, expected_
 	if inputs['stage-source'] != expected_stage { return error('account stager differs from embedded source') }
 	outputs := strings(directory + '/receipt/outputs.json')!
 	mut expected_outputs := []string{}
-	for name in ['account', 'auth', 'authd', 'system', 'session', 'sudo'] {
+	for name in ['account', 'auth', 'authd', 'system', 'session', 'sudo', 'admin'] {
 		binary := if name == 'sudo' { 'sudo' } else { 'vinix-' + name }
 		for file in [name + '.c', binary, 'argv.json'] {
 			key := name + '/' + file
 			expected_outputs << key
 			if key !in outputs { return error('missing account output digest: ' + key) }
 		}
-		installed := staging + '/usr/' + (if name in ['auth', 'sudo'] { 'bin' } else { 'sbin' }) + '/' + binary
+		installed := staging + '/usr/' + (if name in ['auth', 'sudo', 'admin'] { 'bin' } else { 'sbin' }) + '/' + binary
 		if digest(installed)! != outputs[name + '/' + binary] { return error('installed account executable differs: ' + name) }
 		argv := json2.decode[map[string][]string](os.read_file(directory + '/' + name + '/argv.json')!)!
 		if argv['v'].len == 0 || argv['c'].len == 0 || argv['v'][0] != paths['compiler-v']

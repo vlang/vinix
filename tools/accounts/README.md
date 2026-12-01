@@ -18,12 +18,13 @@ rules; this page is where things are.
 | `account.v` | `vinix-account` |
 | `session.v` | `vinix-session` |
 | `system.v` | `vinix-system` |
+| `admin.v`, `admincli/` | [`vinix-admin`](../../docs/administration.md) |
 
 ## Building
 
     tools/accounts/build aarch64|x86_64 ROOT
 
-builds the six programs statically for a Vinix machine and lays them and
+builds the seven programs statically for a Vinix machine and lays them and
 the action files out under `ROOT` as they are installed.
 
 The command is a thin launcher for `build.v`, which invokes the V staging tool.

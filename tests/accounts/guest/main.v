@@ -71,6 +71,8 @@ fn main() {
 	os.chmod('/root', 0o700) or {}
 	match name {
 		'accounts' { scenario_accounts(mut t) }
+		'admin' { scenario_admin(mut t) }
+		'managed-hosts' { scenario_managed_hosts(mut t) }
 		'packages' { scenario_packages(mut t) }
 		'packages-enforced' { scenario_packages_enforced(mut t) }
 		'packages-linux' { scenario_packages_linux(mut t) }

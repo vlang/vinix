@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+module admincli
+
+pub const auth = '/usr/bin/vinix-auth'
+pub const packages = '/usr/bin/vinix-package'
+
+pub struct Command {
+pub:
+	group      string
+	verb       string
+	parameters []string
+	program    string
+	arguments  []string
+	approves   bool
+}
+
+pub const commands = [
+	Command{'services', 'list', [], '/usr/bin/vinix-session', ['--session-control', 'services'], false},
+	Command{'users', 'list', [], auth, ['run', 'account-list'], false},
+	Command{'users', 'check', [], auth, ['run', 'account-check'], false},
+	Command{'users', 'add', ['NAME', 'FULL-NAME', 'admin|standard'], auth, ['run', '--input',
+		'account-add'], false},
+	Command{'users', 'remove', ['NAME'], auth, ['run', 'account-remove'], false},
+	Command{'users', 'password', ['NAME'], auth, ['run', '--input', 'account-password'], false},
+	Command{'users', 'lock', ['NAME', 'on|off'], auth, ['run', 'account-lock'], false},
+	Command{'users', 'rename', ['NAME', 'FULL-NAME'], auth, ['run', 'account-rename'], false},
+	Command{'users', 'admin', ['NAME', 'on|off'], auth, ['run', 'account-admin'], false},
+	Command{'storage', 'mounts', [], '', ['/proc/mounts'], false},
+	Command{'storage', 'status', ['DEVICE'], '/usr/sbin/vinix-volume', ['status'], false},
+	Command{'storage', 'health', ['DEVICE'], '/usr/sbin/vinix-volume', ['health'], false},
+	Command{'network', 'status', [], '', ['/proc/net/dev'], false},
+	Command{'network', 'hostname', ['NAME'], auth, ['run', 'hostname-set'], false},
+	Command{'network', 'hosts', [], '/usr/sbin/vinix-system', ['hosts', 'list'], false},
+	Command{'network', 'hosts-review-set', ['HOST', 'ADDRESS'], '/usr/sbin/vinix-system', ['hosts',
+		'review-set'], false},
+	Command{'network', 'hosts-review-remove', ['HOST'], '/usr/sbin/vinix-system', ['hosts',
+		'review-remove'], false},
+	Command{'network', 'hosts-apply-set', ['FINGERPRINT', 'HOST', 'ADDRESS'], auth, ['run',
+		'network-hosts-set'], false},
+	Command{'network', 'hosts-apply-remove', ['FINGERPRINT', 'HOST'], auth, ['run',
+		'network-hosts-remove'], false},
+	Command{'updates', 'status', [], '', [], false},
+	Command{'updates', 'list', [], packages, ['--json', 'updates'], false},
+	Command{'updates', 'review-upgrade', [], packages, ['--json', 'review', 'upgrade'], false},
+	Command{'updates', 'apply-upgrade', ['FINGERPRINT'], packages, ['apply'], true},
+	Command{'policy', 'show', [], packages, ['policy'], false},
+	Command{'policy', 'review', ['FILE'], packages, ['policy-review'], false},
+	Command{'policy', 'apply', ['FINGERPRINT', 'FILE'], packages, ['policy-apply'], true},
+	Command{'diagnostics', 'show', [], '/usr/bin/vinix-diagnostics', ['show'], false},
+	Command{'diagnostics', 'export', [], '/usr/bin/vinix-diagnostics', ['export'], false},
+]
+
+pub fn (command Command) usage() string {
+	return ([command.group, command.verb, ...command.parameters]).join(' ')
+}
+
+pub fn find(args []string) !Command {
+	if args.len >= 2 {
+		for command in commands {
+			if args[0] != command.group || args[1] != command.verb { continue }
+			if args.len != command.parameters.len + 2 {
+				return error('usage: vinix-admin ' + command.usage())
+			}
+			return command
+		}
+	}
+	return error('unknown command. Run vinix-admin help.')
+}
+
+pub fn (command Command) argv(tail []string, root bool) []string {
+	mut result := []string{}
+	if command.approves && !root { result << 'admin' }
+	result << command.arguments
+	result << tail
+	if command.group == 'updates' && command.verb == 'apply-upgrade' { result << 'upgrade' }
+	return result
+}

@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+module admincli
+
+fn test_fixed_arguments_for_reviewed_changes() ! {
+	path := '/home/admin/managed policy.json'
+	fingerprint := '1'.repeat(64)
+	policy := find(['policy', 'apply', fingerprint, path])!
+	assert policy.program == packages
+	assert policy.argv([fingerprint, path], false) == ['admin', 'policy-apply', fingerprint, path]
+	assert policy.argv([fingerprint, path], true) == ['policy-apply', fingerprint, path]
+	upgrade := find(['updates', 'apply-upgrade', fingerprint])!
+	assert upgrade.argv([fingerprint], false) == ['admin', 'apply', fingerprint, 'upgrade']
+	assert upgrade.argv([fingerprint], true) == ['apply', fingerprint, 'upgrade']
+}
+
+fn test_only_a_discoverable_command_with_the_right_arity_is_admitted() ! {
+	for args in [['users'], ['users', 'sudo', 'id'], ['services', 'list', 'service.enable'],
+		['storage', 'create', '/dev/vda'], ['network', 'hostname', 'a', 'b'],
+		['diagnostics', 'watch-boot']] {
+		find(args) or { continue }
+		assert false, 'accepted ${args}'
+	}
+	for command in commands {
+		assert find([command.group, command.verb, ...command.parameters])! == command
+	}
+}
