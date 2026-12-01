@@ -6,6 +6,7 @@ import crypto.sha256
 import json2
 import os
 import tools.packages.pkgcore
+import tools.releasechecksums
 
 const github_asset_limit = u64(2) * 1024 * 1024 * 1024
 const attempt_marker_prefix = '\n<!-- Vinix release attempt: '
@@ -100,41 +101,15 @@ struct RecoveryInspection {
 	records []RecoverySummary
 }
 
-fn valid_asset_name(name string) bool {
-	if name == '' || name[0] in [u8(`.`), `-`]! { return false }
-	if name in ['SHA256SUMS', 'RELEASE_NOTES.md']! { return false }
-	for byte in name {
-		if !byte.is_alnum() && byte !in [u8(`.`), `-`, `_`]! { return false }
-	}
-	return true
-}
-
 fn read_manifest(path string) !map[string]string {
-	return parse_manifest(pkgcore.read_metadata(path)!, path)
-}
-
-fn parse_manifest(text string, path string) !map[string]string {
-	mut entries := map[string]string{}
-	if text == '' { return entries }
-	if !text.ends_with('\n') { return error('invalid release checksum manifest: ' + path) }
-	for line in text[..text.len - 1].split('\n') {
-		if line.len <= 66 || line[64..66] != '  ' || !pkgcore.digest_valid(line[..64]) {
-			return error('invalid release checksum manifest: ' + path)
-		}
-		name := line[66..]
-		if !valid_asset_name(name) || name in entries {
-			return error('invalid or repeated release asset name: ' + name)
-		}
-		entries[name] = line[..64]
-	}
-	return entries
+	return releasechecksums.parse(pkgcore.read_metadata(path)!, path)
 }
 
 fn record_assets(directory string, pinned_path string, names []string) ! {
 	pinned := read_manifest(pinned_path)!
 	mut entries := map[string]string{}
 	for name in names {
-		if !valid_asset_name(name) || name in entries {
+		if !releasechecksums.valid_asset_name(name) || name in entries {
 			return error('invalid or repeated release asset name: ' + name)
 		}
 		// ISO package verification has already captured these exact bytes.
@@ -183,7 +158,7 @@ fn require_staging_space(directory string, needed u64) ! {
 fn asset_sizes(directory string, names []string, github bool) !map[string]u64 {
 	mut sizes := map[string]u64{}
 	for name in names {
-		if !valid_asset_name(name) || name in sizes {
+		if !releasechecksums.valid_asset_name(name) || name in sizes {
 			return error('invalid or repeated release asset name: ' + name)
 		}
 		path := os.join_path(directory, name)
@@ -446,7 +421,7 @@ fn prepared_report(directory string, metadata DraftRecovery, entries map[string]
 }
 
 fn verify_original_assets(output string, metadata DraftRecovery, manifest_path string) !PreparedVerification {
-	entries := parse_manifest(metadata.manifest, manifest_path)!
+	entries := releasechecksums.parse(metadata.manifest, manifest_path)!
 	report := prepared_report(output, metadata, entries)!
 	for asset in report.assets {
 		if !pkgcore.verified_file(os.join_path(output, asset.name),
@@ -477,7 +452,7 @@ fn verify_saved_draft(output string, directory string, id string) !DraftVerifica
 
 fn stage_reviewed(output string, directory string, stage string, repo string, tag string, commit string, prerelease bool) ! {
 	metadata := release_metadata(directory, repo, tag, commit, prerelease)!
-	entries := parse_manifest(metadata.manifest, os.join_path(directory, 'SHA256SUMS'))!
+	entries := releasechecksums.parse(metadata.manifest, os.join_path(directory, 'SHA256SUMS'))!
 	stage_assets(output, entries, stage, [], 0)!
 	report := prepared_report(stage, metadata, entries)!
 	review := pkgcore.read_metadata(os.join_path(directory, 'prepared-review.json'))!

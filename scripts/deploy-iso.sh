@@ -13,6 +13,7 @@
 #   --no-test          do not boot-test the images first
 #   --no-publish       build (and test) only
 #   --prepare-only    build and save a handoff for later publication
+#   --sign-with=KEY   sign release checksums with an OpenSSH signing key
 #   --verify-prepared=TAG  check a saved handoff and report its asset digests
 #   --publish-prepared=TAG  verify and publish a saved handoff
 #   --prepared-review=FILE  require the exact reviewed JSON for --publish-prepared
@@ -74,6 +75,7 @@ LEGACY_PRERELEASE=0
 RUN_TESTS=1
 PUBLISH=1
 PREPARE_ONLY=0
+RELEASE_SIGNING_KEY=''
 VERIFY_PREPARED=''
 PUBLISH_PREPARED=''
 PREPARED_REVIEW=''
@@ -123,6 +125,15 @@ for arg in "$@"; do
         --no-test) RUN_TESTS=0; BUILD_OPTIONS=1 ;;
         --no-publish) PUBLISH=0; BUILD_OPTIONS=1 ;;
         --prepare-only) PREPARE_ONLY=1; PUBLISH=0; BUILD_OPTIONS=1 ;;
+        --sign-with=*)
+            RELEASE_SIGNING_KEY="${arg#*=}"
+            [ -f "$RELEASE_SIGNING_KEY" ] || { echo "ERROR: --sign-with requires a key file" >&2; exit 1; }
+            case "$RELEASE_SIGNING_KEY" in
+                /*) ;;
+                *) RELEASE_SIGNING_KEY="$PWD/$RELEASE_SIGNING_KEY" ;;
+            esac
+            BUILD_OPTIONS=1
+            ;;
         --verify-prepared=*)
             VERIFY_PREPARED="${arg#*=}"
             [ -n "$VERIFY_PREPARED" ] || { echo "ERROR: --verify-prepared requires a tag" >&2; exit 1; }
@@ -268,6 +279,7 @@ if [ "$post_build" -eq 1 ]; then
     [ "$BUILD_OPTIONS" -eq 0 ] || die "build options cannot be used with verification, publication or recovery"
 else
     need curl clang ld.lld xorriso rsync mformat mmd mcopy
+    if [ -n "$RELEASE_SIGNING_KEY" ]; then need ssh-keygen; fi
     COMMIT="$(git rev-parse --verify "$REF^{commit}")" || die "no such commit: $REF"
     SHORT="$(git rev-parse --short=10 "$COMMIT")"
     if [ "$REF" = HEAD ] && [ -n "$(git status --porcelain --untracked-files=no)" ]; then
@@ -1012,6 +1024,22 @@ fi
 
 step "Writing checksums and release notes"
 "$ASSET_WORK/release-assets" check "$OUT" "$ASSET_WORK/SHA256SUMS"
+if [ -n "$RELEASE_SIGNING_KEY" ]; then
+    "$V" -backend c -prod -cc cc -path "@vlib|@vmodules|$SCRIPT_DIR|$SCRIPT_DIR/tools/accounts" \
+        -o "$ASSET_WORK/release-signature" "$SCRIPT_DIR/build-support/isoboot/releasesignature/main.v"
+    "$ASSET_WORK/release-signature" sign "${REPO:-vlang/vinix}" "$TAG" "$COMMIT" \
+        "$ASSET_WORK/SHA256SUMS" "$RELEASE_SIGNING_KEY" "$ASSET_WORK/SHA256SUMS.sig"
+    : > "$ASSET_WORK/signature-pins"
+    "$ASSET_WORK/release-assets" record "$ASSET_WORK" "$ASSET_WORK/signature-pins" SHA256SUMS.sig \
+        >> "$ASSET_WORK/SHA256SUMS"
+    if [ "$ASSET_DIRECTORY" != "$OUT" ]; then
+        cp "$ASSET_WORK/SHA256SUMS.sig" "$ASSET_DIRECTORY/SHA256SUMS.sig"
+    fi
+    mv -f "$ASSET_WORK/SHA256SUMS.sig" "$OUT/SHA256SUMS.sig"
+    BUNDLES+=("$OUT/SHA256SUMS.sig")
+else
+    rm -f "$OUT/SHA256SUMS.sig"
+fi
 cp "$ASSET_WORK/SHA256SUMS" "$ASSET_WORK/public-checksums"
 mv -f "$ASSET_WORK/public-checksums" "$OUT/SHA256SUMS"
 cat "$OUT/SHA256SUMS"
@@ -1158,6 +1186,10 @@ describe_boot() {
     fi
     echo
     echo "SHA-256 checksums are in \`SHA256SUMS\`."
+    if [ -n "$RELEASE_SIGNING_KEY" ]; then
+        echo "Use \`SHA256SUMS.sig\` and a trusted release key to authenticate the checksum list."
+        echo "[Verification steps](https://github.com/${REPO:-vlang/vinix}/blob/HEAD/docs/release-management.md#verify-a-signed-release)"
+    fi
 } > "$ASSET_WORK/RELEASE_NOTES.md"
 cp "$ASSET_WORK/RELEASE_NOTES.md" "$ASSET_WORK/public-notes"
 mv -f "$ASSET_WORK/public-notes" "$OUT/RELEASE_NOTES.md"

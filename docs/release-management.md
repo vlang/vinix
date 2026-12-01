@@ -39,6 +39,13 @@ commit, checksums, and notes. Keep the test logs and reviewed checksums with
 the source revision in the release evidence store.
 [Reviewed publication procedure](../tools/packages/SDK.md#release-image-configuration)
 
+Add `--sign-with=KEY` during the build to produce `SHA256SUMS.sig`. `KEY`
+can be an OpenSSH signing key or a public key whose private half is loaded
+in the build operator's `ssh-agent`. A signed prepared handoff carries the
+signature asset through review and publication with the other assets. The
+publication step uses the handoff's existing signature and requires no access
+to the private key. [OpenSSH signing options](https://man.openbsd.org/ssh-keygen)
+
 ## Verify an image and its inventory
 
 Download the ISO, its `vinix-image-ARCH.json`, and `SHA256SUMS` from the
@@ -89,11 +96,46 @@ and files replaced by later overlays are outside that list. The release
 image's package-manager database can remain empty.
 [Alpine package metadata](https://github.com/alpinelinux/apk-tools/blob/master/doc/apk-package.5.scd)
 
-The receipt records the source inputs used by the network layer. Alpine
-signature verification, coverage of other prebuilt layers, external
-toolchain and layer pins, project-signed ISO checksums, and byte-identical
-rebuilds remain open. Consult the release's package receipt and the fixed
-source revision when auditing the available provenance.
+Rebuilt Alpine userland layers also carry toolchain and utility APK receipts.
+Rebuild the AArch64 userland before preparing an ARM64 release so the cached
+developer-tools and sysroot inputs include the new receipts. The image verifier
+can still read earlier inventories. Alpine signature verification, coverage of
+remaining prebuilt layers, external toolchain and layer pins, and byte-identical
+rebuilds remain open. [Alpine userland provenance](alpine-userland-provenance.md)
+
+## Verify a signed release
+
+Obtain the release signing public key through a trusted channel and check
+its fingerprint there. Put that key in an OpenSSH allowed-signers file under
+the expected release repository principal. For an Ed25519 key the entry has
+this form.
+
+```text
+vlang/vinix namespaces="release@vinix-os.org" ssh-ed25519 <trusted-public-key-data>
+```
+
+Download `SHA256SUMS` and `SHA256SUMS.sig` with the release assets. Build
+the verifier from a trusted Vinix checkout. In the verification command,
+use the expected release tag and full source commit ID. The signature
+authenticates those values, the repository name and the release asset
+checksums. The final checksum entry covers the detached signature itself.
+
+```sh
+vinix_repo="$PWD"
+v -cc cc -path "@vlib|@vmodules|$vinix_repo|$vinix_repo/tools/accounts" \
+    -o /tmp/vinix-release-signature build-support/isoboot/releasesignature/main.v
+
+cd /path/to/downloads
+/tmp/vinix-release-signature verify vlang/vinix "$expected_tag" "$expected_commit" \
+    SHA256SUMS SHA256SUMS.sig /path/to/trusted-release-signers \
+    vinix-amd64.iso vinix-image-amd64.json
+```
+
+List each downloaded asset after the allowed-signers file, including the
+package receipt when present. Each asset reports `OK` when its bytes match
+the authenticated checksum.
+Production release signing still requires the project to provision a key
+and distribute its trusted public key.
 
 ## Maintain an installed system
 

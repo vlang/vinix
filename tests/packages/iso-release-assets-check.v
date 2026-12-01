@@ -688,13 +688,13 @@ fn run_stub(name string) !int {
 
 fn prepare_driver(repository string, root string) ! {
 	for directory in ['scripts', 'build-support/isoboot', 'build-support/init-aarch64', 'kernel',
-		'build-support/isoboot/imagemanifest',
+		'build-support/isoboot/imagemanifest', 'build-support/isoboot/releasesignature',
 		'ui2', 'fake-bin', 'build-amd64-x11/staging', 'build-amd64-network-tools/staging',
 		'build-aarch64-userland/staging', 'build-aarch64-x11/staging', 'build-aarch64-network-tools/staging']! {
 		os.mkdir_all(root + '/' + directory)!
 	}
 	for path in ['LICENSE', 'scripts/deploy-iso.sh', 'build-support/find-v.sh', 'build-support/isoboot/release-assets.v',
-		'build-support/isoboot/imagemanifest/main.v',
+		'build-support/isoboot/imagemanifest/main.v', 'build-support/isoboot/releasesignature/main.v',
 		'build-support/isoboot/package-receipt.v', 'build-support/isoboot/release-lock.v',
 		'build-support/isoboot/release-tag.v']! {
 		os.cp(repository + '/' + path, root + '/' + path)!
@@ -717,9 +717,11 @@ fn prepare_driver(repository string, root string) ! {
 
 fn verify_handoff(out string, with_packages bool, scenario string, published_notes string) ! {
 	mutated := scenario == 'output-change-during-upload'
+	prepared := scenario in ['publish-prepared', 'publish-signed-prepared']!
 	mut names := ['vinix-amd64.iso', 'vinix-arm64.iso', x11, x11 + '.sha256', arm_x11,
 		arm_x11 + '.sha256', ios, ios + '.sha256', 'vinix-image-amd64.json', 'vinix-image-arm64.json']
 	if with_packages { names << ['vinix-packages-amd64.json', 'vinix-packages-arm64.json'] }
+	if scenario == 'publish-signed-prepared' { names << 'SHA256SUMS.sig' }
 	manifest := os.read_file(out + '/fixture-original-manifest')!
 	notes := os.read_file(out + '/fixture-original-notes')!
 	mut origins := []string{}
@@ -778,7 +780,7 @@ fn verify_handoff(out string, with_packages bool, scenario string, published_not
 	}
 	listed << ['${sha256.hexhash(manifest)}  SHA256SUMS',
 		'${sha256.hexhash(published_notes)}  RELEASE_NOTES.md']
-	if scenario != 'publish-prepared' && notes != published_notes {
+	if !prepared && notes != published_notes {
 		return error('release output notes differ from the published notes')
 	}
 	mut uploaded := os.read_lines(out + '/fixture-upload-digests')!
@@ -786,7 +788,7 @@ fn verify_handoff(out string, with_packages bool, scenario string, published_not
 	uploaded.sort()
 	if uploaded != listed { return error('release handoff bytes differ from the verified assets') }
 	upload_images := os.read_lines(out + '/fixture-upload')!.filter(it.starts_with('/') && it.ends_with('.iso'))
-	if with_packages && scenario != 'publish-prepared'
+	if with_packages && !prepared
 		&& os.read_lines(out + '/fixture-receipt-isos')! != upload_images {
 		return error('package verifier and uploader used different ISO copies')
 	}
@@ -801,9 +803,43 @@ fn verify_handoff(out string, with_packages bool, scenario string, published_not
 	if boot_digests != uploaded.filter(it.ends_with('.iso')) {
 		return error('boot test read different ISO bytes from the uploader')
 	}
-	if scenario != 'publish-prepared' && os.read_lines(out + '/fixture-boot')! != upload_images {
+	if !prepared && os.read_lines(out + '/fixture-boot')! != upload_images {
 		return error('boot test and uploader used different ISO copies')
 	}
+}
+
+fn verify_signed_prepared(root string, work string, out string, remote string, environment map[string]string) ! {
+	tag := environment['VINIX_ASSET_TEST_TAG']
+	commit := environment['VINIX_ASSET_TEST_COMMIT']
+	checksums := out + '/SHA256SUMS'
+	signature := checksums + '.sig'
+	armor := os.read_file(signature)!
+	verify := ['--verify-prepared=' + tag]
+	os.write_file(signature, armor + 'modified\n')!
+	recovery_attempt(root, work, environment, 'verify-signed-prepared-tampered', verify,
+		'release asset changed after verification: SHA256SUMS.sig')!
+	os.write_file(signature, armor)!
+	recovery_attempt(root, work, environment, 'verify-signed-prepared', verify, '')!
+	binary := work + '/release-signature'
+	compile, output := command('/bin/bash', ['-c', '. ./build-support/find-v.sh && exec "$V" "$@"',
+		'release-signature', '-cc', 'cc', '-prod',
+		'-path', '@vlib|@vmodules|${root}|${root}/tools/accounts', '-o', binary,
+		root + '/build-support/isoboot/releasesignature/main.v'], root, environment)
+	if compile != 0 { return error('could not build release signature verifier: ' + output) }
+	code, log := command(binary, ['verify', 'local/fixture', tag, commit, checksums,
+		signature, work + '/allowed-signers', out + '/vinix-amd64.iso', out + '/vinix-arm64.iso'], root, environment)
+	os.write_file(work + '/verify-signed-prepared-signature.log', log)!
+	if code != 0 { return error('could not verify prepared release signature: ' + log) }
+	recovery_attempt(root, work, environment, 'publish-signed-prepared', ['--publish-prepared=' + tag], '')!
+	published := json2.decode[FixtureRelease](os.read_file(remote + '/draft.json')!)!
+	if published.draft || !published.body.contains('Use `SHA256SUMS.sig` and a trusted release key') {
+		return error('signed handoff is missing its publication or verification instructions')
+	}
+	verify_handoff(out, false, 'publish-signed-prepared', published.body)!
+	sha, hashes := command(os.find_abs_path_of_executable('shasum')!, ['-a', '256', '-c', 'SHA256SUMS'],
+		out, environment)
+	os.write_file(work + '/verify-signed-prepared-checksums.log', hashes)!
+	if sha != 0 { return error('failed to verify ordinary asset checksums: ' + hashes) }
 }
 
 fn recovery_attempt(root string, work string, environment map[string]string, scenario string, options []string, expected_error string) ! {
@@ -1573,14 +1609,17 @@ fn check_prepared_recovery(root string, work string, out string, remote string, 
 
 fn run() ! {
 	notes_only := os.args.len == 6 && os.args[5] == '--package-notes'
-	if os.args.len != 5 && !notes_only {
-		return error('usage: iso-release-assets-check VINIX_REPO NEW_STATE AMD64_MATCH_CASE ARM64_MATCH_CASE [--package-notes]')
+	signature_only := os.args.len == 6 && os.args[5] == '--signed-release'
+	if os.args.len != 5 && !notes_only && !signature_only {
+		return error('usage: iso-release-assets-check VINIX_REPO NEW_STATE AMD64_MATCH_CASE ARM64_MATCH_CASE [--package-notes|--signed-release]')
 	}
 	repository := os.real_path(os.args[1])
 	work := os.abs_path(os.args[2])
 	am := os.real_path(os.args[3])
 	arm := os.real_path(os.args[4])
 	os.mkdir(work, mode: 0o700)!
+	key := work + '/fixture-release-key'
+	defer { os.rm(key) or {} }
 	root := work + '/driver'
 	prepare_driver(repository, root)!
 	mut base := os.environ()
@@ -1619,8 +1658,9 @@ fn run() ! {
 		'bad-build-sidecar', 'boot-copy-changed', 'x11-after-boot', 'ios-pair-after-boot',
 		'receipt-after-boot', 'sidecar-at-handoff', 'manifest-at-handoff', 'build-only',
 		'publish-no-test', 'packages-no-test', 'prepared', 'prepared-recovery']
-	scenarios << 'preview-channel'
+	scenarios << ['preview-channel', 'signed-prepared']
 	if notes_only { scenarios = ['legacy', 'preview-channel', 'packages', 'packages-no-test', 'receipt-after-boot'] }
+	if signature_only { scenarios = ['signed-prepared'] }
 	for index, scenario in scenarios {
 		with_packages := scenario in ['packages', 'receipt-after-boot', 'output-change-during-upload',
 			'public-iso-during-boot', 'public-iso-during-receipt', 'packages-no-test', 'prepared']!
@@ -1695,9 +1735,18 @@ fn run() ! {
 		if scenario in ['prepared', 'prepared-recovery']! {
 			args << ['--prepare-only', '--prerelease', '--ref=' + commit]
 		}
+		if scenario == 'signed-prepared' {
+			key_status, key_log := command(os.find_abs_path_of_executable('ssh-keygen')!, ['-q',
+				'-t', 'ed25519', '-N', '', '-f', key], root, environment)
+			if key_status != 0 { return error('could not generate fixture signing key: ' + key_log) }
+			os.write_file(work + '/allowed-signers', 'local/fixture namespaces="release@vinix-os.org" '
+				+ os.read_file(key + '.pub')!)!
+			args << ['--prepare-only', '--ref=' + commit, '--sign-with=' + key]
+		}
 		if scenario == 'build-only' { args << ['--arch=amd64', '--no-publish'] }
 		if scenario in ['publish-no-test', 'packages-no-test', 'oversize-no-test']! { args << ['--no-test'] }
 		code, log := command('/bin/bash', args, root, environment)
+		if scenario == 'signed-prepared' { os.rm(key)! }
 		os.write_file(work + '/' + scenario + '.log', log)!
 		if os.ls(root + '/build-release/work')!.any(it.starts_with('release-assets.')) {
 			return error('release left a private staging directory: ' + scenario)
@@ -1739,6 +1788,11 @@ fn run() ! {
 				return error('could not prepare a release\n' + log)
 			}
 			check_prepared_release(root, work, out, remote, environment)!
+		} else if scenario == 'signed-prepared' {
+			if code != 0 || !log.contains('Saved prepared release ' + tag) {
+				return error('could not prepare a signed release\n' + log)
+			}
+			verify_signed_prepared(root, work, out, remote, environment)!
 		} else if scenario == 'prepared-recovery' {
 			if code != 0 || !log.contains('Saved prepared release ' + tag) {
 				return error('could not prepare a release for recovery\n' + log)
