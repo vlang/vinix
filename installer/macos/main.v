@@ -20,13 +20,13 @@ const payload_download_bytes = u64(1_120_849_665)
 const compiled_source_root = $d('vinix_source_root', '')
 
 struct DiskList {
-	whole_disks              []string @[json: 'WholeDisks']
+	whole_disks              []string        @[json: 'WholeDisks']
 	all_disks_and_partitions []DiskPartition @[json: 'AllDisksAndPartitions']
 }
 
 struct DiskPartition {
-	device_identifier string @[json: 'DeviceIdentifier']
-	size              i64 @[json: 'Size']
+	device_identifier string          @[json: 'DeviceIdentifier']
+	size              i64             @[json: 'Size']
 	partitions        []PartitionInfo @[json: 'Partitions']
 }
 
@@ -41,10 +41,10 @@ struct DiskInfo {
 	bus_protocol      string @[json: 'BusProtocol']
 	device_tree_path  string @[json: 'DeviceTreePath']
 	virtual_physical  string @[json: 'VirtualOrPhysical']
-	size              i64 @[json: 'Size']
-	internal          bool @[json: 'Internal']
-	writable          bool @[json: 'Writable']
-	whole_disk        bool @[json: 'WholeDisk']
+	size              i64    @[json: 'Size']
+	internal          bool   @[json: 'Internal']
+	writable          bool   @[json: 'Writable']
+	whole_disk        bool   @[json: 'WholeDisk']
 }
 
 struct InstallDisk {
@@ -91,15 +91,15 @@ fn installer_state_snapshot() InstallerState {
 	guard.lock()
 	state := unsafe { installer_state }
 	snapshot := InstallerState{
-		disks: state.disks
-		selected: state.selected
-		space_text: state.space_text
+		disks:        state.disks
+		selected:     state.selected
+		space_text:   state.space_text
 		acknowledged: state.acknowledged
-		supported: state.supported
-		payload_dir: state.payload_dir
-		downloading: state.downloading
-		downloaded: state.downloaded
-		status: state.status
+		supported:    state.supported
+		payload_dir:  state.payload_dir
+		downloading:  state.downloading
+		downloaded:   state.downloaded
+		status:       state.status
 		status_error: state.status_error
 	}
 	guard.unlock()
@@ -175,11 +175,11 @@ fn decode_disk_listing(list_json string, info_json map[string]string) ![]Install
 			'Physical disk'
 		}
 		disks << InstallDisk{
-			id: id
-			name: name
-			bus: info.bus_protocol
-			size: info.size
-			internal: info.internal
+			id:        id
+			name:      name
+			bus:       info.bus_protocol
+			size:      info.size
+			internal:  info.internal
 			is_system: is_startup
 		}
 	}
@@ -344,23 +344,23 @@ fn build_screen() ui2.Element {
 	width := if frame.width > 0 { frame.width } else { f64(installer_width) }
 	mut children := []ui2.Element{}
 	children << ui2.view('card', ui2.rect(24, 20, width - 48, 510), ui2.BoxStyle{
-		bg: 0xffffff
+		bg:     0xffffff
 		radius: 12
 	}, [
 		ui2.label('title', 'Install Vinix on Apple M1', ui2.rect(24, 22, width - 96, 34), ui2.TextStyle{
 			color: 0x111827
-			size: 24
-			bold: true
+			size:  24
+			bold:  true
 		}),
 		ui2.label('subtitle', 'Downloads Vinix, then sets up m1n1, U-Boot, and Limine beside macOS.', ui2.rect(24, 60, width - 96, 22), ui2.TextStyle{
 			color: 0x64748b
-			size: 13
+			size:  13
 		}),
 		ui2.view('rule', ui2.rect(24, 96, width - 96, 1), ui2.BoxStyle{ bg: 0xe2e8f0 }, []),
 		ui2.label('disk_label', 'Disk', ui2.rect(24, 118, width - 96, 20), ui2.TextStyle{
 			color: 0x334155
-			size: 13
-			bold: true
+			size:  13
+			bold:  true
 		}),
 	])
 
@@ -375,7 +375,7 @@ fn build_screen() ui2.Element {
 	}
 	children << enabled_element(ui2.dropdown('disk', selected_text, options, ui2.rect(48, 160, width - 96, 38), ui2.BoxStyle{ bg: 0xf8fafc, radius: 7 }, ui2.TextStyle{
 		color: 0x0f172a
-		size: 13
+		size:  13
 	}), options.len > 0 && !state.downloading)
 
 	detail := if disk := current_disk(state) {
@@ -390,53 +390,53 @@ fn build_screen() ui2.Element {
 	}
 	children << ui2.label('disk_detail', detail, ui2.rect(48, 206, width - 96, 34), ui2.TextStyle{
 		color: detail_color
-		size: 12
+		size:  12
 		lines: 2
 	})
 	children << ui2.label('space_label', 'Space for Vinix', ui2.rect(48, 258, 220, 20), ui2.TextStyle{
 		color: 0x334155
-		size: 13
-		bold: true
+		size:  13
+		bold:  true
 	})
 	children << enabled_element(ui2.text_field_with_change('space', '32', state.space_text, ui2.rect(48, 284, 132, 38), ui2.BoxStyle{ bg: 0xf8fafc, radius: 7 }, ui2.TextStyle{
 		color: 0x0f172a
-		size: 14
+		size:  14
 	}, ui2.keyboard_decimal), !state.downloading)
 	children << ui2.label('space_unit', 'GB', ui2.rect(190, 293, 36, 20), ui2.TextStyle{
 		color: 0x475569
-		size: 13
+		size:  13
 	})
 	children << ui2.label('space_help', 'Minimum ${minimum_space_gb} GB. The Asahi safety checks preserve room needed by macOS.', ui2.rect(240, 287, width - 288, 34), ui2.TextStyle{
 		color: 0x64748b
-		size: 12
+		size:  12
 		lines: 2
 	})
 
 	if disk := current_disk(state) {
 		children << enabled_element(ui2.checkbox('acknowledge', acknowledgement_text(disk), state.acknowledged, ui2.rect(48, 344, width - 96, 28), ui2.TextStyle{
 			color: 0x334155
-			size: 13
+			size:  13
 		}), !state.downloading)
 	}
 	status_color := if state.status_error { u32(0xb91c1c) } else { u32(0x166534) }
 	children << ui2.label('status', state.status, ui2.rect(48, 382, width - 96, 38), ui2.TextStyle{
 		color: status_color
-		size: 12
+		size:  12
 		lines: 2
 	})
 	if state.downloading {
 		children << ui2.progress_bar(ui2.ProgressBarConfig{
-			id: 'download_progress'
-			frame: ui2.rect(48, 428, width - 96, 10)
-			value: download_percent(state.downloaded)
-			max: 100
+			id:         'download_progress'
+			frame:      ui2.rect(48, 428, width - 96, 10)
+			value:      download_percent(state.downloaded)
+			max:        100
 			background: 0xe2e8f0
-			color: 0x2563eb
-			radius: 5
+			color:      0x2563eb
+			radius:     5
 		})
 		children << ui2.label('download_progress_text', download_progress_text(state.downloaded), ui2.rect(48, 442, width - 96, 18), ui2.TextStyle{
 			color: 0x475569
-			size: 11
+			size:  11
 			align: .center
 		})
 	}
