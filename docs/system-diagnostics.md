@@ -28,7 +28,7 @@ and records a probe failure if the console does not supply a mode. The
 existing ARM watchdog can still request a kernel thread dump on the console.
 An account's `$HOME/.vinix-diagnostics` records lifecycle events for the
 services managed by its session broker and failures of applications started
-by the compositor over its native application protocol.
+by the compositor over its native application protocol or hosted X11 bridge.
 
 The compositor records a signal or nonzero exit when it has the child's
 wait status before sending cleanup signals. A child still running after the
@@ -39,6 +39,15 @@ and its PID. The numeric detail is the deadline in milliseconds. A timeout
 requires an expired deadline and a surviving child.
 The compositor closes the affected window's channel and reaps the child,
 escalating termination when the child ignores the initial signal.
+
+The hosted X11 bridge sends the wait status of its direct application or
+launcher to the desktop through a private pipe. The desktop records a crash
+or nonzero exit observed before bridge shutdown, using the installed app
+identifier or `hosted-package` for a signed package launch. A bridge failure
+without an application report uses `x11-host`. Reports contain no package
+arguments, document paths, or X11 authority data. Older bridges can still
+launch apps. They provide only their own exit status. A quiet X11 surface
+alone is insufficient to determine whether an application has hung.
 
 Each scope keeps at most two 256 KiB journal files. The directories are
 mode `0700` and the files are mode `0600`, with owner and link checks on
@@ -51,7 +60,7 @@ failure locally and continues.
 the selected scope. The output contains no times, identifiers, paths, exit
 codes or process IDs. Kernel messages, command arguments, environment
 variables, application stdout and credentials are outside the journal schema.
-Application reports come from the compositor's owned protocol channels.
+Application reports come from the desktop's owned process channels.
 
 ## Inspect a process or thread
 
@@ -126,6 +135,22 @@ The host app-process integration in `desktop/tools/test-new-utilities.sh`
 runs these checks. When a static Linux build of the same fixture is available,
 set `VINIX_APP_DIAGNOSTICS_BINARY` to its absolute path for the QEMU command
 above. The guest requires the app-process assertions to pass as UID 1000.
+
+The hosted desktop fixture in `tests/wine-host/desktop-check.v` launches real
+bridge stand-ins through the production launcher and checks crash, nonzero
+exit, malformed status, explicit close and redacted aggregation. Rebuild
+`vinix-wine-host` along with the desktop to use hosted client status reporting.
+The [Wine host status check](../tests/wine-host/README.md) also exercises the
+generated bridge functions with real wait statuses and a closed reader.
+
+On 2026-12-01, both bridge architectures built and the native status check
+passed. An isolated desktop fixture linked without sanitizers passed the
+hosted diagnostics assertions. The broader Wine host sanitizer run hit the
+same null-call fault on the candidate and baseline `b065a3c0c`. The generated
+code, ELF files and logs are in
+`~/.local/state/vinix/section18-hosted-diagnostics.7FofYi`. The verified adjacent
+`.inventory.json` has SHA-256
+`536f47fc6df8fc6919d53ab07062877d1366cca6f126c1b0f45e09f1bae13454`.
 
 The native journal tests passed on 2026-12-01, including zero retained
 bytes across 100 repeated reports. The desktop service integration suite

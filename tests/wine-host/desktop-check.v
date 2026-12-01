@@ -22,8 +22,13 @@ fn check() ! {
 	toolchain := os.dir(os.real_path(os.find_abs_path_of_executable(v)!))+'/vlib'
 	os.write_file(work+'/runtime.c', '#include <unistd.h>\n#include <fcntl.h>\n#include <sys/wait.h>\n#define V_OS_EXECUTE_SCOPE\n#include "'+toolchain+'/os/execute_capture_nix.h"\n#define V_SYNC_THREAD_SCOPE\n#include "'+toolchain+'/sync/thread_helper.h"\n')!
 	mut flags := ['-w', '-O0', '-g', '-fsanitize=address,undefined', '-fno-omit-frame-pointer', '-I', work]
+	needs_fontstash := source.contains('#include "fontstash.h"')
+	if needs_fontstash { flags << ['-I', os.dir(toolchain) + '/thirdparty/fontstash'] }
 	$if macos { flags << ['-x', 'objective-c', '-framework', 'Cocoa', '-framework', 'QuartzCore'] }
 	flags << [work+'/test.c', work+'/runtime.c']
+	if needs_fontstash && !source.contains('#define FONTSTASH_IMPLEMENTATION') {
+		flags << toolchain + '/fontstash/fontstash_impl.c'
+	}
 	$if macos { flags << ['-x', 'none'] }
 	flags << [work+'/presenter.o', '-lpthread', '-lm', '-o', work+'/test']
 	workflowbuild.run('clang', flags)!

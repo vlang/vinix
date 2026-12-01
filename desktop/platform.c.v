@@ -1246,8 +1246,9 @@ fn desktop_log_app_exit(name string, pid int, status int) {
 }
 
 struct SpawnedWineHost {
-	pid   int
-	input int
+	pid    int
+	input  int
+	status int
 }
 
 struct SpawnedNativeSurface {
@@ -1375,6 +1376,18 @@ fn desktop_spawn_x11_program(host string, directory string, width int, height in
 	}
 	desktop_set_cloexec(input[0], true)
 	desktop_set_cloexec(input[1], true)
+	// Diagnostics may be unavailable without preventing the window from opening.
+	mut report := [i32(-1), -1]!
+	if C.pipe(&report[0]) == 0 {
+		if !desktop_set_cloexec(report[0], true) || !desktop_set_cloexec(report[1], true)
+			|| !desktop_set_nonblocking(report[0], true) || !desktop_set_nonblocking(report[1], true) {
+			C.close(report[0])
+			C.close(report[1])
+			report = [i32(-1), -1]!
+		}
+	}
+	report_entry := 'VINIX_X11_STATUS_FD=${report[1]}'
+	defer { unsafe { report_entry.free() } }
 
 	display_name := ':${1000 + C.getpid() % 60000}'
 	geometry := '${width}x${height}x24'
@@ -1406,6 +1419,7 @@ fn desktop_spawn_x11_program(host string, directory string, width int, height in
 	mut envp := [&char(path_entry.str), &char(home_entry.str), c'TERM=dumb', &char(desktop_user_entry.str), &char(desktop_logname_entry.str),
 		&char(desktop_shell_entry.str), &char(desktop_runtime_entry.str), &char(desktop_config_entry.str), &char(desktop_cache_entry.str), &char(desktop_data_entry.str), &char(desktop_state_entry.str), c'LD_LIBRARY_PATH=/usr/lib:/usr/lib/xorg/modules',
 		c'LIBGL_DRIVERS_PATH=/usr/lib/xorg/modules/dri:/usr/lib/dri']
+	if report[1] >= 0 { envp << &char(report_entry.str) }
 	if roblox_apk_env.len > 0 {
 		envp << &char(roblox_apk_env.str)
 	}
@@ -1418,6 +1432,7 @@ fn desktop_spawn_x11_program(host string, directory string, width int, height in
 	if pid < 0 {
 		C.close(input[0])
 		C.close(input[1])
+		if report[0] >= 0 { C.close(report[0]); C.close(report[1]) }
 		unsafe {
 			display_name.free()
 			geometry.free()
@@ -1433,6 +1448,10 @@ fn desktop_spawn_x11_program(host string, directory string, width int, height in
 		C.dup2(input[0], C.STDIN_FILENO)
 		C.close(input[0])
 		C.close(input[1])
+		if report[0] >= 0 {
+			C.close(report[0])
+			desktop_set_cloexec(report[1], false)
+		}
 		// A hosted application's diagnostics belong in a file beside its
 		// framebuffer, not on the system console: the desktop owns the screen
 		// the console writes to, and a browser is talkative enough that
@@ -1452,6 +1471,7 @@ fn desktop_spawn_x11_program(host string, directory string, width int, height in
 		C._exit(127)
 	}
 	C.close(input[0])
+	if report[1] >= 0 { C.close(report[1]) }
 	unsafe {
 		display_name.free()
 		geometry.free()
@@ -1464,6 +1484,7 @@ fn desktop_spawn_x11_program(host string, directory string, width int, height in
 	return SpawnedWineHost{
 		pid: pid
 		input: int(input[1])
+		status: int(report[0])
 	}
 }
 

@@ -89,11 +89,13 @@ fn C.readlink(&char, &char, uint) int
 fn C.fork() i32
 fn C.execl(&char, &char, ...) i32
 fn C._exit(i32)
+fn C.getenv(&char) &char
 fn C.setenv(&char, &char, i32) i32
 fn C.unsetenv(&char) i32
 fn C.setpgid(i32, i32) i32
 fn C.waitpid(i32, &i32, i32) i32
 fn C.kill(i32, i32) i32
+fn C.signal(i32, voidptr) voidptr
 fn C.nanosleep(voidptr, voidptr) i32
 fn C.clock_gettime(i32, voidptr) i32
 fn C.socket(i32, i32, i32) i32
@@ -765,6 +767,43 @@ fn wait_signed_application(pid i32) {
 		}
 	}
 }
+
+// The desktop owns the read end. Do not give the descriptor or its name to
+// Xvfb or the launcher, and tolerate desktop builds without the status pipe.
+fn application_status_channel() i32 {
+	unsafe {
+		raw := C.getenv(c'VINIX_X11_STATUS_FD')
+		if is_null(raw) { return -1 }
+		defer { C.unsetenv(c'VINIX_X11_STATUS_FD') }
+		mut fd := i32(0)
+		for i := 0; raw[i] != 0; i++ {
+			if i == 9 || raw[i] < `0` || raw[i] > `9` { return -1 }
+			fd = fd * 10 + i32(raw[i] - `0`)
+		}
+		if fd <= 2 { return -1 }
+		flags := C.fcntl(fd, C.F_GETFL)
+		if flags < 0 || flags & C.O_ACCMODE != C.O_WRONLY || flags & C.O_NONBLOCK == 0 {
+			return -1
+		}
+		if C.fcntl(fd, C.F_SETFD, C.FD_CLOEXEC) != 0 { return -1 }
+		return fd
+	}
+}
+
+fn report_application_status(fd i32, pid i32, status i32) {
+	if fd < 0 || status == 0 { return }
+	unsafe {
+		// The window can close after this wait status is collected. Keep the
+		// bridge alive to finish cleaning up its X server if the reader left.
+		C.signal(C.SIGPIPE, C.SIG_IGN)
+		mut record := [pid, status]!
+		for {
+			written := C.write(fd, &record[0], sizeof(record))
+			if written >= 0 || C.vwh_errno() != C.EINTR { break }
+		}
+	}
+}
+
 @[export: 'vinix_wine_host_main']
 pub fn host_main(argc i32, argv &&char) i32 {
 	unsafe {
@@ -810,6 +849,8 @@ pub fn host_main(argc i32, argv &&char) i32 {
 			return 2
 		}
 		if signed_application { fill_surface = true }
+		status_channel := application_status_channel()
+		defer { if status_channel >= 0 { C.close(status_channel) } }
 		legacy_arguments[0] = command
 		command_arguments := if literal_arguments { argv + 5 } else { &legacy_arguments[0] }
 		hold_game_keys = game_input && C.strcmp(command, c'/usr/bin/run-roblox-client') != 0
@@ -910,7 +951,11 @@ pub fn host_main(argc i32, argv &&char) i32 {
 				if damage != 0 && x_event.@type == damage_event_base + C.XDamageNotify { drawn = true }
 			}
 			if drawn { C.XDamageSubtract(display, damage, 0, 0); C.XFlush(display); damage_sequence++; C.vwh_damage_store(damage_counter, damage_sequence) }
-			if wine_pid > 0 && C.waitpid(wine_pid, &status, C.WNOHANG) == wine_pid { wine_pid = -1; C.vwh_set_running(0) }
+			if wine_pid > 0 && C.waitpid(wine_pid, &status, C.WNOHANG) == wine_pid {
+				if C.vwh_running() != 0 { report_application_status(status_channel, wine_pid, status) }
+				wine_pid = -1
+				C.vwh_set_running(0)
+			}
 			if hold_game_keys { release_expired_game_keys(display) }
 			sleep_10ms()
 		}

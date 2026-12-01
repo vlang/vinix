@@ -8,6 +8,7 @@
 module main
 
 import ui2
+import desktop.diagnosticlog
 import desktop.sessioncore
 
 const firefox_surface_width = 1280
@@ -107,6 +108,8 @@ struct HostedX11App {
 mut:
 	host_pid        int = -1
 	input_fd        int = -1
+	host_status_fd  int = -1
+	diagnostic_component string
 	directory       string
 	xwd_path        string
 	damage_path     string
@@ -458,6 +461,7 @@ fn open_hosted_x11_command(name string, command string, arguments []string, pack
 		starting: starting
 		exited: exited
 		package_session: package_session
+		diagnostic_component: if package_session { 'hosted-package' } else { name }
 	}
 	process_id := C.getpid()
 	base := desktop_hosted_x11_root() or {
@@ -497,6 +501,7 @@ fn open_hosted_x11_command(name string, command string, arguments []string, pack
 	}
 	app.host_pid = host.pid
 	app.input_fd = host.input
+	app.host_status_fd = host.status
 	return app
 }
 
@@ -528,13 +533,45 @@ fn (mut app HostedX11App) handle(action string) ! {
 	app.uri_step=1; app.uri_due=monotonic_millis()+500
 }
 
-fn (mut app HostedX11App) poll() bool {
-	if app.host_pid > 0 && desktop_child_exited(app.host_pid) {
-		app.host_pid = -1
-		if app.input_fd >= 0 {
-			desktop_close(app.input_fd)
-			app.input_fd = -1
+fn (mut app HostedX11App) reap_host(home string) bool {
+	pid := app.host_pid
+	if pid <= 0 { return false }
+	child := desktop_poll_app_child(pid, 0)
+	if child.running { return false }
+	app.host_pid = -1
+	if app.input_fd >= 0 {
+		desktop_close(app.input_fd)
+		app.input_fd = -1
+	}
+	// The host writes two native i32 values atomically. Use a larger buffer
+	// to reject extra data and never block on an older bridge's descendants.
+	mut observed := ?diagnosticlog.Event(none)
+	if app.host_status_fd >= 0 {
+		mut record := [3]i32{}
+		mut count := 0
+		for {
+			count = C.read(app.host_status_fd, unsafe { &record[0] }, sizeof(record))
+			if count >= 0 || C.errno != C.EINTR { break }
 		}
+		desktop_close(app.host_status_fd)
+		app.host_status_fd = -1
+		if count == 2 * sizeof(i32) && record[0] > 1 && record[1] >= 0 && record[1] <= 0xffff {
+			observed = diagnosticlog.process_failure(app.diagnostic_component, record[0], record[1])
+		}
+	}
+	if observed == none { observed = diagnosticlog.process_failure('x11-host', pid, child.status) }
+	if event := observed {
+		journal := diagnosticlog.session(home) or {
+			unsafe { err.free() }
+			return true
+		}
+		journal.report(event)
+	}
+	return true
+}
+
+fn (mut app HostedX11App) poll() bool {
+	if app.reap_host(desktop_home) {
 		app.ready = false
 		app.failed = true
 		app.failure = app.exited
@@ -721,6 +758,7 @@ fn (mut app HostedX11App) paste_data(kind sessioncore.DataKind,data string) {
 }
 
 fn (mut app HostedX11App) close_app() {
+	app.reap_host(desktop_home)
 	if app.input_fd >= 0 {
 		// The host treats EOF as its shutdown request and owns the Wine and Xvfb
 		// process tree. Do not synchronously wait for that cleanup here: under
@@ -730,6 +768,10 @@ fn (mut app HostedX11App) close_app() {
 		// request, and init reaps the now-orphaned host when it finishes.
 		desktop_close(app.input_fd)
 		app.input_fd = -1
+	}
+	if app.host_status_fd >= 0 {
+		desktop_close(app.host_status_fd)
+		app.host_status_fd = -1
 	}
 	app.host_pid = -1
 }

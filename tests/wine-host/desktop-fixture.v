@@ -3,6 +3,7 @@ module main
 
 import os
 import json2
+import desktop.diagnosticlog
 import desktop.packagecore
 
 struct HostedChildReceipt {
@@ -25,6 +26,7 @@ fn check_hosted_literal_child() ! {
 	C.close(child.input)
 	mut status := 0
 	assert C.waitpid(child.pid, &status, 0) == child.pid && status == 0
+	C.close(child.status)
 	receipt := json2.decode[HostedChildReceipt](os.read_file(path+'.log')!)!
 	assert receipt.arguments.len == 12
 	assert receipt.arguments[1].starts_with(':') && receipt.arguments[2] == path
@@ -39,8 +41,48 @@ fn check_hosted_literal_child() ! {
 	blocked := desktop_spawn_x11_program(os.executable(), root+'/blocked', 1, 1, '/usr/bin/true', values, true, false, false, false) or { return error('refusal child missing') }
 	C.close(blocked.input)
 	assert C.waitpid(blocked.pid, &status, 0) == blocked.pid && status == 126 << 8
+	C.close(blocked.status)
 	assert os.read_file(root+'/victim')! == 'unchanged'
 	println('HOSTED ARGV PASS: real execve child receives literal package/document vector, private input/log and account home; ambient display/authority omitted; preexisting log refused')
+}
+
+fn check_hosted_diagnostics() ! {
+	home := os.temp_dir() + '/vinix-hosted-diagnostics-' + os.getpid().str()
+	os.mkdir(home)!
+	os.chmod(home, 0o700)!
+	defer { os.rmdir_all(home) or {} }
+	for mode in ['app-signal', 'app-failure', 'bridge-failure', 'normal-close', 'bad-record'] {
+		child := desktop_spawn_x11_program(os.executable(), home + '/' + mode, 1, 1,
+			'/usr/bin/true', [mode, '/private/file.txt', 'private-value'], true, false, false, false) or {
+			return error('could not start the hosted diagnostics fixture')
+		}
+		mut app := HostedX11App{
+			host_pid: child.pid
+			input_fd: child.input
+			host_status_fd: child.status
+			diagnostic_component: 'hosted-package'
+		}
+		if mode == 'normal-close' {
+			app.close_app()
+			assert desktop_wait_child(child.pid) == 23 << 8
+		} else {
+			for _ in 0 .. 1000 {
+				if app.reap_host(home) { break }
+				desktop_sleep_ms(1)
+			}
+		}
+		assert app.host_pid == -1 && app.input_fd == -1 && app.host_status_fd == -1
+		assert !app.reap_host(home)
+	}
+	journal := diagnosticlog.session(home)!
+	summary := journal.summary()!
+	assert summary.events == [diagnosticlog.Count{.process_crash, 1}, diagnosticlog.Count{.process_failed, 2}]
+	raw := os.read_file(home + '/.vinix-diagnostics/events.jsonl')!
+	assert raw.contains('"kind":"process_crash","component":"hosted-package","pid":5432,"value":11')
+	assert raw.contains('"kind":"process_failed","component":"hosted-package","pid":5432,"value":9')
+	assert raw.contains('"kind":"process_failed","component":"x11-host"') && raw.contains('"value":17}')
+	assert !raw.contains('/private/file.txt') && !raw.contains('private-value')
+	println('HOSTED DIAGNOSTICS PASS: bridge status, app outcomes and redacted aggregate; cleanup and malformed reports ignored')
 }
 
 fn check_hosted_software_boundary() ! {
@@ -84,7 +126,24 @@ fn check_hosted_translations() {
 }
 
 fn main() {
-	if os.args.len >= 6 && os.args[4] == '--package' {
+	if os.args.len >= 7 && os.args[4] == '--package' {
+		match os.args[6] {
+			'app-signal', 'app-failure', 'bad-record' {
+				fd := os.getenv('VINIX_X11_STATUS_FD').int()
+				assert fd > 2
+				mut record := [i32(5432), if os.args[6] == 'app-signal' { i32(11) } else { i32(9 << 8) }, i32(1)]!
+				count := if os.args[6] == 'bad-record' { sizeof(record) } else { 2 * sizeof(i32) }
+				assert C.write(fd, unsafe { &record[0] }, count) == count
+				return
+			}
+			'bridge-failure' { C._exit(17) }
+			'normal-close' {
+				mut byte := u8(0)
+				assert C.read(0, &byte, 1) == 0
+				C._exit(23)
+			}
+			else {}
+		}
 		mut bytes := [4]u8{}
 		n := C.read(0, &bytes[0], 4)
 		assert n == 4
@@ -95,6 +154,7 @@ fn main() {
 	os.setenv('DISPLAY', ':ambient', true)
 	os.setenv('XAUTHORITY', '/ambient/secret', true)
 	check_hosted_literal_child() or { eprintln(err); exit(1) }
+	check_hosted_diagnostics() or { eprintln(err); exit(1) }
 	check_hosted_software_boundary() or { eprintln(err); exit(1) }
 	check_hosted_translations()
 }
