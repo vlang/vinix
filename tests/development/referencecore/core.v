@@ -5,7 +5,8 @@ import json2
 import os
 import tools.development.devcore
 
-pub const catalog = ['make', 'cmake', 'ninja', 'sqlite', 'node', 'typescript', 'npm', 'go', 'java', 'http']
+pub const catalog = ['make', 'cmake', 'ninja', 'sqlite', 'node', 'typescript', 'npm', 'rust', 'cargo',
+	'go', 'java', 'http']
 
 pub struct Settings {
 pub:
@@ -25,6 +26,8 @@ pub fn required_tools(profiles []string) []string {
 			'node' { ['node'] }
 			'typescript' { ['node', 'tsc'] }
 			'npm' { ['node', 'npm'] }
+			'rust' { ['rustc', 'gcc', 'ld'] }
+			'cargo' { ['cargo', 'rustc', 'gcc', 'ld'] }
 			'go' { ['go'] }
 			'java' { ['java', 'javac', 'jar'] }
 			'http' { ['busybox'] }
@@ -112,6 +115,7 @@ pub fn artifacts(profiles []string) []string {
 			'typescript' { paths << [base + 'project.ts', base + 'project.js', base + 'project.data'] }
 			'npm' { paths << [base + 'vinix-local-dependency-1.0.0.tgz', base + 'package-lock.json',
 				base + 'node_modules/vinix-local-dependency/index.js', base + 'project.js', base + 'project.data'] }
+			'cargo' { paths << [base + 'Cargo.lock', base + 'target/debug/vinix-project', base + 'project.data'] }
 			'cmake' { paths << [base + 'build/project', base + 'project.data'] }
 			'java' { paths << [base + 'Project.class', base + 'project.jar', base + 'project.data'] }
 			'http' { paths << [base + 'www/cgi-bin/api', base + 'www/index.html', base + 'server.json', base + 'project.data'] }
@@ -188,6 +192,16 @@ fn commands(profile string, work string) [][]string {
 		'npm' { return [[bin + 'node', '--jitless', bin + 'npm', 'pack', './dependency', '--offline', '--ignore-scripts'],
 			[bin + 'node', '--jitless', bin + 'npm', 'install', './vinix-local-dependency-1.0.0.tgz', '--offline', '--ignore-scripts', '--no-audit', '--no-fund'],
 			[bin + 'node', '--jitless', 'project.js']] }
+		'rust' { return [[bin + 'rustc', '--edition=2021', '-g', ...rust_flags(work), '-o',
+			'project', 'main.rs'], [work + '/project']] }
+		'cargo' {
+			config := ['--config', 'build.rustc="/opt/reference/bin/rustc"', '--config',
+				'build.rustflags=' + json2.encode(rust_flags(work))]
+			return [[bin + 'cargo', 'generate-lockfile', '--offline'],
+				[bin + 'cargo', 'build', '--offline', '--locked', '--jobs=1', ...config],
+				[bin + 'cargo', 'test', '--offline', '--locked', '--jobs=1', ...config],
+				[work + '/target/debug/vinix-project']]
+		}
 		'go' { return [[bin + 'go', 'build', '-trimpath', '-buildvcs=false', '-o', 'project', 'main.go'],
 			[work + '/project']] }
 		'java' { return [[bin + 'java', '--version'], [bin + 'javac', '--version'], [bin + 'jar', '--version'],
@@ -199,6 +213,12 @@ fn commands(profile string, work string) [][]string {
 			[bin + 'sqlite3', 'project.db', 'PRAGMA integrity_check; SELECT n FROM answer;']] }
 		else { return [][]string{} }
 	}
+}
+
+fn rust_flags(work string) []string {
+	return ['--remap-path-prefix', work + '=.', '-C', 'linker=/opt/reference/bin/gcc',
+		'-C', 'link-arg=-B/opt/reference/bin/', '-C', 'link-arg=--sysroot=/opt/reference/share/linker',
+		'-C', 'target-feature=+crt-static']
 }
 
 pub fn verify_report(text string, arch string, profiles []string, qualifier_sha string,
@@ -247,16 +267,16 @@ pub fn verify_report_jit(text string, arch string, profiles []string, qualifier_
 				if hash.len != 64 || !hash.bytes().all(it.is_hex_digit()) { return error('missing Java project artifact pin: ' + name) }
 			}
 		}
-		if profile in ['node', 'typescript', 'npm'] {
+		if profile in ['node', 'typescript', 'npm', 'rust', 'cargo'] {
 			for name in artifacts([profile])[1..] {
 				hash := outputs[name]
-				if hash.len != 64 || !hash.bytes().all(it.is_hex_digit()) { return error('missing JavaScript workload artifact pin: ' + name) }
+				if hash.len != 64 || !hash.bytes().all(it.is_hex_digit()) { return error('missing reference workload artifact pin: ' + name) }
 			}
 			for name in required_tools([profile]) {
-				pin := tool_pins[name] or { return error('JavaScript workload input is not pinned: ' + name) }
+				pin := tool_pins[name] or { return error('reference workload input is not pinned: ' + name) }
 				if pin.path != '/opt/reference/bin/' + name || pin.sha256.len != 64
 					|| !pin.sha256.bytes().all(it.is_hex_digit()) {
-					return error('invalid JavaScript workload input pin: ' + name)
+					return error('invalid reference workload input pin: ' + name)
 				}
 			}
 		}

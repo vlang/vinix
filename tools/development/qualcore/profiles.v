@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 module qualcore
 
+import json2
 import os
 
 const c_source = '#include <stdio.h>
@@ -48,6 +49,19 @@ fn main() {
     fs::write("project.data", answer.to_string()).unwrap();
     assert_eq!(fs::read_to_string("project.data").unwrap(), "42");
     println!("VINIX-TOOLCHAIN:PASS");
+}
+'
+
+const cargo_source = 'use std::{fs, thread};
+fn main() {
+    let answer = thread::spawn(vinix_local::answer).join().unwrap();
+    fs::write("project.data", answer.to_string()).unwrap();
+    assert_eq!(fs::read_to_string("project.data").unwrap(), "42");
+    println!("VINIX-TOOLCHAIN:PASS");
+}
+#[test]
+fn resolves_the_local_dependency() {
+    assert_eq!(vinix_local::answer(), 42);
 }
 '
 
@@ -126,16 +140,11 @@ fn (mut runner Runner) profile(name string) ! {
 		}
 		'rust' {
 			runner.write('main.rs', rust_source)!
-			runner.command('rustc', ['--edition=2021', '-g', '-o', 'project', 'main.rs'])!
+			runner.command('rustc', ['--edition=2021', '-g', ...runner.native_rust_flags()!, '-o',
+				'project', 'main.rs'])!
 			runner.verify_binary('project')!
 		}
-		'cargo' {
-			os.mkdir(runner.work + '/src')!
-			runner.write('src/main.rs', rust_source)!
-			runner.write('Cargo.toml', '[package]\nname = "vinix-project"\nversion = "0.1.0"\nedition = "2021"\n')!
-			runner.command('cargo', ['build', '--offline'])!
-			runner.verify_binary('target/debug/vinix-project')!
-		}
+		'cargo' { runner.cargo_project()! }
 		'go' {
 			runner.write('main.go', go_source)!
 			runner.command('go', ['build', '-trimpath', '-buildvcs=false', '-o', 'project', 'main.go'])!
@@ -181,6 +190,40 @@ fn (mut runner Runner) profile(name string) ! {
 		'http' { runner.http_project()! }
 		else { return error('unknown profile') }
 	}
+}
+
+fn (runner Runner) native_rust_flags() ![]string {
+	if os.uname().sysname.to_lower() != 'vinix' { return []string{} }
+	flags := ['--remap-path-prefix', runner.work + '=.']
+	bin := os.dir(tool('rustc')!)
+	sysroot := os.dir(bin) + '/share/linker'
+	if !os.is_file(sysroot + '/usr/lib/libc.a') { return flags }
+	linker := bin + '/gcc'
+	if !os.is_executable(linker) { return MissingTool{linker} }
+	return [...flags, '-C', 'linker=' + linker, '-C', 'link-arg=-B' + bin + '/', '-C',
+		'link-arg=--sysroot=' + sysroot, '-C', 'target-feature=+crt-static']
+}
+
+fn (mut runner Runner) cargo_project() ! {
+	os.mkdir(runner.work + '/src')!
+	os.mkdir_all(runner.work + '/dependency/src')!
+	runner.write('src/main.rs', cargo_source)!
+	runner.write('dependency/src/lib.rs', 'pub fn answer() -> i32 { [20, 22].iter().sum() }\n')!
+	runner.write('dependency/Cargo.toml', '[package]\nname = "vinix-local"\nversion = "1.0.0"\nedition = "2021"\n')!
+	runner.write('Cargo.toml', '[package]\nname = "vinix-project"\nversion = "0.1.0"\nedition = "2021"\n[dependencies]\nvinix-local = { path = "dependency" }\n[profile.dev]\nincremental = false\n')!
+	runner.command('cargo', ['generate-lockfile', '--offline'])!
+	flags := runner.native_rust_flags()!
+	mut config := []string{}
+	if flags.len != 0 {
+		config = ['--config', 'build.rustc=' + json2.encode(tool('rustc')!), '--config',
+			'build.rustflags=' + json2.encode(flags)]
+	}
+	runner.command('cargo', ['build', '--offline', '--locked', '--jobs=1', ...config])!
+	tests := runner.command('cargo', ['test', '--offline', '--locked', '--jobs=1', ...config])!
+	if !tests.contains('resolves_the_local_dependency ... ok') {
+		return error('Cargo did not execute the local dependency test')
+	}
+	runner.verify_binary('target/debug/vinix-project')!
 }
 
 fn (mut runner Runner) build_system(name string) ! {

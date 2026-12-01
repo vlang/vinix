@@ -70,7 +70,7 @@ qualify the complete catalog or IDE workflows.
 The guest controller also accepts a separate prepared reference prefix through
 `VINIX_DEVELOPMENT_REFERENCE_SDK`, with an explicit comma-separated
 `VINIX_DEVELOPMENT_REFERENCE_PROFILES` selection from
-`make,cmake,ninja,sqlite,node,typescript,npm,go,java,http`.
+`make,cmake,ninja,sqlite,node,typescript,npm,rust,cargo,go,java,http`.
 Its [reference-mode instructions](../../tests/development/README.md) describe the
 flat prefix, required tool entries and native runtime closure. Each selected
 workflow runs twice as UID/GID 1000 through a pinned build plan. The controller
@@ -107,6 +107,13 @@ package archive/lock/install artifacts and `42` readbacks across two fresh
 workspaces. All three profiles passed on both architectures. The AArch64
 kernel's CPU-frequency sysfs fix resolved an install-time libuv abort. See
 the [native JavaScript gate](../../tests/development/node.md).
+
+[stage-rust.v](stage-rust.v) imports a prepared Alpine Rust, Cargo and GNU
+linker closure. The native profiles compile and execute a threaded Rust
+program and use Cargo to resolve, lock, build and test a local dependency
+offline. The controller checks the exact command sequence and pins both the
+linker and the resulting executables. See the
+[native Rust and Cargo gate](../../tests/development/rust.md).
 
 [stage-java.v](stage-java.v) imports an existing native OpenJDK installation,
 its ELF runtime dependencies and the supplied overlay's standard Java trust

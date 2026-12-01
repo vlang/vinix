@@ -217,3 +217,45 @@ fn test_java_receipts_require_compilation_deterministic_packing_and_jar_executio
 		assert false, 'JIT report accepted without the actual requested child environments'
 	}
 }
+
+fn test_cargo_reference_requires_the_offline_locked_build_test_and_linker_pin() {
+	work := '/home/developer/reference-a/work'
+	project := work + '/qualification/cargo'
+	qualifier := 'a'.repeat(64)
+	tool_hash := 'b'.repeat(64)
+	executable := 'c'.repeat(64)
+	mut tools := map[string]devcore.Pin{}
+	for name in ['cargo', 'rustc', 'gcc', 'ld'] {
+		tools[name] = devcore.Pin{'/opt/reference/bin/' + name, tool_hash}
+	}
+	mut executed := []Command{}
+	for i, argv in commands('cargo', project) {
+		executed << Command{argv: argv, executable_sha256: if i < 3 { tool_hash } else { executable },
+			log: project + '/command-' + i.str() + '.log'}
+	}
+	report := Report{schema: 1, kernel: 'Vinix', architecture: 'aarch64', uid: 1000,
+		context: 'vinix-native', runner_sha256: qualifier, requested: ['cargo'],
+		command_timeout_seconds: 600, complete: true, all_selected_passed: true,
+		results: [Verdict{profile: 'cargo', status: 'passed', commands: executed}]}
+	mut outputs := {
+		'qualification/cargo/Cargo.lock': 'd'.repeat(64)
+		'qualification/cargo/target/debug/vinix-project': executable
+		'qualification/cargo/project.data': 'e'.repeat(64)
+	}
+	verify_report(json2.encode(report), 'aarch64', ['cargo'], qualifier, tools, work, outputs)!
+	mut changed := executed.clone()
+	changed[2] = Command{...executed[2], argv: [tools['cargo'].path, 'test', '--offline']}
+	forged := Report{...report, results: [Verdict{...report.results[0], commands: changed}]}
+	if _ := verify_report(json2.encode(forged), 'aarch64', ['cargo'], qualifier, tools, work, outputs) {
+		assert false, 'an unlocked test with no linker configuration passed'
+	}
+	mut missing_tool := tools.clone()
+	missing_tool.delete('ld')
+	if _ := verify_report(json2.encode(report), 'aarch64', ['cargo'], qualifier, missing_tool, work, outputs) {
+		assert false, 'the linker must be pinned even though Cargo starts it indirectly'
+	}
+	outputs.delete('qualification/cargo/Cargo.lock')
+	if _ := verify_report(json2.encode(report), 'aarch64', ['cargo'], qualifier, tools, work, outputs) {
+		assert false, 'no lock file was retained'
+	}
+}
