@@ -17,6 +17,10 @@ pub fn open(title string, width int, height int) !Window {
 }
 
 pub fn open_at(path string, title string, width int, height int) !Window {
+	return open_at_with_features(path, title, width, height, client_features)
+}
+
+pub fn open_at_with_features(path string, title string, width int, height int, features int) !Window {
 	_ = surface_size(width, height)!
 	if title.len == 0 || title.len > 128 { return error('window title must contain 1..128 bytes') }
 	mut c := connect(path)!
@@ -25,7 +29,7 @@ pub fn open_at(path string, title string, width int, height int) !Window {
 		c.close()
 		unsafe { free(c) }
 	} }
-	request := message(.create, width, height, client_features, title)!
+	request := message(.create, width, height, features, title)!
 	c.send(unsafe { &request })!
 	mut reply := Message{}
 	for !c.receive(unsafe { &reply })! {
@@ -78,6 +82,11 @@ pub fn (mut w Window) set_title(title string) ! {
 }
 
 pub fn (w &Window) event_fd() int { return w.connection.fd }
+
+pub fn (mut w Window) set_maximized(enabled bool) ! {
+	m := message(.set_maximized, 0, 0, if enabled { 1 } else { 0 }, '')!
+	w.connection.send(unsafe { &m })!
+}
 
 pub fn (mut w Window) close() {
 	w.surface.close()

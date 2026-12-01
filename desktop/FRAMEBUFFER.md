@@ -71,6 +71,7 @@ split or combine messages: accumulate the whole header and then its payload.
 | 13 CLOSE | either | All fields zero, no payload; close the window |
 | 14 SET_TITLE | app → desktop | All fields zero; new title payload, 1–128 bytes, no control characters |
 | 15 BUFFER_ACK | app → desktop | x/y = 0, value = offered generation, no payload; accept the replacement buffer |
+| 16 SET_MAXIMIZED | app → desktop | x/y = 0, value = 1 to maximize or 0 to restore; no payload |
 
 Buttons are 0 = none, 1 = left, 2 = middle, 3 = right, 4 = back.
 CREATE's feature mask is bit 0 (`1`) for replacement buffers and bit 1 (`2`)

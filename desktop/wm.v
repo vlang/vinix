@@ -383,13 +383,17 @@ fn (mut d Desktop) remember_restore_frame(index int) {
 
 fn (mut d Desktop) restore_window(id int) {
 	index := d.window_index(id) or { return }
+	d.restore_window_frame(index)
+	d.raise(id)
+}
+
+fn (mut d Desktop) restore_window_frame(index int) {
 	d.windows[index].x = d.windows[index].restore_x
 	d.windows[index].y = d.windows[index].restore_y
 	d.windows[index].width = d.windows[index].restore_width
 	d.windows[index].height = d.windows[index].restore_height
 	d.windows[index].maximized = false
 	d.windows[index].snap = .none_
-	d.raise(id)
 }
 
 fn (mut d Desktop) maximize(id int) {
@@ -397,6 +401,11 @@ fn (mut d Desktop) maximize(id int) {
 	if d.windows[index].maximized {
 		return
 	}
+	d.maximize_window_frame(index)
+	d.raise(id)
+}
+
+fn (mut d Desktop) maximize_window_frame(index int) {
 	// A snapped window already remembers the normal frame it should return to.
 	if d.windows[index].snap == .none_ {
 		d.remember_restore_frame(index)
@@ -408,7 +417,6 @@ fn (mut d Desktop) maximize(id int) {
 	d.windows[index].height = area.h
 	d.windows[index].maximized = true
 	d.windows[index].snap = .none_
-	d.raise(id)
 }
 
 fn (mut d Desktop) toggle_maximize(id int) {
@@ -927,6 +935,14 @@ fn (mut d Desktop) launch_with_timeout(factory AppFactory, timeout_ms int) int {
 		d.pending_external_icon = factory.icon
 		d.record_recent_program_in(d.home, factory_index)
 		d.dirty = true
+		return 0
+	}
+	if factory.framebuffer_client {
+		if desktop_start_framebuffer_client(factory.process_name) {
+			d.record_recent_program_in(d.home, factory_index)
+		} else {
+			eprintln('vinix-desktop: cannot start ${factory.title}')
+		}
 		return 0
 	}
 	if (factory.open == unsafe { nil } && !factory.standalone) || factory.process_name == '' {

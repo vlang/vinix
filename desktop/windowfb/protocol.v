@@ -27,6 +27,7 @@ pub enum Kind as u32 {
 	close
 	set_title
 	buffer_ack
+	set_maximized
 }
 
 pub struct Message {
@@ -65,7 +66,7 @@ fn decode_header(bytes &u8) !Message {
 	if take_u32(bytes, 0) != magic { return error('invalid window protocol magic') }
 	kind := take_u32(bytes, 4)
 	length := take_u32(bytes, 20)
-	if kind < u32(Kind.create) || kind > u32(Kind.buffer_ack) || length > max_payload {
+	if kind < u32(Kind.create) || kind > u32(Kind.set_maximized) || length > max_payload {
 		return error('invalid window message header')
 	}
 	return Message{

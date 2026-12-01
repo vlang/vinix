@@ -10,7 +10,7 @@
 # ./scripts/build-v-amd64.sh.
 #
 # Usage: ./scripts/build-desktop-amd64.sh [--no-iso] [--with-firefox] [--with-x11]
-#            [--with-python] [--with-v] [--with-oh-my-zsh]
+#            [--with-python] [--with-v] [--with-oh-my-zsh] [--with-vendetta]
 #
 #   --with-firefox  also stage Firefox and its GTK/media runtime from
 #                   ./scripts/build-firefox-amd64.sh; otherwise the first-run
@@ -23,6 +23,7 @@
 #                   for rebuilding it in the guest
 #   --with-oh-my-zsh  keep Oh My Zsh for root's shell; otherwise root's
 #                   .zshrc is build-support/zshrc
+#   --with-vendetta build Vendetta with the native Vinix window backend
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -37,6 +38,7 @@ WITH_X11=0
 WITH_PYTHON=0
 WITH_V=0
 WITH_OH_MY_ZSH=0
+WITH_VENDETTA=0
 X11_BUNDLE="${VINIX_AMD64_X11_BUNDLE:-}"
 
 for arg in "$@"; do
@@ -47,6 +49,7 @@ for arg in "$@"; do
         --with-python) WITH_PYTHON=1 ;;
         --with-v) WITH_V=1 ;;
         --with-oh-my-zsh) WITH_OH_MY_ZSH=1 ;;
+        --with-vendetta) WITH_VENDETTA=1 ;;
         --help|-h)
             sed -n '2,/^set -/s/^# \{0,1\}//p' "$0"
             exit 0
@@ -454,6 +457,11 @@ if [ -n "$X11_BUNDLE" ]; then
 fi
 
 INITRAMFS="$BUILD_DIR/initramfs-desktop.tar"
+if [ "$WITH_VENDETTA" -eq 1 ]; then
+    "$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/vendetta" \
+        x86_64 "$V" "$CLANG" "$SYSROOT" \
+        "${VINIX_VENDETTA_CACHE:-$BUILD_DIR/vendetta-cache}" "$STAGING"
+fi
 INITRAMFS_TMP="$(mktemp "$BUILD_DIR/.initramfs-desktop.tar.XXXXXX")"
 trap 'rm -f "$INITRAMFS_TMP"' EXIT
 tar --format=ustar -cf "$INITRAMFS_TMP" -C "$STAGING" .

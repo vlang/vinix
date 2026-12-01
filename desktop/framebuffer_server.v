@@ -131,6 +131,10 @@ fn (mut d Desktop) attach_framebuffer(mut s FramebufferServer, mut c windowfb.Co
 	index := d.window_index(id) or { return error('could not create desktop window') }
 	d.windows[index].app_index = slot
 	d.windows[index].icon = 'builtin:window'
+	if factory_index := framebuffer_client_factory(c.fd) {
+		d.windows[index].factory_index = factory_index
+		d.windows[index].icon = available_apps[factory_index].icon
+	}
 	d.clamp_to_screen(index)
 	accepted = true
 	app.emit(.created, app.surface.width, app.surface.height, app.surface.stride, app.path)
@@ -235,6 +239,18 @@ fn (mut d Desktop) poll_framebuffer_server(mut s FramebufferServer) {
 					app.generation = app.offer_generation
 					app.offer = windowfb.Surface{}
 					app.offer_path = ''
+					continue
+				}
+				if request.kind == .set_maximized && request.length == 0 && request.x == 0 && request.y == 0 && request.value in [0, 1] {
+					// Apply geometry without raising or reordering the windows
+					// that this poll pass is still iterating.
+					if request.value == 1 && !d.windows[index].maximized {
+						d.maximize_window_frame(index)
+						d.dirty = true
+					} else if request.value == 0 && d.windows[index].maximized {
+						d.restore_window_frame(index)
+						d.dirty = true
+					}
 					continue
 				}
 				if request.kind != .present || request.length != 0 || request.x != 0 || request.y != 0 || request.value != app.generation {

@@ -25,7 +25,7 @@ fn shortcut_readable_setting(key &char, fallback string) bool {
 // absent. Probe the actual payload, rather than its vinix-* multicall alias.
 // Keep catalog indices and the saved order intact when an app is uninstalled.
 fn (factory &AppFactory) shortcut_available() bool {
-	if factory.standalone {
+	if factory.standalone || factory.framebuffer_client {
 		path := '/usr/bin/${factory.process_name}'
 		defer { unsafe { path.free() } }
 		return shortcut_executable(path)

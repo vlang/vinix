@@ -4,7 +4,7 @@
 #
 # Usage: ./scripts/build-desktop-aarch64.sh [--no-initramfs] [--compact-initramfs]
 #        [--with-firefox] [--with-libreoffice] [--with-minecraft] [--with-opengothic] [--with-dota2] [--with-asahi-gpu] [--with-x86-translation] [--with-roblox] [--wifi-bundle=DIR]
-#        [--with-python] [--with-v] [--with-oh-my-zsh]
+#        [--with-python] [--with-v] [--with-oh-my-zsh] [--with-vendetta]
 # Set V or VINIX_V_COMPILER to a V executable or checkout directory to select
 # a compiler explicitly (for example V=~/code/v/v).
 #
@@ -112,7 +112,7 @@ path_generation() {
 }
 
 write_staging_cache_manifest() {
-    local input package_key
+    local input package_key vendetta_key
 
     # Change this when the immutable-layer assembly logic changes. Desktop
     # source and launcher edits are refreshed below without restaging 6+ GiB.
@@ -123,6 +123,11 @@ write_staging_cache_manifest() {
     printf 'oh_my_zsh=%s\n' "$WITH_OH_MY_ZSH"
     printf 'firefox=%s\n' "$WITH_FIREFOX"
     printf 'x11=%s\n' "$WITH_X11"
+    if [ "$WITH_VENDETTA" -eq 1 ]; then
+        vendetta_key="$("$SCRIPT_DIR/build-support/content-key" "$SCRIPT_DIR/build-support/vendetta")" || return
+        printf 'vendetta=%s\n' "$vendetta_key"
+        printf 'vendetta-compiler=%s\n' "$(path_generation "$V")"
+    fi
     printf 'chromium=%s\n' "$WITH_CHROMIUM"
     printf 'libreoffice=%s\n' "$WITH_LIBREOFFICE"
     printf 'minecraft=%s\n' "$WITH_MINECRAFT"
@@ -285,6 +290,7 @@ WITH_MINECRAFT=0
 WITH_OPENGOTHIC=0
 WITH_FIREFOX=0
 WITH_X11=0
+WITH_VENDETTA=0
 # Python, V with TCC, and Oh My Zsh: a full image keeps them, a compact one
 # only on request.
 WITH_PYTHON=
@@ -312,6 +318,7 @@ for arg in "$@"; do
         --with-opengothic) WITH_OPENGOTHIC=1 ;;
         --with-firefox) WITH_FIREFOX=1 ;;
         --with-x11) WITH_X11=1 ;;
+        --with-vendetta) WITH_VENDETTA=1 ;;
         --with-python) WITH_PYTHON=1 ;;
         --with-v) WITH_V=1 ;;
         --with-oh-my-zsh) WITH_OH_MY_ZSH=1 ;;
@@ -332,6 +339,7 @@ for arg in "$@"; do
             echo "  --with-x11 keeps X11 in a compact image; otherwise pkg installs it with the"
             echo "      first graphical application, and VINIX_X11_BUNDLE=FILE.tar.gz writes that"
             echo "      bundle (the options for applications that need X11 imply it)"
+            echo "  --with-vendetta builds Vendetta with the native Vinix window backend"
             echo "  --with-chromium adds a previously staged Chromium; otherwise it is a pkg install"
             echo "  --with-libreoffice adds a previously staged LibreOffice; otherwise it is a pkg install"
             echo "  --with-minecraft adds a previously staged Minecraft; otherwise it is a pkg install"
@@ -2111,6 +2119,14 @@ printf 'release=%s\n' "${VINIX_RELEASE:-}" >> "$CONTENT_KEY_EXPECTED"
 # Against the finished tree, so the bundle leaves out everything it has.
 if [ -n "$X11_BUNDLE" ]; then
     build_x11_bundle
+fi
+
+if [ "$WITH_VENDETTA" -eq 1 ] && { [ "$REUSE_STAGING" -eq 0 ] ||
+    [ ! -x "$STAGING/usr/libexec/vinix-vendetta/vendetta" ]; }; then
+    "$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/vendetta" \
+        aarch64 "$V" "$LLVM_BIN/clang" "$SYSROOT" \
+        "${VINIX_VENDETTA_CACHE:-$APP_CACHE_DIR/vendetta}" "$STAGING"
+    REUSE_STAGING=0
 fi
 
 if [ "$REUSE_STAGING" -eq 1 ] &&
