@@ -37,9 +37,12 @@ fn framebuffer_client_factory(fd int) ?int {
 	if length <= 0 || length >= executable.len { return none }
 	actual := unsafe { tos(&executable[0], int(length)) }
 	// Use the executable path, not an untrusted window title, to pick an icon.
-	if actual == '/usr/libexec/vinix-vendetta/vendetta' || actual == '/usr/bin/vendetta' {
-		index := shortcut_app_index_named('vendetta')
-		if index >= 0 { return index }
+	name := match actual {
+		'/usr/libexec/vinix-vendetta/vendetta', '/usr/bin/vendetta' { 'vendetta' }
+		'/usr/libexec/vinix-fusecode/fusecode', '/usr/bin/fusecode' { 'fusecode' }
+		else { return none }
 	}
+	index := shortcut_app_index_named(name)
+	if index >= 0 { return index }
 	return none
 }

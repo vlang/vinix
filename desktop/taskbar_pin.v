@@ -17,7 +17,7 @@ const taskbar_pin_actions = ['taskpin.0', 'taskpin.1', 'taskpin.2', 'taskpin.3',
 	'taskpin.31', 'taskpin.32', 'taskpin.33',
 	'taskpin.34', 'taskpin.35', 'taskpin.36',
 	'taskpin.37', 'taskpin.38', 'taskpin.39', 'taskpin.40', 'taskpin.41', 'taskpin.42', 'taskpin.43', 'taskpin.44', 'taskpin.45', 'taskpin.46', 'taskpin.47', 'taskpin.48',
-	'taskpin.49', 'taskpin.50']
+	'taskpin.49', 'taskpin.50', 'taskpin.51']
 
 fn taskbar_pins_path(home string) string {
 	return '${home}/${taskbar_pins_filename}'

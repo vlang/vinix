@@ -399,6 +399,10 @@ for app_name in vinix-files vinix-calculator vinix-terminal vinix-settings vinix
     ln -sf vinix-desktop "$STAGING/usr/bin/$app_name"
 done
 
+"$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/fusecode" \
+    x86_64 "$V" "$CLANG" "$SYSROOT" "$UI2_SOURCE" \
+    "${VINIX_FUSECODE_CACHE:-$BUILD_DIR/fusecode}" "$STAGING"
+
 # Images carry no dictionary data (29 MiB); the Dictionary app says so.
 
 echo "==> Wallpapers..."

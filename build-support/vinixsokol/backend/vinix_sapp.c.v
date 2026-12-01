@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Staged in sokol.sapp for the Vinix build of Vendetta.
+// Staged in sokol.sapp for native Vinix windows.
 @[has_globals]
 module sapp
 

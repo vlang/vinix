@@ -49,6 +49,17 @@ qemu-system-x86_64 -m 2048 -cdrom vinix-amd64.iso
 Click inside the QEMU window to capture the mouse. No USB tablet or custom
 machine options are required. Without a disk, changes are lost on restart.
 
+### Run FuseCode
+
+Open **FuseCode** from the desktop or Start menu. The app uses your installed
+Claude Code and Codex CLIs inside Vinix. Use the app's Settings to set either
+executable path if the CLI is installed outside your search path.
+
+The arm64 and amd64 desktop image builders include FuseCode when they find
+the Git checkout beside Vinix or at `~/code/fusecode`. Set
+`VINIX_FUSECODE_SOURCE` to build from a different checkout. The builders
+package the committed source and record its revision in the image.
+
 ### Install Vinix on a disk
 
 1. Boot the ISO or USB installer with one writable disk of at least

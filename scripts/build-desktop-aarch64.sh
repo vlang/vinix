@@ -1880,9 +1880,9 @@ for app_name in vinix-files vinix-calculator vinix-terminal vinix-settings \
     ln -sf vinix-desktop "$STAGING/usr/bin/$app_name"
 done
 
-# Remove FuseCode Headless files from previously assembled layers.
-rm -f "$STAGING/usr/bin/fusecode" "$STAGING/usr/bin/vinix-fusecode"
-rm -rf "$STAGING/usr/share/licenses/fusecode"
+"$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/fusecode" \
+    aarch64 "$V" "$LLVM_BIN/clang" "$SYSROOT" "$UI2_SOURCE" \
+    "${VINIX_FUSECODE_CACHE:-$APP_CACHE_DIR/fusecode}" "$STAGING"
 
 # Images carry no dictionary data (29 MiB); the Dictionary app says so.
 rm -rf "$STAGING/usr/share/vinix/dictionary"
@@ -2112,6 +2112,10 @@ if [ -n "$WIFI_BUNDLE" ]; then
 fi
 if [ -n "$N1_FIRMWARE" ]; then
     CONTENT_KEY_INPUTS+=("$N1_FIRMWARE")
+fi
+if [ -x "$STAGING/usr/bin/fusecode" ]; then
+    CONTENT_KEY_INPUTS+=("$STAGING/usr/bin/fusecode" "$STAGING/usr/libexec/vinix-fusecode/fusecode" \
+        "$STAGING/usr/libexec/vinix-fusecode/build-key" "$STAGING/usr/bin/assets/fusecode.png")
 fi
 "$SCRIPT_DIR/build-support/content-key" \
     "${CONTENT_KEY_INPUTS[@]}" > "$CONTENT_KEY_EXPECTED"
