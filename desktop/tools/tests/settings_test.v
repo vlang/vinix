@@ -6,6 +6,7 @@
 @[has_globals]
 module main
 
+import time
 import ui2
 
 // The whole desktop is staged for these tests, so NativeApp and the rest come
@@ -28,6 +29,9 @@ __global (
 	fixture_wifi_radios  int
 	fixture_wifi_enabled bool
 	fixture_wifi_scans   int
+	fixture_wifi_joins   int
+	fixture_wifi_joined  WifiNetwork
+	fixture_wifi_password_len int
 )
 
 fn fixture_read(mut out BacklightState) BacklightResult {
@@ -74,6 +78,16 @@ fn fixture_wifi_scan() WifiResult {
 	return fixture_wifi_action
 }
 
+fn fixture_wifi_join(network &WifiNetwork, password []u8) WifiResult {
+	fixture_wifi_joins++
+	fixture_wifi_joined = *network
+	fixture_wifi_password_len = password.len
+	if fixture_wifi_action == .ok {
+		fixture_wifi_state.driver_state = 4
+	}
+	return fixture_wifi_action
+}
+
 fn wifi_fixture_app() &SettingsApp {
 	mut app := fixture_app()
 	mut state := WifiState{
@@ -107,9 +121,13 @@ fn wifi_fixture_app() &SettingsApp {
 	fixture_wifi_radios = 0
 	fixture_wifi_enabled = true
 	fixture_wifi_scans = 0
+	fixture_wifi_joins = 0
+	fixture_wifi_joined = WifiNetwork{}
+	fixture_wifi_password_len = 0
 	app.wifi_read = fixture_wifi_read
 	app.wifi_radio = fixture_wifi_radio
 	app.wifi_scan = fixture_wifi_scan
+	app.wifi_join = fixture_wifi_join
 	return app
 }
 
@@ -1287,6 +1305,65 @@ fn test_settings_wifi_failures_stale_targets_and_narrow_layout() {
 	if _ := element_named(narrow, settings_wifi_toggle) {
 		assert false, 'offscreen Wi-Fi controls must not become hit targets'
 	}
+}
+
+fn finish_wifi_fixture_job(mut app SettingsApp) {
+	for _ in 0 .. 500 {
+		if app.poll() { return }
+		time.sleep(time.millisecond)
+	}
+	panic('Wi-Fi join worker did not finish')
+}
+
+fn test_settings_wifi_connects_selected_network_even_after_scan_reorders() {
+	mut app := wifi_fixture_app()
+	app.choose_category(.wifi)
+	root := app.build(ui2.rect(0, 0, 620, 376)) or { panic(err) }
+	strong_action := app.wifi_join_actions[0].clone()
+	connect := element_named(root, strong_action) or { panic('missing Connect button') }
+	assert connect.enabled && connect.text == 'Connect'
+	// A readback between painting and handling the click must not retarget it.
+	fixture_wifi_state.networks[0].rssi = -20
+	app.refresh_wifi()
+	app.handle(strong_action) or { panic(err) }
+	assert app.wifi_target_name == 'Strong'
+	app.key_input('a\x7f\x1b[A')
+	app.paste_input('test passwor')
+	prompt := app.build(ui2.rect(0, 0, 620, 376)) or { panic(err) }
+	field := element_named(prompt, settings_wifi_password) or { panic('missing Wi-Fi password field') }
+	submit := element_named(prompt, settings_wifi_submit) or { panic('missing Wi-Fi submit button') }
+	assert field.text == '************' && submit.enabled
+	app.key_input('d\r')
+	assert app.wifi_target_name == '' && app.wifi_password_len == 0
+	for byte in app.wifi_password { assert byte == 0 }
+	assert app.wifi_status_text() == tr('settings.wifi.state.connecting')
+	finish_wifi_fixture_job(mut app)
+	assert fixture_wifi_joins == 1 && fixture_wifi_password_len == 13
+	assert fixture_wifi_joined.ssid[..6].bytestr() == 'Strong'
+	assert app.wifi_join_pending && !app.wifi_can_join()
+	fixture_wifi_state.driver_state = 5
+	assert app.poll_wifi(app.wifi_last_poll_ms + 1000)
+	assert !app.wifi_join_pending && app.wifi_status_text() == tr('settings.wifi.state.authenticated')
+}
+
+fn test_settings_wifi_open_join_failure_and_password_cancel() {
+	mut app := wifi_fixture_app()
+	fixture_wifi_state.adapter = .qca9377
+	app.choose_category(.wifi)
+	app.handle(app.wifi_join_actions[0]) or { panic(err) }
+	app.paste_input('test password')
+	app.key_input('\x1b')
+	assert app.wifi_target_name == '' && app.wifi_password_len == 0 && fixture_wifi_joins == 0
+	for byte in app.wifi_password { assert byte == 0 }
+	app.handle(app.wifi_join_actions[1]) or { panic(err) }
+	assert app.wifi_target_name == ''
+	finish_wifi_fixture_job(mut app)
+	assert fixture_wifi_joins == 1 && fixture_wifi_password_len == 0
+	assert fixture_wifi_joined.ssid[..4].bytestr() == 'Open'
+	fixture_wifi_state.driver_state = 6
+	fixture_wifi_state.station_failed = true
+	assert app.poll_wifi(app.wifi_last_poll_ms + 1000)
+	assert app.wifi_can_join() && app.wifi_status_text() == tr('settings.wifi.join.failed')
 }
 
 fn wallpaper_test_light(color u32) int {

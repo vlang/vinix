@@ -8,10 +8,13 @@ module main
 
 const wifi_path = '/dev/wlan0'
 const wifi_ioctl_status = u64(0x5700)
+const wifi_ioctl_join = u64(0x5703)
 const wifi_ioctl_radio = u64(0x5705)
 const wifi_ioctl_scan = u64(0x5706)
 const wifi_ioctl_networks = u64(0x5707)
 const wifi_status_size = 256
+const wifi_join_size = 104
+const wifi_password_max = 63
 const wifi_network_max = 32
 const wifi_network_entry_size = 48
 const wifi_networks_size = 16 + wifi_network_max * wifi_network_entry_size
@@ -25,6 +28,15 @@ enum WifiResult {
 	disabled
 	invalid
 	io
+	network_gone
+	connect_failed
+	unsupported
+}
+
+enum WifiAdapter {
+	bcm4378
+	qca9377
+	n1
 }
 
 struct WifiNetwork {
@@ -41,6 +53,8 @@ struct WifiState {
 mut:
 	driver_state int
 	driver_error int
+	adapter      WifiAdapter
+	station_failed bool
 	radio_on     bool
 	scanning     bool
 	scan_error   int
@@ -57,9 +71,9 @@ fn wifi_le32(bytes []u8, offset int) u32 {
 	return u32(bytes[offset]) | (u32(bytes[offset + 1]) << 8) | (u32(bytes[offset + 2]) << 16) | (u32(bytes[offset + 3]) << 24)
 }
 
-fn wifi_put32(mut bytes []u8, value u32) {
+fn wifi_put32(mut bytes []u8, offset int, value u32) {
 	for i in 0 .. 4 {
-		bytes[i] = u8(value >> (i * 8))
+		bytes[offset + i] = u8(value >> (i * 8))
 	}
 }
 
@@ -83,9 +97,22 @@ fn parse_wifi_status(bytes []u8, writable bool) ?WifiState {
 		|| count > wifi_network_max {
 		return none
 	}
+	// QCA9377 puts the chip ID in the revision field. N1 uses the module field.
+	adapter := if wifi_le32(bytes, 8) == 0x9377 {
+		WifiAdapter.qca9377
+	} else if bytes[40] == `N` && bytes[41] == `1` && bytes[42] == 0 {
+		WifiAdapter.n1
+	} else {
+		WifiAdapter.bcm4378
+	}
 	return WifiState{
 		driver_state: driver_state
 		driver_error: int(i32(wifi_le32(bytes, 4)))
+		adapter: adapter
+		// The QCA9377's private station phase 8 can be retried while its
+		// hardware is still up. A transport error replaces the station error.
+		station_failed: adapter == .qca9377 && driver_state == 6 && wifi_le32(bytes, 176) == 8
+			&& wifi_le32(bytes, 4) == wifi_le32(bytes, 200)
 		radio_on: radio != 0
 		scanning: scanning != 0
 		scan_error: int(i32(wifi_le32(bytes, 172)))
@@ -167,13 +194,26 @@ fn read_wifi_with(mut io DeviceIO, mut out WifiState) WifiResult {
 		return result
 	}
 	defer { io.close(fd) }
+	return read_wifi_fd(mut io, fd, writable, mut out)
+}
+
+fn read_wifi_status(mut io DeviceIO, fd int, writable bool, mut out WifiState) WifiResult {
 	mut status_storage := [wifi_status_size]u8{}
 	mut status := unsafe { (&status_storage[0]).vbytes(status_storage.len) }
 	status_error := wifi_ioctl_with(mut io, fd, wifi_ioctl_status, mut status)
 	if status_error != .none {
 		return wifi_device_result(status_error)
 	}
-	mut next := parse_wifi_status(status, writable) or { return .invalid }
+	out = parse_wifi_status(status, writable) or { return .invalid }
+	return .ok
+}
+
+fn read_wifi_fd(mut io DeviceIO, fd int, writable bool, mut out WifiState) WifiResult {
+	mut next := WifiState{}
+	result := read_wifi_status(mut io, fd, writable, mut next)
+	if result != .ok {
+		return result
+	}
 	mut network_storage := [wifi_networks_size]u8{}
 	mut networks := unsafe { (&network_storage[0]).vbytes(network_storage.len) }
 	network_error := wifi_ioctl_with(mut io, fd, wifi_ioctl_networks, mut networks)
@@ -199,14 +239,12 @@ fn wifi_action_with(mut io DeviceIO, action WifiAction) WifiResult {
 		return result
 	}
 	defer { io.close(fd) }
-	mut status_storage := [wifi_status_size]u8{}
-	mut status_bytes := unsafe { (&status_storage[0]).vbytes(status_storage.len) }
-	status_error := wifi_ioctl_with(mut io, fd, wifi_ioctl_status, mut status_bytes)
-	if status_error != .none {
-		return wifi_device_result(status_error)
+	mut status := WifiState{}
+	status_result := read_wifi_status(mut io, fd, true, mut status)
+	if status_result != .ok {
+		return status_result
 	}
-	status := parse_wifi_status(status_bytes, true) or { return .invalid }
-	if status.driver_state < 3 || status.driver_state > 5 {
+	if !status.can_control() {
 		return .not_ready
 	}
 	match action {
@@ -215,8 +253,9 @@ fn wifi_action_with(mut io DeviceIO, action WifiAction) WifiResult {
 			if status.radio_on == enabled {
 				return .ok
 			}
-			mut request := []u8{len: 4}
-			wifi_put32(mut request, if enabled { u32(1) } else { u32(0) })
+			mut storage := [4]u8{}
+			mut request := unsafe { (&storage[0]).vbytes(storage.len) }
+			wifi_put32(mut request, 0, if enabled { u32(1) } else { u32(0) })
 			radio_error := wifi_ioctl_with(mut io, fd, wifi_ioctl_radio, mut request)
 			if radio_error != .none {
 				return wifi_device_result(radio_error)
@@ -229,6 +268,9 @@ fn wifi_action_with(mut io DeviceIO, action WifiAction) WifiResult {
 			if status.scanning {
 				return .ok
 			}
+			if !status.can_scan() {
+				return .not_ready
+			}
 			mut empty := []u8{}
 			scan_error := wifi_ioctl_with(mut io, fd, wifi_ioctl_scan, mut empty)
 			if scan_error != .none {
@@ -237,6 +279,105 @@ fn wifi_action_with(mut io DeviceIO, action WifiAction) WifiResult {
 		}
 	}
 	return .ok
+}
+
+fn (s &WifiState) can_control() bool {
+	return s.writable && ((s.driver_state >= 3 && s.driver_state <= 5) || s.station_failed)
+}
+
+fn (s &WifiState) can_scan() bool {
+	return s.can_control() && s.radio_on && !s.scanning && s.driver_state != 4
+		&& !(s.adapter == .qca9377 && s.driver_state == 5)
+}
+
+fn (s &WifiState) can_join() bool {
+	return s.can_control() && s.radio_on && !s.scanning
+		&& (s.driver_state == 3 || s.station_failed || (s.driver_state == 5 && s.adapter != .bcm4378))
+}
+
+fn wifi_same_ssid(a &WifiNetwork, b &WifiNetwork) bool {
+	if a.ssid_len != b.ssid_len || a.secure != b.secure {
+		return false
+	}
+	for i in 0 .. a.ssid_len {
+		if a.ssid[i] != b.ssid[i] {
+			return false
+		}
+	}
+	return true
+}
+
+fn wifi_password_printable(password []u8) bool {
+	for byte in password {
+		if byte < 32 || byte > 126 {
+			return false
+		}
+	}
+	return true
+}
+
+// A volatile wipe also covers the join packet on compilers that remove dead stores.
+struct WifiSecretByte {
+mut:
+	volatile value u8
+}
+
+@[noinline]
+fn wifi_wipe(data &u8, length int) {
+	for i in 0 .. length {
+		unsafe { (&WifiSecretByte(data + i)).value = 0 }
+	}
+}
+
+fn join_wifi_with(mut io DeviceIO, network &WifiNetwork, password []u8) WifiResult {
+	if network.ssid_len < 1 || network.ssid_len > 32 || password.len > wifi_password_max
+		|| (network.secure && password.len < 8) || (!network.secure && password.len != 0)
+		|| !wifi_password_printable(password) {
+		return .invalid
+	}
+	fd, _, result := open_wifi(mut io, true)
+	if result != .ok {
+		return result
+	}
+	defer { io.close(fd) }
+	mut state := WifiState{}
+	read_result := read_wifi_fd(mut io, fd, true, mut state)
+	if read_result != .ok {
+		return read_result
+	}
+	if !state.can_join() {
+		return if !state.radio_on { WifiResult.disabled } else { WifiResult.connect_failed }
+	}
+	if !network.secure && state.adapter != .qca9377 {
+		return .unsupported
+	}
+	for i in 0 .. state.count {
+		if wifi_same_ssid(network, &state.networks[i]) {
+			mut storage := [wifi_join_size]u8{}
+			defer { wifi_wipe(&storage[0], storage.len) }
+			mut request := unsafe { (&storage[0]).vbytes(storage.len) }
+			wifi_put32(mut request, 0, u32(network.ssid_len))
+			wifi_put32(mut request, 4, u32(password.len))
+			for j in 0 .. network.ssid_len {
+				request[8 + j] = network.ssid[j]
+			}
+			for j, byte in password {
+				request[40 + j] = byte
+			}
+			join_error := wifi_ioctl_with(mut io, fd, wifi_ioctl_join, mut request)
+			return match join_error {
+				.none { .ok }
+				.permission, .unavailable { wifi_device_result(join_error) }
+				else { .connect_failed }
+			}
+		}
+	}
+	return .network_gone
+}
+
+fn join_wifi(network &WifiNetwork, password []u8) WifiResult {
+	mut io := PosixDeviceIO{}
+	return join_wifi_with(mut io, network, password)
 }
 
 fn read_wifi(mut out WifiState) WifiResult {

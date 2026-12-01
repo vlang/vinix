@@ -129,8 +129,8 @@ const settings_search_entries = [
 		'settings.wifi.scan_button',
 		'settings.wifi.refresh_button',
 		'settings.wifi.read_only',
-		'',
-		'',
+		'settings.wifi.join.button',
+		'settings.wifi.join.password',
 		'',
 	]!},
 	SettingsSearchEntry{.display, 'settings.display.brightness', [
@@ -396,6 +396,7 @@ fn (mut a SettingsApp) clear_search() {
 
 fn (mut a SettingsApp) choose_category(category SettingsCategory) {
 	a.clear_search()
+	a.clear_wifi_prompt()
 	a.category = category
 	a.category_reveal = true
 	if category.service_name().len > 0 { a.refresh_session_settings(true) }
@@ -439,6 +440,7 @@ fn (mut a SettingsApp) handle_search(event_id string) bool {
 	if a.search_language != desktop_language { a.refilter_search() }
 	match event_id {
 		'settings.search.field' {
+			a.clear_wifi_prompt()
 			a.search_focused = true
 			a.search_select_all = false
 			a.search_pending_len = 0
@@ -471,6 +473,10 @@ fn (mut a SettingsApp) handle_search(event_id string) bool {
 }
 
 fn (mut a SettingsApp) paste_input(text string) {
+	if a.wifi_target_name.len > 0 {
+		a.wifi_password_input(text)
+		return
+	}
 	if !a.search_focused { return }
 	if a.search.cap == 0 {
 		a.search = []u8{cap: settings_search_limit}
@@ -492,6 +498,7 @@ fn (mut a SettingsApp) search_move(direction int) {
 }
 
 fn (mut a SettingsApp) key_input(input string) {
+	if a.wifi_password_key(input) { return }
 	if a.session_settings_key(input) { return }
 	if a.search_language != desktop_language { a.refilter_search() }
 	mut at := 0
@@ -587,10 +594,18 @@ fn (mut a SettingsApp) expire_search_escape(now u64) bool {
 }
 
 fn (mut a SettingsApp) poll() bool {
+	if a.wifi_job != unsafe { nil } || (a.category == .wifi && !a.searching()) {
+		if a.poll_wifi(desktop_monotonic_ms()) { return true }
+	}
 	if a.category.service_name().len > 0 { return a.refresh_session_settings(false) }
 	return a.expire_search_escape(desktop_monotonic_ms())
 }
 
 fn (a &SettingsApp) next_poll_ms() u64 {
-	return if a.search_escape_len > 0 { u64(100) } else { u64(2000) }
+	return match true {
+		a.search_escape_len > 0 { u64(100) }
+		a.wifi_job != unsafe { nil } { u64(250) }
+		a.category == .wifi && !a.searching() { u64(1000) }
+		else { u64(2000) }
+	}
 }

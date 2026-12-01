@@ -34,8 +34,9 @@ radio, scan and join a network. Loading firmware, raw frames and `stop` need
 `CAP_NET_ADMIN`.
 
 Once matching firmware has loaded, the desktop's **Settings > Wi-Fi** pane can
-turn the radio on or off, scan and list networks. Use `wifi-ctl join 'SSID'`
-to associate; it prompts for the passphrase with terminal echo disabled.
+turn the radio on or off, scan and connect to a secured network. Select
+**Connect** beside the network and enter its Wi-Fi password. The terminal
+command `wifi-ctl join 'SSID'` also prompts for the passphrase with echo disabled.
 `/dev/wlan0` remains the control/raw Ethernet ABI; applications use the IP stack
 after association.
 

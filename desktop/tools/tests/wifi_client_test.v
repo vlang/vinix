@@ -110,3 +110,56 @@ fn test_wifi_missing_permissions_and_cold_driver() {
 	assert wifi_action_with(mut cold, WifiAction.radio_on) == .not_ready
 	assert cold.ioctls == 1 && cold.closes == 1
 }
+
+fn test_wifi_join_sends_the_original_ssid_and_a_bounded_passphrase() {
+	mut mock := wifi_mock_state(true, false)
+	mock.wifi_network_reply[32] = 0xe9
+	mock.wifi_network_reply[33] = 0
+	mut state := WifiState{}
+	assert read_wifi_with(mut mock, mut state) == .ok
+	password := 'safe passphrase'.bytes()
+	assert join_wifi_with(mut mock, &state.networks[0], password) == .ok
+	assert mock.ioctl_request == wifi_ioctl_join
+	assert mock.ioctls == 5 && mock.opens == 2 && mock.closes == 2 && !mock.live
+	request := mock.ioctl_written
+	assert request.len == 104 && wifi_le32(request, 0) == 5 && wifi_le32(request, 4) == 15
+	assert request[8..13] == [u8(0xe9), 0, `n`, `i`, `x`]
+	assert request[13..40].all(it == 0)
+	assert request[40..55] == password && request[55..].all(it == 0)
+}
+
+fn test_wifi_join_revalidates_security_device_access_and_scan_results() {
+	mut mock := wifi_mock_state(true, false)
+	mut state := WifiState{}
+	assert read_wifi_with(mut mock, mut state) == .ok
+	assert join_wifi_with(mut mock, &state.networks[0], 'short'.bytes()) == .invalid
+	assert join_wifi_with(mut mock, &state.networks[0], 'invalid\npassword'.bytes()) == .invalid
+	assert join_wifi_with(mut mock, &state.networks[0], []u8{len: 64, init: `a`}) == .invalid
+	assert mock.opens == 1
+	assert join_wifi_with(mut mock, &state.networks[1], []) == .unsupported
+	assert mock.ioctl_request == wifi_ioctl_networks
+	mock.wifi_network_reply[17] = 0
+	assert join_wifi_with(mut mock, &state.networks[0], 'valid passphrase'.bytes()) == .network_gone
+	assert mock.ioctl_request == wifi_ioctl_networks
+	mock.rw_error = .permission
+	assert join_wifi_with(mut mock, &state.networks[0], 'valid passphrase'.bytes()) == .permission
+	assert !mock.live && mock.ioctl_written.len == 0
+}
+
+fn test_qca9377_open_join_and_retry_after_station_failure() {
+	mut mock := wifi_mock_state(true, false)
+	wifi_fixture_put_at(mut mock.wifi_status_reply, 0, 6)
+	wifi_fixture_put_at(mut mock.wifi_status_reply, 4, u32(-110))
+	wifi_fixture_put_at(mut mock.wifi_status_reply, 8, 0x9377)
+	wifi_fixture_put_at(mut mock.wifi_status_reply, 176, 8)
+	wifi_fixture_put_at(mut mock.wifi_status_reply, 200, u32(-110))
+	mut state := WifiState{}
+	assert read_wifi_with(mut mock, mut state) == .ok
+	assert state.adapter == .qca9377 && state.station_failed && state.can_join() && state.can_scan()
+	assert join_wifi_with(mut mock, &state.networks[1], []) == .ok
+	assert mock.ioctl_request == wifi_ioctl_join
+	assert wifi_le32(mock.ioctl_written, 4) == 0 && mock.ioctl_written[40..].all(it == 0)
+	wifi_fixture_put_at(mut mock.wifi_status_reply, 4, u32(-5))
+	assert read_wifi_with(mut mock, mut state) == .ok
+	assert !state.station_failed && !state.can_join()
+}

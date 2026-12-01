@@ -150,9 +150,19 @@ mut:
 	wifi_read          fn (mut WifiState) WifiResult = read_wifi
 	wifi_radio         fn (bool) WifiResult = set_wifi_radio
 	wifi_scan          fn () WifiResult = scan_wifi
+	wifi_join          fn (&WifiNetwork, []u8) WifiResult = join_wifi
 	wifi_names         [32]string
 	wifi_details       [32]string
+	wifi_join_actions  [32]string
 	wifi_offset        int
+	wifi_target        WifiNetwork
+	wifi_target_name   string
+	wifi_password      [wifi_password_max]u8
+	wifi_password_len  int
+	wifi_select_all    bool
+	wifi_job           &WifiJoinJob = unsafe { nil }
+	wifi_join_thread   thread
+	wifi_join_pending  bool
 	// Power shows what the kernel's power files say beside the desktop's own
 	// timeouts. `power_result` is how the last write to the kernel went.
 	power              PowerControls
@@ -248,11 +258,7 @@ fn (mut a SettingsApp) build(size ui2.Rect) !ui2.Element {
 		}
 	}
 	if !a.searching() && a.category == .wifi {
-		now := desktop_monotonic_ms()
-		if !a.wifi_initialized || (now != ~u64(0) && (now < a.wifi_last_poll_ms
-			|| now - a.wifi_last_poll_ms >= 1000)) {
-			a.refresh_wifi()
-		}
+		a.poll_wifi(desktop_monotonic_ms())
 	}
 	// Power rereads the kernel's files on the same cadence, so a lid action
 	// or profile changed from a shell shows here too.

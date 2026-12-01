@@ -1283,7 +1283,7 @@ settings.wifi.enlarge
 Увеличьте окно, чтобы увидеть настройки.
 -----
 settings.wifi.error.disabled
-Включите Wi-Fi перед поиском сетей.
+Сначала включите Wi-Fi.
 -----
 settings.wifi.error.invalid
 Недопустимый ответ драйвера Wi-Fi.
@@ -1302,6 +1302,33 @@ settings.wifi.error.unavailable
 -----
 settings.wifi.hidden_network
 <Скрытая сеть>
+-----
+settings.wifi.join.button
+Подключить
+-----
+settings.wifi.join.cancel
+Отмена
+-----
+settings.wifi.join.password
+Пароль Wi-Fi
+-----
+settings.wifi.join.password_hint
+Используйте от 8 до 63 печатных символов ASCII.
+-----
+settings.wifi.join.unavailable
+Подключение по Wi-Fi недоступно.
+-----
+settings.wifi.join.gone
+Эта сеть недоступна. Повторите поиск.
+-----
+settings.wifi.join.failed
+Не удалось подключиться к этой сети.
+-----
+settings.wifi.join.unsupported
+Этому адаптеру нужна защищённая сеть.
+-----
+settings.wifi.join.unsupported_short
+Не поддерж.
 -----
 settings.wifi.list.driver_error
 Wi-Fi остановлен из-за ошибки драйвера; перезагрузите систему.
@@ -1358,7 +1385,7 @@ settings.wifi.signal
 {0} дБм
 -----
 settings.wifi.state.authenticated
-Соединение Wi-Fi аутентифицировано.
+Wi-Fi подключён.
 -----
 settings.wifi.state.connecting
 Подключение к сети Wi-Fi...

@@ -1283,7 +1283,7 @@ settings.wifi.enlarge
 Enlarge Settings to show its controls.
 -----
 settings.wifi.error.disabled
-Turn Wi-Fi on before scanning.
+Turn Wi-Fi on first.
 -----
 settings.wifi.error.invalid
 Invalid Wi-Fi driver response.
@@ -1302,6 +1302,33 @@ Wi-Fi device not available. Boot with vinix.apple_wifi=1.
 -----
 settings.wifi.hidden_network
 <Hidden network>
+-----
+settings.wifi.join.button
+Connect
+-----
+settings.wifi.join.cancel
+Cancel
+-----
+settings.wifi.join.password
+Wi-Fi password
+-----
+settings.wifi.join.password_hint
+Use 8–63 printable ASCII characters.
+-----
+settings.wifi.join.unavailable
+Wi-Fi is unavailable for connecting.
+-----
+settings.wifi.join.gone
+This network is no longer available. Scan again.
+-----
+settings.wifi.join.failed
+Could not connect to this network.
+-----
+settings.wifi.join.unsupported
+This adapter requires a secured network.
+-----
+settings.wifi.join.unsupported_short
+Unsupported
 -----
 settings.wifi.list.driver_error
 Wi-Fi stopped after a driver error; reboot to retry.
@@ -1358,7 +1385,7 @@ settings.wifi.signal
 {0} dBm
 -----
 settings.wifi.state.authenticated
-Wi-Fi link authenticated.
+Connected to Wi-Fi.
 -----
 settings.wifi.state.connecting
 Connecting to a Wi-Fi network...

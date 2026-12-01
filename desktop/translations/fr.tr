@@ -1283,7 +1283,7 @@ settings.wifi.enlarge
 Agrandissez Paramètres pour afficher les commandes.
 -----
 settings.wifi.error.disabled
-Activez le Wi-Fi avant de rechercher.
+Activez d’abord le Wi-Fi.
 -----
 settings.wifi.error.invalid
 Réponse du pilote Wi-Fi invalide.
@@ -1302,6 +1302,33 @@ Périphérique Wi-Fi indisponible. Démarrez avec vinix.apple_wifi=1.
 -----
 settings.wifi.hidden_network
 <Réseau masqué>
+-----
+settings.wifi.join.button
+Connecter
+-----
+settings.wifi.join.cancel
+Annuler
+-----
+settings.wifi.join.password
+Mot de passe Wi-Fi
+-----
+settings.wifi.join.password_hint
+Utilisez 8 à 63 caractères ASCII imprimables.
+-----
+settings.wifi.join.unavailable
+Impossible de se connecter au Wi-Fi.
+-----
+settings.wifi.join.gone
+Ce réseau est indisponible. Relancez la recherche.
+-----
+settings.wifi.join.failed
+Impossible de se connecter à ce réseau.
+-----
+settings.wifi.join.unsupported
+Cet adaptateur nécessite un réseau sécurisé.
+-----
+settings.wifi.join.unsupported_short
+Non compatible
 -----
 settings.wifi.list.driver_error
 Wi-Fi arrêté après une erreur du pilote ; redémarrez pour réessayer.
@@ -1358,7 +1385,7 @@ settings.wifi.signal
 {0} dBm
 -----
 settings.wifi.state.authenticated
-Liaison Wi-Fi authentifiée.
+Connecté au Wi-Fi.
 -----
 settings.wifi.state.connecting
 Connexion à un réseau Wi-Fi…

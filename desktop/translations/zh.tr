@@ -1283,7 +1283,7 @@ settings.wifi.enlarge
 放大设置窗口以显示控件。
 -----
 settings.wifi.error.disabled
-请先开启 Wi-Fi，再扫描网络。
+请先开启 Wi-Fi。
 -----
 settings.wifi.error.invalid
 Wi-Fi 驱动响应无效。
@@ -1302,6 +1302,33 @@ Wi-Fi 设备不可用。请使用 vinix.apple_wifi=1 启动。
 -----
 settings.wifi.hidden_network
 <隐藏网络>
+-----
+settings.wifi.join.button
+连接
+-----
+settings.wifi.join.cancel
+取消
+-----
+settings.wifi.join.password
+Wi-Fi 密码
+-----
+settings.wifi.join.password_hint
+请使用 8 至 63 个可打印 ASCII 字符。
+-----
+settings.wifi.join.unavailable
+Wi-Fi 当前无法连接。
+-----
+settings.wifi.join.gone
+此网络已不可用，请重新扫描。
+-----
+settings.wifi.join.failed
+无法连接到此网络。
+-----
+settings.wifi.join.unsupported
+此适配器需要加密网络。
+-----
+settings.wifi.join.unsupported_short
+不支持
 -----
 settings.wifi.list.driver_error
 Wi-Fi 因驱动错误而停止；请重启后重试。
@@ -1358,7 +1385,7 @@ settings.wifi.signal
 {0} dBm
 -----
 settings.wifi.state.authenticated
-Wi-Fi 连接已通过身份验证。
+已连接到 Wi-Fi。
 -----
 settings.wifi.state.connecting
 正在连接 Wi-Fi 网络…

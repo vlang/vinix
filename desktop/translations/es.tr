@@ -1283,7 +1283,7 @@ settings.wifi.enlarge
 Amplía Ajustes para ver sus controles.
 -----
 settings.wifi.error.disabled
-Activa el Wi-Fi antes de buscar redes.
+Activa el Wi-Fi primero.
 -----
 settings.wifi.error.invalid
 Respuesta no válida del controlador Wi-Fi.
@@ -1302,6 +1302,33 @@ Dispositivo Wi-Fi no disponible. Arranca con vinix.apple_wifi=1.
 -----
 settings.wifi.hidden_network
 <Red oculta>
+-----
+settings.wifi.join.button
+Conectar
+-----
+settings.wifi.join.cancel
+Cancelar
+-----
+settings.wifi.join.password
+Contraseña del Wi-Fi
+-----
+settings.wifi.join.password_hint
+Usa entre 8 y 63 caracteres ASCII imprimibles.
+-----
+settings.wifi.join.unavailable
+El Wi-Fi no está disponible para conectarse.
+-----
+settings.wifi.join.gone
+Esta red ya no está disponible. Busca de nuevo.
+-----
+settings.wifi.join.failed
+No se pudo conectar a esta red.
+-----
+settings.wifi.join.unsupported
+Este adaptador requiere una red protegida.
+-----
+settings.wifi.join.unsupported_short
+No compatible
 -----
 settings.wifi.list.driver_error
 El Wi-Fi se detuvo por un error del controlador; reinicia para reintentar.
@@ -1358,7 +1385,7 @@ settings.wifi.signal
 {0} dBm
 -----
 settings.wifi.state.authenticated
-Enlace Wi-Fi autenticado.
+Conectado al Wi-Fi.
 -----
 settings.wifi.state.connecting
 Conectando a una red Wi-Fi...

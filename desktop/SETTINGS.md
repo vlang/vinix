@@ -252,9 +252,15 @@ the requests sent to `/dev/pointer` and the pane against a stand-in kernel.
 Select **Wi-Fi** to inspect `/dev/wlan0`. After the experimental Apple Wi-Fi
 driver has been enabled with the exact kernel argument `vinix.apple_wifi=1` and
 matching BCM4378 firmware has been loaded, Settings can turn the firmware radio
-on or off, start an asynchronous scan, and list the networks found. Results are
-shown strongest first with security, channel and RSSI. **Refresh** rereads the
+on or off and scan for networks. Results are shown strongest first with security,
+channel and RSSI. Select **Connect** beside a network and enter its Wi-Fi password
+if prompted. The password is masked and is cleared when submitted or cancelled.
+The status follows authentication. After the link comes up, the driver attaches
+it to the system IP stack and requests a DHCP lease. **Refresh** rereads the
 driver without starting a scan.
+
+BCM4378 and Apple N1 require a secured network. QCA9377 also supports open
+networks. To switch networks on BCM4378, turn Wi-Fi off and on, then scan again.
 
 The normal `desktop` deployment enables Wi-Fi without the other optional Apple
 drivers; `desktop-drivers` enables them all. The desktop image includes
@@ -263,10 +269,8 @@ drivers; `desktop-drivers` enables them all. The desktop image includes
 Firmware is not included, but a package created with `tools/m1-wifi/package`
 can be staged and loaded before the desktop starts by building with
 `--wifi-bundle=/path/to/wifi-bundle` (or the `VINIX_WIFI_BUNDLE` environment
-variable). Firmware packaging/manual loading and WPA2 credential entry remain
-in `wifi-ctl`; selecting a network in Settings does not join it. The
-device currently provides raw Ethernet rather than IPv4/IPv6 sockets, so a
-successful association is not yet ordinary Internet connectivity. See
+variable). `wifi-ctl` still handles manual firmware loading and command-line
+connections. See
 [`../tests/m1-wifi/README.md`](../tests/m1-wifi/README.md) for bring-up and
 hardware limitations.
 
