@@ -116,8 +116,10 @@ fn test_activity_many_core_tall_panes_keep_pool_buffer_owned() {
 	}
 }
 
-fn activity_startup_heap_model() ActivityStartup {
-	mut model := ActivityStartup{ loaded: true, language: desktop_language, home: '/tmp'.clone() }
+fn activity_startup_heap_model() &ActivityStartup {
+	// Keep one owned model across initialization and drawing. V promotes both
+	// mutable locals when the helper returns the model by value.
+	mut model := &ActivityStartup{ loaded: true, language: desktop_language, home: '/tmp'.clone() }
 	for index in 0 .. available_apps.len {
 		number := index.str()
 		model.actions[index] = 'activity.startup.toggle.${number}'
@@ -139,6 +141,7 @@ fn test_activity_startup_full_catalog_model_and_last_rows_release_owned_memory()
 		}
 	}
 	warm.free()
+	unsafe { free(warm) }
 	C.vinix_heap_begin()
 	for _ in 0 .. 50 {
 		mut model := activity_startup_heap_model()
@@ -150,6 +153,7 @@ fn test_activity_startup_full_catalog_model_and_last_rows_release_owned_memory()
 		}
 		model.free()
 		model.free()
+		unsafe { free(model) }
 	}
 	assert C.vinix_heap_end() == 0
 }

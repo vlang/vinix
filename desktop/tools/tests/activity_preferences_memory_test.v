@@ -42,9 +42,12 @@ fn test_activity_preferences_codec_success_and_rejection_have_no_retained_alloca
 fn test_activity_resource_history_checkpoints_release_owned_buffers() ! {
 	home := activity_preferences_memory_home('resource-history')
 	defer { os.rmdir_all(home) or {}; unsafe { home.free() } }
-	mut app := ActivityApp{}
+	mut app := &ActivityApp{}
 	app.load_view_preferences(home)
-	defer { app.close_app() }
+	defer {
+		app.close_app()
+		unsafe { free(app) }
+	}
 	app.resources.toggle_history(app.preferences.home_fd, 1000, 100_000)
 	assert app.resources.storage.enabled
 	point := ActivityHistorySample{valid: 1, values: [u64(2000), 0, 0, 0, 0, 0]!}
@@ -75,14 +78,17 @@ fn test_activity_preferences_complete_registered_user_save_reopen_resize_and_clo
 	path := home + '/' + activity_preferences_filename
 	os.symlink(home, alias)!
 	defer { os.rm(alias) or {} os.rmdir_all(home) or {} unsafe { home.free() alias.free() path.free() } }
-	mut warm := ActivityApp{}
+	// The fixture owns each app object. close_app releases its internal
+	// state, and the fixture frees the object after the last use.
+	mut warm := &ActivityApp{}
 	warm.load_view_preferences(alias)
 	activity_preferences_memory_frames(mut warm)
 	warm.close_app()
+	unsafe { free(warm) }
 	assert C.unlink(&char(path.str)) == 0
 	C.vinix_heap_begin()
 	for _ in 0 .. 100 {
-		mut app := ActivityApp{}
+		mut app := &ActivityApp{}
 		app.load_view_preferences(alias)
 		app.handle(activity_action_tree)!
 		app.handle(activity_action_interval)!
@@ -91,11 +97,13 @@ fn test_activity_preferences_complete_registered_user_save_reopen_resize_and_clo
 		activity_preferences_memory_frames(mut app)
 		assert app.preferences.status.len == 0
 		app.close_app()
-		mut reopened := ActivityApp{}
+		unsafe { free(app) }
+		mut reopened := &ActivityApp{}
 		reopened.load_view_preferences(alias)
 		assert reopened.monitor.sort == .name && reopened.monitor.hierarchy
 		assert reopened.monitor.interval_ms == 2000 && reopened.resources.tab == .memory
 		reopened.close_app()
+		unsafe { free(reopened) }
 		assert C.unlink(&char(path.str)) == 0
 	}
 	assert C.vinix_heap_end() == 0
@@ -106,23 +114,25 @@ fn test_activity_preferences_damaged_init_and_failed_lock_retries_do_not_retain_
 	path := home + '/' + activity_preferences_filename
 	os.write_file(path, 'damaged record')!
 	defer { os.rmdir_all(home) or {} unsafe { home.free() path.free() } }
-	mut warm := ActivityApp{}
+	mut warm := &ActivityApp{}
 	warm.load_view_preferences(home)
 	activity_preferences_memory_frames(mut warm)
 	warm.close_app()
+	unsafe { free(warm) }
 	C.vinix_heap_begin()
 	for _ in 0 .. 100 {
-		mut damaged := ActivityApp{}
+		mut damaged := &ActivityApp{}
 		damaged.load_view_preferences(home)
 		activity_preferences_memory_frames(mut damaged)
 		assert damaged.preferences.read_failed
 		damaged.close_app()
+		unsafe { free(damaged) }
 	}
 	assert C.vinix_heap_end() == 0
 	assert C.unlink(&char(path.str)) == 0
 	C.vinix_heap_begin()
 	for _ in 0 .. 100 {
-		mut app := ActivityApp{}
+		mut app := &ActivityApp{}
 		app.load_view_preferences(home)
 		app.handle(activity_action_tree)!
 		lock_fd := activity_preferences_lock(app.preferences.home_fd)
@@ -133,6 +143,7 @@ fn test_activity_preferences_damaged_init_and_failed_lock_retries_do_not_retain_
 		app.handle(activity_action_interval)!
 		assert app.preferences.status.len == 0
 		app.close_app()
+		unsafe { free(app) }
 		assert C.unlink(&char(path.str)) == 0
 	}
 	assert C.vinix_heap_end() == 0
@@ -144,8 +155,8 @@ fn test_activity_preferences_stale_windows_keep_live_choices_and_free_all_error_
 	defer { os.rmdir_all(home) or {} unsafe { home.free() path.free() } }
 	C.vinix_heap_begin()
 	for _ in 0 .. 100 {
-		mut first := ActivityApp{}
-		mut stale := ActivityApp{}
+		mut first := &ActivityApp{}
+		mut stale := &ActivityApp{}
 		first.load_view_preferences(home)
 		stale.load_view_preferences(home)
 		first.handle(activity_action_tree)!
@@ -154,11 +165,16 @@ fn test_activity_preferences_stale_windows_keep_live_choices_and_free_all_error_
 		assert stale.monitor.interval_ms == 2000
 		first.close_app()
 		stale.close_app()
+		unsafe {
+			free(first)
+			free(stale)
+		}
 		assert C.unlink(&char(path.str)) == 0
-		mut missing := ActivityApp{}
+		mut missing := &ActivityApp{}
 		missing.load_view_preferences('/nonexistent-vinix-activity-home')
 		assert missing.preferences.read_failed
 		missing.close_app()
+		unsafe { free(missing) }
 	}
 	assert C.vinix_heap_end() == 0
 	pid := C.getpid().str()
@@ -171,12 +187,13 @@ fn test_activity_preferences_stale_windows_keep_live_choices_and_free_all_error_
 	}
 	C.vinix_heap_begin()
 	for _ in 0 .. 100 {
-		mut app := ActivityApp{}
+		mut app := &ActivityApp{}
 		app.load_view_preferences(home)
 		app.handle(activity_action_tree)!
 		assert app.preferences.status == 'activity.preferences.save_failed'
 		assert app.preferences.sequence == 16
 		app.close_app()
+		unsafe { free(app) }
 	}
 	assert C.vinix_heap_end() == 0
 }
