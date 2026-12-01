@@ -1,7 +1,7 @@
 # Screen sharing through packaged OpenSSH
 
 Use a fresh state directory and a staged Vinix root containing BusyBox, the
-architecture's packaged OpenSSH client and PAM server, and the native
+architecture's packaged OpenSSH client and PAM server, curl, and the native
 `vinix-account` and `vinix-auth` tools. The runner uses the hardware-platform
 suite's cross-compiler and QEMU configuration. It copies the input root before
 starting the fixture.
@@ -21,6 +21,12 @@ that the viewer receives no RFB bytes until approval, receives an exact
 framebuffer, and can send a key event until control is revoked. It verifies
 that the viewer can then request another framebuffer and receives EOF when
 the share stops.
+
+After control is revoked, the local controller offers one file. The fixture
+checks that the other SSH account cannot consume the offer and that the
+session owner receives the exact binary contents with curl through an
+OpenSSH Unix-to-Unix local forward. It also checks that the guest socket
+disappears after the one-shot download.
 
 The production RFB server runs under the owner's UID. This fixture supplies
 a deterministic framebuffer and drives consent, control revocation and stop
@@ -76,3 +82,15 @@ executables, screenshots from invitation through locked greeter, guest C,
 and serial log are under `~/.local/state/vinix/s18-live-gui-final`. The
 verified `s18-live-gui-final.inventory.json` receipt has SHA-256
 `6e26f4a330e63e0aee09390e61592de5d87e10c01e881322d9fe424aeb27ce5e`.
+
+The file-offer fixture passed on AArch64 and x86-64 QEMU with file sharing
+from `b1ccf6138` and the controller in this revision. The guest serial logs
+record `Permission denied` for the other UID at the file socket. The owner
+received the exact selected bytes and the socket closed after one request.
+This replay used a fixture framebuffer and local consent controller.
+
+The complete compressed boot workspaces, per-architecture inventories,
+serial logs, source patch and input digests are under
+`~/.local/state/vinix/section18-file-ssh.P5ycLl`. Its verified sibling
+`.inventory.json` receipt has SHA-256
+`bf74e30c3a6897aa39e3848239d1a57a0e84ca4a1a66b71e83fa07eebed2b3db`.

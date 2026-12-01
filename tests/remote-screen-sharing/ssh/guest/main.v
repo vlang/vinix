@@ -27,6 +27,7 @@ const owner = 'share-owner'
 const other = 'share-other'
 const ssh_port = 22242
 const rfb_version = 'RFB 003.008\n'
+const file_fixture = 'ordinary file\x00forwarded over SSH\n'
 
 fn report(line string) {
 	println(line)
@@ -181,6 +182,7 @@ fn provider(uid u32) ! {
 	deadline := sessionipc.monotonic_millis() + 35000
 	mut accepted := false
 	mut revoked := false
+	mut offered := false
 	for sessionipc.monotonic_millis() < deadline {
 		now := sessionipc.monotonic_millis()
 		server.tick(frame, true, now)
@@ -201,6 +203,12 @@ fn provider(uid u32) ! {
 			revoked = true
 			os.write_file(runtime(uid) + '/control-revoked', '')!
 		}
+		if revoked && !offered && os.exists(control + '/offer-file') {
+			source := '/home/${owner}/share-fixture'
+			os.write_file(source, file_fixture)!
+			if !server.offer_file(source, now) { return error('local file offer failed') }
+			offered = true
+		}
 		if revoked && os.exists(control + '/stop') {
 			server.stop()
 			return
@@ -208,6 +216,32 @@ fn provider(uid u32) ! {
 		time.sleep(10 * time.millisecond)
 	}
 	return error('screen-sharing provider timed out')
+}
+
+fn verify_file_forward(uid u32) ! {
+	remote := socket_path(uid) + '-file'
+	if os.exists(remote) { return error('file socket appeared before the local offer') }
+	os.write_file(control + '/offer-file', '')!
+	wait_path(remote, true, sessionipc.monotonic_millis() + 5000)!
+	mut denied := start_forward(other, 22245, remote)
+	defer { stop_child(mut denied) }
+	mut foreign := connect_viewer(mut denied, 22245)!
+	defer { foreign.close() or {} }
+	disconnected(foreign)!
+	if !os.exists(remote) { return error('another SSH account consumed the file offer') }
+	local := work + '/file.sock'
+	mut allowed := os.new_process('/usr/bin/ssh')
+	allowed.set_args([...ssh_args(owner), '-N', '-L', '${local}:${remote}', '${owner}@127.0.0.1'])
+	allowed.run()
+	defer { stop_child(mut allowed) }
+	wait_path(local, true, sessionipc.monotonic_millis() + 5000)!
+	output := work + '/received-file'
+	checked(['/usr/bin/curl', '-q', '--fail', '--silent', '--show-error', '--http1.0', '--max-time',
+		'10', '--remove-on-error', '--noproxy', '*', '--unix-socket', local, '--output', output,
+		'http://localhost/file'])!
+	if os.read_file(output)! != file_fixture { return error('incorrect bytes from the offered file') }
+	wait_path(remote, false, sessionipc.monotonic_millis() + 5000)!
+	report('HWTEST INFO screen-sharing-ssh selected file downloaded once through OpenSSH')
 }
 
 fn forward_and_view(uid u32) ! {
@@ -236,6 +270,7 @@ fn forward_and_view(uid u32) ! {
 	viewer.write([u8(4), 1, 0, 0, 0, 0, 0, 98])!
 	verify_frame(mut viewer)!
 	report('HWTEST INFO screen-sharing-ssh framebuffer and control verified')
+	verify_file_forward(uid)!
 	os.write_file(control + '/stop', '')!
 	disconnected(viewer)!
 	report('HWTEST INFO screen-sharing-ssh consent revoked and viewer disconnected')

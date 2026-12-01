@@ -15,7 +15,7 @@ fn run() ! {
 	input := os.abs_path(os.args[3])
 	state := os.abs_path(os.args[4])
 	for file in ['/bin/busybox', '/usr/bin/ssh', '/usr/bin/ssh-keygen', '/usr/sbin/sshd',
-		'/usr/bin/vinix-auth', '/usr/sbin/vinix-account'] {
+		'/usr/bin/vinix-auth', '/usr/sbin/vinix-account', '/usr/bin/curl'] {
 		if !os.is_executable(input + file) {
 			return error('missing executable in input root: ${file}')
 		}
@@ -41,6 +41,7 @@ fn run() ! {
 			'HWTEST INFO screen-sharing-ssh other account refused',
 			'HWTEST INFO screen-sharing-ssh viewer silent before consent',
 			'HWTEST INFO screen-sharing-ssh framebuffer and control verified',
+			'HWTEST INFO screen-sharing-ssh selected file downloaded once through OpenSSH',
 			'HWTEST INFO screen-sharing-ssh consent revoked and viewer disconnected',
 			'HWTEST PASS screen-sharing-ssh']
 		forbidden: ['HWTEST FAIL screen-sharing-ssh']
