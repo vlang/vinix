@@ -30,7 +30,7 @@ done
 "$SCRIPT_DIR/build-support/alpine-resolve" \
     --index main "$DOWNLOADS/main_APKINDEX" \
     --index community "$DOWNLOADS/community_APKINDEX" \
-    qemu-system-aarch64 libx11 > "$BUILD_DIR/packages"
+    qemu-system-aarch64 qemu-img libx11 > "$BUILD_DIR/packages"
 
 rm -rf "$STAGING"
 mkdir -p "$STAGING"
@@ -65,10 +65,12 @@ for directory in "$STAGING/lib" "$STAGING/usr/lib"; do
     done
 done
 
-if [ ! -x "$STAGING/usr/bin/qemu-system-aarch64" ]; then
-    echo "QEMU package did not install qemu-system-aarch64" >&2
-    exit 1
-fi
+for binary in qemu-system-aarch64 qemu-img; do
+    if [ ! -x "$STAGING/usr/bin/$binary" ]; then
+        echo "QEMU layer is missing $binary" >&2
+        exit 1
+    fi
+done
 
 # Alpine packages QEMU's UEFI descriptor, but not the firmware images it
 # references. Copy the host QEMU firmware into the runtime layer.

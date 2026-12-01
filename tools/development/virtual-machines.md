@@ -129,12 +129,54 @@ The checksummed result bundle is at
 hashes, serial transcripts, image check and staging receipts. Its `SHA256SUMS`
 hash is `00419883234ca557d42cde30bb349a6831bb97b5e7670150f672536fa2c1bb83`.
 
-The Vinix-hosted arm64 control stopped at input preflight. It requires
-AArch64 ELF builds of `qemu-system-aarch64` and `qemu-img` with their runtime
-libraries. The nested-QEMU staging directory was absent, and the 28 November
-arm64 desktop initramfs lacked both executables. The available `vinix-vm` ELF,
-Vinix kernel, Limine, firmware and Alpine installer cover the other boot
-inputs. [Nested QEMU layer instructions](../../docs/qemu-nested.md)
+### Vinix-hosted AArch64 installer boot
+
+The QEMU system layer stages both the emulator and `qemu-img` from the same
+Alpine package closure. Both binaries from Alpine
+3.21 revision `9.1.2-r1` passed the stage and ELF checks. The Vinix-hosted
+control booted the 28 November release kernel under HVF and ran the staged
+emulator under TCG inside Vinix. The fixture verified that an unapproved JIT
+exec failed for UID/GID 1000. A read-only bind mount then authorized JIT for
+the emulator directory. The ordinary account ran `vinix-vm init` to create
+the private 2 GiB disk and `start-install` to boot Alpine 3.22.2. The fixture
+logged in on the serial socket, verified the target disk and ISO content, and
+stopped QEMU through `vinix-vm stop`. This check covers the installer boot
+inside an initramfs-booted Vinix host. Installed Vinix hosting, a completed
+nested disk installation and native hardware acceleration remain open.
+[QEMU system layer](../../docs/qemu-nested.md)
+
+The retained bundle at `/Users/alex/.cache/vinix-vm-native-20261201` has the
+release kernel and runtime pins, configuration, package inventory and boot
+transcript. Its `SHA256SUMS` hash is
+`e2218fbd5470c7e70ecee1982c44a95a5d8d79c7d7d565f17d7d43ddd3c74431`.
+
+To repeat the control, provide a fresh directory in `VM_CHECK`, a built
+AArch64 Vinix kernel directory in `VM_CHECK_KERNEL`, a verified Alpine
+Standard 3.22.2 AArch64 ISO in `VM_CHECK_ISO` and the V process runtime source
+`vlib/os/execute_capture_nix.c` in `VM_CHECK_V_RUNTIME`.
+
+```sh
+VINIX_QEMU_SYSTEM_BUILD_DIR="$VM_CHECK/qemu" ./scripts/build-qemu-system-aarch64.sh
+v -gc none -cc cc run tools/development/stage.v aarch64 "$VM_CHECK/development"
+
+VM_CHECK_ROOT="$VM_CHECK/qemu/staging"
+mkdir -p "$VM_CHECK_ROOT"/{opt/qemu,home/developer,dev,proc,sys,run,tmp,sbin}
+chmod 1777 "$VM_CHECK_ROOT/tmp"
+install -m755 "$VM_CHECK_ROOT/usr/bin/qemu-system-aarch64" "$VM_CHECK_ROOT/opt/qemu/"
+install -m755 "$VM_CHECK/development/usr/bin/vinix-vm" "$VM_CHECK_ROOT/usr/bin/"
+install -m644 "$VM_CHECK_ISO" "$VM_CHECK_ROOT/opt/installer.iso"
+v -cc cc run tools/development/vmfixture/native-config.v "$VM_CHECK_ROOT"
+COPYFILE_DISABLE=1 tar --format=ustar -cf "$VM_CHECK/rootfs.tar" -C "$VM_CHECK_ROOT" .
+
+v -os linux -arch arm64 -nocache -gc none -d no_backtrace -d no_segfault_handler \
+  -o "$VM_CHECK/native-install.c" tools/development/vmfixture/native-install.v
+aarch64-linux-musl-gcc -static -O2 -std=gnu11 -D_GNU_SOURCE \
+  "$VM_CHECK/native-install.c" "$VM_CHECK_V_RUNTIME" -o "$VM_CHECK/native-install" -lm -lpthread
+VINIX_QEMU_NETWORK=0 VINIX_QEMU_SMP=2 ./tests/docker/run_vm --no-build \
+  --kernel-dir "$VM_CHECK_KERNEL" --state-dir "$VM_CHECK/boot" --mem 4096 --timeout 240 \
+  --init "$VM_CHECK/native-install" --initramfs "$VM_CHECK/rootfs.tar" \
+  --pass-marker 'NATIVE VM INSTALL BOOT PASS' --fail-marker 'NATIVE VM INSTALL BOOT FAIL'
+```
 
 ## Networking, file sharing and guest queries
 
