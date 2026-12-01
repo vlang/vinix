@@ -2956,20 +2956,45 @@ startup screenshots. Coverage must meet the agreed matrix before claiming parity
 
 ### 17. Development, containers and virtualization
 
+The [development qualification matrix](docs/development-containers-virtualization.md#qualification-matrix)
+records the native workflows and the remaining acceptance gates.
+
 - [ ] Make Vinix self-hosting: build the kernel, desktop, userland and packages
   inside an installed Vinix system with documented, reproducible tooling.
+  The [native build tools](tools/development/README.md) stage pinned inputs,
+  and the [desktop guest test](tests/vlang/guest-init.sh) rebuilt and reloaded
+  the desktop inside Vinix. [Native ARM64 kernel builds](tests/development/native-kernel.md)
+  completed twice as an ordinary account and produced a bootable ELF. Their
+  hashes differed across workspaces.
 - [ ] Qualify C/C++/V, Python, JavaScript/TypeScript, Rust, Go, Java and other
   reference toolchains, package managers, debuggers, IDEs and build systems.
+  [Native Node.js, TypeScript and offline npm](tests/development/node.md)
+  passed on both architectures.
 - [ ] Complete tracing/debugging interfaces, core dumps, symbols, profiling,
   process stack sampling and hang/crash reports without bypassing authorization.
+  Both native architectures passed authorized
+  [blocked-syscall snapshots](tests/process-inspection/README.md#blocked-syscall-snapshots).
 - [ ] Finish namespaces, resource groups, overlay storage and security semantics
   needed by OCI containers; qualify a mainstream runtime and rootless workflows.
+  Both native architectures passed
+  [user-namespace file ownership](docs/linux-posix-qualification.md#user-namespace-file-ownership)
+  and [confined `openat2` lookup](docs/linux-posix-qualification.md#confined-openat2-beneath-paths)
+  checks against Linux.
 - [ ] Expand VM hosting beyond the small VT-x interface: practical memory sizes,
   multiple vCPUs, interrupts/devices, Intel/AMD and ARM virtualization backends.
+  Native Intel now supports [queued maskable interrupts](docs/hypervisor.md#external-interrupts).
+  Hardware delivery requires nested VT-x or a physical Intel host.
 - [ ] Provide a maintained QEMU/backend integration or compatible host API,
   guest tools, snapshots, networking, shared folders and VM lifecycle management.
+  The [VM manager's installer workflow](tools/development/virtual-machines.md#install-from-an-iso)
+  booted Alpine installers on both architectures in host QEMU and installed
+  and rebooted the AArch64 guest from its provisioned disk. An ordinary account
+  on AArch64 Vinix also booted and stopped the installer under native QEMU TCG.
 - [ ] Qualify local databases, web/server workloads, SSH development and CI;
   provide automation/scheduled jobs with credentials and permissions under control.
+  [Git over SSH](tests/network/development.md) passed as an ordinary account
+  in Vinix guests on both architectures. [Scheduled native Go CI](tests/development/README.md#scheduled-go-ci-on-x86-64)
+  passed two fresh builds and preserved an existing output on x86-64.
 
 Acceptance: develop, debug, test and package a real project; run an isolated
 container and a practical hardware-accelerated guest OS on supported hosts.
