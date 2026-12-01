@@ -48,6 +48,39 @@ clang -dynamiclib -Wl,-undefined,dynamic_lookup -I "$WORK/include" \
 v -cc clang -cflags -Wl,-export_dynamic run tests/wine-host/status-check.v "$WORK/bridge.dylib"
 ```
 
+## Native guest diagnostics
+
+The diagnostics controller stages the current desktop sources with a test
+entry point, rebuilds the production bridge and diagnostics CLI, and boots
+them with the staged Xvfb, `xclock`, and their runtime libraries. The guest
+uses the desktop's real launcher and diagnostic polling as UID 1000, with
+an authenticated Xvfb display and an actual painted `xclock` window.
+
+```sh
+v -cc clang -path '@vlib|@vmodules|tests/hardware-platform' \
+  -o /tmp/vinix-x11-diagnostics-guest tests/wine-host/diagnostics-guest.v
+/tmp/vinix-x11-diagnostics-guest aarch64 NEW_WORK KERNEL UI2_SOURCE \
+  X11_STAGING X11_SYSROOT USERLAND_STAGING
+```
+
+Use `x86_64` and matching native inputs for the other architecture. The
+userland staging includes BusyBox and the target Alpine GCC runtime. Set
+`LLVM_BIN` to the host LLVM tool directory and put `ld.lld` on `PATH`.
+[Hardware test setup](../hardware-platform/README.md)
+
+The fixture waits for a successful XSync round trip. It stops its Xvfb
+child to exercise the five-second reply deadline, checks that repeated
+polling emits one timeout, then resumes the server and requires the late
+reply to clear the deadline. It signals the observed `xclock` child with
+SIGSEGV, checks the journal against its real PID and signal, and verifies
+that the desktop reaps the bridge and the bridge removes its private display.
+The actual CLI export must contain only the two event counts. The controller
+requires a guest-initiated QEMU poweroff. This is a headless boot of the current
+desktop diagnostic code, with installed-session menus and signed application
+routing exercised by the separate Software X11 fixture.
+
+## Signed package and account qualification
+
 Build V tools with the C backend, `-gc none -manualfree`, and an explicit module
 path containing the repository, `tools/accounts` and `tests/hardware-platform`.
 The native controller, retainer and corruption controls require `-prod` so their
