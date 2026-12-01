@@ -62,6 +62,29 @@ the final snapshot.
 The Energy tab shows system-wide battery measurements. Per-process energy
 instrumentation remains open.
 
+## Private resource history
+
+The Resources tab can keep up to 60 aggregate CPU, memory, disk and network
+samples across app launches. Checkpointing runs at most once every 15 seconds
+while Activity Monitor samples and again on a normal close. Chart restore
+requires a sample no more than five minutes old and leaves a gap before the
+first live sample. Rate calculations start from fresh cumulative counters.
+
+`desktop/tools/test-activity.sh` includes `tests/activity_resource_history_test.v`.
+It checks bounded numeric records, expiry, chart gaps, opt-in and clear/disable,
+owner-only file modes, alias refusal and a second app instance's inability to
+overwrite an active writer's archive. The archive uses a mode 0700
+`.vinix-activity-history` directory in the owning account's home. Its binary
+`samples.v1` file is mode 0600.
+
+The headless desktop stage passed all 74 Activity cases and three lifetime
+cases with source base `d57ed7705` and this change applied. The checkpoint
+test retained zero bytes over 24 writes and reads. The Startup Apps memory
+test still retains 375,200 bytes. Three preference lifetime cases also retain
+one compiler-allocated `ActivityApp` per fixture before and after this change.
+Each retained app grows from 115,240 to 115,280 bytes with the inline archive
+state. The logs are under `~/.local/state/vinix/activity-resource-history-v1`.
+
 ## Process history qualification
 
 Isolated aarch64 and x86-64 builds from `0ecab55c7` with this Activity Monitor

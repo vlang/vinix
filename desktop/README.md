@@ -873,6 +873,16 @@ the process list is a percentage of one CPU, so multithreaded work can exceed
 100 percent. The machine graph is normalized across its cores. Memory in the
 list is resident memory; the inspector separately reports mapped space.
 
+Select **Keep resource history** in Resources to restore recent aggregate
+charts when reopening Activity Monitor. The archive holds at most 60 samples
+of CPU load, memory use, disk rates and Internet payload rates. It restores
+points at most five minutes old and shows a break between app instances. The
+app collects samples while open and refresh is running. The owner-only
+archive contains numeric measurements and sample times. Process details,
+per-core charts, GPU and energy charts stay out of the archive. **Clear
+history** empties it, and **Stop keeping history** removes the saved record
+and turns off storage to disk.
+
 The process list attributes completed Apple AGX G13 vertex, fragment and compute
 time to the process that submitted the work. GPU Time sums time across engines.
 % GPU uses its change over the refresh interval, capped at 100%. It can jump

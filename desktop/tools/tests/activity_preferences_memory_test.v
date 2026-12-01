@@ -39,6 +39,26 @@ fn test_activity_preferences_codec_success_and_rejection_have_no_retained_alloca
 	assert C.vinix_heap_end() == 0
 }
 
+fn test_activity_resource_history_checkpoints_release_owned_buffers() ! {
+	home := activity_preferences_memory_home('resource-history')
+	defer { os.rmdir_all(home) or {}; unsafe { home.free() } }
+	mut app := ActivityApp{}
+	app.load_view_preferences(home)
+	defer { app.close_app() }
+	app.resources.toggle_history(app.preferences.home_fd, 1000, 100_000)
+	assert app.resources.storage.enabled
+	point := ActivityHistorySample{valid: 1, values: [u64(2000), 0, 0, 0, 0, 0]!}
+	C.vinix_heap_begin()
+	for i in 1 .. 25 {
+		now := u64(i * 1000)
+		app.resources.append_history_sample(point, now)
+		assert app.resources.save_history(now, 100_000 + now)
+		record, state := app.resources.storage.read()
+		assert state == .loaded && record.count == i
+	}
+	assert C.vinix_heap_end() == 0
+}
+
 fn activity_preferences_memory_frames(mut app ActivityApp) {
 	for action in ['activity.view.processes', 'activity.view.resources', 'activity.resources.memory']! {
 		app.handle(action) or { panic(err) }

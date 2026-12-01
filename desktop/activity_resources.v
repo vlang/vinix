@@ -5,6 +5,7 @@ import ui2
 
 const activity_resource_samples = 60
 const activity_resource_cpus = 64
+const activity_action_keep_history = 'activity.history.keep'
 
 enum ActivityResourceTab {
 	cpu
@@ -84,6 +85,7 @@ mut:
 	disk_write_history ActivityResourceHistory
 	net_recv_history ActivityResourceHistory
 	net_send_history ActivityResourceHistory
+	storage ActivityHistoryStorage
 	cpu_count int
 	core_page int
 	last_ms u64
@@ -385,7 +387,7 @@ fn activity_resource_size_line(key string, bytes u64, x int, y int, width int) u
 fn (mut r ActivityResources) build(width int, height int) ui2.Element {
 	// Borrowed pool arrays must have room before appending; growing this copy
 	// would leave the pool owning the old buffer and leak its replacement.
-	mut children := frame_elements(if r.tab == .cpu { 12 + 2 * r.cpu_count } else { 30 })
+	mut children := frame_elements(if r.tab == .cpu { 14 + 2 * r.cpu_count } else { 30 })
 	pad := 12
 	inner := if width > 48 { width - 2 * pad } else { 24 }
 	button_width := inner / 4
@@ -396,8 +398,18 @@ fn (mut r ActivityResources) build(width int, height int) ui2.Element {
 			radius: 4
 		}, ui2.TextStyle{color: if int(r.tab) == i { app_on_accent } else { body_text }, size: 12})
 	}
-	top := 44
-	graph_space := if r.tab in [.disk, .network] { (height - 171) / 2 } else { height - 190 }
+	history_label := tr(if r.storage.enabled { 'activity.history.stop' } else { activity_action_keep_history })
+	children << activity_toolbar_button(activity_action_keep_history, history_label, pad, 40, if inner < 180 { inner } else { 180 }, r.storage.enabled)
+	extra := if r.storage.failed { 20 } else { 0 }
+	if r.storage.failed {
+		warning := tr('activity.history.unavailable')
+		children << ui2.Element{
+			...ui2.label('', warning, ui2.rect(f64(pad), 69, f64(inner), 18), ui2.TextStyle{color: files_error, size: 11})
+			tooltip: warning
+		}
+	}
+	top := 78 + extra
+	graph_space := if r.tab in [.disk, .network] { (height - 205 - extra) / 2 } else { height - 224 - extra }
 	graph_height := if graph_space > 100 { 100 } else if graph_space > 0 { graph_space } else { 1 }
 	match r.tab {
 		.cpu {

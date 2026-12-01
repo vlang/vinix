@@ -818,6 +818,7 @@ fn open_activity(mut _ Desktop) !NativeApp {
 	}
 	app.load_view_preferences(if desktop_user_home != '' { desktop_user_home } else { desktop_home })
 	app.monitor.last_poll_ms = monotonic_millis()
+	app.resources.load_history(app.preferences.home_fd, app.monitor.sampled_ns / 1_000_000, activity_history_time())
 	app.sample_panels()
 	return app
 }
@@ -838,6 +839,7 @@ fn (mut a ActivityApp) poll() bool {
 fn (mut a ActivityApp) sample_panels() {
 	a.controls.sample(&a.monitor)
 	a.resources.sample(&a.monitor)
+	a.resources.checkpoint_history(a.resources.last_ms, false)
 	a.gpu.sample(mut a.resources)
 	a.energy.sample(&a.monitor)
 	if a.inspector_open { a.refresh_inspector() }

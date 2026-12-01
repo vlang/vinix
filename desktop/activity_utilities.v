@@ -92,7 +92,12 @@ fn (mut a ActivityApp) clear_histories() {
 	a.resources.net_send_history = ActivityResourceHistory{}
 	a.gpu.history = ActivityResourceHistory{}
 	a.energy.power_history = ActivityResourceHistory{}
-	a.utility_status = replace_activity_text(a.utility_status, tr('activity.history.cleared').clone())
+	if a.resources.storage.enabled {
+		a.resources.save_history(u64(monotonic_millis()), activity_history_time())
+	}
+	a.utility_status = replace_activity_text(a.utility_status, tr(if a.resources.storage.failed {
+		'activity.history.unavailable'
+	} else { 'activity.history.cleared' }).clone())
 }
 
 fn (mut a ActivityApp) handle_utility(action string) bool {

@@ -987,6 +987,8 @@ fn (a &ActivityApp) next_poll_ms() u64 {
 
 fn (mut a ActivityApp) close_app() {
 	a.save_view_preferences()
+	a.resources.checkpoint_history(u64(monotonic_millis()), true)
+	a.resources.storage.close()
 	a.preferences.close()
 	if a.utility_status.len > 0 { unsafe { a.utility_status.free() } }
 	a.inspector.close()

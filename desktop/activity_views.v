@@ -38,7 +38,8 @@ fn (mut a ActivityApp) build_view_body(mut children []ui2.Element, width int, he
 	a.panel_height = if height > top { height - top } else { 1 }
 	minimum := if a.inspector_open { 240 } else {
 		match a.view {
-			.resources, .gpu { 220 }
+			.resources { if a.resources.storage.failed { 274 } else { 254 } }
+			.gpu { 220 }
 			.energy { 210 }
 			.startup { 150 }
 			else { 1 }
@@ -171,6 +172,10 @@ fn (mut a ActivityApp) handle_view(action string) bool {
 	}
 	if action == 'activity.panel.scrollbar' { return true }
 	if a.inspector_open && a.inspector.handle(action) { return true }
+	if !a.inspector_open && a.view == .resources && action == activity_action_keep_history {
+		a.resources.toggle_history(a.preferences.home_fd, u64(monotonic_millis()), activity_history_time())
+		return true
+	}
 	if a.view == .resources && a.resources.handle(action) { return true }
 	if a.view == .startup && a.startup.handle(action) { return true }
 	return false
