@@ -7,8 +7,9 @@
 # Installed on the M1 by scripts/push-to-m1.sh; edit it in the repo, not in place, or
 # the next push overwrites your changes.
 #
-#   sudo ~/code/kek.sh          desktop with Apple GPU, Wi-Fi and built-in
-#                               panel brightness (default)
+#   sudo ~/code/kek.sh          built-in panel desktop with Apple GPU, Wi-Fi
+#                               and brightness (desktop-brightness)
+#   sudo ~/code/kek.sh desktop  automatic panel/external display selection
 #   sudo ~/code/kek.sh full     BusyBox shell userland + terminal
 #   sudo ~/code/kek.sh diag     minimal initramfs, no terminal, stage bars only
 #   sudo ~/code/kek.sh halt N   power off at stage N -- machine turning itself
@@ -19,8 +20,7 @@
 #                               AGX render test is available from the shell
 #   sudo ~/code/kek.sh gpu-probe  kernel/RTKit probe only; allows an image
 #                               without Mesa for early bring-up diagnostics
-#   sudo ~/code/kek.sh desktop-gpu   desktop + experimental Apple GPU
-#   sudo ~/code/kek.sh desktop-brightness   alias for the default desktop mode
+#   sudo ~/code/kek.sh desktop-gpu   built-in panel desktop + experimental GPU
 #   sudo ~/code/kek.sh desktop-sound desktop + M1 Air sound, no GPU or Wi-Fi
 #   sudo ~/code/kek.sh desktop-basic software rendering with GPU, DCP, Wi-Fi
 #                               and speakers off
@@ -112,10 +112,15 @@ if [ "${1:-}" = fsck ]; then
     exit 0
 fi
 
-case "${1:-desktop}" in
-    desktop|desktop-brightness)
+PROFILE="${1:-desktop-brightness}"
+case "$PROFILE" in
+    desktop)
         FLAGS=(--apple-gpu --apple-wifi --native-resolution --desktop-initramfs)
         MODE="desktop + Apple GPU + Wi-Fi"
+        ;;
+    desktop-brightness)
+        FLAGS=(--apple-gpu --apple-wifi --apple-dcp --desktop-initramfs)
+        MODE="built-in panel desktop + Apple GPU + Wi-Fi"
         ;;
     diag)
         FLAGS=(--native-resolution --minimal-initramfs --no-early-term)
@@ -154,8 +159,8 @@ case "${1:-desktop}" in
         MODE="diagnostic + Apple GPU probe"
         ;;
     desktop-gpu)
-        FLAGS=(--apple-gpu --native-resolution --desktop-initramfs)
-        MODE="desktop + Apple GPU"
+        FLAGS=(--apple-gpu --apple-dcp --desktop-initramfs)
+        MODE="built-in panel desktop + Apple GPU"
         ;;
     desktop-sound)
         FLAGS=(--native-resolution --desktop-initramfs --no-apple-dcp --apple-speakers)
@@ -210,7 +215,7 @@ esac
 
 # The speakers caused boot problems on the M1 Air (2026-11-29). Until that is
 # understood only the two sound modes turn them on.
-case "${1:-desktop}" in
+case "$PROFILE" in
     desktop-sound|sound-diag) ;;
     *)
         if [[ " ${FLAGS[*]} " != *" --no-apple-speakers "* ]]; then

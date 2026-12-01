@@ -4,7 +4,7 @@ Vinix can use an Apple Studio Display as its framebuffer output when the
 Apple boot firmware and the m1n1/U-Boot chain have established the
 Thunderbolt/USB-C scanout. Vinix preserves the firmware display timings.
 
-The default M1 Air desktop entry uses `vinix.display=auto`. It selects the
+The `desktop` deployment profile uses `vinix.display=auto`. It selects the
 largest usable firmware framebuffer and monitors both CD321x Type-C ports.
 When booting on the panel alone, it starts internal DCP for brightness and
 panel modesetting. When firmware supplies an external scanout, Vinix uses it
@@ -52,8 +52,10 @@ inherit.
 
 ## Build and deploy
 
-Choose **Vinix** for automatic switching. **Vinix on Studio Display** uses
-the same desktop image with the explicit external profile.
+Deploy with `sudo ~/code/kek.sh desktop` and choose **Vinix** for automatic
+switching. The default deployment uses the built-in-panel profile.
+**Vinix on Studio Display** uses the same desktop image with the explicit
+external profile.
 
 For an already installed image without that menu entry, select **Vinix**
 in Limine and press **E**. Append the following to the `cmdline:` line,

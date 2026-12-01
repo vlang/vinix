@@ -10,15 +10,21 @@ desktop Display settings page.
 The M1 EFI desktop deployment enables the driver for the built-in panel:
 
 ```sh
-./scripts/deploy-m1-efi.sh --desktop-initramfs /path/to/mounted/esp
+./scripts/deploy-m1-efi.sh --desktop-initramfs --apple-dcp /path/to/mounted/esp
 ```
 
 The deployment writes `vinix.apple_dcp=1` and keeps the firmware display mode.
 If the panel goes blank during boot, select **Vinix without Apple DCP** in
-Limine, or redeploy with `--no-apple-dcp`. The M1 deployment helper enables
-panel brightness in its standard desktop modes. The `desktop-basic`,
-`desktop-sound` and `studio` profiles skip the DCP probe. Shell deployments
-can request it with `--apple-dcp`.
+Limine, or redeploy with `--no-apple-dcp`. The default `desktop-gpu` and
+`desktop-brightness` profiles start DCP on the firmware's primary output.
+Use these profiles when booting on the built-in panel. The `desktop` profile
+enables automatic output selection. The `desktop-basic`, `desktop-sound`
+and `studio` profiles skip the DCP probe. Shell deployments can request it
+with `--apple-dcp`.
+
+To try the built-in panel path for one boot on an existing automatic install,
+edit the **Vinix** entry in Limine and remove `vinix.display=auto`. Keep
+`vinix.apple_dcp=1` on the command line.
 
 The transport supports t8103 internal panels and the 12.3 and
 13.3/13.5-compatible IOMFB layouts advertised by the m1n1 device tree. The

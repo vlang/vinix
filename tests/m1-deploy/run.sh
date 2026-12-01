@@ -78,6 +78,17 @@ grep -Fxq '    kernel_path: boot():/boot/vinix' "$work/plain-entry"
 grep -Fxq '    module_path: $boot():/boot/initramfs.tar' "$work/plain-entry"
 sed -n '/^\/Vinix without Apple DCP$/,$p' "$conf" | grep -Fxq '    cmdline: vinix.apple_wifi=1 vinix.serror=report vinix.apple_speakers=0 vinix.hang_dump=1 vinix.apple_dcp=0'
 
+# The built-in-panel profile starts DCP regardless of GOP dimensions and
+# retains the recovery entry and the inherited mode.
+"$fixture/scripts/deploy-m1-efi.sh" --desktop-initramfs --apple-dcp "$esp" > "$work/panel.log"
+[ "$(grep '^/' "$conf" | tr '\n' '|')" = '/Vinix|/Vinix without Apple DCP|' ]
+sed -n '/^\/Vinix$/,/^$/p' "$conf" | grep -Fxq '    cmdline: vinix.hang_dump=1 vinix.apple_dcp=1'
+sed -n '/^\/Vinix without Apple DCP$/,$p' "$conf" | grep -Fxq '    cmdline: vinix.hang_dump=1 vinix.apple_dcp=0'
+if grep -q '^[[:space:]]*resolution:' "$conf"; then
+    echo 'built-in-panel deployment requested a firmware framebuffer mode change' >&2
+    exit 1
+fi
+
 "$fixture/scripts/deploy-m1-efi.sh" --desktop-initramfs --apple-dcp --no-apple-dcp \
     "$esp" > "$work/dcp-off.log"
 [ "$(grep '^/' "$conf")" = '/Vinix' ]

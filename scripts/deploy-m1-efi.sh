@@ -8,6 +8,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 ESP_MOUNT=""
 ENABLE_APPLE_GPU=0
 APPLE_DCP=""
+USE_INTERNAL_DISPLAY=0
 GPU_PROBE_ONLY=0
 USE_MINIMAL_INITRAMFS=0
 USE_SOUND_INITRAMFS=0
@@ -32,9 +33,11 @@ for argument in "$@"; do
             ;;
         --apple-dcp)
             APPLE_DCP=1
+            USE_INTERNAL_DISPLAY=1
             ;;
         --no-apple-dcp)
             APPLE_DCP=0
+            USE_INTERNAL_DISPLAY=0
             ;;
         --apple-battery)
             # Explicitly enable the read-only SMC battery client (it is also
@@ -191,7 +194,10 @@ if [ "$USE_EXTERNAL_DISPLAY" -eq 1 ]; then
 elif [ "$USE_DESKTOP_INITRAMFS" -eq 1 ] && [ -z "$APPLE_DCP" ]; then
     APPLE_DCP=1
 fi
-if [ "$USE_DESKTOP_INITRAMFS" -eq 1 ] && [ "$APPLE_DCP" = 1 ]; then
+# An explicit panel probe uses firmware's primary output. Automatic output
+# selection can suppress DCP when the inherited GOP uses a different mode.
+if [ "$USE_DESKTOP_INITRAMFS" -eq 1 ] && [ "$APPLE_DCP" = 1 ] &&
+   [ "$USE_INTERNAL_DISPLAY" -eq 0 ]; then
     CMDLINE_EXTRA="$CMDLINE_EXTRA vinix.display=auto"
 fi
 if [ -n "$APPLE_DCP" ]; then
