@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 module sessiondaemon
 
+import desktop.activityhistory
 import desktop.sessioncore
 import desktop.sessionipc
 import desktop.serviceprocess
@@ -153,6 +154,8 @@ pub fn run(home string, control int) {
 		record.free()
 	}
 	if !sessionipc.session_send_message(control, 'ready') { return }
+	mut activity := &activityhistory.Collector{}
+	defer { unsafe { free(activity) } }
 	for {
 		if daemon.policy.timezone.len > 0 { daemon.policy.timezone_minutes = time.offset() / 60 }
 		if unsafe { session_daemon_stop } {
@@ -173,8 +176,9 @@ pub fn run(home string, control int) {
 		}
 		mut readiness := [C.pollfd{ fd: fd, events: C.POLLIN },
 			C.pollfd{ fd: if control_live { control } else { -1 }, events: C.POLLIN }]!
-		if C.poll(unsafe { &readiness[0] }, 2, 100) <= 0 { continue }
-		if control_live && readiness[1].revents != 0 {
+		ready := C.poll(unsafe { &readiness[0] }, 2, 100)
+		if ready < 0 { continue }
+		if ready > 0 && control_live && readiness[1].revents != 0 {
 			if readiness[1].revents & (C.POLLHUP | C.POLLERR | C.POLLNVAL) != 0
 				|| !daemon.serve_request(control, control_peer, true) {
 				// No public connection can take over after EOF, a partial frame,
@@ -185,6 +189,14 @@ pub fn run(home string, control int) {
 				daemon.supervisor.stopping = true
 			}
 		}
+		if control_live && !daemon.stop && !unsafe { session_daemon_stop } {
+			now := sessionipc.monotonic_millis()
+			if now > 0 && activity.due(u64(now)) {
+				seconds, nanos := sessionipc.desktop_realtime()
+				activity.tick(home, u64(now), activityhistory.wall_millis(seconds, nanos))
+			}
+		}
+		if ready == 0 { continue }
 		if readiness[0].revents & C.POLLIN == 0 { continue }
 		client := C.accept(fd, unsafe { nil }, unsafe { nil })
 		if client < 0 { continue }

@@ -839,6 +839,10 @@ fn (mut a ActivityApp) poll() bool {
 
 fn (mut a ActivityApp) sample_panels() {
 	a.controls.sample(&a.monitor)
+	now_ms := a.monitor.sampled_ns / 1_000_000
+	if a.resources.storage.retry_at > 0 && now_ms >= a.resources.storage.retry_at {
+		a.resources.load_history(a.preferences.home_fd, now_ms, activity_history_time())
+	}
 	a.resources.sample(&a.monitor)
 	a.resources.checkpoint_history(a.resources.last_ms, false)
 	a.gpu.sample(mut a.resources)

@@ -13,7 +13,7 @@ fn C.vinix_heap_size_at(index u32) u64
 
 fn activity_preferences_memory_home(suffix string) string {
 	pid := C.getpid().str()
-	home := os.join_path(os.temp_dir(), 'vinix-activity-prefs-memory-${pid}-${suffix}')
+	home := os.join_path(os.vtmp_dir(), 'vinix-activity-prefs-memory-${pid}-${suffix}')
 	unsafe { pid.free() }
 	os.mkdir(home) or { panic(err) }
 	canonical := os.real_path(home)
@@ -56,7 +56,7 @@ fn test_activity_resource_history_checkpoints_release_owned_buffers() ! {
 		now := u64(i * 1000)
 		app.resources.append_history_sample(point, now)
 		assert app.resources.save_history(now, 100_000 + now)
-		record, state := app.resources.storage.read()
+		record, state := app.resources.storage.archive.read()
 		assert state == .loaded && record.count == i
 	}
 	assert C.vinix_heap_end() == 0

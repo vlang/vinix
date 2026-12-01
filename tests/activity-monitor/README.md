@@ -115,11 +115,20 @@ inventory receipt beside that directory has SHA-256
 
 ## Private resource history
 
-The Resources tab can keep up to 60 aggregate CPU, memory, disk and network
-samples across app launches. Checkpointing runs at most once every 15 seconds
-while Activity Monitor samples and again on a normal close. Chart restore
-requires a sample no more than five minutes old and leaves a gap before the
-first live sample. Rate calculations start from fresh cumulative counters.
+**Keep resource history** opts the account into retaining up to 60 aggregate
+CPU, memory, disk and network samples across app launches. The Activity Monitor
+window checkpoints its live samples every 15 seconds and on a normal close.
+While the app is closed, the signed-in account's session broker records one
+aggregate sample every 15 seconds. An existing history opt-in also enables
+this collection. The broker stops at session shutdown. **Stop keeping history**
+removes the archive and stops recording. **Clear history** removes the saved
+points and keeps the opt-in active.
+
+The broker skips its checkpoint when a window holds the history writer lock.
+A newly opened window retries if it encounters an active checkpoint. Chart
+restore requires a sample no more than five minutes old. Rates use fresh
+cumulative counters after a writer handoff, and an explicit gap separates
+the new samples from the prior ones.
 
 `desktop/tools/test-activity.sh` includes `tests/activity_resource_history_test.v`.
 It checks bounded numeric records, expiry, chart gaps, opt-in and clear/disable,
@@ -127,6 +136,25 @@ owner-only file modes, alias refusal and a second app instance's inability to
 overwrite an active writer's archive. The archive uses a mode 0700
 `.vinix-activity-history` directory in the owning account's home. Its binary
 `samples.v1` file is mode 0600.
+
+The collector tests exercise opt-in and disable, writer handoff, all six
+aggregate counters, expiry, and clock rollback. Run the heap check with
+the production collector and ownership rules.
+
+```sh
+v -cc clang -gc none -manualfree -d track_heap -stats desktop/activityhistory/collector_test.v
+```
+
+The closed-history QEMU fixture starts `vinix-session` under UID 1000, opts in
+to the same archive format, receives two actual CPU and memory checkpoints,
+and closes the session control channel to verify broker shutdown.
+
+```sh
+v -path '@vlib|@vmodules|tests/hardware-platform' run tests/activity-monitor/closed-history/run.v \
+  --arch aarch64 --kernel /path/to/vinix --state-dir /path/to/new-state
+```
+
+Use `--arch x86_64` with a matching kernel for the other guest.
 
 The headless desktop stage passed all 74 Activity cases and three lifetime
 cases with source base `d57ed7705` and this change applied. The checkpoint

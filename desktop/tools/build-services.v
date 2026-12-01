@@ -181,7 +181,7 @@ fn main() {
 		}
 	}
 	for directory in ['services', 'sessiondaemon', 'sessionipc', 'serviceprocess', 'servicerunner',
-		'timesync', 'sessioncore', 'sessionruntime', 'diagnosticlog'] {
+		'timesync', 'sessioncore', 'sessionruntime', 'diagnosticlog', 'activityhistory'] {
 		mut files := os.walk_ext(root + '/desktop/' + directory, '.v')
 		files.sort()
 		for path in files {

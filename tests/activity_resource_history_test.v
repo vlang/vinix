@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 module main
 
+import desktop.activityhistory
 import os
 import ui2
 
@@ -82,18 +83,31 @@ fn test_activity_resource_history_is_opt_in_and_can_be_cleared_and_disabled() ! 
 	assert os.lstat(path)!.mode & 0o777 == 0o600
 	start := os.read_bytes(path)!
 	defer { unsafe { start.free() } }
-	mut competing := ActivityResources{}
-	defer { competing.storage.close() }
+	mut lease := activityhistory.Archive{}
+	defer { lease.close() }
+	assert lease.acquire(app.preferences.home_fd, false) == .busy
+	mut competing := &ActivityResources{ storage: ActivityHistoryStorage{ archive: activityhistory.Archive{} } }
+	defer {
+		competing.storage.close()
+		unsafe { free(competing) }
+	}
 	competing.load_history(app.preferences.home_fd, 82_000, 1_001_000)
 	assert !competing.storage.enabled && competing.storage.failed
+	assert competing.storage.retry_at == 83_000
 	competing.toggle_history(app.preferences.home_fd, 82_000, 1_001_000)
 	during := os.read_bytes(path)!
 	assert during == start
 	unsafe { during.free() }
+	competing.append_history_sample(activity_history_test_sample(9999), 82_000)
 	app.close_app()
 	mut reopened := ActivityApp{}
 	reopened.load_view_preferences(home)
 	defer { reopened.close_app() }
+	competing.load_history(reopened.preferences.home_fd, 83_000, 1_002_000)
+	assert competing.storage.enabled && !competing.storage.failed && competing.storage.retry_at == 0
+	assert competing.cpu_history.count == 2
+	assert competing.cpu_history.values[competing.cpu_history.index(0)] == 15.01
+	competing.storage.close()
 	reopened.view = .resources
 	reopened.resources.load_history(reopened.preferences.home_fd, 82_000, 1_001_000)
 	assert reopened.resources.storage.enabled && reopened.resources.cpu_history.count == 2

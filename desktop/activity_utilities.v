@@ -83,13 +83,8 @@ fn (mut a ActivityApp) export_processes(home string) bool {
 // Keep the counter baselines: clearing a graph must not create a CPU or I/O
 // spike on the next reading. Fixed histories own no heap allocations.
 fn (mut a ActivityApp) clear_histories() {
-	a.resources.cpu_history = ActivityResourceHistory{}
+	a.resources.reset_aggregate_history()
 	a.resources.core_history = [activity_resource_cpus]ActivityResourceHistory{}
-	a.resources.memory_history = ActivityResourceHistory{}
-	a.resources.disk_read_history = ActivityResourceHistory{}
-	a.resources.disk_write_history = ActivityResourceHistory{}
-	a.resources.net_recv_history = ActivityResourceHistory{}
-	a.resources.net_send_history = ActivityResourceHistory{}
 	a.gpu.history = ActivityResourceHistory{}
 	a.energy.power_history = ActivityResourceHistory{}
 	if a.resources.storage.enabled {

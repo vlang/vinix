@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 module main
 
+import desktop.activityhistory
 import ui2
 
-const activity_resource_samples = 60
-const activity_resource_cpus = 64
+const activity_resource_samples = activityhistory.sample_limit
+const activity_resource_cpus = activityhistory.cpu_limit
 const activity_action_keep_history = 'activity.history.keep'
 
 enum ActivityResourceTab {
@@ -14,19 +15,8 @@ enum ActivityResourceTab {
 	network
 }
 
-struct ActivityCpuCounter {
-mut:
-	total u64
-	idle u64
-	valid bool
-}
-
-struct ActivityCpuSnapshot {
-mut:
-	all ActivityCpuCounter
-	cores [activity_resource_cpus]ActivityCpuCounter
-	count int
-}
+type ActivityCpuCounter = activityhistory.CpuCounter
+type ActivityCpuSnapshot = activityhistory.CpuSnapshot
 
 struct ActivityResourceHistory {
 mut:
@@ -61,18 +51,7 @@ fn (h &ActivityResourceHistory) available() bool {
 	return h.count > 0 && h.valid[h.index(h.count - 1)]
 }
 
-struct ActivityMemory {
-	total u64
-	free u64
-	available u64
-	cached u64
-	slab u64
-	pressure int = -1
-}
-
-fn (memory &ActivityMemory) used() u64 {
-	return memory.total - memory.available
-}
+type ActivityMemory = activityhistory.Memory
 
 struct ActivityResources {
 mut:
@@ -98,65 +77,16 @@ mut:
 	buffer [24576]u8
 }
 
-// Parse directly from borrowed procfs bytes: splitting lines or interpolating
-// keys would allocate on every refresh of this manually freed application.
 fn activity_resource_number(data string, start int) ?(u64, int) {
-	mut at := start
-	for at < data.len && (data[at] == ` ` || data[at] == `\t`) { at++ }
-	begin := at
-	mut number := u64(0)
-	for at < data.len && data[at] >= `0` && data[at] <= `9` {
-		digit := u64(data[at] - `0`)
-		if number > (u64(-1) - digit) / 10 { return none }
-		number = number * 10 + digit
-		at++
-	}
-	if at == begin { return none }
-	if at < data.len && data[at] != ` ` && data[at] != `\t` && data[at] != `\n` && data[at] != `\r` {
-		return none
-	}
-	return number, at
+	return activityhistory.number(data, start)
 }
 
 fn activity_resource_field(data string, key string) ?u64 {
-	mut start := 0
-	for start < data.len {
-		mut matches := start + key.len < data.len
-		for j := 0; matches && j < key.len; j++ { matches = data[start + j] == key[j] }
-		if matches && data[start + key.len] == `:` {
-			value, _ := activity_resource_number(data, start + key.len + 1) or { return none }
-			return value
-		}
-		for start < data.len && data[start] != `\n` { start++ }
-		start++
-	}
-	return none
-}
-
-fn activity_memory_bytes(data string, key string) ?u64 {
-	kib := activity_resource_field(data, key)?
-	if kib > max_u64 / 1024 { return none }
-	return kib * 1024
+	return activityhistory.field(data, key)
 }
 
 fn activity_memory_snapshot(data string, header &ActivityTable) ActivityMemory {
-	total := activity_memory_bytes(data, 'MemTotal') or { header.total_memory }
-	reported_free := activity_memory_bytes(data, 'MemFree') or { header.free_memory }
-	free_bytes := if reported_free <= total { reported_free } else { total }
-	cached := activity_memory_bytes(data, 'Cached') or { u64(0) }
-	// Match btop's fallback on kernels without MemAvailable.
-	available := activity_memory_bytes(data, 'MemAvailable') or {
-		if cached <= total - free_bytes { free_bytes + cached } else { free_bytes }
-	}
-	pressure := activity_resource_field(data, 'VinixMemoryPressure') or { u64(3) }
-	return ActivityMemory{
-		total: total
-		free: free_bytes
-		available: if available <= total { available } else { free_bytes }
-		cached: cached
-		slab: activity_memory_bytes(data, 'Slab') or { u64(0) }
-		pressure: if pressure <= 2 { int(pressure) } else { -1 }
-	}
+	return activityhistory.memory_snapshot(data, header.total_memory, header.free_memory)
 }
 
 fn activity_read_memory(header &ActivityTable) ActivityMemory {
@@ -173,65 +103,15 @@ fn activity_read_memory(header &ActivityTable) ActivityMemory {
 }
 
 fn activity_resource_cpu_snapshot(data string) ActivityCpuSnapshot {
-	mut snapshot := ActivityCpuSnapshot{}
-	mut start := 0
-	for start < data.len {
-		mut end := start
-		for end < data.len && data[end] != `\n` { end++ }
-		if end - start >= 5 && data[start] == `c` && data[start + 1] == `p` && data[start + 2] == `u` {
-			mut at := start + 3
-			mut core := -1
-			if data[at] != ` ` && data[at] != `\t` {
-				value, next := activity_resource_number(data, at) or { start = end + 1; continue }
-				if value >= activity_resource_cpus { start = end + 1; continue }
-				core = int(value)
-				at = next
-			}
-			mut fields := [8]u64{}
-			mut count := 0
-			for count < 8 {
-				value, next := activity_resource_number(data, at) or { break }
-				if next > end { break }
-				fields[count] = value
-				count++
-				at = next
-			}
-			if count >= 4 {
-				mut total := u64(0)
-				mut valid := true
-				for n in fields {
-					if total > u64(-1) - n { valid = false; break }
-					total += n
-				}
-				if fields[3] > u64(-1) - fields[4] { valid = false }
-				counter := ActivityCpuCounter{total: total, idle: fields[3] + fields[4], valid: valid}
-				if core == -1 { snapshot.all = counter }
-				else {
-					snapshot.cores[core] = counter
-					if core + 1 > snapshot.count { snapshot.count = core + 1 }
-				}
-			}
-		}
-		start = end + 1
-	}
-	return snapshot
+	return activityhistory.cpu_snapshot(data)
 }
 
-// A reset, a wrapped counter, or an unmeasured interval is a gap in history.
-// Reporting the unsigned underflow as an enormous spike would be misleading.
 fn activity_resource_rate(current u64, previous u64, elapsed_ms u64) ?f64 {
-	if elapsed_ms == 0 || current < previous { return none }
-	return f64(current - previous) * 1000.0 / f64(elapsed_ms)
+	return activityhistory.rate(current, previous, elapsed_ms)
 }
 
 fn activity_resource_cpu_percent(current ActivityCpuCounter, previous ActivityCpuCounter) ?f64 {
-	if !current.valid || !previous.valid || current.total <= previous.total || current.idle < previous.idle {
-		return none
-	}
-	total := current.total - previous.total
-	idle := current.idle - previous.idle
-	if idle > total { return none }
-	return f64(total - idle) * 100.0 / f64(total)
+	return activityhistory.cpu_percent(current, previous)
 }
 
 fn (mut r ActivityResources) read(path string) ?string {
@@ -247,12 +127,7 @@ fn (mut r ActivityResources) sample(m &ActivityMonitor) {
 	now_ms := m.sampled_ns / 1_000_000
 	if now_ms == 0 || now_ms == r.last_ms { return }
 	if r.last_ms != 0 && now_ms < r.last_ms {
-		r.cpu_history = ActivityResourceHistory{}
-		r.memory_history = ActivityResourceHistory{}
-		r.disk_read_history = ActivityResourceHistory{}
-		r.disk_write_history = ActivityResourceHistory{}
-		r.net_recv_history = ActivityResourceHistory{}
-		r.net_send_history = ActivityResourceHistory{}
+		r.reset_aggregate_history()
 		r.core_history = [activity_resource_cpus]ActivityResourceHistory{}
 		r.previous_cpu = ActivityCpuSnapshot{}
 		r.io_initialized = false
@@ -284,11 +159,10 @@ fn (mut r ActivityResources) sample(m &ActivityMonitor) {
 	mut current_io := [4]u64{}
 	mut valid_io := false
 	if io_text := r.read('/proc/activity_io') {
-		mut found := 0
-		for i, key in ['disk_read_bytes', 'disk_write_bytes', 'net_recv_bytes', 'net_send_bytes']! {
-			if value := activity_resource_field(io_text, key) { current_io[i] = value; found++ }
+		if totals := activityhistory.io_counters(io_text) {
+			current_io = totals
+			valid_io = true
 		}
-		valid_io = found == 4
 	}
 	mut rates := [4]f64{}
 	mut measured := [4]bool{}
