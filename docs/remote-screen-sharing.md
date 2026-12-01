@@ -222,3 +222,15 @@ file offer, clipboard and input paths. The tested source hashes, patch and
 logs are under `~/.local/state/vinix/section18-screen-file.iRLgc2`. The
 verified sibling `.inventory.json` receipt has SHA-256
 `4d817f6bc556a9976b5c4226c727a3410db4c21d0dd1262eea43f5e7a9bd10dd`.
+
+The Unicode clipboard qualification on 2026-12-01 tested revision
+`cf6a55fb655b2c67372b37962a79a85ac4d1bead`. Fourteen native RFB tests passed
+under AddressSanitizer and UndefinedBehaviorSanitizer. The six clipboard
+and two input headless compositor tests passed, as did the production
+server checks in AArch64 and x86-64 QEMU guests. A stock LibVNCClient 0.9.15
+viewer sent and received UTF-8 over the native Unix socket.
+
+The checked archive `screen-unicode-proof.tar.gz` in
+`~/.local/state/vinix/section18-unicode-clipboard` preserves the tested
+patch, runner logs, complete guest workspaces, and input checksums. Its
+SHA-256 is `b763343ef31504ea712c54ab68fee4ef0bc0a4b678d2163d165033b46147da91`.
