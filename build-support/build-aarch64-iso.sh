@@ -54,18 +54,15 @@ sha256_file() {
 }
 
 LIMINE_DIR="$(limine_binary_dir "$BUILD_DIR/limine")"
-"$SCRIPT_DIR/scripts/build-limine-aarch64.sh" >&2
-BOOTAA64="$SCRIPT_DIR/boot-image/limine-bin/BOOTAA64.EFI"
+BOOTAA64="${VINIX_AARCH64_ISO_EFI:-}"
+if [ -z "$BOOTAA64" ]; then
+    "$SCRIPT_DIR/scripts/build-limine-aarch64.sh" >&2
+    BOOTAA64="$SCRIPT_DIR/boot-image/limine-bin/BOOTAA64.EFI"
+fi
 if ! LC_ALL=C grep -aqF "Limine $LIMINE_BINARY_VERSION (aarch64, UEFI)" "$BOOTAA64"; then
     echo "ERROR: $BOOTAA64 is not Limine $LIMINE_BINARY_VERSION" >&2
     exit 1
 fi
-# The release's EFI boot image, with its arm64 loader replaced by the patched one.
-mkdir -p "$BUILD_DIR/limine"
-UEFI_CD="$BUILD_DIR/limine/limine-uefi-cd.bin"
-cp "$LIMINE_DIR/limine-uefi-cd.bin" "$UEFI_CD"
-chmod u+w "$UEFI_CD"
-MTOOLS_SKIP_CHECK=1 mcopy -o -i "$UEFI_CD" "$BOOTAA64" ::/EFI/BOOT/BOOTAA64.EFI
 
 mkdir -p "$ISO_ROOT/boot" "$ISO_ROOT/EFI/BOOT"
 install -m644 "$KERNEL" "$ISO_ROOT/boot/vinix"
@@ -74,8 +71,10 @@ install -m644 "$INITRAMFS" "$ISO_ROOT/boot/initramfs.tar"
 # it to tell whether an earlier whole-disk installation needs an update.
 mkdir -p "$IMAGE_ID_DIR"
 sha256_file "$INITRAMFS" | cut -c1-16 > "$IMAGE_ID_DIR/.vinix-image-id"
-COPYFILE_DISABLE=1 tar --format=ustar -rf "$ISO_ROOT/boot/initramfs.tar" \
-    -C "$IMAGE_ID_DIR" ./.vinix-image-id
+install -m644 "$LIMINE_DIR/limine-uefi-cd.bin" "$ISO_ROOT/boot/limine-uefi-cd.bin"
+install -m644 "$BOOTAA64" "$ISO_ROOT/EFI/BOOT/BOOTAA64.EFI"
+"$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/isoboot/main.v" \
+    "$ISO_ROOT" "$ISO_ROOT/EFI/BOOT/BOOTAA64.EFI" '' '' '' "$IMAGE_ID_DIR"
 # Ship the image gzip-compressed, as Ubuntu, Debian and Arch ship their
 # initramfs compressed: the bootloader reads about a third of the bytes and the
 # kernel inflates them (kernel/initramfs/gzip.v). The header's comment field
@@ -94,15 +93,21 @@ fi
     tail -c +11 "$ISO_ROOT/boot/initramfs.plain.gz"
 } > "$ISO_ROOT/boot/initramfs.tar.gz"
 rm -f "$ISO_ROOT/boot/initramfs.tar" "$ISO_ROOT/boot/initramfs.plain.gz"
-install -m644 "$UEFI_CD" "$ISO_ROOT/boot/limine-uefi-cd.bin"
-install -m644 "$BOOTAA64" "$ISO_ROOT/EFI/BOOT/BOOTAA64.EFI"
-"$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/isoboot/main.v" \
-    "$ISO_ROOT" "$ISO_ROOT/EFI/BOOT/BOOTAA64.EFI" '' '' ''
 
 mkdir -p "$(dirname "$OUTPUT_ISO")"
 OUTPUT_ISO_TMP="$(mktemp "$(dirname "$OUTPUT_ISO")/.vinix-aarch64.iso.XXXXXX")"
 echo "==> Assembling $OUTPUT_ISO..."
-xorriso -as mkisofs -R -r -J \
+ISO_STARTUP=()
+ISO_TIMES=()
+if [ -f "$ISO_STAGING_DIR/iso-metadata" ]; then
+    read -r ISO_DATE GPT_GUID < "$ISO_STAGING_DIR/iso-metadata"
+    export TZ=UTC0 LC_ALL=C
+    ISO_STARTUP=(-no_rc)
+    ISO_TIMES=("--modification-date=$ISO_DATE" --set_all_file_dates "$ISO_DATE"
+        --gpt_disk_guid "$GPT_GUID")
+fi
+xorriso ${ISO_STARTUP[@]+"${ISO_STARTUP[@]}"} -as mkisofs -R -r -J \
+    ${ISO_TIMES[@]+"${ISO_TIMES[@]}"} \
     --efi-boot boot/limine-uefi-cd.bin \
     -efi-boot-part --efi-boot-image --protective-msdos-label \
     "$ISO_ROOT" -o "$OUTPUT_ISO_TMP"

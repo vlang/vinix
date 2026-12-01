@@ -68,8 +68,13 @@ install -m644 "$INITRAMFS" "$ISO_ROOT/boot/initramfs.tar"
 # it to tell whether an earlier whole-disk installation needs an update.
 mkdir -p "$IMAGE_ID_DIR"
 sha256_file "$INITRAMFS" | cut -c1-16 > "$IMAGE_ID_DIR/.vinix-image-id"
-COPYFILE_DISABLE=1 tar --format=ustar -rf "$ISO_ROOT/boot/initramfs.tar" \
-    -C "$IMAGE_ID_DIR" ./.vinix-image-id
+install -m644 "$LIMINE_DIR/limine-uefi-cd.bin" "$ISO_ROOT/boot/limine-uefi-cd.bin"
+install -m644 "$LIMINE_DIR/limine-bios-cd.bin" "$ISO_ROOT/boot/limine-bios-cd.bin"
+install -m644 "$LIMINE_DIR/limine-bios.sys" "$ISO_ROOT/boot/limine-bios.sys"
+install -m644 "$LIMINE_DIR/BOOTX64.EFI" "$ISO_ROOT/EFI/BOOT/BOOTX64.EFI"
+"$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/isoboot/main.v" \
+    "$ISO_ROOT" "$ISO_ROOT/EFI/BOOT/BOOTX64.EFI" "$LIMINE_TOOL" \
+    "$ISO_ROOT/boot/limine-bios.sys" "${VINIX_CMDLINE:-}" "$IMAGE_ID_DIR"
 # Ship the image gzip-compressed, as Ubuntu, Debian and Arch ship their
 # initramfs compressed: the bootloader reads about a third of the bytes and the
 # kernel inflates them (kernel/initramfs/gzip.v). The header's comment field
@@ -88,19 +93,22 @@ fi
     tail -c +11 "$ISO_ROOT/boot/initramfs.plain.gz"
 } > "$ISO_ROOT/boot/initramfs.tar.gz"
 rm -f "$ISO_ROOT/boot/initramfs.tar" "$ISO_ROOT/boot/initramfs.plain.gz"
-install -m644 "$LIMINE_DIR/limine-uefi-cd.bin" "$ISO_ROOT/boot/limine-uefi-cd.bin"
-install -m644 "$LIMINE_DIR/limine-bios-cd.bin" "$ISO_ROOT/boot/limine-bios-cd.bin"
-install -m644 "$LIMINE_DIR/limine-bios.sys" "$ISO_ROOT/boot/limine-bios.sys"
-install -m644 "$LIMINE_DIR/BOOTX64.EFI" "$ISO_ROOT/EFI/BOOT/BOOTX64.EFI"
-"$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/isoboot/main.v" \
-    "$ISO_ROOT" "$ISO_ROOT/EFI/BOOT/BOOTX64.EFI" "$LIMINE_TOOL" \
-    "$ISO_ROOT/boot/limine-bios.sys" "${VINIX_CMDLINE:-}"
 
 mkdir -p "$(dirname "$OUTPUT_ISO")"
 OUTPUT_ISO_TMP="$(mktemp "$(dirname "$OUTPUT_ISO")/.vinix-amd64.iso.XXXXXX")"
 echo "==> Assembling $OUTPUT_ISO..."
+ISO_STARTUP=()
+ISO_TIMES=()
+if [ -f "$ISO_STAGING_DIR/iso-metadata" ]; then
+    read -r ISO_DATE GPT_GUID < "$ISO_STAGING_DIR/iso-metadata"
+    export TZ=UTC0 LC_ALL=C
+    ISO_STARTUP=(-no_rc)
+    ISO_TIMES=("--modification-date=$ISO_DATE" --set_all_file_dates "$ISO_DATE"
+        --gpt_disk_guid "$GPT_GUID")
+fi
 # ISO level 3 lets the initramfs grow past 4 GiB.
-xorriso -as mkisofs -iso-level 3 -R -r -J \
+xorriso ${ISO_STARTUP[@]+"${ISO_STARTUP[@]}"} -as mkisofs -iso-level 3 -R -r -J \
+    ${ISO_TIMES[@]+"${ISO_TIMES[@]}"} \
     -b boot/limine-bios-cd.bin \
     -no-emul-boot -boot-load-size 4 -boot-info-table \
     --efi-boot boot/limine-uefi-cd.bin \

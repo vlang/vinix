@@ -3,20 +3,79 @@ module main
 
 import os
 import compress.gzip
+import crypto.sha256
 import disklayout
+import strconv
+import time
 
 fn main() {
-	if os.args.len != 6 {
-		eprintln('usage: boottemplate ISO_ROOT BOOT_EFI LIMINE_TOOL LIMINE_BIOS_SYS CMDLINE')
+	if os.args.len != 7 {
+		eprintln('usage: boottemplate ISO_ROOT BOOT_EFI LIMINE_TOOL LIMINE_BIOS_SYS CMDLINE IMAGE_ID_DIR')
 		exit(2)
 	}
-	build(os.args[1], os.args[2], os.args[3], os.args[4], os.args[5]) or {
+	build(os.args[1], os.args[2], os.args[3], os.args[4], os.args[5], os.args[6]) or {
 		eprintln('boottemplate: ${err}')
 		exit(1)
 	}
 }
 
-fn build(root string, efi string, limine string, bios_sys string, extra string) ! {
+struct AssemblyTime {
+	fixed bool
+	epoch i64
+}
+
+fn assembly_time() !AssemblyTime {
+	value := os.getenv_opt('SOURCE_DATE_EPOCH') or { return AssemblyTime{} }
+	if value == '' || value.bytes().any(it < `0` || it > `9`) {
+		return error('SOURCE_DATE_EPOCH must be non-negative Unix seconds through 2107')
+	}
+	epoch := strconv.parse_int(value, 10, 64) or {
+		return error('SOURCE_DATE_EPOCH must be non-negative Unix seconds through 2107')
+	}
+	if epoch > 4354819199 {
+		return error('SOURCE_DATE_EPOCH must be non-negative Unix seconds through 2107')
+	}
+	return AssemblyTime{fixed: true, epoch: epoch}
+}
+
+fn append_image_id(root string, efi string, directory string, stamp AssemblyTime) ! {
+	mut env := os.environ()
+	env['COPYFILE_DISABLE'] = '1'
+	mut args := ['tar', '--format=ustar']
+	if stamp.fixed {
+		marker := os.join_path(directory, '.vinix-image-id')
+		os.chmod(marker, 0o644)!
+		os.utime(marker, stamp.epoch, stamp.epoch)!
+		version := os.exec(['tar', '--version'])
+		if version.exit_code == 0 && version.output.starts_with('bsdtar ') {
+			args << ['--uid', '0', '--gid', '0', '--uname', 'root', '--gname', 'root']
+		} else if version.exit_code == 0 && version.output.starts_with('tar (GNU tar) ') {
+			args << ['--owner=root:0', '--group=root:0']
+		} else {
+			return error('reproducible ISO assembly requires GNU tar or bsdtar')
+		}
+		date := time.unix(stamp.epoch).custom_format('YYYYMMDDHHmmss') + '00'
+		image_id := os.read_file(marker)!
+		guid := sha256.hexhash('Vinix ISO\n${date}\n${os.file_name(efi)}\n${image_id}')[..32]
+		os.write_file(os.join_path(os.dir(root), 'iso-metadata'), '${date} ${guid}\n')!
+	}
+	args << ['-rf', os.join_path(root, 'boot', 'initramfs.tar'), '-C', directory, './.vinix-image-id']
+	run(args, env)!
+}
+
+fn mtools_environment(stamp AssemblyTime) map[string]string {
+	mut env := os.environ()
+	if stamp.fixed {
+		// FAT timestamps start in 1980. Keep earlier epochs in the ISO and tar.
+		fat_epoch := if stamp.epoch < 315532800 { i64(315532800) } else { stamp.epoch }
+		env['SOURCE_DATE_EPOCH'] = fat_epoch.str()
+		env['TZ'] = 'UTC0'
+		env['MTOOLSRC'] = '/dev/null'
+	}
+	return env
+}
+
+fn build(root string, efi string, limine string, bios_sys string, extra string, image_id_dir string) ! {
 	if extra.contains('\n') || extra.contains('\r') {
 		return error('the kernel command line must be a single line')
 	}
@@ -24,6 +83,17 @@ fn build(root string, efi string, limine string, bios_sys string, extra string) 
 	disk := os.join_path(stage, 'installer.raw')
 	config := os.join_path(stage, 'limine.conf')
 	boot := os.join_path(root, 'boot')
+	stamp := assembly_time()!
+	append_image_id(root, efi, image_id_dir, stamp)!
+	env := mtools_environment(stamp)
+	if limine == '' {
+		// Start from the pinned CD boot image for every assembly. Only this
+		// build's private copy receives the patched AArch64 EFI loader.
+		mut cd_env := env.clone()
+		cd_env['MTOOLS_SKIP_CHECK'] = '1'
+		run(['mcopy', '-o', '-i', os.join_path(boot, 'limine-uefi-cd.bin'), efi,
+			'::/EFI/BOOT/BOOTAA64.EFI'], cd_env)!
+	}
 	args := if extra == '' { '' } else { ' ${extra}' }
 	options := '    protocol: limine\n    kernel_path: boot():/boot/vinix\n    resolution: 1024x768x32\n    kaslr: no\n'
 	os.write_file(config, 'timeout: 0\nverbose: yes\n\n/Vinix\n${options}    cmdline: vinix.disk=installed${args}\n')!
@@ -31,14 +101,21 @@ fn build(root string, efi string, limine string, bios_sys string, extra string) 
 	seed_gpt(disk)!
 	esp := '${disk}@@${disklayout.esp_start * disklayout.sector_bytes}'
 	sectors := disklayout.root_start - disklayout.esp_start
-	run(['mformat', '-i', esp, '-F', '-T', sectors.str(), '::'])!
-	run(['mmd', '-i', esp, '::/EFI', '::/EFI/BOOT', '::/boot'])!
-	run(['mcopy', '-i', esp, efi, '::/EFI/BOOT/${os.file_name(efi)}'])!
-	run(['mcopy', '-i', esp, os.join_path(boot, 'vinix'), '::/boot/vinix'])!
-	run(['mcopy', '-i', esp, config, '::/limine.conf'])!
+	mut format := ['mformat', '-i', esp, '-F', '-T', sectors.str()]
+	if stamp.fixed {
+		// mtools' timestamp override does not pin its FAT32 volume serial.
+		serial := sha256.hexhash('Vinix installer FAT\n${stamp.epoch}\n${os.file_name(efi)}')[..8]
+		format << ['-N', '0x${serial}']
+	}
+	format << '::'
+	run(format, env)!
+	run(['mmd', '-i', esp, '::/EFI', '::/EFI/BOOT', '::/boot'], env)!
+	run(['mcopy', '-i', esp, efi, '::/EFI/BOOT/${os.file_name(efi)}'], env)!
+	run(['mcopy', '-i', esp, os.join_path(boot, 'vinix'), '::/boot/vinix'], env)!
+	run(['mcopy', '-i', esp, config, '::/limine.conf'], env)!
 	if limine != '' {
-		run(['mcopy', '-i', esp, bios_sys, '::/limine-bios.sys'])!
-		run([limine, 'bios-install', disk, '1'])!
+		run(['mcopy', '-i', esp, bios_sys, '::/limine-bios.sys'], env)!
+		run([limine, 'bios-install', disk, '1'], os.environ())!
 	}
 	// Only the boot regions are consumed by the kernel. The real disk gets
 	// its own GPT, with its actual capacity and freshly generated identities.
@@ -67,11 +144,12 @@ fn build(root string, efi string, limine string, bios_sys string, extra string) 
 		'/Boot or update a legacy Vinix disk\n${live}    cmdline: vinix.disk=legacy${args}\n')!
 }
 
-fn run(args []string) ! {
+fn run(args []string, env map[string]string) ! {
 	executable := os.find_abs_path_of_executable(args[0])!
 	mut process := os.new_process(executable)
 	defer { process.close() }
 	process.set_args(args[1..])
+	process.set_environment(env)
 	process.run()
 	process.wait()
 	if process.code != 0 {
