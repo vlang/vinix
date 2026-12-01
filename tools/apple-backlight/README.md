@@ -70,6 +70,12 @@ IOMFB callbacks, validates firmware-requested MMIO mappings, and runs a polling
 worker so a brightness write does not depend on compositor activity. Any
 protocol error poisons the session and takes the character device offline.
 
+IOMFB firmware can acknowledge a command with a zero-length mailbox message.
+Vinix validates the acknowledgement against the outstanding command and reads
+its reply from that command's shared-memory slot. Commands issued during
+callbacks use the next aligned slot in the same transmit buffer.
+[m1n1 IOMFB trace decoder](https://github.com/AsahiLinux/m1n1/blob/main/proxyclient/hv/trace_dcp.py#L744-L789)
+
 The transport allows a bounded wait after power-on for the backlight match and
 scale callbacks. It also requeues the last user request when firmware requests
 brightness restoration (IOMFB D593). Linux-Aurora's J313 cold-power-on workaround
@@ -88,9 +94,14 @@ kernel prints:
 dcp-backlight: /dev/apple-panel-bl online (write limit ... nits, scale ...)
 ```
 
-If that line is absent, retain the preceding `dcp-backlight:`, `dart:`, and
-`rtkit[dcp-backlight]:` messages; they identify whether DT discovery, DART
-handoff, RTKit boot, or the IOMFB callback handshake failed.
+If that line is absent, collect the relevant lines from the laptop's Terminal:
+
+```sh
+grep -Ei 'apple bring-up|dcp|dart:' /proc/bootlog
+```
+
+These messages show whether DT discovery, DART handoff, RTKit boot, or the
+IOMFB callback handshake failed.
 
 For a physical check, boot the M1 Air on its internal panel. Read
 `/dev/apple-panel-bl`, write two separated levels within its reported range

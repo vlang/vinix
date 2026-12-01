@@ -28,10 +28,8 @@ import time
 
 const real_iomfb_endpoint = u8(0x37)
 const real_iomfb_shmem_size = u64(0x100000)
-const real_iomfb_alignment = u64(0x40)
 const real_rpc_timeout_ns = u64(2_000_000_000)
 const real_boot_timeout_ns = u64(12_000_000_000)
-const real_max_call_depth = 8
 const real_max_buffers = 128
 const real_max_registers = 8
 const real_max_brightness_failures = 3
@@ -80,19 +78,6 @@ mut:
 	display_mappings         []RealMapping
 }
 
-struct RealChannel {
-mut:
-	depth      u8
-	end        [real_max_call_depth]u16
-	offset     [real_max_call_depth]u16
-	length     [real_max_call_depth]u32
-	input_len  [real_max_call_depth]u32
-	output_len [real_max_call_depth]u32
-	tag        [real_max_call_depth]u32
-	completed  [real_max_call_depth]bool
-	response   [real_max_call_depth]u64
-}
-
 struct RealBuffer {
 mut:
 	used      bool
@@ -122,12 +107,8 @@ mut:
 	bandwidth_scratch_offset u32
 	bandwidth_doorbell       u32
 	bandwidth_bit            u32
-	command                  RealChannel
-	callback                 RealChannel
-	oob_command              RealChannel
-	oob_callback             RealChannel
-	async_channel            RealChannel
-	oob_async                RealChannel
+	calls                    IomfbCalls
+	callback_depth           int
 	buffers                  [real_max_buffers]RealBuffer
 	panel                    RealPanelLimits
 	clock_hz                 u64
@@ -551,12 +532,6 @@ fn real_rtkit_allocator(context voidptr, size u64) u64 {
 }
 
 @[inline]
-fn read_le32_at(address u64) u32 {
-	p := unsafe { &u8(address) }
-	return unsafe { u32(p[0]) | (u32(p[1]) << 8) | (u32(p[2]) << 16) | (u32(p[3]) << 24) }
-}
-
-@[inline]
 fn read_le64_at(address u64) u64 {
 	return u64(read_le32_at(address)) | (u64(read_le32_at(address + 4)) << 32)
 }
@@ -604,50 +579,15 @@ fn fourcc_equal(address u64, text string) bool {
 	return true
 }
 
-fn channel_offset(context u8) ?u64 {
-	return match context {
-		0, 2 { u64(0x00000) }
-		3 { u64(0x40000) }
-		4, 6 { u64(0x08000) }
-		7 { u64(0x48000) }
-		else { none }
-	}
-}
-
 fn receive_offset(context u8) ?u64 {
 	return match context {
 		0 { u64(0x60000) }
 		3 { u64(0x40000) }
 		4 { u64(0x68000) }
 		7 { u64(0x48000) }
-		2, 6 { channel_offset(context) }
+		2 { u64(0x00000) }
+		6 { u64(0x08000) }
 		else { none }
-	}
-}
-
-fn (mut transport RealTransport) channel_for(context u8) ?&RealChannel {
-	match context {
-		0 {
-			return &transport.callback
-		}
-		2 {
-			return &transport.command
-		}
-		4 {
-			return &transport.oob_callback
-		}
-		6 {
-			return &transport.oob_command
-		}
-		3 {
-			return &transport.async_channel
-		}
-		7 {
-			return &transport.oob_async
-		}
-		else {
-			return none
-		}
 	}
 }
 
@@ -666,57 +606,30 @@ fn (mut transport RealTransport) send_ack(context u8) bool {
 
 fn (mut transport RealTransport) rpc(tag string, input voidptr, input_len u32,
 	output_len u32, timeout_ns u64) ?u64 {
-	if transport.poisoned || tag.len != 4
-		|| u64(input_len) + u64(output_len) + 12 > 0x8000 {
+	if transport.poisoned {
 		return none
 	}
-	context := if transport.command.depth > 0 { u8(0) } else { u8(2) }
-	mut channel := transport.channel_for(context) or { return none }
-	if channel.depth >= real_max_call_depth {
-		return none
-	}
-	level := channel.depth
-	offset := if level == 0 { u16(0) } else { channel.end[level - 1] }
-	length := u32(12) + input_len + output_len
-	end := lib.align_up(u64(offset) + u64(length), real_iomfb_alignment)
-	if end > 0x8000 {
-		return none
-	}
-	base := channel_offset(context) or { return none }
-	packet := transport.shmem + base + u64(offset)
-	unsafe {
-		mut bytes := &u8(packet)
-		bytes[0] = tag[3]
-		bytes[1] = tag[2]
-		bytes[2] = tag[1]
-		bytes[3] = tag[0]
-	}
+	call, level := transport.calls.push(tag, input_len, output_len)?
+	packet := transport.shmem + u64(call.offset)
+	response := packet + iomfb_packet_header_size + input_len
+	write_le32_at(packet, call.tag)
 	write_le32_at(packet + 4, input_len)
 	write_le32_at(packet + 8, output_len)
 	if input_len > 0 {
-		unsafe { C.memcpy(voidptr(packet + 12), input, input_len) }
+		unsafe { C.memcpy(voidptr(packet + iomfb_packet_header_size), input, input_len) }
 	}
 	if output_len > 0 {
-		unsafe { C.memset(voidptr(packet + 12 + input_len), 0, output_len) }
+		unsafe { C.memset(voidptr(response), 0, output_len) }
 	}
-	channel.end[level] = u16(end)
-	channel.offset[level] = offset
-	channel.length[level] = length
-	channel.input_len[level] = input_len
-	channel.output_len[level] = output_len
-	channel.tag[level] = read_le32_at(packet)
-	channel.completed[level] = false
-	channel.response[level] = 0
-	channel.depth++
 	cpu.dmb_sy()
-	if !transport.rtk.send_message(real_iomfb_endpoint, make_message(context, length, offset, false)) {
+	if !transport.rtk.send_message(real_iomfb_endpoint, make_message(call.context, call.length, call.offset, false)) {
 		transport.poisoned = true
 		return none
 	}
 	deadline := timer.get_ns() + timeout_ns
 	for timer.get_ns() < deadline {
-		if channel.completed[level] {
-			return channel.response[level]
+		if transport.calls.completed[level] {
+			return response
 		}
 		if !transport.receive_one() {
 			asm volatile aarch64 { yield ; ; ; memory }
@@ -1242,64 +1155,27 @@ fn (mut transport RealTransport) handle_callback(context u8, message u64) bool {
 	offset := u16((message >> 16) & 0xffff)
 	length := u32(message >> 32)
 	base := receive_offset(context) or { return false }
-	if offset & u16(real_iomfb_alignment - 1) != 0
-		|| u64(offset) + u64(length) > 0x8000 || length < 12 {
+	if offset & u16(iomfb_packet_alignment - 1) != 0
+		|| u64(offset) + u64(length) > iomfb_channel_size || length < iomfb_packet_header_size
+		|| transport.callback_depth >= iomfb_max_call_depth {
 		return false
 	}
 	packet := transport.shmem + base + u64(offset)
 	input_len := read_le32_at(packet + 4)
 	output_len := read_le32_at(packet + 8)
-	if u64(12) + u64(input_len) + u64(output_len) > u64(length) {
+	if u64(iomfb_packet_header_size) + input_len + output_len > length {
 		return false
 	}
 	id := callback_id(packet) or { return false }
-	mut channel := transport.channel_for(context) or { return false }
-	if channel.depth >= real_max_call_depth {
-		return false
-	}
-	level := channel.depth
-	channel.end[level] = u16(lib.align_up(u64(offset) + u64(length), real_iomfb_alignment))
-	channel.depth++
-	ok := transport.dispatch_callback(id, packet + 12, input_len, packet + 12 + input_len, output_len)
-	if channel.depth == 0 {
-		return false
-	}
-	channel.depth--
+	transport.callback_depth++
+	ok := transport.dispatch_callback(id, packet + iomfb_packet_header_size, input_len,
+		packet + iomfb_packet_header_size + input_len, output_len)
+	transport.callback_depth--
 	if !ok {
 		return false
 	}
 	cpu.dmb_sy()
 	return transport.send_ack(context)
-}
-
-fn (mut transport RealTransport) handle_rpc_ack(context u8, message u64) bool {
-	offset := u16((message >> 16) & 0xffff)
-	length := u32(message >> 32)
-	base := receive_offset(context) or { return false }
-	if offset & u16(real_iomfb_alignment - 1) != 0
-		|| u64(offset) + u64(length) > 0x8000 || length < 12 {
-		return false
-	}
-	packet := transport.shmem + base + u64(offset)
-	input_len := read_le32_at(packet + 4)
-	output_len := read_le32_at(packet + 8)
-	if u64(12) + u64(input_len) + u64(output_len) > u64(length) {
-		return false
-	}
-	mut channel := transport.channel_for(context) or { return false }
-	if channel.depth == 0 {
-		return false
-	}
-	level := channel.depth - 1
-	if offset != channel.offset[level] || length != channel.length[level]
-		|| input_len != channel.input_len[level] || output_len != channel.output_len[level]
-		|| read_le32_at(packet) != channel.tag[level] {
-		return false
-	}
-	channel.depth = level
-	channel.response[level] = packet + 12 + input_len
-	channel.completed[level] = true
-	return true
 }
 
 fn (mut transport RealTransport) receive_one() bool {
@@ -1321,11 +1197,11 @@ fn (mut transport RealTransport) receive_one() bool {
 		transport.poisoned = true
 		return true
 	}
-	context := u8((msg.data0 >> 8) & 0xf)
 	ok := if msg.data0 & (u64(1) << 6) != 0 {
-		transport.handle_rpc_ack(context, msg.data0)
+		cpu.dmb_sy()
+		transport.calls.accept_ack(transport.shmem, msg.data0)
 	} else {
-		transport.handle_callback(context, msg.data0)
+		transport.handle_callback(u8((msg.data0 >> 8) & 0xf), msg.data0)
 	}
 	if !ok {
 		C.printf(c'dcp-backlight: malformed IOMFB message 0x%llx\n', msg.data0)
