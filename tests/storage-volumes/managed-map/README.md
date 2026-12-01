@@ -51,3 +51,10 @@ The archive SHA-256 is
 `eb8f562c43d784d5d7cf891943f138da0dc10c7f33c6eeb8b2f4dd10ede592ae`.
 The verified adjacent inventory receipt SHA-256 is
 `33ee5f1039ba1915d26a75466f6b00dcd0d160afffa6ba499a7270c8dc500163`.
+
+Revision `37426c596` updated the oracle for fallible AES cipher creation.
+The full `tests/storage-volumes/host` runner then passed all three test
+files with AddressSanitizer and UndefinedBehaviorSanitizer. The log and
+staged sources are under `~/.local/state/vinix/section18-volume-host.pZvAdP`.
+The `host.log` SHA-256 is
+`41e583f436aacd8916f5530de8b3f60d3e466b15e26a26c3f6d0082cd4d10b00`.
