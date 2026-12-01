@@ -17,6 +17,15 @@ pub:
 	critical_options bool
 }
 
+pub struct SshCertificateIssuance {
+pub:
+	subject      string
+	key_id       string
+	serial       u64
+	valid_after  u64
+	valid_before u64
+}
+
 struct CertificateReader {
 	bytes []u8
 mut:
@@ -44,6 +53,16 @@ fn (mut wire CertificateReader) field() ![]u8 {
 // key. The following signature frame holds its algorithm and raw signature.
 // Session-specific restrictions remain the responsibility of sshd.
 pub fn (identity SshOrganizationIdentity) check_certificate(input string, now u64) !SshCertificateValidity {
+	return identity.read_certificate(input, now, none)
+}
+
+// The workstation issuer checks that the signed bytes reproduce the request
+// and carry only the PTY extension before publishing the certificate.
+pub fn (identity SshOrganizationIdentity) check_issued_certificate(input string, now u64, issuance SshCertificateIssuance) !SshCertificateValidity {
+	return identity.read_certificate(input, now, issuance)
+}
+
+fn (identity SshOrganizationIdentity) read_certificate(input string, now u64, expected ?SshCertificateIssuance) !SshCertificateValidity {
 	if input.len > max_ssh_certificate_input {
 		return error('SSH user certificate is too large')
 	}
@@ -64,18 +83,21 @@ pub fn (identity SshOrganizationIdentity) check_certificate(input string, now u6
 		return error('unexpected SSH certificate algorithm')
 	}
 	_ = wire.field()! // nonce
-	if wire.field()!.len != 32 {
+	subject := wire.field()!
+	if subject.len != 32 {
 		return error('invalid SSH certificate subject key')
 	}
 	serial := binary.big_endian_u64(wire.take(8)!)
 	if binary.big_endian_u32(wire.take(4)!) != ssh_user_certificate_type {
 		return error('expected a user certificate')
 	}
-	_ = wire.field()! // key identifier
+	key_id := wire.field()!
 	mut principals := CertificateReader{ bytes: wire.field()! }
 	mut principal_found := false
+	mut principal_count := 0
 	for principals.offset < principals.bytes.len {
 		principal := principals.field()!
+		principal_count++
 		if principal.bytestr() == identity.principal {
 			principal_found = true
 		}
@@ -83,8 +105,8 @@ pub fn (identity SshOrganizationIdentity) check_certificate(input string, now u6
 	valid_after := binary.big_endian_u64(wire.take(8)!)
 	valid_before := binary.big_endian_u64(wire.take(8)!)
 	critical_options := wire.field()!.len > 0
-	_ = wire.field()! // extensions
-	_ = wire.field()! // reserved
+	extensions := wire.field()!
+	reserved := wire.field()!
 	ca := wire.field()!
 	if ca.len != ssh_ca_header.len + signing.public_key_size || ca[..ssh_ca_header.len] != ssh_ca_header[..] {
 		return error('expected an Ed25519 certificate signing authority')
@@ -113,6 +135,20 @@ pub fn (identity SshOrganizationIdentity) check_certificate(input string, now u6
 	}
 	if now >= valid_before {
 		return error('SSH certificate has expired')
+	}
+	if issuance := expected {
+		canonical, _ := ssh_ed25519_public_key(issuance.subject)!
+		key := base64.decode(canonical.all_after(' '))
+		if subject != key[ssh_ca_header.len..] || key_id.bytestr() != issuance.key_id
+			|| principal_count != 1 || serial != issuance.serial || valid_after != issuance.valid_after
+			|| valid_before != issuance.valid_before || critical_options || reserved.len != 0 {
+			return error('signed SSH certificate differs from the issuance request')
+		}
+		mut policy := CertificateReader{ bytes: extensions }
+		if policy.field()!.bytestr() != 'permit-pty' || policy.field()!.len != 0
+			|| policy.offset != extensions.len {
+			return error('signed SSH certificate has unexpected extensions')
+		}
 	}
 	return SshCertificateValidity{
 		serial:           serial

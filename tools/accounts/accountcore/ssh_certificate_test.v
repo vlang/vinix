@@ -76,7 +76,7 @@ fn test_organization_certificate_check_uses_ssh_keygen_wire_format() ! {
 	for path in [ca, other_ca, key] {
 		run_certificate_keygen(['-q', '-t', 'ed25519', '-N', '', '-f', path])!
 	}
-	_, fingerprint := ssh_ca_key(os.read_file(ca + '.pub')!)!
+	_, fingerprint := ssh_ed25519_public_key(os.read_file(ca + '.pub')!)!
 	identity := SshOrganizationIdentity{
 		principal:   'alice@example.org'
 		fingerprint: fingerprint
@@ -93,6 +93,21 @@ fn test_organization_certificate_check_uses_ssh_keygen_wire_format() ! {
 	expect_certificate_error(identity, certificate, valid.valid_after - 1, 'not yet valid')
 	expect_certificate_error(identity, certificate, valid.valid_before, 'expired')
 	check_certificate_cli(work, ca + '.pub', key + '-cert.pub', fingerprint)!
+	loose := issue_certificate(ca, key, ['-n', identity.principal, '-V', '-5m:+1h', '-O', 'clear',
+		'-O', 'permit-pty', '-O', 'permit-agent-forwarding'])!
+	loose_validity := identity.check_certificate(loose, now)!
+	mut wrong_policy := false
+	identity.check_issued_certificate(loose, now, SshCertificateIssuance{
+		subject:      os.read_file(key + '.pub')!
+		key_id:       'fixture-renewal'
+		serial:       loose_validity.serial
+		valid_after:  loose_validity.valid_after
+		valid_before: loose_validity.valid_before
+	}) or {
+		wrong_policy = err.msg().contains('unexpected extensions')
+		SshCertificateValidity{}
+	}
+	assert wrong_policy
 	incorrect := issue_certificate(other_ca, key, options)!
 	expect_certificate_error(identity, incorrect, now, 'authority does not match')
 	incorrect_principal := issue_certificate(ca, key, ['-n', 'Alice@example.org', '-V', '-5m:+1h'])!

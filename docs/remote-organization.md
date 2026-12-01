@@ -58,19 +58,45 @@ The live SSH handshake still checks private-key possession, server policy,
 certificate options such as source address, and local account admission.
 [OpenSSH certificate format](https://github.com/openssh/openssh-portable/blob/V_9_9_P2/PROTOCOL.certkeys)
 
-Renew a certificate before its `valid-before` time. On the organization's
-signing machine, use the reviewed principal, serial and lifetime with
-`ssh-keygen`. This example allows terminal access for eight hours with a
-five-minute allowance for clock skew.
+### Issue and renew on a workstation
+
+Build the workstation command from this checkout. It uses the local
+OpenSSH `ssh-keygen` and the agent selected by `SSH_AUTH_SOCK`.
 
 ```sh
-ssh-keygen -s /secure/organization-ca -I alice-renewal -z 42 \
-    -n alice@example.org -V '-5m:+8h' -O clear -O permit-pty work.pub
+v -cc cc -path '@vlib|@vmodules|.|tools/accounts' -o /tmp/vinix-ssh-issue tools/ssh-issue
 ```
 
-Distribute the new `work-cert.pub` to the user and verify it against the
-existing enrollment. Renewal with the same authority and principal uses the
-existing enrollment. [OpenSSH signing and validity options](https://man.openbsd.org/ssh-keygen)
+On the organization signing workstation, start a shell with a dedicated
+local agent.
+
+```sh
+ssh-agent /bin/sh
+```
+
+In that shell, load the signing key. Supply the authority's public key and
+independently verified pin, the enrolled principal, a new positive serial,
+the lifetime in minutes, the user's public key, and a new destination path.
+
+```sh
+ssh-add -t 600 /secure/organization-ca
+/tmp/vinix-ssh-issue /secure/organization-ca.pub 'SHA256:VERIFIED_FINGERPRINT' \
+    alice@example.org 42 480 work.pub work-42-cert.pub
+exit
+```
+
+The issuer signs one exact principal with a lifetime of 1 to 480 minutes and
+allows five minutes of clock skew at the start. The only extension permits a
+terminal. It verifies the signed certificate before atomically publishing a
+new file and prints the serial and validity bounds. The issuer reads public
+key files and the agent performs the signing. Choose serials through the
+organization's issuance records.
+
+Renew before `valid-before` by issuing with the same authority and principal
+and a new serial and destination. Preflight the new public certificate against
+the existing enrollment, then give it to the user to select through
+`CertificateFile`. The previous certificate retains its original validity
+window. [OpenSSH signing and validity options](https://man.openbsd.org/ssh-keygen)
 
 ## Rotate or revoke an enrollment
 
@@ -125,6 +151,20 @@ v -path '@vlib|@vmodules|.|tests/hardware-platform' run tests/network/run-organi
 
 Use `x86_64` with the matching kernel and package inputs for amd64.
 
+Append the path to the compiled `vinix-ssh-issue` as the final argument to
+exercise workstation issuance too. The host uses a disposable SSH agent and
+signing key. The guest receives the public authority key, two public
+certificates and a disposable client key. The guest checks that the initial and
+renewed certificates pass preflight, reach the enrolled account, allow a
+terminal and deny forwarding. The additional pass marker is
+`VINIX WORKSTATION SSH ISSUER: PASS`.
+
+Run the issuer's host test with OpenSSH tools on `PATH`.
+
+```sh
+v -cc cc -path '@vlib|@vmodules|.|tools/accounts' test tools/ssh-issue
+```
+
 The enrollment and login checks passed on both QEMU architectures with the
 account tools from `cc05c6e974`. The kernels came from the prepared November
 28 release at `4c53fc9c3839`. The serial logs, QEMU arguments, tested binaries
@@ -149,5 +189,5 @@ Use reviewed local hostname mappings for managed static name resolution.
 [Managed host mappings](managed-hosts.md)
 
 The directory principal is provisioned explicitly on each host. Live
-directory lookup, automatic enrollment and revocation, managed network
-profiles, and fleet orchestration of packages and system updates remain open.
+directory lookup, automatic issuance, enrollment and revocation, and fleet
+orchestration of system image updates remain open.

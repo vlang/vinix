@@ -49,6 +49,38 @@ fn organization_denied(options []string, identity string, label string) ! {
 	}
 }
 
+fn workstation_certificate_smoke(options []string, principal string) ! {
+	work := '/root/workstation-issuer'
+	if !os.is_dir(work) { return }
+	authority := work + '/authority.pub'
+	fields := checked(['/usr/bin/ssh-keygen', '-lf', authority])!.fields()
+	if fields.len < 2 || !fields[1].starts_with('SHA256:') {
+		return error('workstation issuer fixture CA fingerprint is missing')
+	}
+	account_with_input(['ssh-enroll', 'org-test', principal, fields[1]], authority)!
+	for index, name in ['initial', 'renewed'] {
+		serial := 51 + index
+		certificate := work + '/' + name + '.pub'
+		preflight := account_with_input(['ssh-check-certificate', 'org-test'], certificate)!
+		if !preflight.contains('\tserial=${serial}\tvalid-after=') || !preflight.ends_with('\tcritical-options=false\n') {
+			return error('workstation issuer certificate failed the expected preflight')
+		}
+		login := [...options, '-i', work + '/subject', '-o', 'CertificateFile=${certificate}']
+		result := checked(['/usr/bin/ssh', ...login, 'org-test@127.0.0.1', '/bin/busybox id -un'])!
+		if result.trim_space().all_after_last('\n') != 'org-test' {
+			return error('workstation issuer certificate received the wrong local account')
+		}
+		checked(['/usr/bin/ssh', ...login, '-n', '-tt', 'org-test@127.0.0.1', 'test -t 0'])!
+		denied := os.exec(['/usr/bin/ssh', ...login, '-o', 'ExitOnForwardFailure=yes', '-R',
+			'127.0.0.1:0:127.0.0.1:2222', 'org-test@127.0.0.1', '/bin/true'])
+		if denied.exit_code != 255 || !denied.output.contains('remote port forwarding failed') {
+			return error('workstation issuer certificate permitted SSH forwarding: ${denied.output}')
+		}
+	}
+	checked(['/usr/sbin/vinix-account', 'ssh-revoke', 'org-test'])!
+	println('VINIX WORKSTATION SSH ISSUER: PASS')
+}
+
 fn organization_smoke(work string, common []string) ! {
 	account := '/usr/sbin/vinix-account'
 	checked([account, 'init'])!
@@ -151,6 +183,7 @@ fn organization_smoke(work string, common []string) ! {
 		return error('fixture did not reuse the removed account ID')
 	}
 	organization_denied(options, identity, 'replacement account inherited an SSH certificate mapping')!
+	workstation_certificate_smoke(options, principal)!
 }
 
 fn smoke() ! {

@@ -3,6 +3,8 @@ module main
 
 import hwhost
 import os
+import time
+import tools.sourcecommand
 
 fn build(host hwhost.Host, source string, output string, modules []string, log string) ! {
 	arch := if host.arch == 'aarch64' { 'arm64' } else { 'amd64' }
@@ -24,9 +26,44 @@ fn build(host hwhost.Host, source string, output string, modules []string, log s
 		120)!
 }
 
+fn stage_workstation_certificates(issuer string, stage string, log string) ! {
+	work := sourcecommand.temporary('v-ssh-issuer-fixture')!
+	defer { os.rmdir_all(work) or {} }
+	mut environment := os.environ()
+	ca := work + '/ca'
+	subject := work + '/subject'
+	for key in [ca, subject] {
+		hwhost.run_tool(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', key], environment, log, 15)!
+	}
+	keygen := os.find_abs_path_of_executable('ssh-keygen')!
+	listing := sourcecommand.capture([keygen, '-lf', ca + '.pub'], environment, 15, 4096, unsafe { nil })!
+	fields := listing.stdout.fields()
+	if listing.status != 0 || fields.len < 2 || !fields[1].starts_with('SHA256:') {
+		return error('could not read the workstation fixture CA fingerprint')
+	}
+	socket := work + '/agent.sock'
+	mut agent := hwhost.start_child(['ssh-agent', '-D', '-a', socket], environment, log)!
+	defer { agent.stop() }
+	for _ in 0 .. 30 {
+		if os.exists(socket) || agent.poll() { break }
+		time.sleep(100 * time.millisecond)
+	}
+	environment['SSH_AUTH_SOCK'] = socket
+	hwhost.run_tool(['ssh-add', ca], environment, log, 15)!
+	destination := stage + '/root/workstation-issuer'
+	os.mkdir(destination, mode: 0o700)!
+	os.cp(ca + '.pub', destination + '/authority.pub')!
+	os.cp(subject, destination + '/subject')!
+	os.chmod(destination + '/subject', 0o600)!
+	for index, name in ['initial', 'renewed'] {
+		hwhost.run_tool([issuer, ca + '.pub', fields[1], 'org-user@example.org', (51 + index).str(), '60',
+			subject + '.pub', destination + '/' + name + '.pub'], environment, log, 45)!
+	}
+}
+
 fn run() ! {
-	if os.args.len != 6 || os.args[1] !in ['aarch64', 'x86_64'] {
-		return error('usage: run-organization-ssh aarch64|x86_64 KERNEL ALPINE_MINIROOTFS NETWORK_STAGE NEW_STATE_DIR')
+	if os.args.len !in [6, 7]! || os.args[1] !in ['aarch64', 'x86_64'] {
+		return error('usage: run-organization-ssh aarch64|x86_64 KERNEL ALPINE_MINIROOTFS NETWORK_STAGE NEW_STATE_DIR [VINIX_SSH_ISSUE]')
 	}
 	repository := os.dir(os.dir(os.dir(@FILE)))
 	arch := os.args[1]
@@ -54,6 +91,13 @@ fn run() ! {
 	os.cp(repository + '/build-support/sshd/vinix.conf',
 		stage + '/etc/ssh/sshd_config.d/90-vinix.conf')!
 	os.cp(repository + '/build-support/sshd/vinix-sshd.pam', stage + '/etc/pam.d/vinix-sshd')!
+	mut required := ['VINIX ORGANIZATION SSH: PASS']
+	if os.args.len == 7 {
+		issuer := os.abs_path(os.args[6])
+		if !os.is_executable(issuer) { return error('supply the compiled vinix-ssh-issue command') }
+		stage_workstation_certificates(issuer, stage, state + '/issuer.log')!
+		required << 'VINIX WORKSTATION SSH ISSUER: PASS'
+	}
 	for tool in ['account', 'auth'] {
 		executable := state + '/vinix-' + tool
 		build(host, repository + '/tools/accounts/' + tool + '.v', executable,
@@ -68,7 +112,7 @@ fn run() ! {
 		name:      'organization-ssh'
 		about:     'Organization SSH certificate enrollment and login'
 		arches:    [arch]
-		required:  ['VINIX ORGANIZATION SSH: PASS']
+		required:  required
 		forbidden: ['VINIX ORGANIZATION SSH: FAIL']
 		ending:    .running
 	}, hwhost.Run{
