@@ -1237,10 +1237,16 @@ boots each of them to the desktop in QEMU (and in VirtualBox, when it can run
 that architecture here), and publishes them with checksums as a GitHub release:
 
 ```sh
-./scripts/deploy-iso.sh                # release HEAD, which must already be pushed
+./scripts/deploy-iso.sh --whats-new=changes.md  # release HEAD, which must already be pushed
 ./scripts/deploy-iso.sh --no-publish   # build and test only; see build-release/<tag>/
-./scripts/deploy-iso.sh --draft --tag=iso-2026-10-01
+./scripts/deploy-iso.sh --prepare-only --channel=preview --tag=iso-preview-YYYY-MM-DD \
+    --whats-new=preview-changes.md
 ```
+
+Stable releases are the default downloads. Preview images are published as
+GitHub prereleases. Both channels include a verifiable `vinix-image-ARCH.json`
+inventory, source and license digests, and migration guidance.
+[Release management](docs/release-management.md)
 
 To retain a published optional iOS runtime while rebuilding both desktop images,
 set `VINIX_IOS_RELEASE_RUNTIME` to its local executable,

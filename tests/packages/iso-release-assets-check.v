@@ -49,6 +49,23 @@ struct FixturePackageReceipt {
 	publishers []FixturePackagePublisher
 }
 
+struct FixtureImageArtifact {
+	name string
+	sha256 string
+}
+
+struct FixtureImageContents {
+	iso FixtureImageArtifact
+	signed_package_receipt ?FixtureImageArtifact
+}
+
+struct FixtureImageManifest {
+	tag string
+	channel string
+	architecture string
+	image FixtureImageContents
+}
+
 struct FixtureCreation {
 	id u64
 	repo string
@@ -256,6 +273,11 @@ fn extract_iso(out string, scenario string) !int {
 	args := os.args[1..]
 	device := args.index('-indev')
 	if device < 0 || device + 1 >= args.len { return error('unexpected fixture xorriso invocation') }
+	if os.file_name(os.dir(args.last())).starts_with('vinix-image-manifest-') {
+		code, output := command(os.getenv('VINIX_ASSET_TEST_XORRISO'), args, os.getwd(), os.environ())
+		print(output)
+		return code
+	}
 	images := out + '/fixture-receipt-isos'
 	change_public := scenario == 'public-iso-during-receipt' && !os.exists(images)
 	public_image := out + '/vinix-amd64.iso'
@@ -334,7 +356,7 @@ fn github_release_api(args []string, remote string, path string, scenario string
 			return error('expected releases POST with notes')
 		}
 		body := args[12]
-		prerelease := scenario in ['draft-only', 'publish-prepared', 'publish-prepared-delayed']!
+		prerelease := scenario in ['draft-only', 'preview-channel', 'publish-prepared', 'publish-prepared-delayed']!
 		if args[3..17] != ['--method', 'POST', '-f', 'tag_name=' + tag, '-f',
 			'target_commitish=' + commit, '-f', 'name=Vinix ' + tag, '-F', body, '-F',
 			'draft=true', '-F', 'prerelease=' + prerelease.str()]
@@ -666,11 +688,13 @@ fn run_stub(name string) !int {
 
 fn prepare_driver(repository string, root string) ! {
 	for directory in ['scripts', 'build-support/isoboot', 'build-support/init-aarch64', 'kernel',
+		'build-support/isoboot/imagemanifest',
 		'ui2', 'fake-bin', 'build-amd64-x11/staging', 'build-amd64-network-tools/staging',
 		'build-aarch64-userland/staging', 'build-aarch64-x11/staging', 'build-aarch64-network-tools/staging']! {
 		os.mkdir_all(root + '/' + directory)!
 	}
-	for path in ['scripts/deploy-iso.sh', 'build-support/find-v.sh', 'build-support/isoboot/release-assets.v',
+	for path in ['LICENSE', 'scripts/deploy-iso.sh', 'build-support/find-v.sh', 'build-support/isoboot/release-assets.v',
+		'build-support/isoboot/imagemanifest/main.v',
 		'build-support/isoboot/package-receipt.v', 'build-support/isoboot/release-lock.v',
 		'build-support/isoboot/release-tag.v']! {
 		os.cp(repository + '/' + path, root + '/' + path)!
@@ -686,7 +710,7 @@ fn prepare_driver(repository string, root string) ! {
 		os.symlink(os.executable(), root + '/' + path)!
 	}
 	git(root, ['init', '-q'])!
-	git(root, ['add', 'scripts', 'build-support', 'kernel'])!
+	git(root, ['add', 'LICENSE', 'scripts', 'build-support', 'kernel'])!
 	git(root, ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false',
 		'-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'Release fixture'])!
 }
@@ -694,11 +718,30 @@ fn prepare_driver(repository string, root string) ! {
 fn verify_handoff(out string, with_packages bool, scenario string, published_notes string) ! {
 	mutated := scenario == 'output-change-during-upload'
 	mut names := ['vinix-amd64.iso', 'vinix-arm64.iso', x11, x11 + '.sha256', arm_x11,
-		arm_x11 + '.sha256', ios, ios + '.sha256']
+		arm_x11 + '.sha256', ios, ios + '.sha256', 'vinix-image-amd64.json', 'vinix-image-arm64.json']
 	if with_packages { names << ['vinix-packages-amd64.json', 'vinix-packages-arm64.json'] }
 	manifest := os.read_file(out + '/fixture-original-manifest')!
 	notes := os.read_file(out + '/fixture-original-notes')!
 	mut origins := []string{}
+	for arch in ['amd64', 'arm64']! {
+		path := out + '/vinix-image-' + arch + '.json'
+		image := json2.decode[FixtureImageManifest](os.read_file(path)!)!
+		iso := image.image.iso
+		target := if arch == 'amd64' { 'x86_64' } else { 'aarch64' }
+		channel := if scenario in ['draft-only', 'preview-channel', 'publish-prepared']! { 'preview' } else { 'stable' }
+		if !out.ends_with('/' + image.tag) || image.channel != channel || image.architecture != target
+			|| iso.name != 'vinix-' + arch + '.iso' || !manifest.contains(iso.sha256 + '  ' + iso.name + '\n') {
+			return error('image inventory does not identify the captured ' + arch + ' image')
+		}
+		if receipt := image.image.signed_package_receipt {
+			if !with_packages || receipt.name != 'vinix-packages-' + arch + '.json'
+				|| !manifest.contains(receipt.sha256 + '  ' + receipt.name + '\n') {
+				return error('image inventory references the wrong ' + arch + ' package selection')
+			}
+		} else if with_packages {
+			return error('image inventory is missing the ' + arch + ' package selection')
+		}
+	}
 	if with_packages {
 		for arch in ['amd64', 'arm64']! {
 			receipt := json2.decode[FixturePackageReceipt](os.read_file(out + '/vinix-packages-' + arch + '.json')!)!
@@ -1576,7 +1619,8 @@ fn run() ! {
 		'bad-build-sidecar', 'boot-copy-changed', 'x11-after-boot', 'ios-pair-after-boot',
 		'receipt-after-boot', 'sidecar-at-handoff', 'manifest-at-handoff', 'build-only',
 		'publish-no-test', 'packages-no-test', 'prepared', 'prepared-recovery']
-	if notes_only { scenarios = ['legacy', 'packages', 'packages-no-test', 'receipt-after-boot'] }
+	scenarios << 'preview-channel'
+	if notes_only { scenarios = ['legacy', 'preview-channel', 'packages', 'packages-no-test', 'receipt-after-boot'] }
 	for index, scenario in scenarios {
 		with_packages := scenario in ['packages', 'receipt-after-boot', 'output-change-during-upload',
 			'public-iso-during-boot', 'public-iso-during-receipt', 'packages-no-test', 'prepared']!
@@ -1602,6 +1646,7 @@ fn run() ! {
 			'create-delayed' { 'release/fixture-create-delayed' }
 			'prepared' { 'release/fixture+prepared' }
 			'tag-auto' { default_tag + '-3' }
+			'preview-channel' { 'iso-preview-' + date_output.trim_space() }
 			else { 'fixture-' + scenario }
 		}
 		remote := work + '/remote-' + scenario
@@ -1630,15 +1675,23 @@ fn run() ! {
 		environment['VINIX_ASSET_TEST_DRAFT_ID'] = (71439 + index).str()
 		environment['VINIX_ASSET_TEST_OUT'] = out
 		environment['VINIX_ASSET_TEST_CASE'] = scenario
-		mut args := [root + '/scripts/deploy-iso.sh', '--yes']
+		changes := work + '/' + scenario + '-changes.md'
+		os.write_file(changes, "## What's new since fixture-previous\n\n### Desktop\n\nTest release.\n\n"
+			+ '[Full source comparison with fixture-previous](https://github.com/local/fixture/compare/fixture-previous...${tag}).\n')!
+		mut args := [root + '/scripts/deploy-iso.sh', '--yes', '--whats-new=' + changes]
 		match scenario {
 			'repo-foreign', 'repo-inferred' {}
 			'repo-invalid' { args << '--repo=enterprise.invalid/local/fixture' }
 			'repo-dotdot' { args << '--repo=local/..' }
 			else { args << '--repo=local/fixture' }
 		}
-		if scenario != 'tag-auto' { args << '--tag=' + tag }
+		if scenario !in ['tag-auto', 'preview-channel']! { args << '--tag=' + tag }
 		if scenario == 'draft-only' { args << ['--draft', '--prerelease'] }
+		if scenario == 'preview-channel' {
+			migration := work + '/migration.md'
+			os.write_file(migration, 'Copy the preview backup to a second disk.\n')!
+			args << ['--channel=preview', '--migration-notes=' + migration]
+		}
 		if scenario in ['prepared', 'prepared-recovery']! {
 			args << ['--prepare-only', '--prerelease', '--ref=' + commit]
 		}
@@ -1654,16 +1707,21 @@ fn run() ! {
 			|| scenario in creation_recoveries
 			|| scenario in ['publish-response-lost', 'repo-inferred', 'draft-only', 'tag-auto', 'tag-raced', 'tag-raced-match', 'tag-create-failed',
 			'workspace-lock', 'legacy', 'packages', 'output-change-during-upload', 'public-iso-during-boot',
-			'public-iso-during-receipt', 'publish-no-test', 'packages-no-test']!
+			'public-iso-during-receipt', 'publish-no-test', 'packages-no-test', 'preview-channel']!
 		if os.exists(remote + '/create-tag') != expect_create {
 			return error('unexpected GitHub tag creation for ' + scenario + '\n' + log)
 		}
 		if scenario in creation_recoveries || scenario in ['workspace-lock', 'legacy', 'packages', 'output-change-during-upload', 'public-iso-during-boot',
 			'public-iso-during-receipt', 'publish-no-test', 'packages-no-test', 'tag-existing', 'tag-auto',
-			'tag-raced-match', 'draft-only', 'publish-response-lost', 'repo-inferred']! {
+			'tag-raced-match', 'draft-only', 'publish-response-lost', 'repo-inferred', 'preview-channel']! {
 			if code != 0 { return error('release fixture failed: ' + scenario + '\n' + log) }
 			draft := json2.decode[FixtureRelease](os.read_file(remote + '/draft.json')!)!
 			verify_handoff(out, with_packages, scenario, draft.body)!
+			if scenario == 'preview-channel' && (!draft.prerelease
+				|| !draft.body.contains('Release channel is **preview**')
+				|| !draft.body.contains('Copy the preview backup to a second disk.')) {
+				return error('preview channel or migration notes changed during publication')
+			}
 			if draft.draft != (scenario == 'draft-only')
 				|| os.exists(remote + '/publish-attempt') != (scenario != 'draft-only')
 				|| os.exists(out + '/.draft-creation.json') {
@@ -1741,7 +1799,7 @@ fn run() ! {
 			if code != 0 || os.exists(out + '/fixture-upload') || !os.exists(out + '/RELEASE_NOTES.md') {
 				return error('build-only fixture failed\n' + log)
 			}
-			expected := ['vinix-amd64.iso', x11, x11 + '.sha256'].map(checksum_line(out + '/' + it)!)
+			expected := ['vinix-amd64.iso', x11, x11 + '.sha256', 'vinix-image-amd64.json'].map(checksum_line(out + '/' + it)!)
 			if expected != os.read_lines(out + '/SHA256SUMS')! {
 				return error('build-only checksums differ from the output assets')
 			}

@@ -112,6 +112,8 @@ jobs:
         with:
           name: Nightly desktop build ${{ env.TAG_DATE }}
           tag_name: nightly-${{ env.TAG_DATE }}
+          prerelease: true
+          make_latest: 'false'
           body: Desktop-enabled AMD64 and ARM64 images of the current Vinix nightly build.
           files: nightly-artifacts/**/*.iso
         env:

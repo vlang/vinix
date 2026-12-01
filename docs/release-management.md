@@ -1,0 +1,120 @@
+# Release channels, provenance and maintenance
+
+Vinix is pre-alpha. Stable is the default download channel. The release driver
+boot-tests each image by default. Preview is for testing a particular image before
+it is offered through the stable channel. Both channels use the same build
+and staging procedure.
+
+| Channel | Release tag | Where to get it |
+| --- | --- | --- |
+| Stable | `iso-YYYY-MM-DD` | GitHub's latest release and the desktop's stable-release notice |
+| Preview | `iso-preview-YYYY-MM-DD` | The specific prerelease in the GitHub release list |
+| Nightly | `nightly-YYYY-MM-DD` | The automated development build in the GitHub release list |
+
+A second release on the same date adds `-2`, then `-3`. Preview users check
+the release list for new previews. The desktop checks the stable channel.
+The source commit and architecture in a release's inventory identify the build
+for support requests.
+
+## Prepare a release
+
+Read the complete source comparison with the previous release and write the
+required change summary. [Repository release rules](../AGENTS.md#iso-releases)
+
+Record any changed disk layout, required firmware or settings, or data and
+application migration steps. Give the old and new versions and the steps to
+recover from a failed migration. Include those steps through
+`--migration-notes=FILE`. Every release also includes the general backup and
+recovery guidance.
+
+```sh
+./scripts/deploy-iso.sh --prepare-only --channel=stable --tag=iso-YYYY-MM-DD \
+    --whats-new=changes.md
+./scripts/deploy-iso.sh --verify-prepared=iso-YYYY-MM-DD
+```
+
+Choose `--channel=preview` and an `iso-preview-YYYY-MM-DD` tag to prepare a
+prerelease. The prepared handoff records the GitHub prerelease setting, tag,
+commit, checksums, and notes. Keep the test logs and reviewed checksums with
+the source revision in the release evidence store.
+[Reviewed publication procedure](../tools/packages/SDK.md#release-image-configuration)
+
+## Verify an image and its inventory
+
+Download the ISO, its `vinix-image-ARCH.json`, and `SHA256SUMS` from the
+same release. Download the `vinix-packages-ARCH.json` receipt too when the
+release includes one. Compare the SHA-256 of each downloaded file with the
+corresponding entry in `SHA256SUMS`. These checks rely on obtaining the
+checksum list from a trusted release location.
+
+The image manifest records the ISO and compressed boot archive SHA-256,
+the Vinix source commit and license file digest, the kernel dependency pin
+file digest, the available ui2 revision and license file digest, and the V
+compiler version and executable digest. It also inventories the boot
+archive's entries with file digests, permissions, ownership and link targets,
+and lists the license notices present under `/usr/share/licenses`. The source
+commit identifies the exact license and kernel dependency pins to retrieve.
+[Vinix license](../LICENSE) · [Kernel dependency pins](../kernel/get-deps)
+
+A ui2 worktree with local changes is flagged in the record. Signed Vinix repository selections
+have a separate release package receipt with the publisher keys, indexes,
+and the reviewed application deployment. The manifest links that receipt to
+the ISO by digest.
+
+To regenerate and compare the inventory, build the host tool from the
+checkout. Set the binary path to a suitable directory for your host.
+
+```sh
+vinix_repo="$PWD"
+v -cc cc -path "@vlib|@vmodules|$vinix_repo|$vinix_repo/build-support|$vinix_repo/tools/accounts" \
+    -o /tmp/vinix-image-manifest build-support/isoboot/imagemanifest/main.v
+/tmp/vinix-image-manifest verify vinix-amd64.iso vinix-image-amd64.json
+```
+
+Append `vinix-packages-amd64.json` to the verification command when the
+manifest includes a package receipt. The entry list has a documented order
+by path and records the same bytes from the same image and receipt on repeat
+runs. The archive digest also covers the original order and metadata.
+Use `package-receipt verify-receipt ISO RECEIPT` to recheck the signed selection.
+[Release package receipts](../tools/packages/SDK.md#release-image-configuration)
+
+The inventory describes the boot archive and hashes the entire ISO,
+including the installer. The Alpine layer is assembled from prebuilt
+artifacts and the release image carries an empty installed-package database.
+Complete per-file Alpine package attribution, external
+toolchain and layer pins, project-signed ISO checksums, and byte-identical
+rebuilds remain open. Consult the release's package receipt and the fixed
+source revision when auditing the available provenance.
+
+## Maintain an installed system
+
+Check your exact platform, boot mode and storage requirements before installing.
+[Hardware qualification matrix](hardware-qualification.md) · [Disk installation guide](../README.md#install-vinix-on-a-disk)
+
+Save a restorable backup of personal data and keep the old ISO before replacing
+an installed system.
+Test the new image on the intended machine in a live session or on a spare
+disk. The erase-and-install option replaces every partition and file on the
+selected disk. Use the documented legacy-disk entry only for disks created
+by the legacy installer. Recover a previous release using the corresponding
+boot media and your backup.
+
+Maintenance targets the newest stable release. Report regressions with the release
+tag, architecture, hardware model, and the shortest workflow that shows the
+problem. The security maintenance policy records acknowledgement, disclosure
+and remediation targets.
+[Report a security issue](../SECURITY.md) · [Security maintenance policy](security-process.md)
+
+## Verification
+
+The amd64 and arm64 ISOs from `iso-2026-11-28`, source revision
+`c34a6707e1d8d3a23d0b1bfe6e6dbb16290e4f75`, reproduced their generated
+inventories byte for byte. The verifier read 3,251 amd64 and 3,052 arm64
+entries and refused a mismatched image or package receipt.
+
+A local GitHub fixture passed five release handoffs and refusals, including
+preview publication with migration notes, hosted signed-package receipts,
+and a receipt changed during boot testing. The signed-package fixture
+passed 35 receipt controls per architecture. The images, fixtures and logs are
+in `~/.local/state/vinix/section18-release.EmqRUY/`. Its `SHA256SUMS` has digest
+`cedf5da0fa9518be0045d32e37957c865e063532f9b38c9c60fb17be0f3c51ce`.

@@ -8,7 +8,8 @@
 #   --ref=REF          commit to release (default: HEAD); it must be pushed
 #   --arch=LIST        amd64, arm64, or amd64,arm64 (default)
 #   --draft            create the release as a draft
-#   --prerelease       mark the release as a pre-release
+#   --channel=NAME    stable (default) or preview
+#   --prerelease      select preview and accept legacy tag names
 #   --no-test          do not boot-test the images first
 #   --no-publish       build (and test) only
 #   --prepare-only    build and save a handoff for later publication
@@ -28,6 +29,7 @@
 #                      heads the release notes. Required to publish or prepare:
 #                      "## What's new since TAG" sections ending in a link to
 #                      https://github.com/OWNER/NAME/compare/TAG...NEW (AGENTS.md)
+#   --migration-notes=FILE  additional release-specific migration steps in Markdown
 #   --yes              publish without asking
 #   --repo=OWNER/NAME  GitHub.com repository (default: the repository gh discovers)
 #
@@ -46,6 +48,7 @@
 #   vinix-amd64.iso   boots through BIOS or UEFI, from a CD or a disk
 #   vinix-arm64.iso   boots through UEFI
 #   SHA256SUMS
+#   vinix-image-ARCH.json     image contents, source inputs and license notices
 #   vinix-packages-ARCH.json  verified package selection (when inputs are selected)
 #   vinix-x11-ARCH.tar.gz(.sha256)  the X11 that pkg installs with the first
 #                     graphical application; the images leave it out
@@ -56,7 +59,8 @@
 #
 # The asset names do not change between releases, so
 # https://github.com/OWNER/NAME/releases/latest/download/vinix-arm64.iso always
-# names the newest image.
+# names the newest stable image. Preview images use iso-preview-YYYY-MM-DD tags
+# and are published as GitHub prereleases.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -65,6 +69,8 @@ REF=HEAD
 ARCHES=amd64,arm64
 DRAFT=0
 PRERELEASE=0
+CHANNEL=''
+LEGACY_PRERELEASE=0
 RUN_TESTS=1
 PUBLISH=1
 PREPARE_ONLY=0
@@ -76,6 +82,7 @@ REPO=''
 PACKAGE_REVIEW=''
 WHATS_NEW=''
 WHATS_NEW_TEXT=''
+MIGRATION_TEXT=''
 RESUME_DRAFT=''
 RESUME_CREATE=''
 RETRY_CREATE=''
@@ -96,7 +103,23 @@ for arg in "$@"; do
         --ref=*) REF="${arg#*=}"; BUILD_OPTIONS=1 ;;
         --arch=*) ARCHES="${arg#*=}"; BUILD_OPTIONS=1 ;;
         --draft) DRAFT=1 ;;
-        --prerelease) PRERELEASE=1; BUILD_OPTIONS=1 ;;
+        --channel=*|--prerelease)
+            requested_channel="${arg#*=}"
+            if [ "$arg" = --prerelease ]; then
+                requested_channel=preview
+                LEGACY_PRERELEASE=1
+            fi
+            case "$requested_channel" in
+                stable|preview) ;;
+                *) echo "ERROR: --channel requires stable or preview" >&2; exit 1 ;;
+            esac
+            if [ -n "$CHANNEL" ] && [ "$CHANNEL" != "$requested_channel" ]; then
+                echo "ERROR: choose one ISO release channel" >&2
+                exit 1
+            fi
+            CHANNEL="$requested_channel"
+            BUILD_OPTIONS=1
+            ;;
         --no-test) RUN_TESTS=0; BUILD_OPTIONS=1 ;;
         --no-publish) PUBLISH=0; BUILD_OPTIONS=1 ;;
         --prepare-only) PREPARE_ONLY=1; PUBLISH=0; BUILD_OPTIONS=1 ;;
@@ -169,6 +192,15 @@ for arg in "$@"; do
             # Read it now: the build takes an hour, and the notes must say
             # what was reviewed when it started.
             WHATS_NEW_TEXT="$(cat "$WHATS_NEW")"
+            ;;
+        --migration-notes=*)
+            BUILD_OPTIONS=1
+            migration_file="${arg#*=}"
+            if [ ! -s "$migration_file" ]; then
+                echo "ERROR: --migration-notes requires a non-empty file" >&2
+                exit 1
+            fi
+            MIGRATION_TEXT="$(cat "$migration_file")"
             ;;
         --yes|-y) ASSUME_YES=1 ;;
         --repo=*) REPO="${arg#*=}" ;;
@@ -292,7 +324,11 @@ if [ -n "$INSPECT_RECOVERY" ]; then
 fi
 
 prerelease=false
-[ "$PRERELEASE" -eq 1 ] && prerelease=true
+CHANNEL="${CHANNEL:-stable}"
+if [ "$CHANNEL" = preview ]; then
+    PRERELEASE=1
+    prerelease=true
+fi
 if [ -n "$RESUME_DRAFT$RESUME_CREATE$RETRY_CREATE$PUBLISH_PREPARED$VERIFY_DRAFT$INSPECT_DRAFT$INSPECT_CREATION" ]; then
     build_release_assets
     if [ -n "$PUBLISH_PREPARED" ]; then
@@ -632,7 +668,9 @@ if [ -n "$PUBLISH_PREPARED" ]; then
 fi
 
 if [ -z "$TAG" ]; then
-    base_tag="iso-$(date +%Y-%m-%d)"
+    tag_prefix=iso
+    [ "$CHANNEL" = stable ] || tag_prefix=iso-preview
+    base_tag="$tag_prefix-$(date +%Y-%m-%d)"
     TAG="$base_tag"
     n=2
     while [ "$PUBLISH" -eq 1 ]; do
@@ -649,8 +687,17 @@ elif [ "$PUBLISH" -eq 1 ]; then
     check_tag_commit
 fi
 
+case "$CHANNEL:$TAG" in
+    stable:iso-preview-*) die "iso-preview tags require the preview channel" ;;
+    preview:iso-preview-*) ;;
+    preview:*) [ "$LEGACY_PRERELEASE" -eq 1 ] || die "preview releases require a tag beginning with iso-preview-" ;;
+esac
+
 if [ "$PREPARE_ONLY" -eq 1 ] && [ "${VINIX_RELEASE-$TAG}" != "$TAG" ]; then
     die "prepared builds require VINIX_RELEASE to match the release tag"
+fi
+if [ "$PUBLISH" -eq 1 ] && [ "${VINIX_RELEASE-$TAG}" != "$TAG" ]; then
+    die "published builds require VINIX_RELEASE to match the release tag"
 fi
 # Every published release says what changed since the one before it
 # (AGENTS.md). Check before an hour of building, not after.
@@ -902,6 +949,34 @@ if [ -n "$PACKAGE_WORK" ]; then
     done
 fi
 
+# Build the inventory from the same captured images and receipts as the checksums.
+step "Recording image contents and source provenance"
+"$V" -backend c -prod -cc cc \
+    -path "@vlib|@vmodules|$SCRIPT_DIR|$SCRIPT_DIR/build-support|$SCRIPT_DIR/tools/accounts" \
+    -o "$ASSET_WORK/image-manifest" "$SCRIPT_DIR/build-support/isoboot/imagemanifest/main.v"
+IMAGE_MANIFESTS=()
+for image in "${IMAGES[@]}"; do
+    arch="${image##*/vinix-}"
+    arch="${arch%.iso}"
+    architecture=x86_64
+    [ "$arch" = amd64 ] || architecture=aarch64
+    name="vinix-image-$arch.json"
+    receipt=()
+    if [ -n "$PACKAGE_WORK" ] && [ -s "$PACKAGE_WORK/$arch.plan" ]; then
+        receipt=("$ASSET_DIRECTORY/vinix-packages-$arch.json")
+    fi
+    "$ASSET_WORK/image-manifest" record "$ASSET_DIRECTORY/${image##*/}" "$architecture" "$TAG" \
+        "$CHANNEL" "${REPO:-vlang/vinix}" "$SRC" "$COMMIT" "$UI2_SOURCE" "$V" \
+        ${receipt[@]+"${receipt[@]}"} > "$ASSET_WORK/$name"
+    mv -f "$ASSET_WORK/$name" "$ASSET_DIRECTORY/$name"
+    if [ "$ASSET_DIRECTORY" != "$OUT" ]; then
+        cp "$ASSET_DIRECTORY/$name" "$ASSET_WORK/$name"
+        mv -f "$ASSET_WORK/$name" "$OUT/$name"
+    fi
+    IMAGE_MANIFESTS+=("$name")
+    BUNDLES+=("$OUT/$name")
+done
+
 # Capture the complete upload list before boot tests can change an output.
 step "Recording checksums for release assets"
 : > "$ASSET_WORK/package-pins"
@@ -916,6 +991,9 @@ for receipt in ${PACKAGE_RECEIPTS[@]+"${PACKAGE_RECEIPTS[@]}"}; do
 done
 "$ASSET_WORK/release-assets" record "$ASSET_DIRECTORY" "$ASSET_WORK/package-pins" \
     "${IMAGES[@]##*/}" "${BUNDLES[@]##*/}" > "$ASSET_WORK/SHA256SUMS"
+for name in "${IMAGE_MANIFESTS[@]}"; do
+    "$ASSET_WORK/image-manifest" check-checksums "$ASSET_DIRECTORY/$name" "$ASSET_WORK/SHA256SUMS"
+done
 
 # ── Boot tests ─────────────────────────────────────────────────────────────
 
@@ -960,8 +1038,9 @@ describe_boot() {
         echo "## Downloads and installation"
         echo
     fi
-    echo "Vinix built from $COMMIT ($(git log -1 --format=%cs "$COMMIT")). Both images boot"
-    echo "into the Vinix desktop."
+    echo "Vinix built from $COMMIT ($(git log -1 --format=%cs "$COMMIT")). Each image starts the Vinix desktop."
+    echo
+    echo "Release channel is **$CHANNEL**. See the [release and maintenance policy](https://github.com/${REPO:-vlang/vinix}/blob/$COMMIT/docs/release-management.md)."
     echo
     echo "| Image | Size | Runs on |"
     echo "|---|---|---|"
@@ -983,6 +1062,18 @@ describe_boot() {
     echo "persist on that disk. **Try Vinix** starts a temporary session in memory."
     echo
     echo "Vinix drives IDE, SATA and NVMe disks on amd64 and VirtIO block devices on arm64."
+    echo
+    echo "### Migration and recovery"
+    echo
+    echo "Back up your files before changing the installed system. Test this image in"
+    echo "a VM or live session, and keep the previous boot media and backup available."
+    echo "Use the installer to replace the base system and restore from your backup"
+    echo "if you need to return to the previous release."
+    echo "[Installation guide](https://github.com/${REPO:-vlang/vinix}/blob/$COMMIT/README.md#install-vinix-on-a-disk)"
+    if [ -n "$MIGRATION_TEXT" ]; then
+        echo
+        printf '%s\n' "$MIGRATION_TEXT"
+    fi
     echo
     echo "### QEMU"
     echo
@@ -1046,6 +1137,15 @@ describe_boot() {
     echo "image boots with EFI switched on or off. From a checkout of this repository,"
     echo "\`./scripts/run-iso-virtualbox.sh vinix-amd64.iso\` creates and starts such a VM, disk"
     echo "included."
+    echo
+    echo "### Image inventory and provenance"
+    echo
+    for name in "${IMAGE_MANIFESTS[@]}"; do
+        echo "- [$name](https://github.com/${REPO:-vlang/vinix}/releases/download/$TAG/$name)"
+    done
+    echo
+    echo "Check the tested machines, VM configurations and outstanding hardware checks."
+    echo "[Hardware qualification matrix](https://github.com/${REPO:-vlang/vinix}/blob/$COMMIT/docs/hardware-qualification.md)"
     if [ -n "$TEST_SUMMARY" ]; then
         echo
         echo "### Tested before release"
