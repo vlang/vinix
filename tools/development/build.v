@@ -2,6 +2,7 @@
 module main
 
 import devcore
+import json2
 import os
 
 fn main() {
@@ -15,8 +16,17 @@ fn main() {
 		println(hash)
 		return
 	}
+	if args.len >= 5 && args[0] == 'kernel-plan' {
+		plan := devcore.arm64_kernel_plan(devcore.Pin{os.abs_path(args[1]), args[2]}, args[3], args[4..]) or {
+			eprintln(err)
+			exit(1)
+		}
+		println(json2.encode(plan, prettify: true))
+		return
+	}
 	if args.len != 3 || args[0] != 'build' {
 		println('Usage: vinix-build hash PATH | build PLAN.json FRESH-OUTPUT-DIRECTORY')
+		println('       vinix-build kernel-plan SOURCE SOURCE-SHA256 V-ROOT SDK-PATH ...')
 		exit(if args in [['--help'], []string{}] { 0 } else { 2 })
 	}
 	devcore.enable_interrupts(5) or { eprintln(err); exit(1) }

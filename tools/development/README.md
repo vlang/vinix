@@ -309,7 +309,7 @@ A plan has this shape (replace paths and hashes with actual values):
     },
     {
       "name": "package-cli",
-      "argv": ["{v}", "-nocache", "-no-retry-compilation", "-no-parallel", "-no-memory-limit", "-os", "linux", "-musl", "-gc", "none", "-cc", "{cc}", "-path", "@vlib|{work}", "-o", "{work}/vinix-package", "{work}/tools/packages/main.v"],
+      "argv": ["{v}", "-nocache", "-no-retry-compilation", "-no-parallel", "-no-memory-limit", "-os", "linux", "-musl", "-gc", "none", "-cc", "{cc}", "-path", "@vlib|{work}|{work}/tools/accounts", "-o", "{work}/vinix-package", "{work}/tools/packages/main.v"],
       "artifacts": ["vinix-package"]
     }
   ]
@@ -340,6 +340,53 @@ claim bit-for-bit reproducibility of an unqualified compiler. The current native
 desktop needs the same staged ui2, generated GPU/execinfo modules and runtime
 sources as the architecture desktop builders. A full installed-system rebuild
 of the kernel, desktop and all Alpine packages remains unqualified.
+
+### Rebuild the ARM64 kernel inside Vinix
+
+Run the stager from a Vinix checkout with the kernel dependencies available.
+
+```
+v -cc cc run tools/development/stage-kernel-source.v /path/to/vinix /path/to/new-stage
+```
+
+The stager exports the kernel from one Git commit. It materializes the exact
+freestanding headers, compiler runtime, flanterm, uACPI and lwIP pins from
+`kernel/get-deps` using their local Git objects. It verifies and transforms the
+pinned nanoprintf header using the same line removal as `kernel/get-deps`.
+The staged tree contains ordinary source files with portable modes.
+`kernel-source.json` records the repository revision, dependency pins and
+complete tree SHA-256. Pass the full revision as the optional third argument
+to reproduce an earlier stage. Transfer the `source` tree with its permissions
+and use that recorded SHA-256 on the installed system. The build runs offline.
+
+As the developer account, use the installed native V and an Alpine-style GCC,
+binutils, GNU make and BusyBox toolchain.
+
+```
+vinix-build kernel-plan /path/to/source SOURCE_SHA256 /usr/lib/vlang \
+  /usr/libexec/gcc /usr/lib/gcc /usr/include /lib \
+  /usr/aarch64-alpine-linux-musl/bin SDK_RUNTIME_PATHS >kernel-plan.json
+vinix-build build kernel-plan.json /path/to/new-kernel-result
+```
+
+Replace `SDK_RUNTIME_PATHS` with the SDK's actual runtime files in `/usr/lib`,
+including the dynamic dependencies of GCC's subprograms and binutils. The
+[native kernel fixture](../../tests/development/kernelguest/core.v) supplies the
+complete list for its Alpine GCC 14.2 SDK. Use simple absolute paths without
+spaces or shell metacharacters for the compiler and build output. The plan uses
+`/usr/bin:/bin` and pins make, the compiler, binutils, the shell and its required
+command-line tools. It calls the standard `make ARCH=aarch64` production target
+with randomized link layout disabled and remaps the private workspace prefix
+in compiler debug information. GCC writes temporary assembly before starting
+the assembler, and the profile retains symbols and source line information
+with variable tracking disabled. Build results remain in the selected output.
+Compare the `kernel/bin/vinix` receipt entry across two fresh output directories.
+
+The [qualification controller](../../tests/development/native-kernel.md)
+checks the generic ARM64 target. The amd64 native-generator build and
+installed-system qualification remain open.
+
+### Build runner validation
 
 Host integration tests run with `v -cc cc test tools/development/devcore`.
 They build and execute a real V project, reject changed pins and escaped links,

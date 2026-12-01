@@ -1,0 +1,70 @@
+# Native ARM64 kernel build qualification
+
+The [ARM64 kernel build recipe](../../tools/development/README.md#rebuild-the-arm64-kernel-inside-vinix)
+stages immutable source on the controller and builds it as UID/GID 1000
+in Vinix. The qualification controller uses a disposable QEMU build guest
+and boots each resulting kernel in a fresh guest.
+
+```
+v -cc cc run tests/native-guest-tools/development-kernel-main.v \
+  /path/to/boot-kernel /path/to/kernel-source-stage /path/to/alpine-devtools \
+  /path/to/installed-vlang /path/to/aarch64-busybox /path/to/arm64-vinix-build \
+  /path/to/new-qualification-state
+```
+
+The controller requires QEMU, the ARM64 ISO builder's dependencies, rsync,
+debugfs and the ARM64 musl cross-compiler for the V test init. Use
+`VINIX_DEBUGFS` if debugfs is outside PATH. The SDK must supply the native
+Alpine GCC 14.2, binutils 2.43.1 and make tool layout in the
+[test init](kernelguest/core.v), including its shared libraries.
+The V installation and `vinix-build` are prepared inputs.
+
+The first guest generates the production kernel plan and executes it twice
+in separate private workspaces. It exports the recipe, runner receipts, logs
+and ELFs through a disposable ext2 evidence disk. The controller checks the
+UID, input and tool hashes, plan hash and each ELF's SHA-256 against its
+receipt. Each candidate guest must reach the V test init. A different kernel
+SHA-256 leaves the reproducibility gate failing, with both results retained.
+
+## Observed builds on 1 December 2026
+
+Two UID/GID 1000 builds completed in an 8 GiB ARM64 HVF guest under QEMU
+11.1.3 using native Alpine GCC 14.2.0, binutils 2.43.1 and V source revision
+`0a4108c8ff538f4a998e9db9b935c1b3e45a6196`. Vinix source revision
+`4f1ebb0ac0eb29594258c68b3fcdfd0bebc1bd87` reproduced the same staged
+tree pin under umask 022 and 077. The bootstrap was the cross-built
+ARM64 kernel from `0ecab55c7a6c96f6f7a46b4a1dd733e76ffcc4f3`.
+These builds used temporary assembly and disabled GCC's variable
+tracking. An earlier control with piped assembly, variable tracking and
+the release bootstrap kernel reached GNU as and reported an allocation
+failure.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Source tree | `b54fb9472b605b690ab47c74d02a5427c62124fbf031062ebb4ac06a0304abe0` |
+| Bootstrap kernel | `43b47680d8525a92a50ace8518c735d89e460b40369902406c779b10f4ea37fb` |
+| Native V | `0384b10e440eb54a75e89c2199451608e66d04ffe5fa925b7852e1e951905f89` |
+| First native kernel | `3b7144c8224123ae5aeed87771e2f299264d23212690534847eaa15969c8b49d` |
+| Second native kernel | `eb5987048dc2200bb8abb752863e309ec58f416513bb944db080985a10eba3cd` |
+
+The first ELF matched its build receipt after extraction and booted to
+`KERNEL SELFHOST REBOOT PASS`. The second hash comes from its successful
+build receipt. The controller used in that run retained the first ELF.
+The current controller retains both.
+
+Serial host translations of the same pinned kernel with V `675daad`
+produced different C identifiers for an anonymous struct and blank
+identifiers under two absolute workspace paths. The packaged native V
+compiler derives these names from the source filename. GCC remaps source
+paths in DWARF, while generated type and variable identifiers retain the
+compiler's path-derived names. Bit-for-bit full ELF qualification remains
+open for a compiler with workspace-independent identifiers.
+
+The source receipt, guest plan, two build receipts and logs, first-ELF
+boot transcript, assembler control and generated-C comparison are retained
+with checksums under
+`/Users/alex/.local/state/vinix/section17-native-kernel-20261201`.
+
+Remaining qualification covers a full installed desktop boot, physical
+hardware, amd64, and the combined kernel, desktop, userland and packages
+rebuild.

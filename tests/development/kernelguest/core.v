@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+module kernelguest
+
+#include <errno.h>
+#include <fcntl.h>
+#include <grp.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/utsname.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+struct C.utsname {
+	sysname [65]char
+}
+
+struct C.stat {
+	st_dev u64
+}
+
+fn C.access(&char, i32) i32
+fn C.chmod(&char, u32) i32
+fn C.chown(&char, u32, u32) i32
+fn C.close(i32) i32
+fn C.dup2(i32, i32) i32
+fn C.execv(&char, &&char) i32
+fn C.fflush(voidptr) i32
+fn C.fork() i32
+fn C.getgid() u32
+fn C.getuid() u32
+fn C.mkdir(&char, u32) i32
+fn C.open(&char, i32, ...) i32
+fn C.pause() i32
+fn C.printf(&char, ...) i32
+fn C.read(i32, voidptr, u64) i64
+fn C.setgid(u32) i32
+fn C.setgroups(u64, voidptr) i32
+fn C.setuid(u32) i32
+fn C.stat(&char, &C.stat) i32
+fn C.strcmp(&char, &char) i32
+fn C.sync()
+fn C.uname(&C.utsname) i32
+fn C.waitpid(i32, &i32, i32) i32
+fn C.__errno_location() &i32
+fn C._exit(i32)
+
+fn check(condition bool, phase &char) {
+	if !condition {
+		unsafe { C.printf(c'KERNEL SELFHOST FAIL %s errno=%d\n', phase, *C.__errno_location()) }
+		unsafe { C.fflush(nil) }
+		C._exit(1)
+	}
+}
+
+fn command_status(argv &&char, output &char) i32 {
+	unsafe {
+		pid := C.fork()
+		check(pid >= 0, c'fork')
+		if pid == 0 {
+			if output != nil {
+				fd := C.open(output, C.O_WRONLY | C.O_CREAT | C.O_EXCL, u32(0o600))
+				check(fd >= 0 && C.dup2(fd, C.STDOUT_FILENO) == C.STDOUT_FILENO
+					&& C.close(fd) == 0, c'capture output')
+			}
+			C.execv(argv[0], argv)
+			check(false, c'exec command')
+		}
+		mut status := i32(-1)
+		check(C.waitpid(pid, &status, 0) == pid, c'wait command')
+		return status
+	}
+}
+
+fn command(argv &&char, output &char) {
+	unsafe { check(command_status(argv, output) == 0, argv[1]) }
+}
+
+fn copy_evidence(source &char, target &char) {
+	unsafe {
+		argv := [c'/bin/busybox', c'cp', source, target, &char(nil)]!
+		command(&&char(voidptr(&argv[0])), nil)
+	}
+}
+
+fn developer() {
+	unsafe {
+		check(C.setgroups(0, nil) == 0 && C.setgid(1000) == 0 && C.setuid(1000) == 0
+			&& C.getuid() == 1000 && C.getgid() == 1000, c'developer credentials')
+		fd := C.open(c'/source.sha256', C.O_RDONLY)
+		mut hash := [65]char{}
+		check(fd >= 0 && C.read(fd, &hash[0], 64) == 64 && C.close(fd) == 0, c'source hash')
+		plan := [c'/usr/bin/vinix-build', c'kernel-plan', c'/source', &hash[0], c'/usr/lib/vlang',
+			c'/usr/libexec/gcc', c'/usr/lib/gcc', c'/usr/include', c'/lib',
+			c'/usr/aarch64-alpine-linux-musl/bin', c'/usr/lib/libbfd-2.43.1.so',
+			c'/usr/lib/libopcodes-2.43.1.so', c'/usr/lib/libctf.so.0', c'/usr/lib/libjansson.so.4',
+			c'/usr/lib/libisl.so.23', c'/usr/lib/libmpc.so.3', c'/usr/lib/libmpfr.so.6',
+			c'/usr/lib/libgmp.so.10', c'/usr/lib/libz.so.1', c'/usr/lib/libzstd.so.1',
+			c'/usr/lib/libsframe.so.1', &char(nil)]!
+		command(&&char(voidptr(&plan[0])), c'/root/kernel-plan.json')
+		for i, output in [c'/tmp/developer/a', c'/tmp/developer/b']! {
+			build := [c'/usr/bin/vinix-build', c'build', c'/root/kernel-plan.json', output, &char(nil)]!
+			status := command_status(&&char(voidptr(&build[0])), nil)
+			if i == 0 {
+				copy_evidence(c'/tmp/developer/a/kernel.log', c'/root/a.log')
+				copy_evidence(c'/tmp/developer/a/receipt.json', c'/root/a.json')
+			} else {
+				copy_evidence(c'/tmp/developer/b/kernel.log', c'/root/b.log')
+				copy_evidence(c'/tmp/developer/b/receipt.json', c'/root/b.json')
+			}
+			C.sync()
+			check(status == 0, c'build')
+			if i == 0 {
+				copy_evidence(c'/tmp/developer/a/work/kernel/bin/vinix', c'/root/vinix-a')
+			} else {
+				copy_evidence(c'/tmp/developer/b/work/kernel/bin/vinix', c'/root/vinix-b')
+			}
+		}
+	}
+}
+
+fn evidence_disk() bool {
+	mut root := C.stat{}
+	mut volume := C.stat{}
+	return C.stat(c'/', unsafe { &root }) == 0 && C.stat(c'/root', unsafe { &volume }) == 0
+		&& root.st_dev != volume.st_dev
+}
+
+@[export: 'main']
+pub fn run() i32 {
+	mut host := C.utsname{}
+	check(C.uname(unsafe { &host }) == 0 && C.strcmp(unsafe { &host.sysname[0] }, c'Vinix') == 0,
+		c'kernel identity')
+	unsafe {
+		if C.access(c'/reboot-only', C.F_OK) == 0 {
+			C.printf(c'KERNEL SELFHOST REBOOT PASS\n')
+		} else {
+			check(C.mkdir(c'/tmp/developer', 0o700) == 0 && C.chown(c'/tmp/developer', 1000, 1000) == 0,
+				c'developer workspace')
+			check(evidence_disk() && C.chown(c'/root', 1000, 1000) == 0
+				&& C.chmod(c'/root', 0o700) == 0,
+				c'evidence disk')
+			pid := C.fork()
+			check(pid >= 0, c'fork developer')
+			if pid == 0 {
+				developer()
+				C._exit(0)
+			}
+			mut status := i32(-1)
+			check(C.waitpid(pid, &status, 0) == pid && status == 0, c'developer workflow')
+			C.sync()
+			C.printf(c'KERNEL SELFHOST PASS\n')
+		}
+		C.fflush(nil)
+		for { C.pause() }
+	}
+	return 0
+}
