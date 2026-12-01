@@ -2,6 +2,7 @@
 module sshservice
 
 import authclient
+import desktop.diagnosticlog
 import os
 import time
 
@@ -168,27 +169,38 @@ fn launch_daemon() int {
 	return pid
 }
 
-fn daemon_running(pid int) bool {
+fn wait_daemon(pid int, options int) (int, i32) {
 	mut status := i32(0)
 	for {
-		waited := C.waitpid(pid, &status, C.WNOHANG)
-		if waited >= 0 || C.errno != C.EINTR { return waited == 0 }
+		waited := C.waitpid(pid, &status, options)
+		if waited >= 0 || C.errno != C.EINTR { return waited, status }
 	}
-	return false
+	return -1, 0
+}
+
+fn report_lifecycle(kind diagnosticlog.Kind, pid int, value int) {
+	journal := diagnosticlog.system() or { return }
+	journal.report(diagnosticlog.event(kind, 'sshd', pid, value))
+}
+
+// Only the supervisor waits for this child. Report the status when waitpid
+// consumes it, including a child that exits during a status or stop request.
+fn observe_daemon(pid int, options int) bool {
+	waited, status := wait_daemon(pid, options)
+	if waited == pid { report_lifecycle(.service_exited, pid, status) }
+	return waited == 0
 }
 
 fn stop_daemon(pid int) {
-	if !daemon_running(pid) { return }
+	if !observe_daemon(pid, C.WNOHANG) { return }
 	C.kill(pid, C.SIGTERM)
 	for _ in 0 .. 40 {
-		if !daemon_running(pid) { return }
+		if !observe_daemon(pid, C.WNOHANG) { return }
 		time.sleep(100 * time.millisecond)
 	}
-	C.kill(pid, C.SIGKILL)
-	for {
-		waited := C.waitpid(pid, unsafe { nil }, 0)
-		if waited >= 0 || C.errno != C.EINTR { return }
-	}
+	if !observe_daemon(pid, C.WNOHANG) { return }
+	if C.kill(pid, C.SIGKILL) == 0 { report_lifecycle(.service_stop_timeout, pid, 0) }
+	_ = observe_daemon(pid, 0)
 }
 
 fn serve(listener int, ready int) {
@@ -196,15 +208,19 @@ fn serve(listener int, ready int) {
 	// so a stale PID file can never select an unrelated process.
 	pid := launch_daemon()
 	if pid <= 0 { return }
-	defer { stop_daemon(pid) }
 	// Give immediate startup errors such as a busy port time to exit.
 	time.sleep(400 * time.millisecond)
-	mut status := i32(0)
-	result := C.waitpid(pid, &status, C.WNOHANG)
+	result, status := wait_daemon(pid, C.WNOHANG)
 	mut startup := [if result == 0 { u8(1) } else { u8(0) }, u8(status >> 8)]!
-	if C.write(ready, &startup[0], startup.len) != startup.len || result != 0 { return }
+	acknowledged := C.write(ready, &startup[0], startup.len) == startup.len
+	if result != 0 { return }
+	if !acknowledged {
+		stop_daemon(pid)
+		return
+	}
 	C.close(ready)
-	for daemon_running(pid) {
+	report_lifecycle(.service_started, pid, 0)
+	for observe_daemon(pid, C.WNOHANG) {
 		if !readable(listener, 250) { continue }
 		connection := C.accept(listener, unsafe { nil }, unsafe { nil })
 		if connection < 0 { continue }
@@ -221,7 +237,7 @@ fn serve(listener int, ready int) {
 			C.close(connection)
 			break
 		}
-		if operation == status_request && daemon_running(pid) {
+		if operation == status_request && observe_daemon(pid, C.WNOHANG) {
 			_ = send_byte(connection, operation)
 		}
 		C.close(connection)
@@ -279,7 +295,10 @@ pub fn run(args []string) ! {
 	if os.exists(service_dir) { check_directory(service_dir)! }
 	match args[0] {
 		'start' {
-			start()!
+			start() or {
+				report_lifecycle(.service_start_failed, 0, 0)
+				return err
+			}
 			println('Managed OpenSSH listener running')
 		}
 		'stop' {

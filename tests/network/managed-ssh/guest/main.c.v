@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 module main
 
+import desktop.diagnosticlog
+import json2
 import net
 import os
 import time
 
 #include <fcntl.h>
+#include <signal.h>
 #include <unistd.h>
 #include <sys/wait.h>
 
@@ -15,9 +18,11 @@ fn C.setuid(u32) int
 fn C.waitpid(int, &i32, int) int
 fn C.pause() int
 fn C.dup2(int, int) int
+fn C.kill(int, int) int
 
 const admin = '/usr/bin/vinix-admin'
 const system = '/usr/sbin/vinix-system'
+const diagnostics = '/usr/bin/vinix-diagnostics'
 const endpoint = '127.0.0.1:22244'
 
 fn capture(argv []string) os.Result {
@@ -60,8 +65,10 @@ fn check_ordinary_denial() ! {
 		if C.setgid(1000) != 0 || C.setuid(1000) != 0 { exit(2) }
 		denied := capture([admin, 'services', 'ssh-stop'])
 		direct := capture([system, 'ssh', 'stop'])
+		log := capture([diagnostics, 'show', '--system'])
 		exit(if denied.exit_code != 0 && denied.output.contains('not permitted')
-			&& direct.exit_code != 0 && direct.output.contains('only root') {
+			&& direct.exit_code != 0 && direct.output.contains('only root')
+			&& log.exit_code != 0 && log.output.contains('require root') && !log.output.contains('sshd') {
 			0
 		} else {
 			1
@@ -70,6 +77,85 @@ fn check_ordinary_denial() ! {
 	mut status := i32(0)
 	if child < 0 || C.waitpid(child, &status, 0) != child || status != 0 {
 		return error('ordinary account reached the managed listener controls')
+	}
+}
+
+fn events() ![]diagnosticlog.Event {
+	text := checked([diagnostics, 'show', '--system'])!
+	mut records := []diagnosticlog.Event{}
+	for line in text.split_into_lines() {
+		record := json2.decode[diagnosticlog.Event](line)!
+		if record.kind in [.service_started, .service_start_failed, .service_exited, .service_stop_timeout] {
+			if record.component != 'sshd' { return error('unexpected service component') }
+			records << record
+		}
+	}
+	return records
+}
+
+fn live_listener_pid(start_number int) !int {
+	// The startup acknowledgement can arrive just before the journal write.
+	for _ in 0 .. 30 {
+		starts := events()!.filter(it.kind == .service_started)
+		if starts.len == start_number && starts.last().pid > 1 {
+			pid := starts.last().pid
+			name := os.read_file('/proc/${pid}/comm') or { '' }
+			if name.trim_space() in ['sshd', 'sshd.pam'] { return pid }
+		}
+		time.sleep(100 * time.millisecond)
+	}
+	return error('managed listener startup PID was not recorded')
+}
+
+fn wait_for_exit(pid int, signal int) ! {
+	for _ in 0 .. 40 {
+		for record in events()! {
+			if record.kind == .service_exited && record.pid == pid {
+				if record.value != signal { return error('wrong managed listener wait status') }
+				return
+			}
+		}
+		time.sleep(100 * time.millisecond)
+	}
+	return error('managed listener exit was not recorded')
+}
+
+fn check_lifecycle_records() ! {
+	state('start', 'running')!
+	abnormal := live_listener_pid(2)!
+	if C.kill(abnormal, C.SIGKILL) != 0 { return error('could not stop disposable test listener') }
+	wait_for_exit(abnormal, C.SIGKILL)!
+	state('status', 'stopped')!
+
+	state('start', 'running')!
+	stalled := live_listener_pid(3)!
+	if C.kill(stalled, C.SIGSTOP) != 0 { return error('could not pause disposable test listener') }
+	state('stop', 'stopped')!
+	wait_for_exit(stalled, C.SIGKILL)!
+	log := events()!
+	timeouts := log.filter(it.kind == .service_stop_timeout)
+	if timeouts.len != 1 || timeouts[0].pid != stalled {
+		return error('missing or duplicate stop timeout')
+	}
+	starts := log.filter(it.kind == .service_started)
+	exits := log.filter(it.kind == .service_exited)
+	failed := log.filter(it.kind == .service_start_failed)
+	if starts.len != 3 || exits.len != 3 || failed.len != 2 || exits[0].pid != starts[0].pid
+		|| failed.any(it.pid != 0 || it.value != 0) {
+		return error('wrong managed listener lifecycle counts or identities')
+	}
+	exported := checked([diagnostics, 'export', '--system'])!
+	if exported.contains('sshd') || exported.contains('time_unix') || exported.contains('pid')
+		|| exported.contains('127.0.0.1') {
+		return error('aggregate export exposed private listener details')
+	}
+	summary := json2.decode[diagnosticlog.Summary](exported)!
+	if summary.version != 1 || summary.events.len != 4
+		|| !summary.events.any(it.kind == .service_started && it.count == 3)
+		|| !summary.events.any(it.kind == .service_exited && it.count == 3)
+		|| !summary.events.any(it.kind == .service_start_failed && it.count == 2)
+		|| !summary.events.any(it.kind == .service_stop_timeout && it.count == 1) {
+		return error('aggregate export did not count the private lifecycle outcomes')
 	}
 }
 
@@ -119,6 +205,7 @@ fn exercise() ! {
 		client.close() or {}
 		return error('listener port still accepts connections after stop')
 	}
+	check_lifecycle_records()!
 	audit := os.read_file('/var/log/vinix/auth.log')!
 	for action in ['start', 'status', 'stop'] {
 		if !audit.contains('uid=0 run system-ssh-${action} as root: exit 0') {

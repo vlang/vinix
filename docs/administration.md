@@ -43,7 +43,9 @@ before launching. `ssh-status` reports whether the managed process is running.
 per-connection processes handle established sessions. Start is explicit after
 each boot and changes no authentication settings. Start and stop commands target
 the supervisor's own child and leave separately started SSH listeners alone.
-The daemon uses its standard syslog facility. [OpenSSH daemon options](https://man.openbsd.org/sshd)
+The daemon uses its standard syslog facility. The supervisor records managed
+listener starts, failures, exits and forced stops in the root system journal.
+[OpenSSH daemon options](https://man.openbsd.org/sshd), [system diagnostics](system-diagnostics.md)
 
 `vinix-admin storage review-map DEVICE SLOT OFFSET_BYTES LENGTH_BYTES ro|rw`
 shows a proposed live mapping and prints its fingerprint. Use `storage apply-map`

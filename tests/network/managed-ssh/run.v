@@ -37,15 +37,18 @@ fn run() ! {
 		directory := if name in ['admin', 'auth'] { 'bin' } else { 'sbin' }
 		os.cp(binary, stage + '/usr/${directory}/vinix-${name}')!
 	}
-	guest := hwhost.build_program(host, os.dir(@FILE) + '/guest', state + '/guest', 'init', [])!
+	diagnostics := hwhost.build_program_with_flags(host, root + '/desktop/services/diagnostics',
+		state + '/guest', 'vinix-diagnostics', ['.'], ['-manualfree'])!
+	os.cp(diagnostics, stage + '/usr/bin/vinix-diagnostics')!
+	guest := hwhost.build_program(host, os.dir(@FILE) + '/guest', state + '/guest', 'init', ['.'])!
 	outcome := hwhost.run_scenario(host, hwhost.Scenario{
 		name:      'managed-ssh'
-		about:     'Administrator-authenticated lifecycle of the packaged OpenSSH listener'
+		about:     'Administrator-authenticated OpenSSH lifecycle and private system diagnostics'
 		arches:    [arch]
 		required:  ['HWTEST START managed-ssh', 'HWTEST PASS managed-ssh']
 		forbidden: ['HWTEST FAIL managed-ssh']
 		ending:    .running
-	}, hwhost.Run{ kernel: kernel, guest: guest, extras: stage, state: state + '/boot', timeout: 70 })
+	}, hwhost.Run{ kernel: kernel, guest: guest, extras: stage, state: state + '/boot', timeout: 90 })
 	if !outcome.passed { return error('${outcome.reason}\n${outcome.tail.join('\n')}') }
 	println('HWTEST PASS managed-ssh (${arch}). Evidence in ${outcome.state}')
 }

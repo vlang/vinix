@@ -30,6 +30,16 @@ An account's `$HOME/.vinix-diagnostics` records lifecycle events for the
 services managed by its session broker and failures of applications started
 by the compositor over its native application protocol or hosted X11 bridge.
 
+The managed OpenSSH listener reports to the system journal with component
+`sshd`. The supervisor records the listener PID after it passes its startup
+check. It records the wait status when the listener exits, including exits
+during a status request or an administrator stop. A forced shutdown adds
+`service_stop_timeout` when the supervisor sends SIGKILL. A failed start
+records `service_start_failed` with zero for the PID and detail. The existing
+authorization audit records the actor and outcome separately. System export
+includes only the aggregate event counts.
+[Managed OpenSSH verification](../tests/network/managed-ssh/README.md)
+
 The compositor records a signal or nonzero exit when it has the child's
 wait status before sending cleanup signals. A child still running after the
 compositor's request write, response read or shutdown deadline produces

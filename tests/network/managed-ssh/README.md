@@ -7,6 +7,12 @@ host key, and checks the OpenSSH protocol identification. It checks idempotent
 start and stop, missing keys, an occupied listen port, refusal of an ordinary
 account through both entry points, and successful audit outcomes.
 
+The fixture also stages the system diagnostics CLI. It checks exactly one
+record per listener transition, including an unexpected SIGKILL and a
+stopped listener that forces a bounded shutdown to escalate. It verifies
+raw wait status and listener PID in the system journal, ordinary-account
+denial, and redaction of identifiers in the exported counts.
+
 Run with a built Vinix kernel and a staged root containing the packaged PAM
 OpenSSH server and its runtime libraries. The mode and toolchain variables
 are shared with the hardware-platform tests.
