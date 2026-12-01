@@ -302,7 +302,7 @@ fn card_probe(mut dev devcore.Device) bool {
 	// A frame arriving is what ends a sleep for a machine waiting on the
 	// network; whether it may is the administrator's choice, off by default.
 	dev.wakeup_capable = true
-	print('e1000: ready, DHCP requested\n')
+	print('e1000: ready\n')
 	return true
 }
 

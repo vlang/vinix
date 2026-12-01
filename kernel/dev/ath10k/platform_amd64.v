@@ -298,7 +298,7 @@ pub fn poll() {
 		if connected {
 			if inet.attach(unsafe { &card_wmi.mac }, inet.driver_ath10k) {
 				inet.set_link(inet.driver_ath10k, true)
-				print('ath10k: station authorized; DHCP requested\n')
+				print('ath10k: station authorized and attached to the IP stack\n')
 			} else {
 				card_station.fail(-12)
 				card_link = false

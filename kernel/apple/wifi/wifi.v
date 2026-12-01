@@ -670,7 +670,7 @@ pub fn poll() {
 			wifi_network_attached = false
 		}
 		if wifi_network_attached {
-			println('wifi: authenticated link attached to IPv4 stack; DHCP requested')
+			println('wifi: authenticated link attached to the IP stack')
 		}
 	} else if state != 5 && wifi_network_attached {
 		inet.detach()

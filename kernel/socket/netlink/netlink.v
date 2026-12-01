@@ -15,9 +15,9 @@ import katomic
 import socket.inet
 import socket.public as sock_pub
 
-// A small NETLINK_ROUTE (rtnetlink) socket. It reports the interfaces, their
-// addresses and routes: lo, and eth0 once a network driver has attached and
-// DHCP has configured it. That is what `ip addr` and `ip route` ask, and what
+// A small NETLINK_ROUTE (rtnetlink) socket. It reports lo and the currently
+// attached eth0, along with their addresses and routes. This is what
+// `ip addr` and `ip route` ask for, and what
 // runc asks when it brings lo up in a container (RTM_GETLINK by name, then an
 // RTM_NEWLINK). Unsupported changes fail with EOPNOTSUPP: acknowledging a
 // change that did not reach the stack would mislead network administrators.
@@ -72,6 +72,7 @@ const rt_scope_universe = u8(0)
 const rt_scope_link = u8(253)
 const rt_scope_host = u8(254)
 const rtprot_kernel = u8(2)
+const rtprot_static = u8(4)
 const rtprot_dhcp = u8(16)
 const rtn_unicast = u8(1)
 
@@ -251,7 +252,7 @@ fn put_address(mut m []u8, iface inet.Interface, seq u32, pid u32) {
 	// ifaddrmsg.
 	m << af_inet
 	m << inet.prefix_length(iface.netmask)
-	m << if loopback { ifa_f_permanent } else { u8(0) }
+	m << if loopback || iface.static_ipv4 { ifa_f_permanent } else { u8(0) }
 	m << if loopback { rt_scope_host } else { rt_scope_universe }
 	put_u32(mut m, iface.index)
 	put_attr_u32(mut m, ifa_address, iface.address)
@@ -282,7 +283,7 @@ fn put_route(mut m []u8, iface inet.Interface, seq u32, pid u32, default_route b
 	m << u8(0) // rtm_src_len
 	m << u8(0) // rtm_tos
 	m << rt_table_main
-	m << if default_route { rtprot_dhcp } else { rtprot_kernel }
+	m << if !default_route { rtprot_kernel } else if iface.static_ipv4 { rtprot_static } else { rtprot_dhcp }
 	m << if default_route { rt_scope_universe } else { rt_scope_link }
 	m << rtn_unicast
 	put_u32(mut m, 0) // rtm_flags

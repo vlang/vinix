@@ -3,8 +3,9 @@
 The default profile follows the nameservers learned from DHCP, followed by any
 eligible fallback servers from the boot argument `vinix.nameservers`.
 Administrators can select a static profile with one to three numeric IPv4 or
-IPv6 addresses, in order. The profile changes system name lookup. DHCP still
-manages the interface address and routes.
+IPv6 addresses, in order. The profile changes system name lookup. Address and
+route configuration follows the selected boot entry. The default entry uses
+DHCP. [Managed IPv4 boot profiles](managed-ipv4.md)
 
 ## Inspect and apply
 

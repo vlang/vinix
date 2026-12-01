@@ -760,6 +760,10 @@ pub mut:
 }
 
 __global net_physical_netif C.netif
+__global net_boot_dhcp = true
+__global net_boot_ip u32
+__global net_boot_mask u32
+__global net_boot_gateway u32
 
 __global net_stack_initialised i32
 
@@ -1363,10 +1367,17 @@ pub fn physical_init(netif &C.netif) Err_t {
 	}
 }
 
+// Set once at boot before any physical driver can attach.
+pub fn configure_boot_ipv4(dhcp bool, address u32, mask u32, gateway u32) {
+	net_boot_dhcp = dhcp
+	net_boot_ip = C.lwip_htonl(address)
+	net_boot_mask = C.lwip_htonl(mask)
+	net_boot_gateway = C.lwip_htonl(gateway)
+}
+
 @[export: 'vinix_net_attach']
 pub fn vinix_net_attach(mac &u8, driver i32) i32 {
 	unsafe {
-		zero := C.ip4_addr{}
 		if !net_stack_initialised {
 			vinix_net_init()
 		}
@@ -1379,9 +1390,11 @@ pub fn vinix_net_attach(mac &u8, driver i32) i32 {
 		net_active_driver = driver
 		net_physical_counters = [16]u64{}
 		C.memcpy(voidptr(&net_active_mac[0]), voidptr(mac), uint(6))
-		zero.addr = U32_t(0)
+		ip := C.ip4_addr{addr: net_boot_ip}
+		mask := C.ip4_addr{addr: net_boot_mask}
+		gateway := C.ip4_addr{addr: net_boot_gateway}
 		C.memset(voidptr(&net_physical_netif), 0, sizeof(net_physical_netif))
-		if is_null(C.netif_add(&net_physical_netif, &zero, &zero, &zero, voidptr((voidptr(0))), physical_init, C.netif_input)) {
+		if is_null(C.netif_add(&net_physical_netif, &ip, &mask, &gateway, voidptr((voidptr(0))), physical_init, C.netif_input)) {
 			net_active_driver = driver_none
 			return -12
 		}
@@ -1403,12 +1416,14 @@ pub fn vinix_net_attach(mac &u8, driver i32) i32 {
 		}
 		C.netif_set_up(&net_physical_netif)
 		net_link_attached = 1
-		if i32(C.dhcp_start(&net_physical_netif)) != Err_enum_t.err_ok {
+		if net_boot_dhcp && i32(C.dhcp_start(&net_physical_netif)) != Err_enum_t.err_ok {
 			vinix_net_detach()
 			return -12
 		}
-		C.printf(c'net: attached %c%c%u, %s\n', i32(net_physical_netif.name[0]), i32(net_physical_netif.name[1]), i32(net_physical_netif.num),
-			if net_physical_netif.flags & 4 != 0 { &char(c'DHCP started') } else { &char(c'waiting for carrier before DHCP') })
+		if net_boot_dhcp {
+			C.printf(c'net: attached %c%c%u, %s\n', i32(net_physical_netif.name[0]), i32(net_physical_netif.name[1]), i32(net_physical_netif.num),
+				if net_physical_netif.flags & 4 != 0 { &char(c'DHCP started') } else { &char(c'waiting for carrier before DHCP') })
+		}
 		return 0
 	}
 }
@@ -1440,7 +1455,7 @@ pub fn vinix_net_detach() {
 		if !net_link_attached {
 			return
 		}
-		C.dhcp_release_and_stop(&net_physical_netif)
+		if net_boot_dhcp { C.dhcp_release_and_stop(&net_physical_netif) }
 		C.netif_set_down(&net_physical_netif)
 		C.netif_set_link_down(&net_physical_netif)
 		C.netif_remove(&net_physical_netif)
@@ -1512,7 +1527,8 @@ pub fn vinix_net_poll(now_ms u32) {
 pub fn vinix_net_config(address &u32, netmask &u32, gateway &u32, dns &u32) i32 {
 	unsafe {
 		index := u32(0)
-		if !net_link_attached || !C.dhcp_supplied_address(&net_physical_netif) {
+		if !net_link_attached || (net_boot_dhcp && !C.dhcp_supplied_address(&net_physical_netif))
+			|| (!net_boot_dhcp && net_boot_ip == 0) {
 			return 0
 		}
 		if address {

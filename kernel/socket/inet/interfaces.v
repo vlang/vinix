@@ -7,8 +7,8 @@ import proc
 import usercopy
 
 // The network interfaces, as rtnetlink and the SIOCGIF* ioctls describe them:
-// lo, and eth0 once a driver has attached. There is one stack, configured by
-// DHCP, so these are only ever read.
+// lo, and eth0 once a driver has attached. The initial namespace's IPv4
+// configuration comes from the boot profile or a DHCP lease.
 
 pub const arphrd_ether = u16(1)
 pub const arphrd_loopback = u16(772)
@@ -22,16 +22,17 @@ const ether_flags = u32(0x11043)
 // little-endian gives its bytes in the order both interfaces want.
 pub struct Interface {
 pub:
-	index   u32
-	name    string
-	kind    u16
-	flags   u32
-	mtu     u32
-	txqlen  u32
-	mac     [6]u8
-	address u32
-	netmask u32
-	gateway u32
+	index       u32
+	name        string
+	kind        u16
+	flags       u32
+	mtu         u32
+	txqlen      u32
+	mac         [6]u8
+	address     u32
+	netmask     u32
+	gateway     u32
+	static_ipv4 bool
 }
 
 pub struct IPv6InterfaceAddress {
@@ -99,16 +100,17 @@ pub fn interfaces() []Interface {
 		dns := [3]u32{}
 		configuration(&address, &netmask, &gateway, unsafe { &dns })
 		list << Interface{
-			index:   2
-			name:    'eth0'
-			kind:    arphrd_ether
-			flags:   if carrier() { ether_flags } else { ether_flags & ~u32(0x10040) }
-			mtu:     mtu
-			txqlen:  1000
-			mac:     mac
-			address: address
-			netmask: netmask
-			gateway: gateway
+			index:       2
+			name:        'eth0'
+			kind:        arphrd_ether
+			flags:       if carrier() { ether_flags } else { ether_flags & ~u32(0x10040) }
+			mtu:         mtu
+			txqlen:      1000
+			mac:         mac
+			address:     address
+			netmask:     netmask
+			gateway:     gateway
+			static_ipv4: address != 0 && !boot_ipv4_dhcp
 		}
 	}
 	return list

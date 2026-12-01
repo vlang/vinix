@@ -8,12 +8,13 @@ import event.eventstruct
 import file
 import fs
 import ioctl
+import ipv4profile
 import katomic
 import klock
 import krandom
 import lib
 import limine
-import netcore as _
+import netcore
 import proc
 import security
 import resource
@@ -126,6 +127,7 @@ __global (
 	sockets              [max_sockets]voidptr
 	socket_inode_counter = u64(1)
 	network_ready        = false
+	boot_ipv4_dhcp       = true
 	last_address         = u32(0)
 	// A lease observation, copied by the writeback thread under net_lock.
 	resolver_servers    [3]u32
@@ -141,7 +143,19 @@ __global (
 const max_extra_nameservers = 2
 
 pub fn initialise() {
-	read_extra_nameservers()
+	kernel_file := limine.kernel_file()
+	if kernel_file != unsafe { nil } && kernel_file.cmdline != unsafe { nil } {
+		cmdline := unsafe { tos2(&u8(kernel_file.cmdline)) }
+		profile := ipv4profile.boot_profile(cmdline)
+		boot_ipv4_dhcp = profile.mode == .dhcp
+		if profile.mode == .invalid {
+			C.kprintf(c'net: rejected invalid or duplicate vinix.ipv4 option; external IPv4 disabled\n')
+		}
+		netcore.configure_boot_ipv4(boot_ipv4_dhcp, profile.address, profile.mask(), profile.gateway)
+		if boot_ipv4_dhcp {
+			read_extra_nameservers(unsafe { &u8(kernel_file.cmdline) })
+		}
+	}
 	// lwIP draws its ports, IDs and sequence numbers from the kernel's
 	// generator (inet/net_random.v) from lwip_init() on, before /dev/random is
 	// set up.
@@ -300,13 +314,14 @@ pub fn poll() {
 		// PROD kernel, so the one line that says whether the machine has an
 		// address was invisible in exactly the builds anyone debugs.
 		if !network_ready {
-			C.kprintf(c'net: DHCP lease %llu.%llu.%llu.%llu\n', u64(address & 0xff),
+			C.kprintf(c'net: %s %llu.%llu.%llu.%llu\n',
+				if boot_ipv4_dhcp { c'DHCP lease' } else { c'static IPv4' }, u64(address & 0xff),
 				u64((address >> 8) & 0xff), u64((address >> 16) & 0xff), u64(address >> 24))
 		}
 		network_ready = true
 		last_address = address
 		resolver_servers = dns
-		resolver_generation++
+		if boot_ipv4_dhcp { resolver_generation++ }
 	}
 	net_lock.release()
 }
@@ -332,12 +347,7 @@ fn is_cmdline_space(c u8) bool {
 // only the first resolver the host has; when that one does not answer -- one
 // set by hand for another network -- the guest resolved nothing while the
 // host, which asks the others too, worked. scripts/run-aarch64.sh passes the others.
-fn read_extra_nameservers() {
-	kernel_file := limine.kernel_file()
-	if kernel_file == unsafe { nil } || kernel_file.cmdline == unsafe { nil } {
-		return
-	}
-	text := unsafe { &u8(kernel_file.cmdline) }
+fn read_extra_nameservers(text &u8) {
 	key := 'vinix.nameservers='
 	mut index := 0
 	for unsafe { text[index] } != 0 {
@@ -495,6 +505,10 @@ pub fn owner() int {
 	driver := C.vinix_net_owner()
 	net_lock.release()
 	return driver
+}
+
+pub fn ipv4_uses_dhcp() bool {
+	return boot_ipv4_dhcp
 }
 
 // Ownership and detach are checked under the same lock as attach.

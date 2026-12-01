@@ -1,0 +1,58 @@
+# Managed IPv4 boot profiles
+
+Vinix uses DHCP for the active external interface by default. A boot entry can
+instead set one static address, its connected subnet, and one on-link default
+gateway for `eth0`. The profile applies to the physical adapter that owns the
+network stack, including when its link reconnects. IPv6 configuration is
+independent.
+
+## Review and use a profile
+
+From the source checkout, run the preflight with the address, prefix, and
+gateway supplied by your network administrator.
+
+```sh
+v -path '@vlib|@vmodules|kernel' run tools/ipv4-profile 192.0.2.42/24,192.0.2.1
+```
+
+The preflight uses the kernel parser. It prints the exact `boot-option`, the
+address and prefix, the connected subnet, and the default gateway. A static
+profile requires canonical dotted quads and a prefix from `/1` to `/30`. The
+address and gateway must be different usable addresses in the same subnet,
+which must exclude `127.0.0.0/8`.
+Verify the address is reserved for this machine and the gateway is reachable
+on the intended network before activating the profile.
+
+If this installation needs name resolution, use the
+[managed static DNS procedure](managed-dns.md) while DHCP is running. A static
+IPv4 boot leaves existing resolver files in place. The DHCP resolver publisher
+and its `vinix.nameservers` fallbacks run only in DHCP mode.
+
+Add the reviewed `vinix.ipv4=192.0.2.42/24,192.0.2.1` option to the `cmdline`
+of the intended Vinix boot entry. The change requires write access to the boot
+configuration and takes effect at the next boot. Keep a working boot entry
+without the option for recovery. To return to DHCP, boot an entry without
+`vinix.ipv4` or set `vinix.ipv4=dhcp`. If you applied a managed static DNS
+profile, restore managed DHCP DNS separately after a fresh lease arrives.
+
+At boot the kernel records the static address in `/proc/bootlog`. A malformed or
+repeated option logs a refusal and leaves `eth0` without an IPv4 address or
+route for that boot. The `ip -4 addr show dev eth0` and `ip -4 route show`
+commands read the live address and routes through rtnetlink. The default route
+is marked `proto static` for a static profile.
+
+## Qualification
+
+```sh
+v test kernel/ipv4profile
+v -path '@vlib|@vmodules|tests/hardware-platform' run tests/ipv4-profile/run.v \
+    --arch aarch64 --kernel /path/to/vinix --state-dir /path/to/empty-state
+```
+
+Use `--arch x86_64` with its matching kernel. The fixture checks the address,
+connected route, gateway, and route origin through rtnetlink. It exchanges
+real UDP packets with QEMU's built-in TFTP server at an off-link address for
+the static profile. Separate boots exercise implicit DHCP and duplicate-option
+refusal. All boots check IPv6 link-local reporting and preservation of the
+independently configured static DNS file. The DHCP boot also checks DNS
+publication from the lease.

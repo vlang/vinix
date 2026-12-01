@@ -179,12 +179,14 @@ fn card_probe(mut dev devcore.Device) bool {
 		return false
 	}
 	inet.set_link(inet.driver_rtl8169, rtl_link)
-	C.kprintf(c'rtl8169: MAC %02llx:%02llx:%02llx:%02llx:%02llx:%02llx, link %s; %s\n',
+	C.kprintf(c'rtl8169: MAC %02llx:%02llx:%02llx:%02llx:%02llx:%02llx, link %s%s\n',
 		u64(rtl_mac[0]), u64(rtl_mac[1]), u64(rtl_mac[2]), u64(rtl_mac[3]), u64(rtl_mac[4]), u64(rtl_mac[5]),
-		if rtl_link { c'up' } else { c'down' }, if rtl_link {
-			c'DHCP requested'
+		if rtl_link { c'up' } else { c'down' }, if !inet.ipv4_uses_dhcp() {
+			c''
+		} else if rtl_link {
+			c'; DHCP requested'
 		} else {
-			c'waiting for carrier before DHCP'
+			c'; waiting for carrier before DHCP'
 		})
 	return true
 }
@@ -469,7 +471,7 @@ pub fn poll() {
 fn diagnose_lease() {
 	// No DHCP exchange can begin until carrier appears. The startup and
 	// link-change messages already describe this condition.
-	if !rtl_link { return }
+	if !rtl_link || !inet.ipv4_uses_dhcp() { return }
 	mut address := u32(0)
 	mut netmask := u32(0)
 	mut gateway := u32(0)

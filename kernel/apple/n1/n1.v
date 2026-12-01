@@ -353,7 +353,7 @@ fn follow_link() {
 			n1_attached = false
 		}
 		if n1_attached {
-			println('n1: authenticated link attached to the IP stack; DHCP requested')
+			println('n1: authenticated link attached to the IP stack')
 		}
 	} else if state != state_link && n1_attached {
 		n1_lock.acquire()

@@ -229,7 +229,7 @@ pub fn initialise(hhdm u64) {
 			return
 		}
 		mmio_w32(base + reg_queue_notify, rx_queue.index)
-		uart.puts(c'virtio-net: ready, DHCP requested\n')
+		uart.puts(c'virtio-net: ready\n')
 		return
 	}
 	uart.puts(c'virtio-net: no device found\n')
