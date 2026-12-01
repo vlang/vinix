@@ -101,7 +101,8 @@ fn test_real_qemu_lifecycle_isolated_state_offline_snapshots_and_locking() {
 			'/usr/share/qemu'
 		}
 	}
-	root := '/tmp/vinix-vm-test-${os.getpid()}'
+	temp_root := os.getenv_opt('VINIX_VM_TEST_TMPDIR') or { '/tmp' }
+	root := os.join_path(temp_root, 'vinix-vm-test-${os.getpid()}')
 	devcore.fresh_directory(root)!
 	defer { os.rmdir_all(root) or {} }
 	os.write_file(root + '/raw.img', '\x00'.repeat(1024 * 1024))!
@@ -149,7 +150,8 @@ fn test_real_qemu_lifecycle_isolated_state_offline_snapshots_and_locking() {
 	assert control('status', state)!.as_map()['running']!.bool()
 	control('pause', state)!
 	assert !control('status', state)!.as_map()['running']!.bool()
-	for command in [['start', state], ['snapshot-create', state, 'live'], ['snapshot-recover', state]] {
+	for command in [['start', state], ['snapshot-create', state, 'live'], ['snapshot-recover',
+		state]] {
 		refused := sourcecommand.capture([root + '/vinix-vm', ...command], os.environ(), 10, 4096, unsafe { nil })!
 		assert refused.status != 0 && refused.stderr.contains('running'), refused.stderr
 	}

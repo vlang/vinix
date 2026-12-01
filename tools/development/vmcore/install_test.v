@@ -75,7 +75,8 @@ fn test_install_provisions_blank_disk_and_does_not_change_normal_boot() {
 			'/usr/share/qemu'
 		}
 	}
-	root := '/tmp/vinix-vmi-${os.getpid()}'
+	temp_root := os.getenv_opt('VINIX_VM_TEST_TMPDIR') or { '/tmp' }
+	root := os.join_path(temp_root, 'vinix-vmi-${os.getpid()}')
 	devcore.fresh_directory(root)!
 	defer { os.rmdir_all(root) or {} }
 	iso := root + '/boot media.iso'

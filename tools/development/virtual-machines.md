@@ -349,9 +349,11 @@ and raw images can be removed after import.
 `v -enable-globals -cc cc test tools/development/vmcore` exercises real QEMU:
 two CPUs, pause/resume/status/quit, concurrent-start and live-snapshot refusal,
 disk write/restore, paired firmware restore and independent VM variables.
-Set `VINIX_VM_TEST_FIRMWARE` to the QEMU firmware directory if needed. These
-host tests do not qualify a guest OS, hardware virtualization or Vinix-hosted
-QEMU. See QEMU's [QMP specification](https://www.qemu.org/docs/master/interop/qmp-spec.html)
+Set `VINIX_VM_TEST_FIRMWARE` to the QEMU firmware directory if needed. The
+lifecycle and installer tests copy firmware into `/tmp` by default. Set
+`VINIX_VM_TEST_TMPDIR` to a short absolute directory on a volume with room
+for the firmware copies and Unix sockets. These host tests cover QEMU command
+and state handling. See QEMU's [QMP specification](https://www.qemu.org/docs/master/interop/qmp-spec.html)
 and [image tool documentation](https://www.qemu.org/docs/master/tools/qemu-img.html).
 
 On 15 October 2026 the snapshot-identity regressions reproduced wrong disk
