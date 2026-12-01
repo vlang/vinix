@@ -79,6 +79,20 @@ requires a guest-initiated QEMU poweroff. This is a headless boot of the current
 desktop diagnostic code, with installed-session menus and signed application
 routing exercised by the separate Software X11 fixture.
 
+Revision `18bad6a7d` passed on AArch64 HVF in 26.5 seconds and x86-64 TCG
+in 55.8 seconds. The final boots used separate scratch directories with the
+same fixture binaries and staged root files. Both QMP transcripts recorded
+guest-initiated shutdown. The fixture source hash matched both staged
+desktop entry points.
+
+The complete build and boot workspaces are retained as
+`~/.local/state/vinix/section18-x11-diagnostics-native/x11-diagnostics-workspaces.tar.zst`.
+The destination archive was checked against the original workspaces for
+file bytes, paths, types, modes and link targets. Its SHA-256 is
+`f37e0c704ffc3ab1b4bc1ed5cea909deb698f5d9ff8751be3b52eeb0b6db7084`.
+The adjacent inventory receipt has SHA-256
+`fa79856a32162fad5b00ded5273ea051fd0bf80b2f1ec8c393819d5b550e48a9`.
+
 ## Signed package and account qualification
 
 Build V tools with the C backend, `-gc none -manualfree`, and an explicit module
