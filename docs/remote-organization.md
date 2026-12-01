@@ -185,6 +185,20 @@ and verified adjacent inventory receipts are under `~/.local/state/vinix`.
 | Signature, policy and command tests | `section18-organization-cert-cli` | `82bdbcd971782d6316a229abe38cad8c9213d28a1d3842a6708f8c39eb31e8d1` |
 | Static account builds | `section18-organization-cert-host` | `9bf9363410eacce9b5ea860f696dc4f95a9ec7dc8dff22067926f31704d4f535` |
 
+The workstation issuer in `041064f1e` passed the native OpenSSH integration
+and the two existing account test files on macOS. The fixtures checked invalid
+pins and requests, no-overwrite publication, renewal and authority rotation,
+and rejection of a signed certificate with an extra extension. Both AArch64
+HVF and x86-64 TCG passed the initial and renewed certificates through the
+packaged OpenSSH listener. They used a host-side signing agent and guest
+loopback SSH with disposable credentials.
+
+The source patch, tested programs, complete guest workspaces and native logs
+are in `~/.local/state/vinix/section18-organization-issuer/workstation-issuer-workspace.tar.gz`.
+The archive matched the original workspace's bytes, paths, types, modes and
+link targets. Its SHA-256 is
+`5b86a9d912a55df447d09534ead514c2d08cd0da34c74593414c494e1510fffb`.
+
 Use reviewed local hostname mappings for managed static name resolution.
 [Managed host mappings](managed-hosts.md)
 
