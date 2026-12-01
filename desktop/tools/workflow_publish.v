@@ -11,8 +11,9 @@ fn main() {
 		if app !in ['files', 'activity', 'settings'] { eprintln('unsupported app: ${app}'); exit(2) }
 	}
 	if os.args.len < 2 { eprintln('usage: workflow_publish.v files|activity|settings'); exit(2) }
-	temporary := os.getenv_opt('TMPDIR') or { os.temp_dir() }
-	work := os.join_path(temporary, 'vinix-app-publish-${os.getpid()}')
+	temporary := os.getenv('TMPDIR')
+	work := os.join_path(if temporary == '' { os.temp_dir() } else { temporary },
+		'vinix-app-publish-${os.getpid()}')
 	os.mkdir_all('${work}/source') or { panic(err) }
 	defer { os.rmdir_all(work) or {} }
 	// The desktop imports the package manager's and the login service's
