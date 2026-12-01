@@ -14,7 +14,7 @@ session, use `ssh -t` when a command needs an interactive password prompt.
 | `network` | `status` reads interface traffic counters. `hostname NAME` changes and saves the hostname. `hosts` and `hosts-review-*` inspect local resolver mappings. `hosts-apply-*` apply reviewed edits | Counter and mapping reads are public. Changes require an administrator password or root |
 | `updates` | `status` shows the installed image and any cached release notice. `list`, `review-upgrade`, `apply-upgrade FINGERPRINT` manage application updates | Package service read permissions. Applying a reviewed change requires an administrator password or root |
 | `policy` | `show`, `review FILE`, `apply FINGERPRINT FILE` manage application policy | Package service read permissions. Applying a reviewed change requires an administrator password or root |
-| `diagnostics` | `show` and `export` read logs. `inspect PID` samples the process on images with `vinix-diagnostics` | Own session logs for ordinary users, system logs for root, and kernel process-inspection permissions for snapshots |
+| `diagnostics` | `show` and `export` read logs. `inspect PID` samples a process and `stack PID` reads a bounded user stack on images with `vinix-diagnostics` | Own session logs for ordinary users, system logs for root, and kernel process-inspection permissions for snapshots and stacks |
 
 `vinix-admin services status` shows service names, process state, PID, and both
 the configured and current requests to run. Use `start NAME` or `stop NAME` to
@@ -54,6 +54,8 @@ kernel. The authentication service records the calling account and outcome.
 
 `vinix-admin diagnostics inspect PID` prints one JSON snapshot of the process.
 Use `vinix-diagnostics inspect PID --thread TID` to inspect a specific thread.
+`vinix-admin diagnostics stack PID` prints a private user-stack sample.
+Use `vinix-diagnostics stack PID --thread TID` to sample a specific thread.
 [Process and thread diagnostics](system-diagnostics.md#inspect-a-process-or-thread)
 
 For package upgrades, read the output of `vinix-admin updates review-upgrade`,

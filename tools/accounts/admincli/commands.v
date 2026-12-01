@@ -61,6 +61,7 @@ pub const commands = [
 	Command{'diagnostics', 'show', [], '/usr/bin/vinix-diagnostics', ['show'], false},
 	Command{'diagnostics', 'export', [], '/usr/bin/vinix-diagnostics', ['export'], false},
 	Command{'diagnostics', 'inspect', ['PID'], '/usr/bin/vinix-diagnostics', ['inspect'], false},
+	Command{'diagnostics', 'stack', ['PID'], '/usr/bin/vinix-diagnostics', ['stack'], false},
 ]
 
 pub fn (command Command) usage() string {

@@ -36,6 +36,32 @@ struct TaskSnapshot {
 	syscall_number ?int
 }
 
+struct TaskTarget {
+	pid      int
+	tid      int
+	threaded bool
+}
+
+fn parse_task_target(args []string, command string) !TaskTarget {
+	if args.len != 1 && !(args.len == 3 && args[1] == '--thread') {
+		return error('usage: vinix-diagnostics ${command} PID [--thread TID]')
+	}
+	pid := positive_id(args[0])!
+	return TaskTarget{
+		pid:      pid
+		tid:      if args.len == 3 { positive_id(args[2])! } else { pid }
+		threaded: args.len == 3
+	}
+}
+
+fn (target TaskTarget) path() string {
+	return if target.threaded {
+		'/proc/${target.pid}/task/${target.tid}'
+	} else {
+		'/proc/${target.pid}'
+	}
+}
+
 fn decimal(value string) ?int {
 	if value.len == 0 || value.len > 10 { return none }
 	mut parsed := u64(0)
@@ -97,12 +123,16 @@ fn parse_task_syscall(line string) !int {
 	return error('invalid task syscall sample')
 }
 
-fn release_task_bytes(data &u8, len uint) {
+fn clear_task_bytes(data &u8, len uint) {
 	$if macos {
 		C.diagnostics_clear(data, len, 0, len)
 	} $else {
 		C.diagnostics_clear(data, len)
 	}
+}
+
+fn release_task_bytes(data &u8, len uint) {
+	clear_task_bytes(data, len)
 	unsafe { free(data) }
 }
 
@@ -115,9 +145,14 @@ fn task_read_error(source string, code int) IError {
 	}
 }
 
-fn task_status(path string) !TaskStatus {
+fn open_task_file(path string, source string) !int {
 	fd := C.open(&char(path.str), C.O_RDONLY | C.O_CLOEXEC | C.O_NOFOLLOW | C.O_NONBLOCK, 0)
-	if fd < 0 { return task_read_error('status', C.errno) }
+	if fd < 0 { return task_read_error(source, C.errno) }
+	return fd
+}
+
+fn task_status(path string) !TaskStatus {
+	fd := open_task_file(path, 'status')!
 	defer { C.close(fd) }
 	capacity := 2048
 	data := unsafe { malloc(capacity) }
@@ -129,12 +164,8 @@ fn task_status(path string) !TaskStatus {
 }
 
 fn inspect(args []string) !TaskSnapshot {
-	if args.len != 1 && !(args.len == 3 && args[1] == '--thread') {
-		return error('usage: vinix-diagnostics inspect PID [--thread TID]')
-	}
-	pid := positive_id(args[0])!
-	tid := if args.len == 3 { positive_id(args[2])! } else { pid }
-	base := if args.len == 3 { '/proc/${pid}/task/${tid}' } else { '/proc/${pid}' }
+	target := parse_task_target(args, 'inspect')!
+	base := target.path()
 	status_path := base + '/status'
 	syscall_path := base + '/syscall'
 	defer {
@@ -147,8 +178,7 @@ fn inspect(args []string) !TaskSnapshot {
 	// Opening syscall pins the kernel's inspection identity for this task.
 	// Sample status afterwards, then read the pinned descriptor. That read
 	// checks permission and rejects a task replaced by exit, reuse or exec.
-	fd := C.open(&char(syscall_path.str), C.O_RDONLY | C.O_CLOEXEC | C.O_NOFOLLOW | C.O_NONBLOCK, 0)
-	if fd < 0 { return task_read_error('syscall', C.errno) }
+	fd := open_task_file(syscall_path, 'syscall')!
 	defer { C.close(fd) }
 	status := task_status(status_path)!
 	capacity := 256
@@ -156,13 +186,13 @@ fn inspect(args []string) !TaskSnapshot {
 	defer { release_task_bytes(data, uint(capacity)) }
 	count := C.diagnostics_pread(fd, data, capacity, 0)
 	if count < 0 { return task_read_error('syscall', C.errno) }
-	if count == 0 || count >= capacity || status.pid != pid || status.tid != tid {
+	if count == 0 || count >= capacity || status.pid != target.pid || status.tid != target.tid {
 		return error('task changed during inspection')
 	}
 	number := parse_task_syscall(unsafe { tos(data, count) })!
 	return TaskSnapshot{
-		pid:            pid
-		tid:            tid
+		pid:            target.pid
+		tid:            target.tid
 		threads:        status.threads
 		state:          status.state
 		syscall_number: if number >= 0 { ?int(number) } else { none }

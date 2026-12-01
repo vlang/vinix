@@ -31,3 +31,31 @@ fn test_task_syscall_returns_only_published_call_number() ! {
 	without_call := json2.encode(TaskSnapshot{ pid: 7, tid: 8, threads: 2, state: 'running' })
 	assert !without_call.contains('syscall_number')
 }
+
+fn test_task_stack_report_preserves_order_and_exact_addresses() ! {
+	target := parse_task_target(['14', '--thread', '15'], 'stack')!
+	assert target.path() == '/proc/14/task/15'
+	sample := parse_task_stack('0x1234\n0xfedcba9876543210\n')!
+	line := encode_stack_report(target, &sample)
+	report := json2.decode[StackReport](line)!
+	assert report.version == 1
+	assert report.pid == 14
+	assert report.tid == 15
+	assert report.status == 'sampled'
+	assert report.frames == ['0x1234', '0xfedcba9876543210']
+	for status in ['running', 'unavailable'] {
+		empty := parse_task_stack('${status}\n')!
+		without_frames := json2.decode[StackReport](encode_stack_report(target, &empty))!
+		assert without_frames.status == status
+		assert without_frames.frames.len == 0
+	}
+}
+
+fn test_task_stack_rejects_invalid_or_extra_data() ! {
+	assert parse_task_stack('0xffffffffffffffff\n'.repeat(task_stack_limit))!.count == task_stack_limit
+	for bad in ['', '0x1', '0x1\nextra', '0x0\n', '0xg\n', '0x10000000000000000\n', 'running\n0x1\n',
+		'0x1\n'.repeat(task_stack_limit + 1)] {
+		parse_task_stack(bad) or { continue }
+		return error('accepted an invalid stack sample')
+	}
+}

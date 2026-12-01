@@ -98,6 +98,28 @@ prints only the listed fields and erases the temporary raw read buffers. Its
 output stays separate from the diagnostic journals and aggregate exports.
 [Process inspection on Vinix](../tests/process-inspection/README.md#blocked-syscall-snapshots)
 
+### Sample a user stack
+
+Use `stack` when investigating a blocked process or thread. It needs a kernel
+with `/proc/PID/user_stack` support and uses the same credentials as its caller.
+
+```sh
+vinix-diagnostics stack 2471
+vinix-diagnostics stack 2471 --thread 2476
+vinix-admin diagnostics stack 2471
+```
+
+The version 1 JSON object reports `pid`, `tid`, `status` and `frames`.
+`sampled` gives up to 16 hexadecimal instruction addresses in walk order,
+starting with the user program counter saved at syscall entry. `running` means
+the kernel had no stable in-flight sample. `unavailable` means it could not
+validate the initial frame. Both outcomes give an empty frame list.
+The walk is best effort and may stop early when the program omits frame
+pointers or a frame is unreadable. Symbolization uses the matching binaries
+and load addresses. The command prints to the caller's output and keeps the
+addresses out of journal records and aggregate export.
+[Kernel stack sampling](../tests/process-inspection/README.md#blocked-user-stack-samples)
+
 ## Verification
 
 Run the journal's native tests and the desktop service integration suite.
@@ -122,10 +144,12 @@ Use `--arch x86_64` and an x86_64 kernel for the same scenario on amd64.
 The controller uses the [hardware test compiler and emulator options](../tests/hardware-platform/README.md).
 
 Use `--scenario process-diagnostics` with a kernel that supports blocked
-syscall snapshots. The guest samples a real pipe-blocked process and thread
-as UID 1000, checks a stopped process and verifies permission refusal for a
-root-owned process and a same-user process with dumpability disabled. It
-also checks exited-task refusal and keeps raw syscall data out of reports.
+syscall and user-stack snapshots. The guest samples a pipe-blocked process
+and thread as UID 1000, checks a stopped process and verifies permission
+refusal for a root-owned process and a same-user process with dumpability
+disabled. It also checks exited-task refusal, compares the frames with the
+corresponding kernel sample, and checks that stack collection leaves aggregate
+export unchanged. The syscall summary omits registers and arguments.
 
 On December 1, 2026, `process-diagnostics` and `diagnostics` passed on
 AArch64 HVF and x86-64 TCG. The userspace source base was `b7a4e8087`.

@@ -12,7 +12,7 @@ import time
 
 fn C.ioctl(int, u64, ...voidptr) int
 
-const help = 'Usage\n  vinix-diagnostics show [--system|--session]\n  vinix-diagnostics export [--system|--session]\n  vinix-diagnostics inspect PID [--thread TID]\n\nshow prints private JSON Lines records. export prints aggregate event counts.\nRoot reads the system journal by default. Other users read their session journal.\ninspect prints a read-only snapshot of an accessible task.'
+const help = 'Usage\n  vinix-diagnostics show [--system|--session]\n  vinix-diagnostics export [--system|--session]\n  vinix-diagnostics inspect PID [--thread TID]\n  vinix-diagnostics stack PID [--thread TID]\n\nshow prints private JSON Lines records. export prints aggregate event counts.\nRoot reads the system journal by default. Other users read their session journal.\ninspect prints a read-only snapshot of an accessible task.\nstack prints a bounded private sample of user instruction addresses.'
 
 // The desktop switches the console to KD_GRAPHICS on its first frame. The
 // existing ARM watchdog still sends its deeper thread dump to the console.
@@ -79,11 +79,17 @@ fn run(args []string) ! {
 		println(json2.encode(inspect(args[1..])!))
 		return
 	}
+	if args[0] == 'stack' {
+		line := stack_report(args[1..])!
+		defer { release_task_bytes(line.str, uint(line.len)) }
+		println(line)
+		return
+	}
 	if args.len > 2 || args[0] !in ['show', 'export'] || (args.len == 2 && args[1] !in [
 		'--system',
 		'--session',
 	]) {
-		return error('expected show, export or inspect. Run vinix-diagnostics --help.')
+		return error('expected show, export, inspect or stack. Run vinix-diagnostics --help.')
 	}
 	journal := if (args.len == 2 && args[1] == '--system') || (args.len == 1 && C.getuid() == 0) {
 		diagnosticlog.system()!

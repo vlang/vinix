@@ -2,6 +2,7 @@
 module main
 
 import json2
+import os
 
 #include <pthread.h>
 #include <signal.h>
@@ -25,6 +26,14 @@ struct ObservedTask {
 	threads        int
 	state          string
 	syscall_number ?int
+}
+
+struct ObservedStack {
+	version int
+	pid     int
+	tid     int
+	status  string
+	frames  []string
 }
 
 struct Reader {
@@ -85,6 +94,26 @@ fn require_wait_report(executable string, pid int, tid int, threads int, args []
 	return error('worker never reported a sleeping state')
 }
 
+fn require_stack_report(executable string, pid int, tid int, args []string) ! {
+	path := if args.contains('--thread') { '/proc/${pid}/task/${tid}/user_stack' } else { '/proc/${pid}/user_stack' }
+	mut sample := [305]u8{}
+	fd := C.open(&char(path.str), C.O_RDONLY | C.O_CLOEXEC, 0)
+	if fd < 0 { return error('could not open the kernel stack sample') }
+	defer { C.close(fd) }
+	count := unsafe { C.read(fd, &sample[0], u32(sample.len)) }
+	if count < 5 || count >= sample.len { return error('missing kernel stack sample') }
+	expected := unsafe { tos(&sample[0], int(count)) }.split_into_lines()
+	if !expected[0].starts_with('0x') { return error('blocked worker had no saved instruction address') }
+	result := run(executable, args)
+	if result.exit_code != 0 { return error('task stack command failed') }
+	stack := json2.decode[ObservedStack](result.output)!
+	if stack.version != 1 || stack.pid != pid || stack.tid != tid || stack.status != 'sampled'
+		|| stack.frames != expected || stack.frames.len > 16 || result.output.contains('private-task')
+		|| result.output.contains('1133557799bbddff') {
+		return error('stack report did not match the bounded kernel frame list')
+	}
+}
+
 fn check_denied(executable string, args []string) ! {
 	result := run(executable, args)
 	if result.exit_code != 1 || !result.output.contains('permission denied') || result.output.contains('"pid"') {
@@ -125,8 +154,10 @@ fn inspect_own_process() ! {
 		}
 	}
 	args := ['inspect', pid.str()]
+	stack_args := ['stack', pid.str()]
 	if awaiting_tid(ready[0])! != pid { return error('wrong worker PID') }
 	require_wait_report('/usr/bin/vinix-admin', pid, pid, 1, ['diagnostics', ...args])!
+	require_stack_report('/usr/bin/vinix-admin', pid, pid, ['diagnostics', ...stack_args])!
 	if C.kill(pid, C.SIGSTOP) != 0 || C.waitpid(pid, &status, C.WUNTRACED) != pid {
 		return error('could not stop worker')
 	}
@@ -138,12 +169,17 @@ fn inspect_own_process() ! {
 	release_wait(gate[1], `d`)!
 	awaiting_tid(ready[0])!
 	check_denied(program, args)!
+	check_denied(program, stack_args)!
 	release_wait(gate[1], `x`)!
 	reaped = C.waitpid(pid, &status, 0) == pid
 	if !reaped || status != 0 { return error('worker exited unexpectedly') }
 	gone := run(program, args)
 	if gone.exit_code != 1 || gone.output.contains('"pid"') {
 		return error('exited task produced a snapshot')
+	}
+	gone_stack := run(program, stack_args)
+	if gone_stack.exit_code != 1 || gone_stack.output.contains('"frames"') {
+		return error('exited task produced a stack report')
 	}
 }
 
@@ -168,6 +204,7 @@ fn inspect_own_thread() ! {
 	tid := awaiting_tid(ready[0])!
 	if tid == pid { return error('worker has no separate task identity') }
 	require_wait_report(program, pid, tid, 2, ['inspect', pid.str(), '--thread', tid.str()])!
+	require_stack_report(program, pid, tid, ['stack', pid.str(), '--thread', tid.str()])!
 }
 
 fn ordinary_process_inspection() ! {
@@ -177,19 +214,27 @@ fn ordinary_process_inspection() ! {
 	}
 	admin := '/usr/bin/vinix-admin'
 	help := run(admin, ['help', 'diagnostics'])
-	if help.exit_code != 0 || !help.output.contains('diagnostics inspect PID') {
+	if help.exit_code != 0 || !help.output.contains('diagnostics inspect PID')
+		|| !help.output.contains('diagnostics stack PID') {
 		return error('administrative help does not list task inspection')
 	}
+	os.setenv('HOME', private_home, true)
+	before := run(program, ['export'])
+	if before.exit_code != 0 { return error('could not read initial diagnostics summary') }
 	check_denied(admin, ['diagnostics', 'inspect', '1'])!
+	check_denied(admin, ['diagnostics', 'stack', '1'])!
 	inspect_own_process()!
 	inspect_own_thread()!
 	invalid := run(program, ['inspect', '1/../2'])
 	if invalid.exit_code != 1 || !invalid.output.contains('positive 32-bit integers') {
 		return error('invalid PID was not rejected')
 	}
+	after := run(program, ['export'])
+	if before != after { return error('task stack collection changed the aggregate journal') }
 }
 
 fn test_process_guest() ! {
+	os.chown(private_home, 1000, 1000)!
 	pid := C.fork()
 	if pid == 0 {
 		ordinary_process_inspection() or {
