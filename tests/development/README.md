@@ -990,3 +990,26 @@ The optional native Services broker lifecycle and quiescent persistent-home
 cold boots are covered above. Graphical service control, complete installed
 boot/login, comprehensive unmount busy accounting, broader
 server/SSH/CI projects and complete self-hosted builds remain open acceptance work.
+
+## Scheduled Go CI on x86-64
+
+On 1 December 2026 the scheduled native Go gate passed on x86-64 TCG
+with QEMU 11.1.3, the release kernel from
+`4c53fc9c383982d78a559a64872101225b9cdec4`, and the official Go 1.27.4
+Linux amd64 toolchain. The package matched the publisher's SHA-256
+`7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840`.
+[Go downloads](https://go.dev/dl/)
+
+Two fresh scheduled attempts as UID/GID 1000 each built and ran the Go
+project with isolated credentials. Both program and output file hashes
+matched. A third attempt refused a preexisting output directory and kept
+its sentinel intact. The host verified 24 records, including the scheduled
+attempt state, both artifact receipts, and the ordinary-account credential
+checks. The matching program SHA-256 was
+`b6094d3a83c3b81e31eae263f7a0ffc111345645ab3e7b11ace9502f79e5f581`.
+
+The exact tool pins, serial transcript, kernel, staged SDK and passing
+receipt are retained under
+`/Users/alex/.local/state/vinix/section17-ssh.LiCTbB`, with the guest in
+`go-ci-amd64`. Run the scheduled Go gate above with `x86_64`, the matching
+SDK and `VFLAGS=-enable-globals` for this revision of the guest fixture.
