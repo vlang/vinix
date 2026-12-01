@@ -1,47 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 module main
 
+import desktop.processexits
+
 const activity_diagnostic_samples = 60
-const activity_exit_capacity = 256
 
-struct ActivityExitRecord {
-	pid            i32
-	status         i32
-	accounting_id  u64
-	at_ns          u64
-	cpu_ns         u64
-	gpu_ns         u64
-	peak_rss_bytes u64
-	received_bytes u64
-	sent_bytes     u64
-	wakeups        u64
-}
-
-struct ActivityExitTable {
-	version     u32
-	record_size u32
-	count       u32
-	reserved    u32
-	records     [activity_exit_capacity]ActivityExitRecord
-}
+type ActivityExitRecord = processexits.Record
 
 fn activity_exit_record(accounting_id u64) ?ActivityExitRecord {
 	if accounting_id == 0 { return none }
-	fd := desktop_open_ro_nonblock('/dev/process-exits')
-	if fd < 0 { return none }
-	defer { desktop_close(fd) }
-	mut table := ActivityExitTable{}
-	got := desktop_read(fd, &table, u64(sizeof(ActivityExitTable)))
-	header_bytes := int(sizeof(ActivityExitTable) - sizeof(table.records))
-	record_bytes := int(sizeof(ActivityExitRecord))
-	if got < header_bytes || table.version != 1 || table.record_size != u32(record_bytes)
-		|| table.count > activity_exit_capacity || got != header_bytes + i64(table.count) * record_bytes {
-		return none
-	}
-	for index in 0 .. int(table.count) {
-		if table.records[index].accounting_id == accounting_id { return table.records[index] }
-	}
-	return none
+	mut table := processexits.Table{}
+	if !table.read() { return none }
+	return ActivityExitRecord(table.find(accounting_id)?)
 }
 
 struct ActivityDiagnosticSample {

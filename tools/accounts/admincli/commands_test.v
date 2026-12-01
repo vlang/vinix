@@ -18,6 +18,7 @@ fn test_only_a_discoverable_command_with_the_right_arity_is_admitted() ! {
 		['storage', 'create', '/dev/vda'], ['network', 'hostname', 'a', 'b'],
 		['diagnostics', 'watch-boot'], ['diagnostics', 'inspect'], ['diagnostics', 'inspect', '1', '2'],
 		['diagnostics', 'stack'], ['diagnostics', 'stack', '1', '--thread', '2'],
+		['diagnostics', 'failures', '--system'],
 		['services', 'start'], ['services', 'stop', 'owner', 'name']] {
 		find(args) or { continue }
 		assert false, 'accepted ${args}'
@@ -33,6 +34,9 @@ fn test_process_inspection_runs_with_the_callers_credentials() ! {
 		assert command.program == '/usr/bin/vinix-diagnostics'
 		assert command.argv(['42'], false) == [verb, '42']
 	}
+	failures := find(['diagnostics', 'failures'])!
+	assert failures.program == '/usr/bin/vinix-diagnostics'
+	assert failures.argv([], false) == ['failures']
 }
 
 fn test_service_lifecycle_uses_named_own_account_authentication_actions() ! {

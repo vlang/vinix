@@ -131,6 +131,21 @@ offline symbolizer with the map and exact ELF bytes from the sampled process
 to resolve addresses to function names and offsets.
 [Kernel stack sampling](../tests/process-inspection/README.md#blocked-user-stack-samples) · [Offline symbolization](user-stack-symbolization.md)
 
+### Review recent process failures
+
+```sh
+vinix-diagnostics failures
+vinix-admin diagnostics failures
+```
+
+The command lists recent signal deaths and nonzero exits, including programs
+started outside Vinix supervision. The version 1 JSON report gives each PID,
+its boot-local `accounting_id`, uptime in milliseconds, and the signal or exit
+code. The kernel keeps the latest 256 process exits across the system for the
+current boot and filters the snapshot using the caller's process-inspection
+permissions. A signal can reflect an intentional stop by another process.
+Only the local command's output contains this report.
+
 ## Verification
 
 Run the journal's native tests and the desktop service integration suite.
@@ -160,7 +175,10 @@ and thread as UID 1000, checks a stopped process and verifies permission
 refusal for a root-owned process and a same-user process with dumpability
 disabled. It also checks exited-task refusal, compares the frames with the
 corresponding kernel sample, and checks that stack collection leaves aggregate
-export unchanged. The syscall summary omits registers and arguments.
+export unchanged. The syscall summary omits registers and arguments. The guest
+also verifies that the retained failure report gives the ordinary account its
+reaped signal and nonzero exit, excludes normal, foreign-owned and non-dumpable
+exits, and keeps the aggregate journal private.
 
 Before stack sampling was added, `process-diagnostics` and `diagnostics`
 passed on AArch64 HVF and x86-64 TCG on December 1, 2026. The userspace

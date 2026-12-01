@@ -207,7 +207,7 @@ fn inspect_own_thread() ! {
 	require_stack_report(program, pid, tid, ['stack', pid.str(), '--thread', tid.str()])!
 }
 
-fn ordinary_process_inspection() ! {
+fn ordinary_process_inspection(foreign int) ! {
 	if C.setgid(1000) != 0 || C.setuid(1000) != 0 || C.getuid() != 1000
 		|| C.prctl(C.PR_SET_DUMPABLE, 1, 0, 0, 0) != 0 {
 		return error('could not prepare an ordinary inspection account')
@@ -215,7 +215,7 @@ fn ordinary_process_inspection() ! {
 	admin := '/usr/bin/vinix-admin'
 	help := run(admin, ['help', 'diagnostics'])
 	if help.exit_code != 0 || !help.output.contains('diagnostics inspect PID')
-		|| !help.output.contains('diagnostics stack PID') {
+		|| !help.output.contains('diagnostics stack PID') || !help.output.contains('diagnostics failures') {
 		return error('administrative help does not list task inspection')
 	}
 	os.setenv('HOME', private_home, true)
@@ -225,6 +225,7 @@ fn ordinary_process_inspection() ! {
 	check_denied(admin, ['diagnostics', 'stack', '1'])!
 	inspect_own_process()!
 	inspect_own_thread()!
+	inspect_failures(foreign)!
 	invalid := run(program, ['inspect', '1/../2'])
 	if invalid.exit_code != 1 || !invalid.output.contains('positive 32-bit integers') {
 		return error('invalid PID was not rejected')
@@ -235,9 +236,10 @@ fn ordinary_process_inspection() ! {
 
 fn test_process_guest() ! {
 	os.chown(private_home, 1000, 1000)!
+	foreign := reaped_exit(29, true)!
 	pid := C.fork()
 	if pid == 0 {
-		ordinary_process_inspection() or {
+		ordinary_process_inspection(foreign) or {
 			report(err.msg())
 			C._exit(1)
 			return

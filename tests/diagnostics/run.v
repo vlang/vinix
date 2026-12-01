@@ -37,7 +37,7 @@ fn main() {
 			timeout:  if binaries.len == 0 { 35 } else { 90 }
 		}, hwhost.Scenario{
 			name:     'process-diagnostics'
-			about:    'UID-scoped task snapshots and stack samples, with aggregate journal privacy'
+			about:    'UID-scoped task snapshots, stacks and recent failures with aggregate journal privacy'
 			arches:   ['aarch64', 'x86_64']
 			required: ['HWTEST START process-diagnostics', 'HWTEST PASS process-diagnostics']
 			ending:   .poweroff
