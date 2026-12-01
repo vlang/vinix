@@ -18,7 +18,8 @@ fn send(mut connection windowfb.Connection, kind windowfb.Kind, x int, y int, va
 
 fn receive(mut connection windowfb.Connection, mut message windowfb.Message) ! {
 	for !connection.receive(&message)! {
-		if !connection.wait(10000)! { return error('no message from Vendetta') }
+		// Mesa can take tens of seconds to paint its first frame under TCG.
+		if !connection.wait(60_000)! { return error('no message from Vendetta') }
 	}
 }
 
@@ -103,7 +104,7 @@ fn check() ! {
 	}
 	wait_for_video(mut connection, &replacement, 1)!
 	send(mut connection, .close, 0, 0, 0, '')!
-	deadline := time.ticks() + 5000
+	deadline := time.ticks() + 45_000
 	for player.is_alive() && time.ticks() < deadline { time.sleep(20 * time.millisecond) }
 	if player.is_alive() { return error('Vendetta did not close') }
 	player.wait()
