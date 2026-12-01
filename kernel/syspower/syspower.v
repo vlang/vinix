@@ -76,8 +76,16 @@ fn carry_out(action Action) bool {
 	C.kprintf(c'syspower: %.*s: stopping devices\n', i32(name.len), name.str)
 	devcore.shutdown_all()
 	match action {
-		.power_off { platform_power_off() }
-		.restart { platform_restart() }
+		.power_off {
+			if !machine_transition(action) {
+				platform_power_off()
+			}
+		}
+		.restart {
+			if !machine_transition(action) {
+				platform_restart()
+			}
+		}
 		.halt {}
 	}
 	if action == .halt {

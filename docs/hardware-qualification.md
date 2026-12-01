@@ -50,7 +50,7 @@ State and evidence for the capabilities of [hardware-platform](hardware-platform
 | DMA domains | implemented (VM) | implemented (VM), no IOMMU | untried | open: Apple drivers program their DARTs themselves |
 | IOMMU isolation | implemented (VM: VT-d and AMD-Vi, opt-in) | open (no SMMU driver) | untried; opt-in `vinix.iommu=1` | partial: DART per driver, not through `dma` |
 | Firmware loader | implemented (VM) | implemented (VM) | untried | open: Wi-Fi firmware still comes from userspace |
-| Power off, restart with devices stopped | implemented (VM) | implemented (VM) | untried | partial: restart through the watchdog untried; power off needs the SMC and ends halted |
+| Power off, restart with devices stopped | implemented (VM) | implemented (VM) | untried | partial: restart through the watchdog, on the M5 through the SMC, and power off through the SMC; all untried |
 | Power button | implemented (VM) | implemented (VM, polled) | untried | open |
 | Embedded controller | implemented (VM: a simulated controller in a self-test kernel; an ordinary kernel only against ports nothing answers at) | -- (no ACPI on this kernel) | host: the protocol against a simulated controller; untried | -- (Apple's is the SMC) |
 | Lid | implemented (VM: scripted ACPI lid, and one read through the simulated embedded controller) | open | untried; read through the embedded controller on most laptops, and that driver has met only a simulated one | open |

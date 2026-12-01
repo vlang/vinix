@@ -25,6 +25,7 @@ import aarch64.virtio_snd
 import dev.xhci
 import apple.smc
 import apple.ans
+import apple.power
 import apple.typec
 import apple.speakers
 import devicetree
@@ -312,6 +313,8 @@ fn kmain_thread(qemu_platform bool, acpi_platform bool) {
 		smc.configure_lid(syspower.lid_found, syspower.lid, syspower.lid_lost)
 		smc.initialise()
 	}
+	// What restarts an M5 and switches it off, which is the SMC for the most part.
+	power.initialise()
 
 	if enable_apple_display_hotplug {
 		typec.register_hotplug_handler(apple_display_hotplug)
@@ -1039,8 +1042,11 @@ fn kmain() {
 
 		// Apple watchdog: U-Boot leaves it armed with about a minute on the
 		// clock, which is why a working boot reset into macOS at the shell.
+		// iBoot's, which the loader switched off, is there to restart by.
 		wdt_addr := get_dt_base('apple,wdt', 0)
-		if wdt_addr != 0 {
+		if apple_adt {
+			power.find_watchdog()
+		} else if wdt_addr != 0 {
 			print('init wdt...\n')
 			wdt.initialise(wdt_addr)
 			print('wdt done\n')

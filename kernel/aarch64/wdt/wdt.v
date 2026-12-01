@@ -82,8 +82,8 @@ pub fn pet() {
 // Reset the machine through the watchdog: arm it with no time left. This is
 // how an Apple SoC is restarted -- there is no firmware call for it -- and the
 // sequence is Linux's apple_wdt_restart(). The reset is queued at once but
-// has been seen to take 20 to 25 ms to happen. False when there is no
-// watchdog, or the reset did not come.
+// has been seen to take 125 ms to happen. False when there is no watchdog,
+// or the reset did not come.
 pub fn restart() bool {
 	if wdt_base == 0 {
 		return false
@@ -93,7 +93,7 @@ pub fn restart() bool {
 	wr(wd1_cur_time, 0)
 	// Read back to make sure the writes have reached the device.
 	_ := rd(wd1_cur_time)
-	timer.busywait_us(50000)
+	timer.busywait_us(150000)
 	return false
 }
 

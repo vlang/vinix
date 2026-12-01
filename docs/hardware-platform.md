@@ -248,9 +248,12 @@ told to stop, an NVMe controller is sent the shutdown notification, the
 e1000 stops DMA -- and then firmware is asked. A PC that ignores the ACPI
 reset register is reset through the keyboard controller, port 0xcf9 and
 finally a triple fault. An Apple SoC is restarted through its watchdog, as
-Linux does; switching one off needs a write to the SMC that this kernel does
-not make -- the one key it ever writes is the charge limit -- so `poweroff`
-there ends halted with devices stopped.
+Linux does. On an M5 Pro or Max (`kernel/apple/power`) the SMC is asked first,
+and it switches the machine off as well: its key `MBSE` is told what is about
+to happen, iBoot's three bytes in the power chip's scratchpad are written
+(`kernel/apple/pmu`, tested by `tests/apple-pmu`), and `MBSE` is told to do it.
+Not yet run on one. The M1 is switched off by `kernel/apple/smc/power_off.v`
+([battery](m1-battery.md)).
 
 ## Firmware events, buttons and the lid
 
