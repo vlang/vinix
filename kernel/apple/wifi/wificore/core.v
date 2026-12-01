@@ -1091,6 +1091,28 @@ pub fn wifi_bell(d &C.bw_device) {
 	}
 }
 
+fn wifi_watchdog_reset(d &C.bw_device) {
+	unsafe {
+		chipcommon := wifi_core(d, 0x800)
+		watchdog := chipcommon.base + 0x80
+		if chipcommon.rev < 65 {
+			wifi_bp_write(d, watchdog, 4)
+			d.ops.delay_us(d.cookie, 100000)
+			return
+		}
+		// Newer ChipCommon cores need the PCIe reset enables programmed
+		// before arming the counter. PCIe rev 66 and above reset only F0.
+		reset_enable := if d.pcie_revision < 66 { u32(0x90000000) } else { u32(0x10000000) }
+		counter_mask := u32(0x0fffffff)
+		counter := wifi_bp_read(d, watchdog) & counter_mask
+		wifi_bp_write(d, watchdog, reset_enable | counter)
+		wifi_bp_write(d, watchdog, reset_enable | 4)
+		d.ops.delay_us(d.cookie, 10000)
+		intstatus := chipcommon.base + 0x20
+		wifi_bp_write(d, intstatus, wifi_bp_read(d, intstatus) | reset_enable)
+	}
+}
+
 @[export: 'vinix_bw_core_firmware_boot']
 pub fn wifi_firmware_boot(d &C.bw_device, f &C.bw_firmware) i32 {
 	unsafe {
@@ -1101,8 +1123,7 @@ pub fn wifi_firmware_boot(d &C.bw_device, f &C.bw_firmware) i32 {
 	}
 	link := wifi_rd(d, u32(Bw_space.bw_config), u32(188), u32(4))
 	wifi_wr(d, u32(Bw_space.bw_config), u32(188), u32(4), link & ~3)
-	wifi_bp_write(d, wifi_core(d, 2048).base + u32(128), u32(4))
-	d.ops.delay_us(voidptr(d.cookie), u32(100000))
+	wifi_watchdog_reset(d)
 	wifi_wr(d, u32(Bw_space.bw_config), u32(188), u32(4), link & ~3)
 	// no ASPM until suspend/resume exists
 
@@ -1111,12 +1132,14 @@ pub fn wifi_firmware_boot(d &C.bw_device, f &C.bw_firmware) i32 {
 	if e {
 		return e
 	}
-	wifi_pcie_write(d, wifi_pcie_off(d, u32(76), u32(3124)), u32(0))
-	// polled; no MSI
-
 	wifi_pcie_write(d, u32(288), u32(1248))
 	bar2 := wifi_pcie_read(d, u32(292))
 	wifi_pcie_write(d, u32(292), bar2)
+	// Mask and acknowledge stale interrupts before releasing the CPU.
+	// The transport polls for firmware startup and completions.
+	wifi_pcie_write(d, wifi_pcie_off(d, 0x4c, 0xc34), 0)
+	wifi_pcie_write(d, wifi_pcie_off(d, 0x48, 0xc30), 0xffffffff)
+	wifi_wr(d, u32(Bw_space.bw_config), 0x94, 4, 0)
 	total := wifi_ram_total(d)
 	wifi_step(u32(14), total, bar2, if bw_pcie_windowed { u32(1) } else { u32(0) })
 	if f.code_len < uint(116) {

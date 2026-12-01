@@ -91,6 +91,7 @@ fn test_boot_and_rings() {
 		C.assert(fake.device.state == i32(C.BW_READY) && fake.rx_n == 255 && fake.event_n == 8 && fake.ctl_n == 8)
 		C.assert(fake.device.allocated < u32(C.BW_POOL_MIN) && fake.commands >= 9 && fake.syncs > 100)
 		C.assert(fake.device.rings[3].item == 24 && fake.device.rings[4].item == 40)
+		C.assert(fake.watchdog_write_count == 1 && fake.watchdog_writes[0] == 4)
 		destroy(fake)
 	}
 }
@@ -101,7 +102,12 @@ fn check_cr4() {
 	unsafe {
 		fixture_cr4 = 1
 		fake := fixture()
+		// ChipCommon rev 65 with PCIe rev 64 needs both watchdog enables.
+		w32(fake.bp + 0xf004, (65 << 24) | (1 << 19) | 1)
+		w32(fake.bp + 0x80, 0x20000019)
 		C.assert(start_layout(fake, 0xfafafafa, 0xfafafafa) == 0)
+		C.assert(fake.watchdog_write_count == 2 && fake.watchdog_writes[0] == 0x90000019
+			&& fake.watchdog_writes[1] == 0x90000004)
 		C.assert(fake.device.core_count == 6 && fake.device.ram_size == 0x100000)
 		C.assert(fake.device.state == i32(C.BW_READY) && fake.rx_n == 255 && fake.commands >= 9)
 		// Both 802.11 cores are held in reset, the CPU runs, and nothing was done
@@ -114,8 +120,19 @@ fn check_cr4() {
 		fixture_window = 1
 		C.vinix_bw_core_use_window(1)
 		windowed := fixture()
+		// On the BCM4378's PCIe rev 68 the watchdog only enables F0 reset.
+		w32(windowed.bp + 0xf004, (65 << 24) | (1 << 19) | 1)
+		w32(windowed.bp + 0xf014, (u32(68) << 24) | (1 << 19) | 1)
+		w32(windowed.bp + 0x80, 0x80000023)
+		w32(windowed.bp + 0x20, 0x8)
+		windowed.cfg[0x94 / 4] = 0x12345678
+		w32(windowed.bp + 0x1c30, 0x1)
 		w32(windowed.bp + 0x1c34, 0x12345678)
 		C.assert(start_layout(windowed, 0xfafafafa, 0xfafafafa) == 0 && windowed.rx_n == 255)
+		C.assert(windowed.watchdog_write_count == 2 && windowed.watchdog_writes[0] == 0x10000023
+			&& windowed.watchdog_writes[1] == 0x10000004)
+		C.assert(le32(windowed.bp + 0x20) == 0x10000008)
+		C.assert(le32(windowed.bp + 0x1c30) == 0xffffffff && windowed.cfg[0x94 / 4] == 0)
 		C.assert(le32(windowed.bp + 0x1c34) == 0 && le32(windowed.bp + 0x1120) == 0x4e0)
 		fixture_window = 0
 		C.vinix_bw_core_use_window(0)

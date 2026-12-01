@@ -108,6 +108,27 @@ file on the host reproduced error `-1` in the old packer. The packer now
 strips spaces or tabs before the separator and compares canonical keys for
 duplicates. The firmware bundle can retain the captured text as supplied.
 
+### Firmware startup timeout
+
+With the NVRAM fix, the J313 reached chip step 18 and timed out with error
+`-4`. The final word of TCM still held the uploaded NVRAM token (`0xf87c0783`)
+on the last poll (`0x1f3`), so the firmware had not published its shared-memory
+address.
+
+The boot path now follows [Asahi's PCIe watchdog sequence](https://github.com/AsahiLinux/linux/blob/asahi/drivers/net/wireless/broadcom/brcm80211/brcmfmac/pcie.c)
+when the ChipCommon revision is 65 or newer. It selects the reset bits from
+the PCIe revision and acknowledges pending mailbox interrupts before releasing
+the firmware CPU. The new protocol assertions fail against `938b2eeea`; all 26
+protocol groups pass with the reset change on the host and in an AArch64 QEMU
+guest. All eight platform groups pass on the host. The linked kernel verifier
+reports the same two undefined weak network hooks in the new and previously
+installed kernels.
+
+The test kernel uses the previously deployed `6b56667b9` base with the NVRAM
+and reset changes. Logs, test receipts, and the deployment bundle are retained
+with checksums in `~/.local/state/vinix/m1-wifi-reset.iV8x1l/`. The new sequence
+still needs a hardware boot to confirm the outcome.
+
 ## Capture the running Mac's firmware selection
 
 While the J313 is running macOS and its Wi-Fi firmware is loaded:

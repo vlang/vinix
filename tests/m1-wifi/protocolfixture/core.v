@@ -171,6 +171,8 @@ mut:
 	flow_dma               u64
 	flow_count             u16
 	time                   u64
+	watchdog_writes        [2]u32
+	watchdog_write_count   int
 	stopped                u32
 	received               u32
 	syncs                  u32
@@ -537,6 +539,11 @@ pub fn write_bus(cookie voidptr, space u32, offset u32, width u32, value u32) {
 			} else {
 				&u8(&fake.regs[0]) + offset
 			}
+		}
+		if space == u32(C.BW_REGS) && offset == 0x80 && fake.cfg[0x80 / 4] == 0x18000000 {
+			C.assert(fake.watchdog_write_count < 2)
+			fake.watchdog_writes[fake.watchdog_write_count] = value
+			fake.watchdog_write_count++
 		}
 		if width == 1 {
 			*pointer = u8(value)
