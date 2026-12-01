@@ -25,12 +25,51 @@ enum InspectionCredentials {
 
 fn inspection_allowed(caller &Process, target &Process, credentials InspectionCredentials) bool {
 	if !mac_peer_allowed(caller, target) { return false }
-	if voidptr(caller) == voidptr(target) || inspection_capable(caller, target) {
-		return true
+	if voidptr(caller) == voidptr(target) || inspection_capable(caller, target) { return true }
+	if dumpability(target) != 1 || voidptr(caller.ns.user) != voidptr(target.ns.user) { return false }
+	return inspection_credentials_match(caller, inspection_identity(target), credentials)
+}
+
+// The same scalar checks apply to a live target or an exit record. A record
+// never pins Process, Namespace or MAC policy storage after exit.
+struct InspectionIdentity {
+	user_ns u64
+	domain u32
+	dumpable u32
+	uid u32
+	euid u32
+	suid u32
+	gid u32
+	egid u32
+	sgid u32
+	permitted u64
+}
+
+fn inspection_identity(target &Process) InspectionIdentity {
+	return InspectionIdentity{
+		user_ns: user_namespace_id(target)
+		domain: target.mac_domain
+		dumpable: dumpability(target)
+		uid: target.uid
+		euid: target.euid
+		suid: target.suid
+		gid: target.gid
+		egid: target.egid
+		sgid: target.sgid
+		permitted: target.caps.permitted
 	}
-	if dumpability(target) != 1 || voidptr(caller.ns.user) != voidptr(target.ns.user) {
-		return false
-	}
+}
+
+fn inspection_exit_allowed(caller &Process, target InspectionIdentity) bool {
+	if caller.mac_domain != 0 && caller.mac_domain != target.domain { return false }
+	same_namespace := user_namespace_id(caller) == target.user_ns
+	if (is_initial_namespace(caller.ns.user) || same_namespace)
+		&& caller.caps.effective & (u64(1) << cap_sys_ptrace) != 0 { return true }
+	return same_namespace && target.dumpable == 1
+		&& inspection_credentials_match(caller, target, .effective)
+}
+
+fn inspection_credentials_match(caller &Process, target InspectionIdentity, credentials InspectionCredentials) bool {
 	uid := match credentials {
 		.real { caller.uid }
 		.effective { caller.euid }
@@ -44,7 +83,7 @@ fn inspection_allowed(caller &Process, target &Process, credentials InspectionCr
 	caps := if credentials == .real { caller.caps.permitted } else { caller.caps.effective }
 	return target.uid == uid && target.euid == uid && target.suid == uid
 		&& target.gid == gid && target.egid == gid && target.sgid == gid
-		&& target.caps.permitted & ~caps == 0
+		&& target.permitted & ~caps == 0
 }
 
 // Whether the calling process may read where process `pid` keeps things: its

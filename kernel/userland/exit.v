@@ -329,6 +329,7 @@ fn exit_process(mut current_process proc.Process, mut current_thread proc.Thread
 	// Publishing exit state permits an unrelated waiting CPU to reap us.
 	// Retain the Process until its final event and parent notification finish.
 	publish_ref := proc.pin_process_at(current_process.pid)
+	proc.record_activity_exit(current_process, status)
 	katomic.store(mut &current_process.status, status)
 	current_process.job_lock.acquire()
 	current_process.wait_exit_ready = true

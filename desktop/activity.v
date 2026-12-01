@@ -231,6 +231,8 @@ fn (mut m ActivityMonitor) sample() bool {
 // the device read. Besides making the lifetime rules explicit, this lets the
 // manual-free regression feed it deterministic kernel records.
 fn (mut m ActivityMonitor) apply_snapshot(header &ActivityTable, records &ActivitySample, count int) {
+	old_selection := m.process_row_index(m.selected_pid)
+	selected_identity := if old_selection >= 0 { m.rows[old_selection].accounting_id } else { u64(0) }
 
 	// The width of the interval these rates are measured over. The first
 	// sample has nothing before it, so every process reads 0% until the second
@@ -301,7 +303,9 @@ fn (mut m ActivityMonitor) apply_snapshot(header &ActivityTable, records &Activi
 	m.remember()
 	m.sampled_ns = header.sample_ns
 	m.sort_rows()
-	if m.process_row_index(m.selected_pid) < 0 {
+	new_selection := m.process_row_index(m.selected_pid)
+	if new_selection < 0 || (selected_identity != 0
+		&& m.rows[new_selection].accounting_id != selected_identity) {
 		m.selected_pid = 0
 	}
 	m.rebuild_visible()
@@ -836,8 +840,32 @@ fn (mut a ActivityApp) sample_panels() {
 	a.resources.sample(&a.monitor)
 	a.gpu.sample(mut a.resources)
 	a.energy.sample(&a.monitor)
-	if a.inspector_open {
-		a.inspector.sample(if a.monitor.selected_pid > 0 { a.monitor.selected_pid } else { a.inspector.pid })
+	if a.inspector_open { a.refresh_inspector() }
+}
+
+fn (mut a ActivityApp) inspect_selected() {
+	index := a.monitor.process_row_index(a.monitor.selected_pid)
+	if index >= 0 {
+		a.inspector.sample_process(&a.monitor.rows[index], a.monitor.sampled_ns)
+	}
+}
+
+fn (mut a ActivityApp) refresh_inspector() {
+	if a.inspector.pid <= 0 || a.monitor.error != '' { return }
+	if a.inspector.exited {
+		a.inspector.refresh_exit()
+		return
+	}
+	index := a.monitor.process_row_index(a.inspector.pid)
+	if index >= 0 {
+		row := &a.monitor.rows[index]
+		if row.accounting_id == a.inspector.accounting_id {
+			a.inspector.sample_process(row, a.monitor.sampled_ns)
+		} else {
+			a.inspector.mark_exited()
+		}
+	} else if u32(a.monitor.rows.len) == a.monitor.process_total {
+		a.inspector.mark_exited()
 	}
 }
 
@@ -1145,7 +1173,7 @@ fn (mut a ActivityApp) handle(event_id string) ! {
 	if a.handle_browse(event_id) {
 		if a.inspector_open {
 			a.view = .processes
-			a.inspector.sample(a.monitor.selected_pid)
+			a.inspect_selected()
 		}
 		return
 	}

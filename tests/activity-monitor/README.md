@@ -19,11 +19,13 @@ supplies the already built isolated kernel. The desktop's owned-child action
 tests are in `desktop/tools/tests/activity_controls_test.v`.
 
 `process_tables.v` is a standalone QEMU guest init for the process snapshot
-ABI. It checks both device layouts and reads the extended snapshot 200 times
+ABI. It checks both live device layouts and reads the extended snapshot 200 times
 to verify the process identity, CPU time, thread count and unavailable GPU
 marker. It also checks that both devices report the same resident set size as
 `/proc/self/stat` when the same file pages are mapped twice. Use a QEMU guest
-without native AGX accounting.
+without native AGX accounting. It also reads final usage after reaping a child
+that slept repeatedly, checks that an unprivileged reader cannot see another
+account's record, and fills the fixed exit ring to verify eviction.
 
 ```sh
 v -os linux -arch arm64 -cc aarch64-linux-musl-gcc -gc none -cflags -static \
@@ -34,7 +36,44 @@ VINIX_KERNEL_DIR=/tmp/worktree/kernel scripts/run-aarch64.sh --no-build \
 
 For x86-64, compile with `-arch amd64 -cc x86_64-linux-musl-gcc` and use the
 binary as `/sbin/init` in a test initramfs. The guest prints
-`ACTIVITY-GPU-PROCDEV PASS` and remains available for inspection.
+`ACTIVITY-EXIT PASS` and `ACTIVITY-GPU-PROCDEV PASS` and remains available for inspection.
+
+## Inspector history
+
+Select a process and open its inspector's **History** tab. The tab shows
+the unified cgroup path when present and the most recent 60 samples held by
+the open inspector. CPU and GPU figures are cumulative time, memory is
+resident bytes, and network figures are INET payload bytes. Event wakeups count
+completed waits that entered the scheduler through the native event wait path,
+including timer and signal returns. They exclude immediate reads, scheduler
+preemption, and the number of physical CPU wakeups. The GPU counter is
+available on backends that publish per-process engine time.
+
+`/dev/process-exits` retains the most recent 256 exits for the current boot as
+versioned records. Each record holds the wait status, accounting ID, monotonic
+timestamp, CPU time, completed GPU time, peak resident bytes, network bytes and
+event wakeups. The device filters each read by the caller's PID namespace, MAC
+domain, credentials and tracing authority. The inspector joins a final record
+using the accounting ID, so PID reuse cannot attach another process's usage.
+An older kernel, a denied record or an evicted record leaves the inspector's
+last samples visible. GPU work retired after the process exits falls outside
+the final snapshot.
+
+The Energy tab shows system-wide battery measurements. Per-process energy
+instrumentation remains open.
+
+## Process history qualification
+
+Isolated aarch64 and x86-64 builds from `0ecab55c7` with this Activity Monitor
+change passed the process-table fixture in QEMU. The host ran 70 Activity
+Monitor tests and three lifetime tests successfully. The full host runner
+still reports a Startup Apps allocation failure. The same test retained
+375,200 bytes on the unmodified revision and with this change.
+
+The retained kernels, guests and logs are in
+`/Users/alex/code/vinix-artifacts/section18-activity-20261201`. The SHA-256 of
+the checked `SHA256SUMS` manifest is
+`9e35fc5572f246790592146ee7a688aaeb647bb9f1755ca92ac4b2eae30b892d`.
 
 `metrics.c` checks advancing machine and per-core CPU counters, regular-file and
 positioned logical I/O accounting, and INET UDP loopback payload counters.

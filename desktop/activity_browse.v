@@ -886,7 +886,7 @@ fn (mut a ActivityApp) key_input(input string) {
 		if a.monitor.selected_pid > 0 {
 			a.inspector_open = true
 			a.view = .processes
-			a.inspector.sample(a.monitor.selected_pid)
+			a.inspect_selected()
 		}
 		return
 	}

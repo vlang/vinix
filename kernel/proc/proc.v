@@ -411,6 +411,7 @@ pub mut:
 	disk_write_bytes u64
 	net_recv_bytes u64
 	net_send_bytes u64
+	event_wakeups u64
 	// Serializes per-thread accounting and the shared CPU timers, including
 	// simultaneous ticks from threads running on different CPUs.
 	cpu_lock klock.Lock
@@ -1736,6 +1737,8 @@ pub fn process_status_text(pid int, tid int, viewer &Namespace) string {
 	}
 	text.add('\nThreads:\t')
 	text.add_decimal(threads)
+	text.add('\nVinixAccountingId:\t')
+	text.add_unsigned(process.accounting_id)
 	text.add('\nVmLck:\t')
 	text.add_unsigned(memory.locked_bytes(process.pagemap) / 1024)
 	text.add(' kB')

@@ -37,6 +37,7 @@ pub const name_len = 64
 // versioned device adds counters without requiring a second process walk.
 pub const table_version = u32(1)
 const extended_table_version = u32(2)
+const exit_table_version = u32(1)
 
 // A cap on how much of one snapshot a single read can produce, so a reader
 // asking for a gigabyte does not get one. Vinix's pid space is far larger than
@@ -80,6 +81,13 @@ pub mut:
 	free_memory  u64
 }
 
+struct ProcessExitTable {
+	version     u32
+	record_size u32
+	count       u32
+	reserved    u32
+}
+
 struct Processes {
 pub mut:
 	stat     stat.Stat
@@ -89,11 +97,13 @@ pub mut:
 	status   int
 	can_mmap bool
 	extended bool
+	exits    bool
 }
 
 __global (
 	processes_res = &Processes(unsafe { nil })
 	processes_v2_res = &Processes(unsafe { nil })
+	process_exits_res = &Processes(unsafe { nil })
 )
 
 fn (mut this Processes) mmap(_handle voidptr, _page u64, _flags int) voidptr {
@@ -116,6 +126,7 @@ fn copy_name(mut sample ProcessSample, name string) {
 }
 
 fn (mut this Processes) read(_handle voidptr, buf voidptr, _loc u64, count u64) ?i64 {
+	if this.exits { return read_process_exits(buf, count) }
 	if count < u64(sizeof(ProcessTable)) {
 		errno.set(errno.einval)
 		return none
@@ -177,6 +188,26 @@ fn (mut this Processes) read(_handle voidptr, buf voidptr, _loc u64, count u64) 
 	return i64(u64(sizeof(ProcessTable)) + u64(header.count) * record_size)
 }
 
+fn read_process_exits(buf voidptr, count u64) ?i64 {
+	header_size := u64(sizeof(ProcessExitTable))
+	record_size := u64(sizeof(proc.ActivityExit))
+	if count < header_size {
+		errno.set(errno.einval)
+		return none
+	}
+	available := (count - header_size) / record_size
+	capacity := if available > proc.activity_exit_capacity { proc.activity_exit_capacity } else { int(available) }
+	records := unsafe { &u8(buf) + header_size }
+	written := proc.copy_activity_exits(records, capacity)
+	header := ProcessExitTable{
+		version: exit_table_version
+		record_size: u32(record_size)
+		count: u32(written)
+	}
+	unsafe { C.memcpy(buf, &header, header_size) }
+	return i64(header_size + u64(written) * record_size)
+}
+
 fn (mut this Processes) write(_handle voidptr, _buf voidptr, _loc u64, _count u64) ?i64 {
 	errno.set(errno.eperm)
 	return none
@@ -205,16 +236,21 @@ fn (mut this Processes) grow(_handle voidptr, _new_size u64) ? {
 // initialise publishes /dev/processes. A snapshot is built on demand, so there
 // is no sampling thread behind this and nothing to start.
 pub fn initialise() {
-	processes_res = register_process_table('processes', false, sizeof(ProcessSample))
-	processes_v2_res = register_process_table('processes-v2', true, sizeof(ProcessSampleV2))
+	processes_res = register_process_table('processes', false, false, sizeof(ProcessSample))
+	processes_v2_res = register_process_table('processes-v2', true, false, sizeof(ProcessSampleV2))
+	process_exits_res = register_process_table('process-exits', false, true, sizeof(proc.ActivityExit))
 }
 
-fn register_process_table(name string, extended bool, record_size u64) &Processes {
-	mut res := &Processes{extended: extended}
+fn register_process_table(name string, extended bool, exits bool, record_size u64) &Processes {
+	mut res := &Processes{extended: extended, exits: exits}
 
 	// A whole table's worth, which is what a reader should size its buffer at
 	// to be sure of getting every process in one read.
-	res.stat.size = u64(sizeof(ProcessTable)) + u64(max_records) * record_size
+	res.stat.size = if exits {
+		u64(sizeof(ProcessExitTable)) + u64(proc.activity_exit_capacity) * record_size
+	} else {
+		u64(sizeof(ProcessTable)) + u64(max_records) * record_size
+	}
 	res.stat.blocks = 0
 	res.stat.blksize = record_size
 	res.stat.rdev = resource.create_dev_id()

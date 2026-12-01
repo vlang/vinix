@@ -236,6 +236,9 @@ fn await_internal(mut events []&eventstruct.Event, block bool, watch_generation 
 
 	if !interrupted_before_yield {
 		sched.yield(true)
+		// Count the completion of an event wait once, regardless of which
+		// listener, timer or signal made the thread runnable again.
+		proc.account_event_wakeup(t.process)
 	}
 
 	katomic.dec(mut &waiting_event_count)

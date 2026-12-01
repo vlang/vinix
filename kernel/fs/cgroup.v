@@ -371,12 +371,13 @@ fn add_cgroup_path(mut text lib.Text, group &CGroup, root &CGroup) {
 pub fn process_cgroup_text(pid int) string {
 	proc.lock_table()
 	process := proc.process_at(pid)
-	proc.unlock_table()
 	if process == unsafe { nil } {
+		proc.unlock_table()
 		return ''
 	}
 	group := cgroup_of_process(process)
 	root := cgroup_namespace_root(calling_process())
+	proc.unlock_table()
 	mut text := unsafe { &lib.Text(C.vinix_stack_alloc(sizeof(lib.Text))) }
 	unsafe { *text = lib.new_text(64) }
 	text.add('0::')

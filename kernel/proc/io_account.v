@@ -58,6 +58,11 @@ pub fn account_network_transfer(bytes i64, send bool) {
 	else { add_cpu_counter(&t.process.net_recv_bytes, u64(bytes)) }
 }
 
+pub fn account_event_wakeup(process &Process) {
+	if process == unsafe { nil } { return }
+	add_cpu_counter(&process.event_wakeups, 1)
+}
+
 pub fn machine_io_text() string {
 	mut text := lib.new_text(192)
 	text.add('disk_read_bytes: ')
@@ -76,7 +81,7 @@ pub fn process_io_text(pid int) string {
 	lock_table()
 	defer { unlock_table() }
 	p := process_at(pid)
-	if p == unsafe { nil } { return '' }
+	if !may_inspect_locked(p) { return '' }
 	mut text := lib.new_text(256)
 	text.add('rchar: ')
 	text.add_unsigned(katomic.load(&p.io_read_bytes))
@@ -90,6 +95,8 @@ pub fn process_io_text(pid int) string {
 	text.add_unsigned(katomic.load(&p.net_recv_bytes))
 	text.add('\nnet_send_bytes: ')
 	text.add_unsigned(katomic.load(&p.net_send_bytes))
+	text.add('\nevent_wakeups: ')
+	text.add_unsigned(katomic.load(&p.event_wakeups))
 	text.add('\n')
 	return lib.finish_text(text)
 }

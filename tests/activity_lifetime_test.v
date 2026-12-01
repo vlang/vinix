@@ -45,6 +45,12 @@ fn test_activity_inspector_releases_cached_line_rebuilds_and_frames() {
 		command: '/bin/worker --long-command "two words"'.clone(), status: 'State: S\nUid: 0\nThreads: 2'.clone(),
 		maps: '00001000-00002000 rw-p 00000000 00:00 0 [heap]'.clone(), smaps: 'Rss: 4 kB\nPrivate_Dirty: 4 kB'.clone(),
 		files: '0: /dev/tty\n1: socket:[123]'.clone()}
+	inspector.tab = .diagnostics
+	inspector.cgroup = '/session/desktop'.clone()
+	for index in 1 .. 5 {
+		inspector.diagnostics.apply(&ActivityRow{memory_bytes: 4000}, u64(index * 1000),
+			ActivityInspectorIoSnapshot{}, u64(index))
+	}
 	begin_frame_elements()
 	warm := inspector.build(900, 540)
 	free_tree(warm)

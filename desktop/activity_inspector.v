@@ -12,6 +12,7 @@ const activity_inspect_overview = 'activity.inspector.overview'
 const activity_inspect_memory = 'activity.inspector.memory'
 const activity_inspect_files = 'activity.inspector.files'
 const activity_inspect_io = 'activity.inspector.io'
+const activity_inspect_diagnostics = 'activity.inspector.diagnostics'
 const activity_inspect_scrollbar = 'activity.inspector.scrollbar'
 const activity_inspect_io_count = 6
 
@@ -90,6 +91,7 @@ enum ActivityInspectTab {
 	memory
 	files
 	io
+	diagnostics
 }
 
 struct ActivityInspector {
@@ -105,6 +107,13 @@ mut:
 	files             string
 	io_raw            string
 	io                ActivityInspectorIo
+	accounting_id     u64
+	diagnostics       ActivityDiagnostics
+	diagnostic_lines  []string
+	cgroup            string
+	exited            bool
+	final_usage       ?ActivityExitRecord
+	exit_reads        int
 	overview_lines    []string
 	memory_lines      []string
 	file_lines        []string
@@ -286,6 +295,11 @@ fn (mut inspector ActivityInspector) read_files() string {
 }
 
 fn (mut inspector ActivityInspector) sample(pid int) {
+	inspector.sample_details(pid)
+	inspector.rebuild_lines()
+}
+
+fn (mut inspector ActivityInspector) sample_details(pid int) {
 	if pid <= 0 { return }
 	if inspector.pid != pid {
 		inspector.pid = pid
@@ -320,7 +334,81 @@ fn (mut inspector ActivityInspector) sample(pid int) {
 	})
 	inspector.last_sample_ms = monotonic_millis()
 	inspector.io.apply(pid, inspector.last_sample_ms, activity_inspector_io_snapshot(inspector.io_raw, inspector.io_available))
+}
+
+fn (mut inspector ActivityInspector) sample_process(row &ActivityRow, sampled_ns u64) {
+	if row.pid != inspector.pid || row.accounting_id != inspector.accounting_id {
+		inspector.accounting_id = row.accounting_id
+		inspector.diagnostics = ActivityDiagnostics{}
+		inspector.exited = false
+		inspector.final_usage = none
+		inspector.exit_reads = 0
+		inspector.io = ActivityInspectorIo{}
+		inspector.cgroup = replace_activity_text(inspector.cgroup, '')
+		inspector.scroll = 0
+		inspector.export_status = replace_activity_text(inspector.export_status, '')
+	}
+	inspector.sample_details(row.pid)
+	group, _ := inspector.read_proc('cgroup')
+	path := activity_cgroup_path(group)
+	unsafe { group.free() }
+	// A second read detects a PID handoff during the inspector's file reads.
+	// Older kernels keep the group view and ordinary I/O tab available.
+	identity, identity_ok := inspector.read_proc('status')
+	accounting_id := activity_resource_field(identity, 'VinixAccountingId') or { u64(0) }
+	first_accounting_id := activity_resource_field(inspector.status, 'VinixAccountingId') or { u64(0) }
+	unsafe { identity.free() }
+	reused := (accounting_id != 0 && accounting_id != row.accounting_id)
+		|| (first_accounting_id != 0 && first_accounting_id != row.accounting_id)
+	if reused || first_accounting_id != accounting_id {
+		unsafe { path.free() }
+		inspector.clear_details()
+		if reused { inspector.mark_exited() }
+		inspector.rebuild_lines()
+		return
+	}
+	inspector.cgroup = replace_activity_text(inspector.cgroup, path)
+	inspector.diagnostics.apply(row, sampled_ns, inspector.io.totals,
+		if identity_ok && accounting_id != 0 && inspector.io_available {
+			activity_resource_field(inspector.io_raw, 'event_wakeups')
+		} else { none })
+	if row.state == `Z` {
+		inspector.mark_exited()
+	}
 	inspector.rebuild_lines()
+}
+
+fn (mut inspector ActivityInspector) mark_exited() {
+	inspector.exited = true
+	inspector.final_usage = activity_exit_record(inspector.accounting_id)
+	inspector.exit_reads = 1
+	inspector.rebuild_diagnostics()
+}
+
+fn (mut inspector ActivityInspector) refresh_exit() {
+	if inspector.final_usage != none || inspector.exit_reads >= 3 { return }
+	inspector.exit_reads++
+	if final := activity_exit_record(inspector.accounting_id) {
+		inspector.final_usage = final
+		inspector.rebuild_diagnostics()
+	}
+}
+
+fn (mut inspector ActivityInspector) clear_details() {
+	inspector.executable = replace_activity_text(inspector.executable, '')
+	inspector.command = replace_activity_text(inspector.command, '')
+	inspector.status = replace_activity_text(inspector.status, '')
+	inspector.maps = replace_activity_text(inspector.maps, '')
+	inspector.smaps = replace_activity_text(inspector.smaps, '')
+	inspector.statm = replace_activity_text(inspector.statm, '')
+	inspector.files = replace_activity_text(inspector.files, '')
+	inspector.io_raw = replace_activity_text(inspector.io_raw, '')
+	inspector.io = ActivityInspectorIo{}
+	inspector.status_available = false
+	inspector.command_available = false
+	inspector.memory_available = false
+	inspector.files_available = false
+	inspector.io_available = false
 }
 
 fn (mut inspector ActivityInspector) rebuild_lines() {
@@ -380,6 +468,7 @@ fn (mut inspector ActivityInspector) rebuild_lines() {
 		inspector.truncated = true
 	}
 	inspector.clamp_scroll()
+	inspector.rebuild_diagnostics()
 }
 
 fn (inspector &ActivityInspector) line_count() int {
@@ -388,6 +477,7 @@ fn (inspector &ActivityInspector) line_count() int {
 		.memory { inspector.memory_lines.len }
 		.files { inspector.file_lines.len }
 		.io { inspector.io_lines.len }
+		.diagnostics { inspector.diagnostic_lines.len }
 	}
 }
 
@@ -397,6 +487,7 @@ fn (inspector &ActivityInspector) line_at(index int) string {
 		.memory { inspector.memory_lines[index] }
 		.files { inspector.file_lines[index] }
 		.io { inspector.io_lines[index] }
+		.diagnostics { inspector.diagnostic_lines[index] }
 	}
 }
 
@@ -463,6 +554,10 @@ fn (mut inspector ActivityInspector) handle(action string) bool {
 			inspector.tab = .io
 			inspector.scroll = 0
 		}
+		activity_inspect_diagnostics {
+			inspector.tab = .diagnostics
+			inspector.scroll = 0
+		}
 		activity_inspect_export {
 			inspector.export_report(if desktop_user_home != '' {
 				desktop_user_home
@@ -491,11 +586,12 @@ fn (mut inspector ActivityInspector) build(width int, height int) ui2.Element {
 		tooltip:             tr('activity.inspector.close')
 		accessibility_label: tr('activity.inspector.close')
 	}
-	tab_width := (width - 42) / 4
+	tab_width := (width - 48) / 5
 	children << activity_toolbar_button(activity_inspect_overview, tr('activity.inspector.overview'), 12, 36, tab_width, inspector.tab == .overview)
 	children << activity_toolbar_button(activity_inspect_memory, tr('activity.inspector.memory'), 18 + tab_width, 36, tab_width, inspector.tab == .memory)
 	children << activity_toolbar_button(activity_inspect_files, tr('activity.inspector.files'), 24 + tab_width * 2, 36, tab_width, inspector.tab == .files)
 	children << activity_toolbar_button(activity_inspect_io, tr('activity.inspector.io'), 30 + tab_width * 3, 36, tab_width, inspector.tab == .io)
+	children << activity_toolbar_button(activity_inspect_diagnostics, tr(activity_inspect_diagnostics), 36 + tab_width * 4, 36, tab_width, inspector.tab == .diagnostics)
 	for index := inspector.scroll; index < inspector.line_count() && index < inspector.scroll + inspector.visible_rows; index++ {
 		children << ui2.label('', inspector.line_at(index), ui2.rect(12, f64(72 + (index - inspector.scroll) * activity_row_height), f64(width - 36), f64(activity_row_height)),
 			ui2.TextStyle{ color: body_text, size: 11 })
@@ -509,6 +605,8 @@ fn (mut inspector ActivityInspector) build(width int, height int) ui2.Element {
 	children << activity_toolbar_button(activity_inspect_export, tr('activity.inspector.export'), 12, height - 32, 116, false)
 	children << ui2.label('', if inspector.export_status != '' {
 		inspector.export_status
+	} else if inspector.exited {
+		tr('activity.inspector.exited')
 	} else if inspector.error != '' {
 		inspector.error
 	} else if inspector.truncated {
@@ -576,11 +674,13 @@ fn (mut inspector ActivityInspector) close() {
 	activity_inspector_free_lines(mut inspector.memory_lines)
 	activity_inspector_free_lines(mut inspector.file_lines)
 	activity_inspector_free_lines(mut inspector.io_lines)
+	activity_inspector_free_lines(mut inspector.diagnostic_lines)
 	unsafe {
 		inspector.overview_lines.free()
 		inspector.memory_lines.free()
 		inspector.file_lines.free()
 		inspector.io_lines.free()
+		inspector.diagnostic_lines.free()
 		inspector.buffer.free()
 		inspector.pid_text.free()
 		inspector.executable.free()
@@ -591,6 +691,7 @@ fn (mut inspector ActivityInspector) close() {
 		inspector.statm.free()
 		inspector.files.free()
 		inspector.io_raw.free()
+		inspector.cgroup.free()
 		inspector.error.free()
 		inspector.export_status.free()
 	}
