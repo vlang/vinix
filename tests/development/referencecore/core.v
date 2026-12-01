@@ -5,7 +5,7 @@ import json2
 import os
 import tools.development.devcore
 
-pub const catalog = ['make', 'cmake', 'ninja', 'sqlite', 'node', 'go', 'java', 'http']
+pub const catalog = ['make', 'cmake', 'ninja', 'sqlite', 'node', 'typescript', 'npm', 'go', 'java', 'http']
 
 pub struct Settings {
 pub:
@@ -23,6 +23,8 @@ pub fn required_tools(profiles []string) []string {
 			'ninja' { ['ninja', 'cc', 'sh'] }
 			'sqlite' { ['sqlite3'] }
 			'node' { ['node'] }
+			'typescript' { ['node', 'tsc'] }
+			'npm' { ['node', 'npm'] }
 			'go' { ['go'] }
 			'java' { ['java', 'javac', 'jar'] }
 			'http' { ['busybox'] }
@@ -40,7 +42,7 @@ pub fn options(root string, selection string, arch string) !Settings {
 	}
 	profiles := selection.split(',')
 	if profiles.len == 0 || profiles.any(it !in catalog) {
-		return error('reference profiles must select make,cmake,ninja,sqlite,node,go,java,http')
+		return error('reference profiles must select ' + catalog.join(','))
 	}
 	mut seen := map[string]bool{}
 	for name in profiles {
@@ -57,7 +59,8 @@ pub fn options(root string, selection string, arch string) !Settings {
 			|| os.stat(path)!.mode & 0o6000 != 0 {
 			return error('reference tool must be executable, without set-ID bits, and inside the SDK: ' + name)
 		}
-		elf(path, arch)!
+		if name in ['tsc', 'npm'] { node_script(path)! }
+		else { elf(path, arch)! }
 		tools[name] = devcore.Pin{path, devcore.file_hash(path)!}
 	}
 	if os.lstat(base + '/lib/libc.so')!.get_filetype() != .regular {
@@ -67,11 +70,28 @@ pub fn options(root string, selection string, arch string) !Settings {
 	return Settings{base, profiles, tools}
 }
 
-pub fn version_arguments(name string) []string {
-	return match name { 'go' { ['version'] } 'busybox' { ['--help'] } else { ['--version'] } }
+pub fn version_argv(name string) []string {
+	tool := '{' + name + '}'
+	return match name {
+		'go' { [tool, 'version'] }
+		'busybox' { [tool, '--help'] }
+		'tsc', 'npm' { ['{node}', '--jitless', tool, '--version'] }
+		else { [tool, '--version'] }
+	}
 }
 
-fn elf(path string, arch string) ! {
+fn node_script(path string) ! {
+	mut file := os.open(path)!
+	defer { file.close() }
+	mut header := []u8{len: 64}
+	count := file.read(mut header)!
+	line := header[..count].bytestr().all_before('\n')
+	if line !in ['#!/usr/bin/env node', '#!/usr/bin/node'] {
+		return error('reference tool must be a Node.js script: ' + path)
+	}
+}
+
+pub fn elf(path string, arch string) ! {
 	mut file := os.open(path)!
 	defer { file.close() }
 	mut header := []u8{len: 20}
@@ -89,6 +109,9 @@ pub fn artifacts(profiles []string) []string {
 		match name {
 			'sqlite' { paths << base + 'project.db' }
 			'node' { paths << [base + 'project.js', base + 'project.data'] }
+			'typescript' { paths << [base + 'project.ts', base + 'project.js', base + 'project.data'] }
+			'npm' { paths << [base + 'vinix-local-dependency-1.0.0.tgz', base + 'package-lock.json',
+				base + 'node_modules/vinix-local-dependency/index.js', base + 'project.js', base + 'project.data'] }
 			'cmake' { paths << [base + 'build/project', base + 'project.data'] }
 			'java' { paths << [base + 'Project.class', base + 'project.jar', base + 'project.data'] }
 			'http' { paths << [base + 'www/cgi-bin/api', base + 'www/index.html', base + 'server.json', base + 'project.data'] }
@@ -159,7 +182,12 @@ fn commands(profile string, work string) [][]string {
 		'ninja' { return [[bin + 'ninja'], [work + '/project']] }
 		'cmake' { return [[bin + 'cmake', '-S', '.', '-B', 'build', '-G', 'Ninja', '-DCMAKE_C_COMPILER=' + bin + 'cc'],
 			[bin + 'cmake', '--build', 'build'], [work + '/build/project']] }
-		'node' { return [[bin + 'node', 'project.js']] }
+		'node' { return [[bin + 'node', '--jitless', 'project.js']] }
+		'typescript' { return [[bin + 'node', '--jitless', bin + 'tsc', '--strict', '--target', 'ES2020', 'project.ts'],
+			[bin + 'node', '--jitless', 'project.js']] }
+		'npm' { return [[bin + 'node', '--jitless', bin + 'npm', 'pack', './dependency', '--offline', '--ignore-scripts'],
+			[bin + 'node', '--jitless', bin + 'npm', 'install', './vinix-local-dependency-1.0.0.tgz', '--offline', '--ignore-scripts', '--no-audit', '--no-fund'],
+			[bin + 'node', '--jitless', 'project.js']] }
 		'go' { return [[bin + 'go', 'build', '-trimpath', '-buildvcs=false', '-o', 'project', 'main.go'],
 			[work + '/project']] }
 		'java' { return [[bin + 'java', '--version'], [bin + 'javac', '--version'], [bin + 'jar', '--version'],
@@ -217,6 +245,19 @@ pub fn verify_report_jit(text string, arch string, profiles []string, qualifier_
 			for name in ['Project.class', 'project.jar', 'project.data'] {
 				hash := outputs['qualification/java/' + name]
 				if hash.len != 64 || !hash.bytes().all(it.is_hex_digit()) { return error('missing Java project artifact pin: ' + name) }
+			}
+		}
+		if profile in ['node', 'typescript', 'npm'] {
+			for name in artifacts([profile])[1..] {
+				hash := outputs[name]
+				if hash.len != 64 || !hash.bytes().all(it.is_hex_digit()) { return error('missing JavaScript workload artifact pin: ' + name) }
+			}
+			for name in required_tools([profile]) {
+				pin := tool_pins[name] or { return error('JavaScript workload input is not pinned: ' + name) }
+				if pin.path != '/opt/reference/bin/' + name || pin.sha256.len != 64
+					|| !pin.sha256.bytes().all(it.is_hex_digit()) {
+					return error('invalid JavaScript workload input pin: ' + name)
+				}
 			}
 		}
 		project := work + '/qualification/' + profile

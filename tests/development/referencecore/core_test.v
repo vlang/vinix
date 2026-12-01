@@ -54,6 +54,7 @@ fn test_a_version_command_or_forged_executable_pin_cannot_qualify_a_project() {
 	qualifier := 'a'.repeat(64)
 	tool_hash := 'b'.repeat(64)
 	tools := { 'node': devcore.Pin{'/opt/reference/bin/node', tool_hash} }
+	outputs := {'qualification/node/project.js': 'c'.repeat(64), 'qualification/node/project.data': 'd'.repeat(64)}
 	mut report := Report{schema: 1, kernel: 'Vinix', architecture: 'aarch64', uid: 1000,
 		context: 'vinix-native', runner_sha256: qualifier, requested: ['node'],
 		command_timeout_seconds: 600, complete: true, all_selected_passed: true,
@@ -61,18 +62,82 @@ fn test_a_version_command_or_forged_executable_pin_cannot_qualify_a_project() {
 			argv: ['/opt/reference/bin/node', '--version'], executable_sha256: tool_hash,
 			log: work + '/qualification/node/command-0.log'
 		}]}]}
-	if _ := verify_report(json2.encode(report), 'aarch64', ['node'], qualifier, tools, work, {}) {
+	if _ := verify_report(json2.encode(report), 'aarch64', ['node'], qualifier, tools, work, outputs) {
 		assert false, 'version output substituted for a project'
 	}
 	report = Report{...report, results: [Verdict{profile: 'node', status: 'passed', commands: [Command{
-		argv: ['/opt/reference/bin/node', 'project.js'], executable_sha256: 'c'.repeat(64),
+		argv: ['/opt/reference/bin/node', '--jitless', 'project.js'], executable_sha256: 'c'.repeat(64),
 		log: work + '/qualification/node/command-0.log'
 	}]}]}
-	if _ := verify_report(json2.encode(report), 'aarch64', ['node'], qualifier, tools, work, {}) {
+	if _ := verify_report(json2.encode(report), 'aarch64', ['node'], qualifier, tools, work, outputs) {
 		assert false, 'changed tool pin accepted'
 	}
-	if _ := verify_report(json2.encode(report), 'x86_64', ['node'], qualifier, tools, work, {}) {
+	if _ := verify_report(json2.encode(report), 'x86_64', ['node'], qualifier, tools, work, outputs) {
 		assert false, 'foreign architecture accepted'
+	}
+}
+
+fn test_node_scripts_are_pinned_inside_the_sdk_and_use_the_pinned_interpreter() {
+	root := sourcecommand.temporary('vinix-reference-node')!
+	defer { os.rmdir_all(root) or {} }
+	sdk_fixture(root)!
+	os.rename(root + '/bin/sqlite3', root + '/bin/node')!
+	os.mkdir(root + '/scripts')!
+	for name in ['tsc', 'npm'] {
+		os.write_file(root + '/scripts/' + name, '#!/usr/bin/env node\nprocess.exit(0)\n')!
+		os.chmod(root + '/scripts/' + name, 0o755)!
+		os.symlink('../scripts/' + name, root + '/bin/' + name)!
+	}
+	settings := options(root, 'node,typescript,npm', 'aarch64')!
+	assert required_tools(settings.profiles) == ['node', 'tsc', 'npm']
+	assert settings.tools['tsc'].sha256 == devcore.file_hash(root + '/scripts/tsc')!
+	assert version_argv('tsc') == ['{node}', '--jitless', '{tsc}', '--version']
+	assert version_argv('npm') == ['{node}', '--jitless', '{npm}', '--version']
+	os.write_file(root + '/scripts/tsc', '#!/bin/sh\nexit 0\n')!
+	if _ := options(root, 'typescript', 'aarch64') { assert false, 'non-JavaScript launcher accepted' }
+	os.rm(root + '/bin/npm')!
+	os.symlink('/usr/bin/npm', root + '/bin/npm')!
+	if _ := options(root, 'npm', 'aarch64') { assert false, 'escaping JavaScript launcher accepted' }
+}
+
+fn test_npm_receipt_requires_offline_pack_install_and_execution_of_the_project() {
+	work := '/home/developer/reference-a/work'
+	project := work + '/qualification/npm'
+	bin := '/opt/reference/bin/'
+	qualifier := 'a'.repeat(64)
+	tool_hash := 'b'.repeat(64)
+	tools := {'node': devcore.Pin{bin + 'node', tool_hash}, 'npm': devcore.Pin{bin + 'npm', 'c'.repeat(64)}}
+	argv := [[bin + 'node', '--jitless', bin + 'npm', 'pack', './dependency', '--offline', '--ignore-scripts'],
+		[bin + 'node', '--jitless', bin + 'npm', 'install', './vinix-local-dependency-1.0.0.tgz', '--offline', '--ignore-scripts', '--no-audit', '--no-fund'],
+		[bin + 'node', '--jitless', 'project.js']]
+	mut executed := []Command{}
+	for i, args in argv {
+		executed << Command{argv: args, executable_sha256: tool_hash, log: project + '/command-' + i.str() + '.log'}
+	}
+	report := Report{schema: 1, kernel: 'Vinix', architecture: 'aarch64', uid: 1000,
+		context: 'vinix-native', runner_sha256: qualifier, requested: ['npm'],
+		command_timeout_seconds: 600, complete: true, all_selected_passed: true,
+		results: [Verdict{profile: 'npm', status: 'passed', commands: executed}]}
+	mut outputs := {
+		'qualification/npm/vinix-local-dependency-1.0.0.tgz': 'd'.repeat(64)
+		'qualification/npm/package-lock.json': 'e'.repeat(64)
+		'qualification/npm/node_modules/vinix-local-dependency/index.js': 'f'.repeat(64)
+		'qualification/npm/project.js': '0'.repeat(64)
+		'qualification/npm/project.data': '1'.repeat(64)
+	}
+	verify_report(json2.encode(report), 'aarch64', ['npm'], qualifier, tools, work, outputs)!
+	mut changed := executed.clone()
+	changed[1] = Command{...changed[1], argv: argv[1].filter(it != '--offline')}
+	forged := Report{...report, results: [Verdict{...report.results[0], commands: changed}]}
+	if _ := verify_report(json2.encode(forged), 'aarch64', ['npm'], qualifier, tools, work, outputs) {
+		assert false, 'npm project accepted an online installation'
+	}
+	if _ := verify_report(json2.encode(report), 'aarch64', ['npm'], qualifier, {'node': tools['node']}, work, outputs) {
+		assert false, 'npm project accepted an unpinned launcher'
+	}
+	outputs.delete('qualification/npm/package-lock.json')
+	if _ := verify_report(json2.encode(report), 'aarch64', ['npm'], qualifier, tools, work, outputs) {
+		assert false, 'npm project accepted missing installation evidence'
 	}
 }
 

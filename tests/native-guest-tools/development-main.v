@@ -241,13 +241,14 @@ fn run() !int {
 	}
 	kernel := os.real_path(os.args[2])
 	stage := os.real_path(os.args[3])
-	state := os.abs_path(os.args[4])
-	if os.exists(state) { return error('state directory must be new') }
+	requested_state := os.abs_path(os.args[4])
+	if os.exists(requested_state) || os.is_link(requested_state) { return error('state directory must be new') }
 	manifest := json2.decode[Stage](os.read_file(stage + '/development-tools.json')!, strict: true)!
 	if manifest.schema != 1 || !manifest.complete || manifest.architecture != arch {
 		return error('incomplete or wrong-architecture tools')
 	}
-	os.mkdir_all(state)!
+	os.mkdir_all(requested_state)!
+	state := os.real_path(requested_state)
 	os.mkdir_all(state + '/kernel/bin')!
 	os.cp(kernel + '/bin/vinix', state + '/kernel/bin/vinix')!
 	init := guesthost.compile_init(guesthost.root() + '/tests/development/guestfixture/core.v', state, arch, false)!
@@ -395,7 +396,7 @@ fn run() !int {
 				os.mkdir_all(root + '/bin')!
 				os.symlink('/opt/reference/bin/sh', root + '/bin/sh')!
 			} else if name !in ['java', 'javac', 'jar'] {
-				steps << BuildStep{ name: 'version-' + name, argv: ['{' + name + '}', ...referencecore.version_arguments(name)], artifacts: []string{} }
+				steps << BuildStep{ name: 'version-' + name, argv: referencecore.version_argv(name), artifacts: []string{} }
 			}
 		}
 		source := root + '/home/developer/reference-source'

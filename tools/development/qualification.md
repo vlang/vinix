@@ -35,9 +35,9 @@ uploads are disabled in project command environments.
 | Rust / Cargo | Compile or build offline, run a thread, use a vector, write/read a file and execute the exact binary. |
 | Go | Build, communicate with a goroutine through a channel, write/read a file and execute the exact binary. |
 | Java | Record JDK/JAR versions, compile, create an executable JAR with fixed entry timestamps, run it, join a thread and write/read a file. |
-| JavaScript / TypeScript | Run Node file/crypto checks; compile strict typed code with tsc and execute its JavaScript. |
+| JavaScript / TypeScript | Run Node file/crypto checks, compile strict typed code with tsc, and execute the resulting JavaScript with a file readback. |
 | GNU make / CMake / Ninja | Build and execute the same C thread/file project through each build system. |
-| npm | Pack a local dependency, install its archive offline with scripts disabled, and resolve it from the real Node project. |
+| npm | Pack a local dependency, install its archive offline with scripts disabled, and resolve it from a Node project that writes and reads the dependency's result. |
 | GDB | Compile a child with symbols, break at main, run, obtain a source-level backtrace and continue to the success marker. No attach to another user's process or permission override. |
 | SQLite | Commit and roll back transactions, reopen the database, check integrity and validate the retained row. |
 | HTTP | Start a pinned BusyBox server on an unprivileged loopback port; refuse missing/wrong credentials and traversal, serve GET/HEAD requests, execute an authenticated V CGI application, and retire the owned server group. |
@@ -69,7 +69,8 @@ qualify the complete catalog or IDE workflows.
 
 The guest controller also accepts a separate prepared reference prefix through
 `VINIX_DEVELOPMENT_REFERENCE_SDK`, with an explicit comma-separated
-`VINIX_DEVELOPMENT_REFERENCE_PROFILES` selection from `make,cmake,ninja,sqlite,node,go,java,http`.
+`VINIX_DEVELOPMENT_REFERENCE_PROFILES` selection from
+`make,cmake,ninja,sqlite,node,typescript,npm,go,java,http`.
 Its [reference-mode instructions](../../tests/development/README.md) describe the
 flat prefix, required tool entries and native runtime closure. Each selected
 workflow runs twice as UID/GID 1000 through a pinned build plan. The controller
@@ -96,6 +97,16 @@ prefix. Its native AArch64 gate validates the version, full SDK/runtime pins,
 actual trimmed compile argv and exact executed artifact hash. This covers the
 pure-Go reference project; x86 Go, cgo, wider modules and network/server projects
 remain open.
+
+[stage-node.v](stage-node.v) imports a native musl Node.js installation and
+its npm and TypeScript packages. The native profiles use `node --jitless` for
+the tool scripts and project programs, retaining Vinix's default executable
+memory policy. The guest controller pins the Node executable, both tool
+scripts and their SDK closure, and checks compiled JavaScript, offline npm
+package archive/lock/install artifacts and `42` readbacks across two fresh
+workspaces. Node and TypeScript passed on both architectures. Offline npm
+passed on x86_64 and remains open on AArch64 after a reproduced install abort.
+See the [native JavaScript gate](../../tests/development/node.md).
 
 [stage-java.v](stage-java.v) imports an existing native OpenJDK installation,
 its ELF runtime dependencies and the supplied overlay's standard Java trust

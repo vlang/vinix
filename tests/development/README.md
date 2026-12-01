@@ -334,9 +334,10 @@ This mode uses the four base arguments and a separate SDK, with commands under
 `bin`, native musl and other runtime libraries under `lib`, and the complete
 compiler/modules/data closure needed by the selected tools. `lib/libc.so` must
 be an ordinary file. Internal relative tool aliases are preserved. Selected
-executables must be native ELF64 without set-ID bits; escaped aliases, wrong
-architectures, duplicate/unknown profiles and incomplete option pairs are
-refused before creating state. The current reference catalog is:
+executables must be native ELF64 without set-ID bits. The pinned `tsc` and
+`npm` JavaScript entries run through the pinned `node` binary. Escaped aliases,
+wrong architectures, duplicate/unknown profiles and incomplete option pairs
+are refused before creating state. The reference catalog is:
 
 | Profile | Required `bin` entries |
 | --- | --- |
@@ -345,6 +346,8 @@ refused before creating state. The current reference catalog is:
 | `cmake` | `cmake`, `ninja`, `cc`, `sh` |
 | `sqlite` | `sqlite3` |
 | `node` | `node` |
+| `typescript` | `node`, `tsc`, with the matching TypeScript package |
+| `npm` | `node`, `npm`, with the matching npm package |
 | `go` | `go`, with its matching standard library and native compiler subprograms |
 | `java` | `java`, `javac`, `jar`, with a complete matching JDK |
 | `http` | `busybox`, with the HTTP applet, Basic authentication and CGI support |
@@ -373,6 +376,9 @@ must contain the expected `42`. Reports retain workspace paths and timestamps;
 their contents are validated independently rather than required to hash equally.
 Missing tools, failed projects and differing artifacts fail the gate. Failed
 runs retain version/command diagnostics and the failed build receipt.
+
+See the [JavaScript gate](node.md) for prepared Node.js SDK inputs and native
+Node, TypeScript and npm receipts.
 
 The [minimal server builder](../../tools/development/build-http.v) prepares
 BusyBox 1.36.1 from a pinned archive with the required HTTP/Basic-auth/CGI

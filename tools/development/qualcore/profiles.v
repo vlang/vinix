@@ -80,6 +80,24 @@ if (fs.readFileSync("project.data", "utf8") !== "42" || crypto.createHash("sha25
 console.log("VINIX-TOOLCHAIN:PASS");
 '
 
+const typescript_source = 'declare function require(name: "node:fs"): {
+    writeFileSync(path: string, data: string, options: {mode: number}): void;
+    readFileSync(path: string, encoding: "utf8"): string;
+};
+const fs = require("node:fs");
+const answer: number = [20, 22].reduce((a, b) => a + b);
+fs.writeFileSync("project.data", String(answer), {mode: 0o600});
+if (fs.readFileSync("project.data", "utf8") !== "42") throw new Error("readback");
+console.log("VINIX-TOOLCHAIN:PASS");
+'
+
+const npm_source = 'const fs = require("node:fs");
+const answer = require("vinix-local-dependency");
+fs.writeFileSync("project.data", String(answer), {mode: 0o600});
+if (fs.readFileSync("project.data", "utf8") !== "42") process.exit(1);
+console.log("VINIX-TOOLCHAIN:PASS");
+'
+
 fn (mut runner Runner) profile(name string) ! {
 	match name {
 		'c' {
@@ -135,16 +153,12 @@ fn (mut runner Runner) profile(name string) ! {
 		}
 		'node' {
 			runner.write('project.js', node_source)!
-			if runner.command('node', ['project.js'])!.trim_space() != marker {
-				return error('Node project failed')
-			}
+			runner.verify_javascript()!
 		}
 		'typescript' {
-			runner.write('project.ts', 'const answer: number = [20, 22].reduce((a: number, b: number) => a + b);\nif (answer !== 42) throw new Error("answer");\nconsole.log("VINIX-TOOLCHAIN:PASS");\n')!
-			runner.command('tsc', ['--strict', '--target', 'ES2020', 'project.ts'])!
-			if runner.command('node', ['project.js'])!.trim_space() != marker {
-				return error('TypeScript output failed')
-			}
+			runner.write('project.ts', typescript_source)!
+			runner.javascript_tool('tsc', ['--strict', '--target', 'ES2020', 'project.ts'])!
+			runner.verify_javascript()!
 		}
 		'make', 'cmake', 'ninja' { runner.build_system(name)! }
 		'npm' { runner.npm_project()! }
@@ -198,14 +212,35 @@ fn (mut runner Runner) build_system(name string) ! {
 
 fn (mut runner Runner) npm_project() ! {
 	os.mkdir(runner.work + '/dependency')!
-	runner.write('dependency/package.json', '{"name":"vinix-local-dependency","version":"1.0.0","main":"index.js"}\n')!
+	runner.write('dependency/package.json', '{"name":"vinix-local-dependency","version":"1.0.0","main":"index.js","scripts":{"postinstall":"exit 97"}}\n')!
 	runner.write('dependency/index.js', 'module.exports = 42;\n')!
 	runner.write('package.json', '{"name":"vinix-local-project","version":"1.0.0","private":true}\n')!
-	runner.command('npm', ['pack', './dependency', '--offline', '--ignore-scripts'])!
-	runner.command('npm', ['install', './vinix-local-dependency-1.0.0.tgz', '--offline',
+	runner.javascript_tool('npm', ['pack', './dependency', '--offline', '--ignore-scripts'])!
+	runner.javascript_tool('npm', ['install', './vinix-local-dependency-1.0.0.tgz', '--offline',
 		'--ignore-scripts', '--no-audit', '--no-fund'])!
-	runner.write('project.js', 'if (require("vinix-local-dependency") !== 42) process.exit(1);\nconsole.log("VINIX-TOOLCHAIN:PASS");\n')!
-	if runner.command('node', ['project.js'])!.trim_space() != marker {
-		return error('offline package installation failed')
+	runner.write('project.js', npm_source)!
+	runner.verify_javascript()!
+}
+
+fn (mut runner Runner) javascript_tool(program string, args []string) ! {
+	if os.uname().sysname.to_lower() == 'vinix' {
+		// The maintained npm and TypeScript launchers are JavaScript files.
+		// Invoke their interpreter directly so its memory policy is explicit.
+		runner.command('node', ['--jitless', tool(program)!, ...args])!
+	} else {
+		runner.command(program, args)!
+	}
+}
+
+fn (mut runner Runner) verify_javascript() ! {
+	mut args := ['project.js']
+	if os.uname().sysname.to_lower() == 'vinix' { args.prepend('--jitless') }
+	output := runner.command('node', args)!
+	// Some V8 releases print this diagnostic before running a jitless project.
+	project_output := if args.len == 2 {
+		output.trim_string_left('Warning: disabling flag --expose_wasm due to conflicting flags\n')
+	} else { output }
+	if project_output.trim_space() != marker {
+		return error('JavaScript project returned unexpected output')
 	}
 }
