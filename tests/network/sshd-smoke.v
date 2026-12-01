@@ -22,6 +22,66 @@ fn password_attempt(options []string, password string) os.Result {
 		'-o', 'NumberOfPasswordPrompts=1', 'ssh-test@127.0.0.1', '/bin/busybox id -un'])
 }
 
+fn development_smoke(work string, identity string) ! {
+	host_key := os.read_file('/etc/ssh/ssh_host_ed25519_key.pub')!.fields()
+	if host_key.len < 2 || host_key[0] != 'ssh-ed25519' {
+		return error('missing Ed25519 host key')
+	}
+	known_hosts := '${work}/development_hosts'
+	os.write_file(known_hosts, '[127.0.0.1]:2223 ${host_key[0]} ${host_key[1]}\n')!
+	ssh := ['/usr/bin/ssh', '-F', '/dev/null', '-o', 'ConnectTimeout=3', '-o',
+		'StrictHostKeyChecking=yes', '-o', 'HostKeyAlgorithms=ssh-ed25519', '-o',
+		'GlobalKnownHostsFile=/dev/null', '-o', 'UserKnownHostsFile=${known_hosts}', '-o',
+		'IdentityAgent=none', '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-i', identity]
+	remote := [...ssh, '-p', '2223', 'ssh-test@127.0.0.1']
+	checkout := '${work}/project'
+	git_ssh := ssh.map(os.quoted_path(it)).join(' ')
+	git := ['/usr/bin/git', '-c', 'core.sshCommand=${git_ssh}', '-c',
+		'user.name=Vinix SSH fixture', '-c', 'user.email=ssh-fixture@localhost']
+	repo := 'ssh://ssh-test@127.0.0.1:2223/home/ssh-test/project.git'
+	checked([...remote,
+		'umask 077 && /usr/bin/git init --bare --initial-branch=main "$HOME/project.git"'])!
+	checked([...git, 'init', '--initial-branch=main', checkout])!
+	source := 'fn main() { println("first revision") }\n'
+	os.write_file('${checkout}/main.v', source)!
+	checked([...git, '-C', checkout, 'add', 'main.v'])!
+	checked([...git, '-C', checkout, 'commit', '-m', 'Add project'])!
+	checked([...git, '-C', checkout, 'push', repo, 'main'])!
+	first := checked([...git, '-C', checkout, 'rev-parse', 'HEAD'])!.trim_space()
+	user_id := checked(['/bin/busybox', 'id', '-u', 'ssh-test'])!.trim_space()
+	group_id := checked(['/bin/busybox', 'id', '-g', 'ssh-test'])!.trim_space()
+	if user_id == '0' || group_id == '0' {
+		return error('development account is privileged')
+	}
+	account := checked([...remote, '/bin/busybox id -u && /bin/busybox id -g'])!.trim_space()
+	if account != '${user_id}\n${group_id}' {
+		return error('remote login did not use the ordinary account')
+	}
+	checked([...remote,
+		'umask 077 && /usr/bin/git clone "$HOME/project.git" "$HOME/project"'])!
+	if os.read_file('/home/ssh-test/project/main.v')! != source {
+		return error('remote checkout differs from the pushed source')
+	}
+	changed := 'fn main() { println("remote revision") }\n'
+	checked([...remote, 'cd "$HOME/project" && ' +
+		"printf %s ${os.quoted_path(changed)} > main.v && " +
+		'/usr/bin/git -c user.name=developer -c user.email=developer@localhost ' +
+		'commit -am "Edit remotely" && /usr/bin/git push origin main'])!
+	fetched := '${work}/fetched'
+	checked([...git, 'clone', repo, fetched])!
+	if os.read_file('${fetched}/main.v')! != changed
+		|| checked([...git, '-C', fetched, 'rev-parse', 'HEAD^'])!.trim_space() != first {
+		return error('SSH clone did not return the remote edit and its parent')
+	}
+	for path in ['/home/ssh-test/project.git', '/home/ssh-test/project'] {
+		owner := checked(['/bin/busybox', 'stat', '-c', '%u:%g:%a', path])!.trim_space()
+		if owner != '${user_id}:${group_id}:700' {
+			return error('remote workspace has unexpected owner or mode: ${path} ${owner}')
+		}
+	}
+	println('VINIX SSH DEVELOPMENT: PASS')
+}
+
 fn password_smoke(work string, identity string, options []string) ! {
 	checked(['/usr/sbin/vinix-account', 'init'])!
 	password := 'ssh smoke fixture password'
@@ -92,6 +152,7 @@ fn password_smoke(work string, identity string, options []string) ! {
 	if result.exit_code != 0 || result.output.trim_space().all_after_last('\n') != 'ssh-test' {
 		return error('Vinix account password login failed: ${result.output}')
 	}
+	development_smoke(work, identity)!
 	checked(['/usr/sbin/vinix-account', 'lock', 'ssh-test', 'on'])!
 	result = os.exec(key_login)
 	if result.exit_code != 255 || (!result.output.contains('Permission denied')
