@@ -1,0 +1,6 @@
+description = Start a service in your desktop session
+auth = self
+exec = /usr/bin/vinix-session
+arg = --authorized-service-control
+arg = start
+param = service-name

@@ -7,6 +7,22 @@ import desktop.sessionipc
 import os
 
 fn main() {
+	if os.args.len >= 2 && os.args[1] == '--authorized-service-control' {
+		if os.args.len != 4 {
+			eprintln('vinix-session: expected a service operation and name')
+			exit(2)
+		}
+		uid := sessioncore.number(os.getenv('VINIX_AUTH_UID'), 1, 4294967294) or {
+			eprintln('vinix-session: expected an authenticated ordinary account')
+			exit(1)
+		}
+		sessionipc.session_authorized_service(u32(uid), os.args[2], os.args[3]) or {
+			eprintln('vinix-session: ${err}')
+			exit(1)
+		}
+		println('ok')
+		return
+	}
 	if os.args.len >= 3 && os.args[1] == '--session-control' {
 		reply := sessionipc.session_call(os.args[2], os.args[3..]) or {
 			eprintln(err)

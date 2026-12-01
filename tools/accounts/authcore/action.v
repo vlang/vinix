@@ -23,8 +23,9 @@
 //	         password; only for explicitly public, bounded service actions
 //
 // `param` lines say what the caller supplies, in order, after the fixed
-// arguments: `name` (an account name), `hostname`, `number`, `text` (one
-// line of printable text that does not start with a hyphen) or
+// arguments: `name` (an account name), `hostname`, `number`, `service-name`
+// (an existing session service identifier), `text` (one line of printable
+// text that does not start with a hyphen) or
 // `choice:a,b,c`. `input = secret` lets the caller send up to 4096 bytes
 // that the program reads from standard input: a new password, which must
 // not be on a command line.
@@ -49,6 +50,7 @@ pub enum ParamKind {
 	number
 	text
 	choice
+	service_name
 }
 
 pub struct Param {
@@ -107,6 +109,19 @@ fn valid_number(text string) bool {
 	return true
 }
 
+// The fixed helper reads a positional service identifier, including names
+// starting with a dash. Registry names use this same alphabet and bound.
+fn valid_service_name(value string) bool {
+	if value.len == 0 || value.len > 128 { return false }
+	for byte in value {
+		if !((byte >= `a` && byte <= `z`) || (byte >= `A` && byte <= `Z`)
+			|| (byte >= `0` && byte <= `9`) || byte in [`-`, `_`, `.`]) {
+			return false
+		}
+	}
+	return true
+}
+
 fn valid_fixed_argument(text string) bool {
 	if text.len == 0 || text.len > max_text {
 		return false
@@ -128,6 +143,7 @@ pub fn (p Param) accepts(value string) bool {
 		.text { value.len > 0 && value.len <= max_text && value[0] != `-`
 				&& accountcore.valid_field(value.replace(':', ' '), max_text) }
 		.choice { value in p.choices }
+		.service_name { valid_service_name(value) }
 	}
 }
 
@@ -153,6 +169,7 @@ fn parse_param(value string) !Param {
 				kind: .text
 			}
 		}
+		'service-name' { return Param{ kind: .service_name } }
 		else {}
 	}
 	if value.starts_with('choice:') {

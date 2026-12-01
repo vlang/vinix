@@ -56,6 +56,8 @@ const session_routes = [
 	SessionRoute{.service_import, session_handle_service_import, false},
 	SessionRoute{.service_remove, session_handle_service_remove, false},
 	SessionRoute{.service_enable, session_handle_service_enable, false},
+	SessionRoute{.service_status, session_handle_service_status, false},
+	SessionRoute{.service_authorized, session_handle_service_authorized, false},
 	SessionRoute{.shutdown, session_handle_shutdown, false},
 ]!
 
@@ -203,10 +205,11 @@ fn session_handle_dialog_take(mut daemon SessionDaemon, mut request SessionReque
 }
 
 fn session_handle_services(mut daemon SessionDaemon, mut _ SessionRequest) !string {
-	mut w := sessioncore.Writer{}
+	mut w := &sessioncore.Writer{}
+	defer { unsafe { free(w) } }
 	w.add('vinix-service-status\t1\n')
 	for i in 0 .. daemon.supervisor.count {
-		v := daemon.supervisor.services[i]
+		v := unsafe { &daemon.supervisor.services[i] }
 		w.add('service\t')
 		w.number(i)
 		w.add('\t')
@@ -214,6 +217,25 @@ fn session_handle_services(mut daemon SessionDaemon, mut _ SessionRequest) !stri
 		for value in [int(v.state), v.pid, v.exit_status, int(v.enabled), v.failures]! {
 			w.add('\t')
 			w.number(value)
+		}
+		w.add('\n')
+	}
+	return w.finish()
+}
+
+fn session_handle_service_status(mut daemon SessionDaemon, mut _ SessionRequest) !string {
+	states := ['stopped', 'starting', 'running', 'stopping', 'backoff', 'failed']!
+	mut w := &sessioncore.Writer{}
+	defer { unsafe { free(w) } }
+	w.add('NAME\tSTATE\tENABLED\tREQUESTED\tPID\n')
+	for i in 0 .. daemon.supervisor.count {
+		v := unsafe { &daemon.supervisor.services[i] }
+		w.add(v.name.str())
+		w.add('\t')
+		w.add(states[int(v.state)])
+		for n in [int(v.enabled), int(v.requested()), v.pid]! {
+			w.add('\t')
+			w.number(n)
 		}
 		w.add('\n')
 	}
@@ -472,8 +494,8 @@ fn session_handle_service_remove(mut daemon SessionDaemon, mut request SessionRe
 		}
 	}
 	if index < 0 { return error('unknown service') }
-	service := daemon.supervisor.services[index]
-	if service.enabled || service.pid != 0 || service.state !in [.stopped, .failed] {
+	service := unsafe { &daemon.supervisor.services[index] }
+	if service.enabled || service.requested() || service.pid != 0 || service.state !in [.stopped, .failed] {
 		return error('disable and stop the service before removal')
 	}
 	for i in 0 .. daemon.supervisor.count {
@@ -511,13 +533,41 @@ fn session_handle_service_remove(mut daemon SessionDaemon, mut request SessionRe
 fn session_handle_service_enable(mut daemon SessionDaemon, mut request SessionRequest) !string {
 	mut message := unsafe { &request.message }
 	index := int(sessioncore.number(message.fields[1].str(), 0, daemon.supervisor.count - 1)!)
-	previous := daemon.supervisor.services[index].enabled
-	daemon.supervisor.enable(index, sessioncore.number(message.fields[2].str(), 0, 1)! != 0)!
+	enabled := sessioncore.number(message.fields[2].str(), 0, 1)! != 0
+	daemon.set_service_enabled(index, enabled)!
+	return 'ok'
+}
+
+fn (mut daemon SessionDaemon) set_service_enabled(index int, enabled bool) ! {
+	previous := daemon.supervisor.services[index]
+	daemon.supervisor.enable(index, enabled)!
 	daemon.save_services() or {
-		daemon.supervisor.enable(index, previous) or {}
+		// Pre-rename failures preserve the entire running state. A
+		// post-rename sync error leaves the new snapshot visible as well.
+		if !sessioncore.snapshot_was_published(err) {
+			daemon.supervisor.services[index] = previous
+		}
 		return err
 	}
-	return 'ok'
+}
+
+fn session_handle_service_authorized(mut daemon SessionDaemon, mut request SessionRequest) !string {
+	if daemon.stop { return error('session is shutting down') }
+	message := unsafe { &request.message }
+	operation := message.fields[1].str()
+	name := message.fields[2].str()
+	for i in 0 .. daemon.supervisor.count {
+		service := &daemon.supervisor.services[i]
+		if service.name.str() != name { continue }
+		if service.system { return error('system service requires the desktop controls') }
+		match operation {
+			'start', 'stop' { daemon.supervisor.request_run(i, operation == 'start')! }
+			'enable', 'disable' { daemon.set_service_enabled(i, operation == 'enable')! }
+			else { return error('unknown service operation') }
+		}
+		return 'ok'
+	}
+	return error('unknown service')
 }
 
 fn session_handle_shutdown(mut daemon SessionDaemon, mut _ SessionRequest) !string {

@@ -18,7 +18,11 @@ fn test_session_registry_has_unique_complete_locked_definitions() {
 		assert rule.operation != .invalid
 		assert rule.min_fields > 0 && rule.max_fields >= rule.min_fields
 		assert rule.max_fields <= 24
-		prefix := if rule.domain == .compositor { 'compositor/' } else { 'application/' }
+		prefix := match rule.domain {
+			.compositor { 'compositor/' }
+			.application { 'application/' }
+			.auth_service { 'auth-service/' }
+		}
 		assert rule.selector.starts_with(prefix)
 		for other_name, other_rule in session_rules {
 			if name == other_name { continue }
@@ -33,7 +37,7 @@ fn test_application_selectors_keep_existing_protocol_and_reject_wrong_arity() {
 	caller := selector_test_caller()
 	policy := Policy{}
 	for command in ['ping', 'clipboard.offer', 'clipboard.read', 'clipboard.request', 'exchange.take',
-		'policy', 'time.offset', 'settings.status', 'dialog.open', 'dialog.take', 'services', 'notify',
+		'policy', 'time.offset', 'settings.status', 'dialog.open', 'dialog.take', 'services', 'service.status', 'notify',
 		'alarm', 'alarm.cancel', 'action'] {
 		mut found := false
 		for _, rule in session_rules {
@@ -49,6 +53,26 @@ fn test_application_selectors_keep_existing_protocol_and_reject_wrong_arity() {
 			}
 		}
 		assert found, command
+	}
+}
+
+fn test_root_authorizer_has_one_narrow_ordinary_session_operation() ! {
+	policy := Policy{}
+	authorizer := SessionCaller{ pid: 300, uid: 0, session_uid: 1000 }
+	for command, rule in session_rules {
+		if command == 'service.authorized' {
+			assert authorize_session(command, 3, authorizer, &policy)! == .service_authorized
+			continue
+		}
+		if _ := authorize_session(command, rule.min_fields, authorizer, &policy) {
+			assert false, 'root helper reached ${command}'
+		}
+	}
+	for caller in [selector_test_caller(), selector_test_compositor(),
+		SessionCaller{ pid: 300, uid: 0, session_uid: 0 }] {
+		if _ := authorize_session('service.authorized', 3, caller, &policy) {
+			assert false, 'service management requires root authorization for an ordinary broker'
+		}
 	}
 }
 
@@ -113,6 +137,7 @@ fn test_current_privacy_policy_denies_all_clipboard_transfer_endpoints() {
 	caller := selector_test_compositor()
 	mut policy := Policy{}
 	for _, rule in session_rules {
+		if rule.domain == .auth_service { continue }
 		assert authorize_session(rule.command, rule.min_fields, caller, &policy)! == rule.operation
 	}
 	policy.clipboard_apps = false

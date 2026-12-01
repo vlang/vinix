@@ -16,11 +16,19 @@ fn test_fixed_arguments_for_reviewed_changes() ! {
 fn test_only_a_discoverable_command_with_the_right_arity_is_admitted() ! {
 	for args in [['users'], ['users', 'sudo', 'id'], ['services', 'list', 'service.enable'],
 		['storage', 'create', '/dev/vda'], ['network', 'hostname', 'a', 'b'],
-		['diagnostics', 'watch-boot']] {
+		['diagnostics', 'watch-boot'], ['services', 'start'], ['services', 'stop', 'owner', 'name']] {
 		find(args) or { continue }
 		assert false, 'accepted ${args}'
 	}
 	for command in commands {
 		assert find([command.group, command.verb, ...command.parameters])! == command
+	}
+}
+
+fn test_service_lifecycle_uses_named_own_account_authentication_actions() ! {
+	for verb in ['start', 'stop', 'enable', 'disable'] {
+		command := find(['services', verb, 'example.service'])!
+		assert command.program == auth
+		assert command.argv(['example.service'], false) == ['run', 'session-service-${verb}', 'example.service']
 	}
 }

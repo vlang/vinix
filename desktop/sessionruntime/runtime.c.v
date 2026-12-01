@@ -69,6 +69,18 @@ pub fn private_directory(path string) bool {
 	return owned_directory(path, uid, true)
 }
 
+// The authentication service routes authorized lifecycle calls to an existing
+// ordinary broker. It never trusts runtime overrides or creates paths as root.
+pub fn service_control_directory(uid u32) ?string {
+	if uid == 0 { return none }
+	path := directory_for(uid, '', false)
+	if !trusted_parent(path, uid) || !owned_directory(path, uid, true) {
+		unsafe { path.free() }
+		return none
+	}
+	return path
+}
+
 // A caller can explicitly connect/listen elsewhere. The selected session
 // socket always validates its private directory first, including for clients.
 pub fn socket_directory(path string, name string) bool {

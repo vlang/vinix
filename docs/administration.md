@@ -7,7 +7,7 @@ session, use `ssh -t` when a command needs an interactive password prompt.
 
 | Group | Commands | Access |
 | --- | --- | --- |
-| `services` | `list` returns the caller's desktop session services | Running desktop session for the calling UID |
+| `services` | `list`, `status`, `start NAME`, `stop NAME`, `enable NAME`, `disable NAME` | Running desktop session for the calling UID. Changes require the ordinary account's own password |
 | `users` | `list`, `check`, `add`, `remove`, `rename`, `password`, `lock`, `admin` | Administrator password or root through `vinix-authd` |
 | `storage` | `mounts`, `status DEVICE`, `health DEVICE` | Mount table and existing `vinix-volume` device permissions |
 | `network` | `status` reads interface traffic counters. `hostname NAME` changes and saves the hostname. `hosts` and `hosts-review-*` inspect local resolver mappings. `hosts-apply-*` apply reviewed edits | Counter and mapping reads are public. Changes require an administrator password or root |
@@ -15,12 +15,25 @@ session, use `ssh -t` when a command needs an interactive password prompt.
 | `policy` | `show`, `review FILE`, `apply FINGERPRINT FILE` manage application policy | Package service read permissions. Applying a reviewed change requires an administrator password or root |
 | `diagnostics` | `show`, `export` inspect logs on images with `vinix-diagnostics` | Own session for ordinary users, system log for root |
 
-`services list` returns the broker's `vinix-service-status` version 1 format.
-After the header, each tab-delimited row contains `service`, index, name,
-state, PID, exit status, enabled flag and failure count. State values 0 through
-5 correspond to stopped, starting, running, stopping, backoff and failed.
-Use the desktop service controls to change a session service. System daemon
-lifecycle remains with its existing boot or launch mechanism.
+`vinix-admin services status` shows service names, process state, PID, and both
+the configured and current requests to run. Use `start NAME` or `stop NAME` to
+change the current request for the lifetime of the broker. Use `enable NAME` or
+`disable NAME` to apply the request now and save it for later sessions. The
+supervisor starts providers before their dependents and stops dependents first.
+After a successful command, the process state can take time to change. A service
+with `REQUESTED` set to `1` waits for its dependencies when they are down.
+
+Lifecycle commands authenticate through `vinix-authd`, which records the
+operation, calling account, and result in its audit log. The broker receives only
+a named operation for an existing user service. The desktop remains responsible
+for importing or removing service definitions. System services use their existing
+desktop or boot controls.
+
+`services list` retains the broker's `vinix-service-status` version 1 format.
+After the header, each tab-delimited row contains `service`, index, hex-encoded
+name, state, PID, exit status, configured enable flag and failure count. State
+values 0 through 5 correspond to stopped, starting, running, stopping, backoff
+and failed.
 
 For package upgrades, read the output of `vinix-admin updates review-upgrade`,
 then pass its fingerprint to `vinix-admin updates apply-upgrade`. Review a

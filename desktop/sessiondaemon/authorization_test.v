@@ -42,10 +42,10 @@ fn test_broker_selector_filters_run_before_argument_decoding_or_side_effects() {
 	// These have the right shape but invalid encoded arguments. Domain denial
 	// must happen before unfield(), file access, queuing or a settings handler.
 	for request in ['settings.set\tzz', 'policy.set\tzz', 'service.import\tzz\tzz\tzz',
-		'exchange.grant\tzz', 'dialog.result\tzz\tzz\tzz'] {
+		'exchange.grant\tzz', 'dialog.result\tzz\tzz\tzz', 'service.authorized\tzz\tzz'] {
 		mut denied := false
 		daemon.handle(peer, request, false) or {
-			assert err.msg().starts_with('compositor/')
+			assert err.msg().starts_with('compositor/') || err.msg() == 'auth-service/services/manage'
 			denied = true
 		}
 		assert denied
@@ -85,4 +85,31 @@ fn test_pid_equality_never_grants_the_compositor_domain() {
 		assert daemon.handle(peer, 'take', true)! == 'empty'
 		assert !daemon.stop
 	}
+}
+
+fn test_authorized_handler_refuses_system_services_and_preserves_state_on_failed_publication() ! {
+	mut daemon := &SessionDaemon{ home: '/dev/null' }
+	defer { unsafe { free(daemon) } }
+	daemon.supervisor.count = 1
+	daemon.supervisor.services[0] = sessioncore.Service{
+		name: sessioncore.text('test.service')!
+		executable: sessioncore.text('/bin/sleep')!
+		system: true
+		state: .failed
+		failures: 3
+		run_request: .stop
+	}
+	mut request := &SessionRequest{}
+	defer { unsafe { free(request) } }
+	request.message.fields[1].set('start')!
+	request.message.fields[2].set('test.service')!
+	if _ := session_handle_service_authorized(mut daemon, mut request) {
+		assert false, 'auth service modified a system service'
+	}
+	daemon.supervisor.services[0].system = false
+	before := daemon.supervisor.services[0]
+	if _ := daemon.set_service_enabled(0, true) {
+		assert false, 'invalid home accepted the new service snapshot'
+	}
+	assert daemon.supervisor.services[0] == before
 }

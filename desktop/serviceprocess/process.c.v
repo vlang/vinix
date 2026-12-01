@@ -23,7 +23,8 @@ pub fn status(lease int, fallback int) int {
 	return int(result)
 }
 
-pub fn start(service sessioncore.Service, home string) Process {
+// The inline service definition stays valid through fork/exec.
+pub fn start(service &sessioncore.Service, home string) Process {
 	directory := '${home}/.vinix-service-logs'
 	defer { unsafe { directory.free() } }
 	if !sessionipc.session_private_directory(directory) { return Process{-1, -1} }

@@ -399,7 +399,7 @@ fn (mut daemon SessionDaemon) settings_apply_inner(message sessionipc.SessionMes
 		mut service := sessioncore.Service{ name: sessioncore.text('settings-operation')!, executable: sessioncore.text(program)! }
 		for i, arg in args { service.arguments[i].set(arg)! }
 		service.argument_count = args.len
-		process := serviceprocess.start(service, daemon.home)
+		process := serviceprocess.start(unsafe { &service }, daemon.home)
 		daemon.operation_pid = process.pid
 		daemon.operation_lease = process.lease
 		if daemon.operation_pid <= 0 { return error('could not start settings operation') }

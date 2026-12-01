@@ -76,3 +76,31 @@ fn test_invalid_graph_and_stop_timeout() {
 	_ = s.tick(2000)
 	assert s.tick(7000).items[0].operation == .kill
 }
+
+fn test_service_run_override_respects_dependencies_and_is_not_persisted() ! {
+	mut s := services_fixture()
+	s.enable(0, false)!
+	assert s.tick(1000).count == 0
+	s.request_run(0, true)!
+	assert s.tick(1010).items[0] == ServiceCommand{0, .start}
+	s.started(0, 10, 1010)
+	assert s.tick(1020).items[0] == ServiceCommand{1, .start}
+	s.started(1, 11, 1020)
+	assert s.tick(1030).items[0] == ServiceCommand{2, .start}
+	s.started(2, 12, 1030)
+	assert !s.services[0].enabled && s.services[0].requested()
+	config := s.encode()
+	defer { unsafe { config.free() } }
+	mut reloaded := decode_services(config, false)!
+	assert !reloaded.services[0].requested() && reloaded.tick(1040).count == 0
+	s.request_run(0, false)!
+	for i := 2; i >= 0; i-- {
+		now := 1100 - i
+		assert s.tick(now).items[0] == ServiceCommand{i, .terminate}
+		s.exited(i, 0, now)
+	}
+	assert s.tick(1200).count == 0
+	s.enable(0, true)!
+	assert s.services[0].run_request == .configured
+	assert s.tick(1201).items[0] == ServiceCommand{0, .start}
+}

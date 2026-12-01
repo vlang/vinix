@@ -4,6 +4,7 @@ module sessionipc
 import desktop.sessioncore
 import desktop.sessionruntime
 import net as _
+import os
 
 pub struct SessionAddress {
 pub mut:
@@ -49,14 +50,14 @@ pub fn session_private_directory(directory string) bool {
 
 pub fn session_connect() ?int {
 	directory := session_runtime_directory()
-	path := '${directory}/broker'
-	defer {
-		unsafe {
-			directory.free()
-			path.free()
-		}
-	}
+	defer { unsafe { directory.free() } }
 	if !session_private_directory(directory) { return none }
+	return session_connect_at(directory)
+}
+
+fn session_connect_at(directory string) ?int {
+	path := '${directory}/broker'
+	defer { unsafe { path.free() } }
 	addr := session_address(path) or { return none }
 	fd := C.socket(C.AF_UNIX, C.SOCK_STREAM, 0)
 	if fd < 0 { return none }
@@ -139,14 +140,19 @@ pub fn session_send_message(fd int, data string) bool {
 	return session_send(fd, unsafe { tos(&header[0], 4) }) && session_send(fd, data)
 }
 
-pub fn session_call(command string, arguments []string) !string {
-	mut writer := sessioncore.Writer{}
+fn session_command(command string, arguments []string) string {
+	mut writer := &sessioncore.Writer{}
+	defer { unsafe { free(writer) } }
 	writer.add(command)
 	for arg in arguments {
 		writer.add('\t')
 		writer.field(arg)
 	}
-	request := writer.finish()
+	return writer.finish()
+}
+
+pub fn session_call(command string, arguments []string) !string {
+	request := session_command(command, arguments)
 	defer { unsafe { request.free() } }
 	return session_request(request, if command in ['quiet', 'alarm', 'alarm.cancel', 'settings.set',
 		'policy.set', 'service.enable', 'service.import', 'service.remove', 'dismiss'] {
@@ -154,6 +160,31 @@ pub fn session_call(command string, arguments []string) !string {
 	} else {
 		300
 	})
+}
+
+pub fn session_authorized_service(uid u32, operation string, name string) ! {
+	if C.getuid() != 0 || os.geteuid() != 0 || uid == 0 {
+		return error('service control requires an authenticated ordinary account')
+	}
+	if operation !in ['start', 'stop', 'enable', 'disable'] || !sessioncore.identifier(name) {
+		return error('invalid service operation or name')
+	}
+	directory := sessionruntime.service_control_directory(uid) or {
+		return error('ordinary desktop session unavailable')
+	}
+	defer { unsafe { directory.free() } }
+	fd := session_connect_at(directory) or { return error('ordinary desktop session unavailable') }
+	defer { desktop_close(fd) }
+	peer := session_socket_credentials(fd) or { return error('cannot authenticate the session broker') }
+	if peer.uid != uid || peer.pid <= 0 { return error('wrong account on session broker socket') }
+	operands := [operation, name]
+	defer { unsafe { (&array(&operands)).free() } }
+	request := session_command('service.authorized', operands)
+	defer { unsafe { request.free() } }
+	if !session_send_message(fd, request) { return error('could not send the service operation') }
+	reply := session_receive_timeout(fd, 2000)!
+	defer { unsafe { reply.free() } }
+	if reply != 'ok' { return error('service operation rejected by the session broker') }
 }
 
 // Both normal text calls and raw clipboard records use the same capability.
@@ -217,10 +248,18 @@ fn session_discard_error(err IError) {
 }
 
 pub fn session_peer(fd int) ?SessionCredentials {
+	peer := session_socket_credentials(fd)?
+	if peer.uid != C.getuid() { return none }
+	return peer
+}
+
+// Return the socket's real peer so the broker can apply its per-operation
+// authorization rules. Other callers use session_peer for the same-UID gate.
+pub fn session_socket_credentials(fd int) ?SessionCredentials {
 	$if macos {
 		mut uid := u32(0)
 		mut gid := u32(0)
-		if C.getpeereid(fd, &uid, &gid) != 0 || uid != C.getuid() { return none }
+		if C.getpeereid(fd, &uid, &gid) != 0 { return none }
 		mut pid := 0
 		mut length := u32(sizeof(int))
 		if C.getsockopt(fd, C.SOL_LOCAL, C.LOCAL_PEERPID, &pid, &length) != 0 { return none }
@@ -228,7 +267,7 @@ pub fn session_peer(fd int) ?SessionCredentials {
 	} $else {
 		mut peer := SessionCredentials{}
 		mut length := u32(sizeof(SessionCredentials))
-		if C.getsockopt(fd, C.SOL_SOCKET, C.SO_PEERCRED, &peer, &length) != 0 || length != sizeof(SessionCredentials) || peer.uid != C.getuid() {
+		if C.getsockopt(fd, C.SOL_SOCKET, C.SO_PEERCRED, &peer, &length) != 0 || length != sizeof(SessionCredentials) {
 			return none
 		}
 		return peer

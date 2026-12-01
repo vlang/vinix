@@ -1,0 +1,6 @@
+description = Enable a service in your desktop session
+auth = self
+exec = /usr/bin/vinix-session
+arg = --authorized-service-control
+arg = enable
+param = service-name

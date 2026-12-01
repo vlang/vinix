@@ -1,0 +1,6 @@
+description = Disable a service in your desktop session
+auth = self
+exec = /usr/bin/vinix-session
+arg = --authorized-service-control
+arg = disable
+param = service-name

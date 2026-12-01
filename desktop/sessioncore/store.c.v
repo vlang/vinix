@@ -10,6 +10,13 @@ import os
 fn C.fsync(int) int
 fn C.mkstemp(&u8) i32
 
+const published_snapshot_error = 0x56585331
+
+// A directory-sync failure may leave a newly renamed record visible.
+pub fn snapshot_was_published(err IError) bool {
+	return err.code() == published_snapshot_error
+}
+
 pub fn load(path string, limit int) !string {
 	info := os.lstat(path)!
 	if info.get_filetype() != .regular || info.size > u64(limit) {
@@ -64,12 +71,12 @@ pub fn save(path string, record string) ! {
 	os.rename_dir(temporary, path)!
 	published = true
 	parent := C.open(&char(directory.str), C.O_RDONLY | C.O_DIRECTORY | C.O_CLOEXEC, 0)
-	if parent < 0 { return error('could not open session directory') }
+	if parent < 0 { return error_with_code('could not open session directory', published_snapshot_error) }
 	defer { C.close(parent) }
 	if C.fsync(parent) != 0 {
 		// Vinix fsync on the file also drains the backing block device.
 		if C.errno != C.EINVAL || C.fsync(fd) != 0 {
-			return error('could not sync session directory')
+			return error_with_code('could not sync session directory', published_snapshot_error)
 		}
 	}
 }

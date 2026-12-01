@@ -24,6 +24,12 @@ pub enum ServiceOperation {
 	kill
 }
 
+pub enum ServiceRunRequest {
+	configured
+	start
+	stop
+}
+
 pub struct Service {
 pub mut:
 	name             Text
@@ -37,12 +43,21 @@ pub mut:
 	stop_timeout_ms  i64  = 5000
 	enabled          bool = true
 	system           bool
+	run_request      ServiceRunRequest
 	state            ServiceState
 	pid              int
 	failures         int
 	exit_status      int
 	deadline         i64
 	started_at       i64
+}
+
+pub fn (v &Service) requested() bool {
+	return match v.run_request {
+		.configured { v.enabled }
+		.start { true }
+		.stop { false }
+	}
 }
 
 pub struct ServiceCommand {
@@ -97,7 +112,7 @@ pub fn (mut s Supervisor) validate() ! {
 fn (s &Supervisor) dependencies_running(index int) bool {
 	for i in 0 .. s.count {
 		if s.services[index].dependencies & (u32(1) << i) != 0
-			&& (!s.services[i].enabled || s.services[i].state != .running || !s.dependencies_running(i)) {
+			&& (!s.services[i].requested() || s.services[i].state != .running || !s.dependencies_running(i)) {
 			return false
 		}
 	}
@@ -127,7 +142,7 @@ pub fn (mut s Supervisor) tick(now i64) ServiceCommands {
 			result.count++
 			s.services[i].deadline = now + s.services[i].stop_timeout_ms
 		} else if s.services[i].state in [.running, .starting]
-			&& (s.stopping || !s.services[i].enabled || !s.dependencies_running(i)) && !s.dependent_alive(i) {
+			&& (s.stopping || !s.services[i].requested() || !s.dependencies_running(i)) && !s.dependent_alive(i) {
 			result.items[result.count] = ServiceCommand{i, .terminate}
 			result.count++
 			s.services[i].state = .stopping
@@ -137,7 +152,7 @@ pub fn (mut s Supervisor) tick(now i64) ServiceCommands {
 	if s.stopping { return result }
 	for rank in 0 .. s.count {
 		i := s.order[rank]
-		if s.services[i].enabled && s.services[i].state in [.stopped, .backoff]
+		if s.services[i].requested() && s.services[i].state in [.stopped, .backoff]
 			&& now >= s.services[i].deadline && s.dependencies_running(i) {
 			result.items[result.count] = ServiceCommand{i, .start}
 			result.count++
@@ -163,7 +178,7 @@ pub fn (mut s Supervisor) exited(index int, status int, now i64) {
 	intentional := s.services[index].state == .stopping
 	s.services[index].pid = 0
 	s.services[index].exit_status = status
-	if s.stopping || !s.services[index].enabled || intentional {
+	if s.stopping || !s.services[index].requested() || intentional {
 		s.services[index].state = .stopped
 		s.services[index].deadline = now
 		return
@@ -187,10 +202,22 @@ pub fn (mut s Supervisor) exited(index int, status int, now i64) {
 pub fn (mut s Supervisor) enable(index int, enabled bool) ! {
 	if index < 0 || index >= s.count { return error('unknown service') }
 	s.services[index].enabled = enabled
+	s.services[index].run_request = .configured
 	if enabled && s.services[index].state == .failed {
 		s.services[index].failures = 0
 		s.services[index].deadline = 0
 		s.services[index].state = .stopped
+	}
+}
+
+pub fn (mut s Supervisor) request_run(index int, start bool) ! {
+	if index < 0 || index >= s.count { return error('unknown service') }
+	mut service := &s.services[index]
+	service.run_request = if start { .start } else { .stop }
+	if service.state in [.failed, .backoff] {
+		service.failures = 0
+		service.deadline = 0
+		service.state = .stopped
 	}
 }
 

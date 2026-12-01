@@ -196,9 +196,10 @@ pub fn run(home string, control int) {
 
 fn (mut daemon SessionDaemon) serve_client(client int) {
 	defer { sessionipc.desktop_close(client) }
-	peer := sessionipc.session_peer(client) or {
+	peer := sessionipc.session_socket_credentials(client) or {
 		return
 	}
+	if peer.uid != C.getuid() && peer.uid != 0 { return }
 	_ = daemon.serve_request(client, peer, false)
 }
 
@@ -280,8 +281,8 @@ fn (mut daemon SessionDaemon) services_tick() {
 			daemon.service_leases[i] = 0
 			// A dead service leader must not strand descendants through restart.
 			C.kill(-pid, C.SIGKILL)
-			service := daemon.supervisor.services[i]
-			if service.state != .stopping && !daemon.stop && service.enabled {
+			service := unsafe { &daemon.supervisor.services[i] }
+			if service.state != .stopping && !daemon.stop && service.requested() {
 				if event := diagnosticlog.process_failure(service.name.str(), pid, status) {
 					daemon.diagnostics.report(event)
 				}
@@ -293,7 +294,7 @@ fn (mut daemon SessionDaemon) services_tick() {
 	commands := daemon.supervisor.tick(now)
 	for slot in 0 .. commands.count {
 		command := commands.items[slot]
-		service := daemon.supervisor.services[command.index]
+		service := unsafe { &daemon.supervisor.services[command.index] }
 		match command.operation {
 			.terminate { C.kill(-service.pid, C.SIGTERM) }
 			.kill {

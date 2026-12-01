@@ -15,12 +15,21 @@ fn test_shipped_actions_parse() ! {
 			assert false, '${name}: ${err.msg()}'
 			continue
 		}
-		assert action.exec in ['/usr/sbin/vinix-system', '/usr/sbin/vinix-account', '/usr/bin/vinix-package', '/usr/sbin/vinix-session'], name
+		assert action.exec in ['/usr/sbin/vinix-system', '/usr/sbin/vinix-account', '/usr/bin/vinix-package', '/usr/sbin/vinix-session', '/usr/bin/vinix-session'], name
 		if action.exec == '/usr/sbin/vinix-session' || action.auth == .account {
 			assert name == 'packages-launch' && action.exec == '/usr/sbin/vinix-session' && action.auth == .account && action.args == ['package-launch'] && action.input && action.params.len == 0
 		}
 		if action.exec == '/usr/bin/vinix-package' {
 			assert name == 'packages-change' && action.auth == .admin && action.args == ['admin-authorize'] && action.input && action.params.len == 0
+		}
+		if action.exec == '/usr/bin/vinix-session' || name.starts_with('session-service-') {
+			verb := name.all_after('session-service-')
+			assert name.starts_with('session-service-') && verb in ['start', 'stop', 'enable', 'disable']
+			assert action.exec == '/usr/bin/vinix-session' && action.auth == .self
+			assert action.args == ['--authorized-service-control', verb] && !action.input
+			assert action.params.len == 1 && action.params[0].kind == .service_name
+			assert action.params[0].accepts('-fixture.Service')
+			assert !action.params[0].accepts('/bin/sh') && !action.params[0].accepts('line\nbreak')
 		}
 		// Account and network configuration actions require an administrator.
 		if action.exec == '/usr/sbin/vinix-account' || name == 'hostname-set' || name.starts_with('network-hosts-') {
