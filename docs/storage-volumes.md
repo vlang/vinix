@@ -78,6 +78,32 @@ the mapping. The mapping remains live until it is removed or the machine
 reboots. A successful command prints its `/dev/mapper/vinixN` path.
 [Administration permissions](administration.md)
 
+## Reviewed logical volume growth and removal
+
+Use the exact live mapping path and pass the `fingerprint=` value from the
+corresponding review.
+
+```sh
+vinix-admin storage review-grow /dev/mapper/vinix0 16777216
+vinix-admin storage apply-grow /dev/mapper/vinix0 16777216 "$grow_fingerprint"
+vinix-admin storage review-remove /dev/mapper/vinix0
+vinix-admin storage apply-remove /dev/mapper/vinix0 "$remove_fingerprint"
+```
+
+The review shows the current length, offset, mode, slot and generation. A
+growth review also records the new total length in bytes. Review again if the
+mapping grows, the slot is reused, or the system restarts. The kernel compares
+the reviewed state under the same lock it uses to change the mapping. It
+still checks the proposed extent for overlaps and protected filesystems or
+swap before applying.
+
+Growth extends the block mapping. Use the filesystem's own workflow for any
+resizing inside it. Removal detaches the mapping and existing descriptors
+then report `ENODEV`. The backing disk's contents remain intact. Saved volume
+plans and encryption configuration files require separate edits. Review
+requires read access to the device, and apply requires an authenticated
+administrator. [Administration permissions](administration.md)
+
 ## Keyfile-encrypted block volumes
 
 `open-crypt` exposes an AES-256-XTS view of an unused physical extent. It uses

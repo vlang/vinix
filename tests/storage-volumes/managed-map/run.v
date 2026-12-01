@@ -21,7 +21,9 @@ fn run() ! {
 		os.cp(root + '/tools/accounts/defaults/' + name, stage + '/etc/' + name)!
 	}
 	os.chmod(stage + '/etc/shadow', 0o600)!
-	os.cp(root + '/tools/accounts/actions/storage-map-apply', stage + '/usr/share/vinix/actions/storage-map-apply')!
+	for action in ['storage-map-apply', 'storage-grow-apply', 'storage-remove-apply'] {
+		os.cp(root + '/tools/accounts/actions/' + action, stage + '/usr/share/vinix/actions/' + action)!
+	}
 	for name in ['account', 'auth', 'authd', 'admin'] {
 		binary := hwhost.build_program_with_flags(host, root + '/tools/accounts/${name}.v', state + '/guest',
 			'vinix-${name}', ['.', 'tools/accounts'], ['-manualfree', '-enable-globals'])!

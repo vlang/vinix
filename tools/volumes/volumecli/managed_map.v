@@ -25,18 +25,34 @@ fn managed_device_name(device &char) ?&char {
 }
 
 fn open_managed_disk(name &char, access i32) i32 {
+	dir := open_managed_dev()
+	if dir < 0 { return -1 }
+	defer { C.close(dir) }
+	return open_managed_block(dir, name, access)
+}
+
+fn open_managed_dev() i32 {
 	dir := C.open(c'/dev', C.O_RDONLY | C.O_DIRECTORY | C.O_NOFOLLOW | C.O_CLOEXEC)
 	if dir < 0 {
 		C.perror(c'vinix-volume: open /dev')
 		return -1
 	}
-	defer { C.close(dir) }
-	mut before := C.stat{}
-	if C.fstat(dir, unsafe { &before }) != 0 || C.S_ISDIR(before.st_mode) == 0
-		|| before.st_uid != 0 || before.st_mode & 0o022 != 0 {
+	if !managed_directory(dir) {
+		C.close(dir)
 		plan_error(c'/dev must be controlled by root')
 		return -1
 	}
+	return dir
+}
+
+fn managed_directory(fd i32) bool {
+	mut info := C.stat{}
+	return C.fstat(fd, unsafe { &info }) == 0 && C.S_ISDIR(info.st_mode) != 0
+		&& info.st_uid == 0 && info.st_mode & 0o022 == 0
+}
+
+fn open_managed_block(dir i32, name &char, access i32) i32 {
+	mut before := C.stat{}
 	if C.fstatat(dir, name, unsafe { &before }, C.AT_SYMLINK_NOFOLLOW) != 0
 		|| C.S_ISBLK(before.st_mode) == 0 || before.st_uid != 0 {
 		plan_error(c'mapping review requires a root-owned block device directly under /dev')

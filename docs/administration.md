@@ -10,7 +10,7 @@ session, use `ssh -t` when a command needs an interactive password prompt.
 | `services` | `list`, `status`, `start NAME`, `stop NAME`, `enable NAME`, `disable NAME` | Running desktop session for the calling UID. Changes require the ordinary account's own password |
 | `services` | `ssh-status`, `ssh-start`, `ssh-stop` manage the packaged OpenSSH listener | Administrator password or root through `vinix-authd` |
 | `users` | `list`, `check`, `add`, `remove`, `rename`, `password`, `lock`, `admin` | Administrator password or root through `vinix-authd` |
-| `storage` | `mounts`, `status DEVICE`, `health DEVICE`, `review-map` and `apply-map` | Read access follows the device permissions. Applying a reviewed mapping requires an administrator password or root |
+| `storage` | `mounts`, `status DEVICE`, `health DEVICE`, and reviewed mapping creation, growth and removal | Read access follows the device permissions. Applying a reviewed change requires an administrator password or root |
 | `network` | `status` reads interface traffic counters. `hostname NAME` changes and saves the hostname. `hosts` and `hosts-review-*` inspect local resolver mappings. `hosts-apply-*` apply reviewed edits | Counter and mapping reads are public. Changes require an administrator password or root |
 | `updates` | `status` shows the installed image and any cached release notice. `list`, `review-upgrade`, `apply-upgrade FINGERPRINT` manage application updates | Package service read permissions. Applying a reviewed change requires an administrator password or root |
 | `policy` | `show`, `review FILE`, `apply FINGERPRINT FILE` manage application policy | Package service read permissions. Applying a reviewed change requires an administrator password or root |
@@ -51,6 +51,12 @@ with the same arguments followed by that fingerprint. The action opens the disk
 again, verifies its identity and geometry, and passes that same open disk to the
 kernel. The authentication service records the calling account and outcome.
 [Reviewed logical volume creation](storage-volumes.md#reviewed-logical-volume-creation)
+
+Use `storage review-grow DEVICE LENGTH_BYTES` or `storage review-remove DEVICE`
+for a live `/dev/mapper/vinixN` mapping. Follow the matching `storage apply-grow`
+or `storage apply-remove` arguments with the review fingerprint. These named
+actions also record the calling account and outcome.
+[Reviewed logical volume growth and removal](storage-volumes.md#reviewed-logical-volume-growth-and-removal)
 
 `vinix-admin diagnostics inspect PID` prints one JSON snapshot of the process.
 Use `vinix-diagnostics inspect PID --thread TID` to inspect a specific thread.

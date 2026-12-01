@@ -6,6 +6,7 @@ import event.eventstruct
 import file
 import kbudget
 import klock
+import krandom
 import memory
 import proc
 import resource
@@ -119,6 +120,39 @@ fn encryption_key() [64]u8 {
 	mut key := [64]u8{}; for i in 0 .. 64 { key[i] = u8(i * 13 + 7) }; return key
 }
 
+fn test_guarded_volume_cycles_reject_stale_state_and_release_resources() {
+	baseline := memory.live
+	budget := kbudget.host_budget_live
+	mut disk, mut parent := fixture(699)
+	volume_review_boot = [u64(0), 0]!
+	krandom.entropy_ready = false
+	for i in 0 .. 200 {
+		assert create_logical_volume(mut parent, VolumeRequest{ version: 1, slot: 59, length: 1024 }) or {
+			-1
+		} == 0
+		mut volume := logical_volumes[59]
+		if i == 0 {
+			assert snapshot_volume_change(volume) == none
+			assert errno.get() == errno.eagain
+			krandom.entropy_ready = true
+		}
+		initial := snapshot_volume_change(volume) or { panic('missing geometry snapshot') }
+		mut wrong := initial
+		wrong.generation++
+		assert change_logical_volume(mut volume, volume_remove, VolumeRequest{}, &wrong) or { -1 } == -1
+		assert errno.get() == errno.estale
+		assert change_logical_volume(mut volume, volume_resize, VolumeRequest{ length: 2048 }, &initial) or {
+			-1
+		} == 0
+		assert change_logical_volume(mut volume, volume_remove, VolumeRequest{}, &initial) or { -1 } == -1
+		assert errno.get() == errno.estale
+		final := snapshot_volume_change(volume) or { panic('missing grown geometry snapshot') }
+		assert final.bytes == 2048 && final.generation == initial.generation
+		assert change_logical_volume(mut volume, volume_remove, VolumeRequest{}, &final) or { -1 } == 0
+		assert disk.refcount == 1 && memory.live == baseline && kbudget.host_budget_live == budget
+	}
+}
+
 fn test_encrypted_mapper_ciphertext_sectors_growth_errors_key_erasure_and_balanced_cycles() {
 	before := memory.live; budget := kbudget.host_budget_live
 	mut disk, mut descriptor := fixture(700); key := encryption_key()
@@ -142,7 +176,7 @@ fn test_encrypted_mapper_ciphertext_sectors_growth_errors_key_erasure_and_balanc
 		mut differs := false; mut sectors_differ := false
 		for i in 0 .. 512 { if disk.bytes[512 + i] != plain[i] { differs = true }; if disk.bytes[512 + i] != disk.bytes[1024 + i] { sectors_differ = true } }; assert differs && sectors_differ
 		assert memory.check_zero_frees == frees + 2 && !memory.check_zero_failed
-		generation := volume.generation; assert change_logical_volume(mut volume, volume_resize, VolumeRequest{version: 1, length: 4096}) or { -1 } == 0
+		generation := volume.generation; assert change_logical_volume(mut volume, volume_resize, VolumeRequest{version: 1, length: 4096}, unsafe { nil }) or { -1 } == 0
 		assert volume.generation == generation && volume.read(unsafe { nil }, &got[0], 0, 1024) or { -1 } == 1024 && got == plain
 		disk.failed = true; got = [1024]u8{init: 0x81}; sentinel := got
 		assert volume.read(unsafe { nil }, &got[0], 0, 512) or { -1 } == -1 && got == sentinel
@@ -156,7 +190,7 @@ fn test_encrypted_mapper_ciphertext_sectors_growth_errors_key_erasure_and_balanc
 		// Keep one explicit owner through node/table retirement to inspect the
 		// cleared schedule and prove old descriptors cannot use the key.
 		mut held := volume.open_owned(resource.o_rdonly) or { panic('hold encrypted mapping') }
-		assert change_logical_volume(mut volume, volume_remove, VolumeRequest{}) or { -1 } == 0
+		assert change_logical_volume(mut volume, volume_remove, VolumeRequest{}, unsafe { nil }) or { -1 } == 0
 		assert volume.cipher == aesxts.Cipher{} && volume.read(unsafe { nil }, &got[0], 0, 512) or { -1 } == -1
 		assert errno.get() == errno.enodev; resource.release_resource(mut held)
 		assert disk.refcount == 1 && memory.live == before && kbudget.host_budget_live == budget
@@ -173,13 +207,13 @@ fn test_encrypted_ioctl_authorization_request_bounds_readonly_native_4096_and_re
 	assert storage_ioctl(mut descriptor, volume_create_encrypted, unsafe { &request }) or { -1 } == 0
 	mut volume := logical_volumes[61]; mut plain := [4096]u8{init: 0x65}
 	assert volume.write(unsafe { nil }, &plain[0], 0, 4096) or { -1 } == -1 && errno.get() == errno.erofs
-	assert change_logical_volume(mut volume, volume_remove, VolumeRequest{}) or { -1 } == 0
+	assert change_logical_volume(mut volume, volume_remove, VolumeRequest{}, unsafe { nil }) or { -1 } == 0
 	request.data.flags = 0; assert storage_ioctl(mut descriptor, volume_create_encrypted, unsafe { &request }) or { -1 } == 0
 	volume = logical_volumes[61]; assert volume.write(unsafe { nil }, &plain[0], 0, 4096) or { -1 } == 4096; volume.sync(unsafe { nil }) or { assert false }
-	assert change_logical_volume(mut volume, volume_remove, VolumeRequest{}) or { -1 } == 0
+	assert change_logical_volume(mut volume, volume_remove, VolumeRequest{}, unsafe { nil }) or { -1 } == 0
 	assert storage_ioctl(mut descriptor, volume_create_encrypted, unsafe { &request }) or { -1 } == 0
 	volume = logical_volumes[61]; mut got := [4096]u8{}; assert volume.read(unsafe { nil }, &got[0], 0, 4096) or { -1 } == 4096 && got == plain
-	assert change_logical_volume(mut volume, volume_remove, VolumeRequest{}) or { -1 } == 0
+	assert change_logical_volume(mut volume, volume_remove, VolumeRequest{}, unsafe { nil }) or { -1 } == 0
 	assert memory.live == before && kbudget.host_budget_live == budget && disk.refcount == 1 && block_encryption_used()
 }
 
@@ -213,7 +247,7 @@ fn test_mapping_growth_failure_health_and_final_ownership() {
 	for offset in [u64(-1), 1024, 1] {
 		assert volume.read(unsafe { nil }, &got[0], offset, 512) or { -1 } == -1
 	}
-	assert change_logical_volume(mut volume, volume_resize, VolumeRequest{ version: 1, length: 2048 }) or { -1 } == 0
+	assert change_logical_volume(mut volume, volume_resize, VolumeRequest{ version: 1, length: 2048 }, unsafe { nil }) or { -1 } == 0
 	assert volume.stat.size == 2048 && volume.identity.start == 4608
 	volume.sync(unsafe { nil }) or { assert false }
 	disk.failed = true
@@ -222,7 +256,7 @@ fn test_mapping_growth_failure_health_and_final_ownership() {
 	status := volume.block_status()
 	assert status.writes == 1 && status.reads == 1 && status.flushes == 1 && status.errors == 2 && status.last_error == errno.eio
 	disk.failed = false
-	assert change_logical_volume(mut volume, volume_remove, VolumeRequest{}) or { -1 } == 0
+	assert change_logical_volume(mut volume, volume_remove, VolumeRequest{}, unsafe { nil }) or { -1 } == 0
 	assert logical_volumes[0] == unsafe { nil } && disk.refcount == 1 && memory.live == before && kbudget.host_budget_live == budget_before
 }
 
@@ -242,7 +276,7 @@ fn test_overlap_readonly_oom_and_repeat_cycles_are_balanced() {
 		mut bytes := [512]u8{}
 		assert volume.write(unsafe { nil }, &bytes[0], 0, 512) or { -1 } == -1
 		assert create_logical_volume(mut descriptor, VolumeRequest{ version: 1, slot: 2, offset: 512, length: 1024 }) or { -1 } == -1
-		assert change_logical_volume(mut volume, volume_remove, VolumeRequest{}) or { -1 } == 0
+		assert change_logical_volume(mut volume, volume_remove, VolumeRequest{}, unsafe { nil }) or { -1 } == 0
 		assert disk.refcount == 1
 		assert kbudget.host_budget_live == budget_before
 		assert memory.live == before
@@ -288,7 +322,7 @@ fn test_distinct_extents_reuse_bounded_policy_rows() {
 		length := u64((i / 8) % 8 + 1) * 512
 		assert create_logical_volume(mut descriptor, VolumeRequest{ version: 1, slot: 5, offset: offset, length: length }) or { -1 } == 0
 		mut volume := logical_volumes[5]
-		assert change_logical_volume(mut volume, volume_remove, VolumeRequest{}) or { -1 } == 0
+		assert change_logical_volume(mut volume, volume_remove, VolumeRequest{}, unsafe { nil }) or { -1 } == 0
 	}
 	assert security.host_policy_rows() <= rows + 1
 	assert kbudget.host_budget_live == budget_before
@@ -376,7 +410,7 @@ fn test_discard_bounds_translation_permissions_and_reservation_cleanup() {
 	assert storage_ioctl(mut view, resource.block_discard_ioctl, &range[0]) or { -1 } == -1
 	assert volume.block_status().errors == 1
 	disk.failed = false
-	assert change_logical_volume(mut volume, volume_remove, VolumeRequest{}) or { -1 } == 0
+	assert change_logical_volume(mut volume, volume_remove, VolumeRequest{}, unsafe { nil }) or { -1 } == 0
 	mount := security.begin_block_mount(disk.identity) or { panic('leaked reservation') }
 	assert storage_ioctl(mut descriptor, resource.block_discard_ioctl, &range[0]) or { -1 } == -1
 	security.finish_block_mount(mount, true)

@@ -9,6 +9,7 @@ import file
 import kbudget
 import katomic
 import klock
+import krandom
 import memory
 import proc
 import resource
@@ -21,6 +22,9 @@ const volume_create = u64(0x56560001)
 const volume_resize = u64(0x56560002)
 const volume_remove = u64(0x56560003)
 const volume_create_encrypted = u64(0x56560006)
+const volume_change = u64(0x56560007)
+const volume_change_grow = u64(1)
+const volume_change_remove = u64(2)
 const volume_limit = 64
 
 struct VolumeRequest {
@@ -36,6 +40,29 @@ struct EncryptedVolumeRequest {
 mut:
 	data VolumeRequest
 	key [64]u8
+}
+
+// Version-one guarded geometry ABI. Operation zero reads a snapshot. Grow
+// and remove require the same snapshot while logical_volumes_lock is held.
+struct VolumeChangeState {
+mut:
+	boot_low   u64
+	boot_high  u64
+	disk_id    u64
+	start      u64
+	bytes      u64
+	sector     u64
+	flags      u64
+	slot       u64
+	generation u64
+}
+
+struct VolumeChange {
+mut:
+	version   u64
+	operation u64
+	length    u64
+	state     VolumeChangeState
 }
 
 struct VolumeResourceBox {
@@ -72,6 +99,7 @@ __global (
 	logical_volumes           [volume_limit]&LogicalVolume
 	logical_volumes_lock      klock.Lock
 	logical_volume_generation u64
+	volume_review_boot        [2]u64
 	encrypted_block_used      int
 )
 
@@ -302,7 +330,7 @@ fn (mut volume LogicalVolume) unref(_ voidptr) ? {
 
 fn storage_request(request u64) bool {
 	return request == volume_create || request == volume_resize || request == volume_remove
-		|| request == volume_create_encrypted
+		|| request == volume_create_encrypted || request == volume_change
 		|| request == resource.block_status_ioctl || request == 0x80081272 || request == 0x1260
 		|| request == 0x1268 || request == 0x125e
 		|| request == resource.block_discard_ioctl
@@ -318,6 +346,7 @@ fn storage_admin() bool {
 fn storage_ioctl(mut descriptor file.FD, request u64, argument voidptr) ?int {
 	if request == resource.block_health_ioctl { return storage_health(mut descriptor, argument) }
 	if request == resource.block_discard_ioctl { return storage_discard(mut descriptor, argument) }
+	if request == volume_change { return storage_volume_change(mut descriptor, argument) }
 	if request != volume_create && request != volume_resize && request != volume_remove && request != volume_create_encrypted {
 		snapshot := resource.block_status(mut descriptor.handle.resource)?
 		if request == resource.block_status_ioctl {
@@ -369,7 +398,77 @@ fn storage_ioctl(mut descriptor file.FD, request u64, argument voidptr) ?int {
 	}
 	if request == volume_create { return create_logical_volume(mut descriptor, data) }
 	mut backend := descriptor.handle.resource
-	if mut backend is LogicalVolume { return change_logical_volume(mut backend, request, data) }
+	if mut backend is LogicalVolume { return change_logical_volume(mut backend, request, data, unsafe { nil }) }
+	errno.set(errno.enotty)
+	return none
+}
+
+fn guarded_volume_state(volume &LogicalVolume) ?VolumeChangeState {
+	// The caller holds the table lock, which serializes geometry changes.
+	// A boot with insufficient entropy can use the legacy API, but must
+	// never issue a reusable review for an identically recreated mapping.
+	if volume_review_boot[0] == 0 && volume_review_boot[1] == 0 {
+		mut fresh := [2]u64{}
+		if !krandom.fill(unsafe { &fresh[0] }, sizeof(fresh), false)
+			|| (fresh[0] == 0 && fresh[1] == 0) {
+			errno.set(errno.eagain)
+			return none
+		}
+		volume_review_boot = fresh
+	}
+	return VolumeChangeState{
+		boot_low:   volume_review_boot[0]
+		boot_high:  volume_review_boot[1]
+		disk_id:    volume.identity.disk_id
+		start:      volume.identity.start
+		bytes:      volume.identity.length
+		sector:     u64(volume.stat.blksize)
+		flags:      (if volume.readonly { resource.block_readonly } else { u64(0) }) |
+			(if volume.encrypted { resource.block_encrypted } else { u64(0) })
+		slot:       volume.slot
+		generation: volume.generation
+	}
+}
+
+fn snapshot_volume_change(volume &LogicalVolume) ?VolumeChangeState {
+	logical_volumes_lock.acquire()
+	defer { logical_volumes_lock.release() }
+	if voidptr(logical_volumes[volume.slot]) != voidptr(volume) {
+		errno.set(errno.enodev)
+		return none
+	}
+	return guarded_volume_state(volume)
+}
+
+fn storage_volume_change(mut descriptor file.FD, argument voidptr) ?int {
+	mut change := VolumeChange{}
+	if !usercopy.copy_from_user(unsafe { &change }, u64(argument), sizeof(change)) {
+		errno.set(errno.efault)
+		return none
+	}
+	if change.version != 1 || change.operation > volume_change_remove
+		|| (change.operation != volume_change_grow && change.length != 0) {
+		errno.set(errno.einval)
+		return none
+	}
+	if change.operation != 0 && !storage_admin() {
+		errno.set(errno.eperm)
+		return none
+	}
+	mut backend := descriptor.handle.resource
+	if mut backend is LogicalVolume {
+		if change.operation == 0 {
+			change.state = snapshot_volume_change(backend)?
+			if !usercopy.copy_to_user(u64(argument), unsafe { &change }, sizeof(change)) {
+				errno.set(errno.efault)
+				return none
+			}
+			return 0
+		}
+		request := if change.operation == volume_change_grow { volume_resize } else { volume_remove }
+		return change_logical_volume(mut backend, request, VolumeRequest{length: change.length},
+			unsafe { &change.state })
+	}
 	errno.set(errno.enotty)
 	return none
 }
@@ -553,7 +652,8 @@ fn create_volume(mut descriptor file.FD, data VolumeRequest, cipher &aesxts.Ciph
 	return 0
 }
 
-fn change_logical_volume(mut volume LogicalVolume, request u64, data VolumeRequest) ?int {
+fn change_logical_volume(mut volume LogicalVolume, request u64, data VolumeRequest,
+	expected &VolumeChangeState) ?int {
 	logical_volumes_lock.acquire()
 	defer { logical_volumes_lock.release() }
 	if voidptr(logical_volumes[volume.slot]) != voidptr(volume) {
@@ -561,6 +661,17 @@ fn change_logical_volume(mut volume LogicalVolume, request u64, data VolumeReque
 		return none
 	}
 	mut identity := volume.identity
+	if expected != unsafe { nil } {
+		current := guarded_volume_state(volume)?
+		if current != *expected {
+			errno.set(errno.estale)
+			return none
+		}
+		if request == volume_resize && data.length == identity.length {
+			errno.set(errno.einval)
+			return none
+		}
+	}
 	if request == volume_resize {
 		if data.slot != 0 || data.offset != 0 || data.flags != 0 || data.length < identity.length {
 			errno.set(errno.einval)

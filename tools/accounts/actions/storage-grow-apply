@@ -1,0 +1,7 @@
+description = Grow a reviewed logical volume mapping
+auth = admin
+exec = /usr/sbin/vinix-volume
+arg = apply-grow
+param = text
+param = text
+param = text

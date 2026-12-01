@@ -1,0 +1,6 @@
+description = Remove a reviewed logical volume mapping
+auth = admin
+exec = /usr/sbin/vinix-volume
+arg = apply-remove
+param = text
+param = text

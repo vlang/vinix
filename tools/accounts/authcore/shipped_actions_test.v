@@ -17,10 +17,23 @@ fn test_shipped_actions_parse() ! {
 		}
 		assert action.exec in ['/usr/sbin/vinix-system', '/usr/sbin/vinix-account', '/usr/bin/vinix-package', '/usr/sbin/vinix-session', '/usr/bin/vinix-session', '/usr/sbin/vinix-volume'], name
 		if action.exec == '/usr/sbin/vinix-volume' || name == 'storage-map-apply' {
-			assert name == 'storage-map-apply' && action.exec == '/usr/sbin/vinix-volume' && action.auth == .admin
-			assert action.args == ['apply-map'] && !action.input
-			assert action.params.map(it.kind) == [ParamKind.text, .number, .text, .text, .choice, .text]
-			assert action.params[4].choices == ['ro', 'rw']
+			assert action.exec == '/usr/sbin/vinix-volume' && action.auth == .admin && !action.input
+			match name {
+				'storage-map-apply' {
+					assert action.args == ['apply-map']
+					assert action.params.map(it.kind) == [ParamKind.text, .number, .text, .text, .choice, .text]
+					assert action.params[4].choices == ['ro', 'rw']
+				}
+				'storage-grow-apply' {
+					assert action.args == ['apply-grow']
+					assert action.params.map(it.kind) == [ParamKind.text, .text, .text]
+				}
+				'storage-remove-apply' {
+					assert action.args == ['apply-remove']
+					assert action.params.map(it.kind) == [ParamKind.text, .text]
+				}
+				else { assert false, name }
+			}
 		}
 		if action.exec == '/usr/sbin/vinix-session' || action.auth == .account {
 			assert name == 'packages-launch' && action.exec == '/usr/sbin/vinix-session' && action.auth == .account && action.args == ['package-launch'] && action.input && action.params.len == 0
