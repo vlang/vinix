@@ -137,6 +137,14 @@ fn vinix_present(mut window windowfb.Window, mut pixels []u32) ! {
 	window.present()!
 }
 
+fn vinix_draw(mut window windowfb.Window, mut pixels []u32) ! {
+	C._sapp.present_requested = false
+	C._sapp_frame()
+	if !C._sapp.present_on_demand || C._sapp.present_requested {
+		vinix_present(mut window, mut pixels)!
+	}
+}
+
 struct VinixPollFd {
 mut:
 	fd      i32
@@ -235,8 +243,11 @@ fn vinix_loop(desc &Desc) ! {
 	mut input := VinixInput{}
 	mut message := windowfb.Message{}
 	mut pixels := []u32{}
-	mut next_frame := i64(0)
-	mut needs_frame := true
+	// The compositor can already have queued focus and resize events. Sokol
+	// runs the app's init callback on its first frame, before it can handle them.
+	vinix_draw(mut window, mut pixels)!
+	mut next_frame := time.ticks() + 16
+	mut needs_frame := false
 	for {
 		if C._sapp.quit_ordered { break }
 		for {
@@ -259,11 +270,7 @@ fn vinix_loop(desc &Desc) ! {
 		now := time.ticks()
 		if !window.frame_pending && (needs_frame || !C._sapp.present_on_demand) && now >= next_frame {
 			needs_frame = false
-			C._sapp.present_requested = false
-			C._sapp_frame()
-			if !C._sapp.present_on_demand || C._sapp.present_requested {
-				vinix_present(mut window, mut pixels)!
-			}
+			vinix_draw(mut window, mut pixels)!
 			next_frame = now + 16
 		}
 		mut timeout := i32(-1)

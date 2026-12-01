@@ -11,6 +11,9 @@ import time
 
 fn C.reboot(i32) i32
 
+// Loading Mesa and painting its first frame can take tens of seconds under TCG.
+const window_timeout_ms = 60_000
+
 fn send(mut connection windowfb.Connection, kind windowfb.Kind, x int, y int, value int, text string) ! {
 	message := windowfb.message(kind, x, y, value, text)!
 	connection.send(&message)!
@@ -18,8 +21,7 @@ fn send(mut connection windowfb.Connection, kind windowfb.Kind, x int, y int, va
 
 fn receive(mut connection windowfb.Connection, mut message windowfb.Message) ! {
 	for !connection.receive(&message)! {
-		// Mesa can take tens of seconds to paint its first frame under TCG.
-		if !connection.wait(60_000)! { return error('no message from Vendetta') }
+		if !connection.wait(window_timeout_ms)! { return error('no message from Vendetta') }
 	}
 }
 
@@ -39,7 +41,7 @@ fn wait_for_video(mut connection windowfb.Connection, surface &windowfb.Surface,
 }
 
 fn accept_player(mut listener windowfb.Listener, mut player os.Process) !&windowfb.Connection {
-	deadline := time.ticks() + 20000
+	deadline := time.ticks() + window_timeout_ms
 	for player.is_alive() && time.ticks() < deadline {
 		if client := listener.accept() { return client }
 		time.sleep(20 * time.millisecond)
@@ -84,6 +86,9 @@ fn check() ! {
 	mut surface := windowfb.create_surface(frame, int(message.x), int(message.y))!
 	defer { surface.close() }
 	send(mut connection, .created, surface.width, surface.height, surface.stride, frame)!
+	// The compositor sends these as soon as it attaches a new window.
+	send(mut connection, .configure, surface.width, surface.height, 0, '')!
+	send(mut connection, .focus, 0, 0, 1, '')!
 	wait_for_video(mut connection, &surface, 0)!
 	// Vendetta's F shortcut should make a native maximize request. This
 	// also proves that the compositor's physical key packet reaches ui2.
