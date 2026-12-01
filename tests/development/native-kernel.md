@@ -48,22 +48,30 @@ failure.
 | Second native kernel | `eb5987048dc2200bb8abb752863e309ec58f416513bb944db080985a10eba3cd` |
 
 The first ELF matched its build receipt after extraction and booted to
-`KERNEL SELFHOST REBOOT PASS`. The second hash comes from its successful
-build receipt. The controller used in that run retained the first ELF.
-The current controller retains both.
+`KERNEL SELFHOST REBOOT PASS`. A repeat with the maintained controller
+reproduced each workspace's hash, verified both original ELFs and observed
+the boot marker from both. It recorded `reproducible: false` and returned a
+failing reproducibility verdict.
 
 Serial host translations of the same pinned kernel with V `675daad`
 produced different C identifiers for an anonymous struct and blank
 identifiers under two absolute workspace paths. The packaged native V
 compiler derives these names from the source filename. GCC remaps source
 paths in DWARF, while generated type and variable identifiers retain the
-compiler's path-derived names. Bit-for-bit full ELF qualification remains
-open for a compiler with workspace-independent identifiers.
+compiler's path-derived names. The first native ELF contains the blank
+identifier `__discard_3286385631751763101_` derived from the full workspace
+path to `apple/ans/platform.v`. Diagnostic copies made with
+`llvm-objcopy --strip-debug` are byte-identical with SHA-256
+`c575c877a3cc3bfdce99fdba7f4152373a3a2866522e16102d09f231454871bf`.
+Bit-for-bit full ELF qualification remains open for a compiler with
+workspace-independent identifiers.
 
 The source receipt, guest plan, two build receipts and logs, first-ELF
 boot transcript, assembler control and generated-C comparison are retained
 with checksums under
 `/Users/alex/.local/state/vinix/section17-native-kernel-20261201`.
+The repeat's completed proof, two original and diagnostic ELFs, and both
+reboot transcripts are in its `repeat` directory.
 
 Remaining qualification covers a full installed desktop boot, physical
 hardware, amd64, and the combined kernel, desktop, userland and packages
