@@ -2970,11 +2970,14 @@ records the native workflows and the remaining acceptance gates.
   reference toolchains, package managers, debuggers, IDEs and build systems.
   [Native Node.js, TypeScript and offline npm](tests/development/node.md)
   passed on both architectures. [Native Rust and offline Cargo](tests/development/rust.md)
-  passed in two fresh AArch64 workspaces with matching artifacts.
+  passed in two fresh ordinary-account workspaces per architecture with
+  matching artifacts.
 - [ ] Complete tracing/debugging interfaces, core dumps, symbols, profiling,
   process stack sampling and hang/crash reports without bypassing authorization.
   Both native architectures passed authorized
-  [blocked-syscall snapshots](tests/process-inspection/README.md#blocked-syscall-snapshots).
+  [blocked-syscall snapshots](tests/process-inspection/README.md#blocked-syscall-snapshots)
+  and [blocked user-stack samples](tests/process-inspection/README.md#blocked-user-stack-samples)
+  for processes and individual threads.
 - [ ] Finish namespaces, resource groups, overlay storage and security semantics
   needed by OCI containers; qualify a mainstream runtime and rootless workflows.
   Both native architectures passed
@@ -2992,7 +2995,10 @@ records the native workflows and the remaining acceptance gates.
   and rebooted the AArch64 guest from its provisioned disk. An ordinary account
   on [AArch64 Vinix](tools/development/virtual-machines.md#vinix-hosted-aarch64-installer)
   also installed Alpine under native QEMU TCG and verified file persistence
-  across two cold boots from the managed qcow2 disk.
+  across two cold boots from the managed qcow2 disk. The
+  [Alpine guest integration check](tools/development/virtual-machines.md#alpine-guest-integration-check)
+  passed read-only 9p, guest-agent queries and authenticated loopback SSH on
+  both guest architectures in macOS-hosted QEMU.
 - [ ] Qualify local databases, web/server workloads, SSH development and CI;
   provide automation/scheduled jobs with credentials and permissions under control.
   [Git over SSH](tests/network/development.md) passed as an ordinary account

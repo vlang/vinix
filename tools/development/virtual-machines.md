@@ -468,3 +468,12 @@ v -enable-globals -cc cc run tools/development/qualify-vm.v \
 Use a retained repository to replay exact APK versions. The run directory
 contains the serial transcript, four agent replies and the SSH readback.
 [Alpine release media](https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/)
+
+On 1 December 2026, the check passed on macOS with QEMU 11.1.3 under HVF for
+AArch64 and TCG for x86-64. Both used QEMU guest agent `10.0.0-r1` and OpenSSH
+`10.0_p1-r11` from the signed Alpine repositories. Four host QMP and APK
+resolver test files also passed. The run used source `a516f86498ebbbc4c2bbe10eae521bbfb1899e3a`.
+The ISO pins, signed packages, VM configuration, transcripts and readbacks are
+retained under `/Users/alex/.local/state/vinix/section17-vm-integration-20261201`.
+All 74 files matched `SHA256SUMS`, whose SHA-256 is
+`ef2ca9e461fc7399b68457b821a76ab30b88560ebd423a13ee875ee710eaf190`.
