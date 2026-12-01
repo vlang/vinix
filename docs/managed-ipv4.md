@@ -56,3 +56,16 @@ the static profile. Separate boots exercise implicit DHCP and duplicate-option
 refusal. All boots check IPv6 link-local reporting and preservation of the
 independently configured static DNS file. The DHCP boot also checks DNS
 publication from the lease.
+
+The `cae47fc53` feature patch on kernel base `ea00b700d` passed all three
+scenarios on AArch64 HVF and x86-64 TCG, the native parser and preflight
+checks, and the host network-options suite under ASan and UBSan. Physical
+network qualification remains open.
+
+The checked archive, including both kernels, generated code, and guest
+workspaces, is `~/.local/state/vinix/section18-managed-ipv4/managed-ipv4.tar.zst`.
+Successful boots used the runner's `--failures-only` media retention setting.
+The archive SHA-256 is
+`bea6242e1f35a9d661fbde25c3ad5e7bac297e419ff36c3fb2b0cac0e13be9fd`.
+Its sibling `managed-ipv4.inventory.json` has SHA-256
+`c42d7cd6a670f1d4fc5c43d2722cc1a5a4bc1b72e9527c59c06115bbdbb94c0e`.
