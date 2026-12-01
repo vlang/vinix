@@ -89,6 +89,7 @@ fn test_image_preserves_legacy_manifests() ! {
 	assert !legacy_text.contains('alpine_network')
 	assert !legacy_text.contains('alpine_toolchain')
 	assert !legacy_text.contains('alpine_utilities')
+	assert !legacy_text.contains('alpine_minirootfs')
 	provenance_archive(path, {
 		apkprovenance.network_receipt_path: provenance_receipt(sha256.hexhash('network binary'))
 	}, '')!
@@ -97,4 +98,35 @@ fn test_image_preserves_legacy_manifests() ! {
 	assert network_text.contains('alpine_network')
 	assert !network_text.contains('alpine_toolchain')
 	assert !network_text.contains('alpine_utilities')
+	assert !network_text.contains('alpine_minirootfs')
+}
+
+fn test_image_binds_minirootfs_receipt_to_the_matches() ! {
+	work := workspace()!
+	defer { os.rmdir_all(work) or {} }
+	original := work + '/alpine-minirootfs-3.21.7-x86_64.tar.gz'
+	mut archive := tarcore.create_gzip(original)!
+	defer { archive.close() }
+	for name, text in {
+		'lib/apk/db/installed': 'P:example\nV:1-r0\nA:x86_64\nL:MIT\n\n'
+		'usr/bin/example': 'network binary'
+		'etc/shadow': 'overwritten account file'
+	} {
+		archive.add(tarcore.Member{ name: name, size: text.len }, text.bytes())!
+	}
+	archive.finish()!
+	archive.close_checked()!
+	digest := artifact(original)!.sha256
+	text := apkprovenance.record_minirootfs('x86_64', 'https://example.invalid/v3.21', original, digest)!
+	path := work + '/initramfs.tar.gz'
+	provenance_archive(path, { apkprovenance.minirootfs_receipt_path: text }, '')!
+	image := capture_archive(path, Artifact{}, 'x86_64', none)!
+	base := image.alpine_minirootfs or { return error('missing Alpine minirootfs receipt') }
+	assert base.archive_sha256 == digest
+	assert base.receipt_sha256 == sha256.hexhash(text)
+	assert base.packages[0].license == 'MIT'
+	assert base.matching_files == ['/usr/bin/example']
+	mut refused := false
+	capture_archive(path, Artifact{}, 'aarch64', none) or { refused = true }
+	assert refused
 }

@@ -1,5 +1,28 @@
 # Alpine userland provenance
 
+## Base minirootfs
+
+Both userland builders stage `/usr/share/vinix/provenance/alpine-minirootfs.json`
+from the pinned Alpine minirootfs archive. The receipt records the archive name,
+SHA-256 and public download URL, plus the installed database's package names,
+versions, architectures, declared licenses and available aports origins and
+commits. It inventories the original archive's regular files by path and SHA-256.
+The existing builders compare the archive to their SHA-256 pin before extraction,
+and the recorder checks the pin before and after reading the archive.
+[Alpine AArch64 archives](https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/aarch64/) · [Alpine x86-64 archives](https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/x86_64/)
+
+The ISO manifest's `alpine_minirootfs` field binds the receipt by SHA-256.
+Its `matching_files` contains regular files whose paths and contents still
+match the base archive. The package list describes the original input and
+can include files or packages that later stages omit or replace. Links,
+the rebuilt musl loader and regenerated account files can fall outside the
+matches. The compact AArch64 desktop takes the receipt from the same base
+archive as BusyBox. A fresh AArch64 userland build adds the receipt to the
+cached base archive. Verification of earlier releases uses their existing
+manifest format with the field omitted.
+
+## Alpine APK closures
+
 The AArch64 and amd64 userland builders record the APK closures they resolve
 from Alpine for the toolchain and command-line utilities. The receipts contain
 each selected package's version, architecture, repository, archive SHA-256,
@@ -29,10 +52,9 @@ The image verifier recomputes each receipt's digest and reports regular
 files whose paths and SHA-256 match the final boot archive. The same package
 can occur in both closures. The paths omitted from a match list include files
 trimmed for image size, files replaced by overlays or the rebuilt musl loader,
-and paths stored as links. Coverage is limited to these two APK closures and
-the separately recorded network tools closure. The Alpine minirootfs,
-additional overlays and upstream signature verification remain outside this
-receipt format. [Verify the ISO and its inventory](release-management.md#verify-an-image-and-its-inventory)
+and paths stored as links. The toolchain, utilities and network tools closures
+have their own receipts. Additional overlays and upstream signature
+verification remain open. [Verify the ISO and its inventory](release-management.md#verify-an-image-and-its-inventory)
 
 ## Verification
 
@@ -60,3 +82,21 @@ The complete retained evidence is at
 `section18-alpine-userland.Pi9tSd.inventory.json` was recorded and verified
 with `tests/packages/wine-workspace-archive.v`. Its SHA-256 is
 `33a80a5939dbcc24605bd84e1004b1a7d2ab9bdd0d216d2c874aef3b4febaf60`.
+
+### Base minirootfs verification
+
+The recorder checked the existing 3.21.7 archive pin for each architecture
+and recorded 15 installed packages and 88 regular paths in each receipt.
+The ISO fixture for each architecture verified an unchanged BusyBox binary
+and excluded the account file replaced by the fixture and the shell alias.
+The earlier compact AArch64 fixture also verified with its original manifest.
+Focused unit tests refused modified archive bytes, malformed metadata,
+duplicate regular paths and architecture mismatches. The ISO checks used small
+fixture images containing files from the real archives.
+
+The fixture runs used source revision `715e1a4c2` with the minirootfs patch
+applied. The source patch, pinned archives, fixture images and manifests,
+and verification logs are in
+`~/.local/state/vinix/section18-alpine-minirootfs.GD7rr9`. The verified adjacent
+`.inventory.json` has SHA-256
+`ca72e318d4df8f99243c7479d567567a6430892749ffb70a20764ee23ecd9bfd`.

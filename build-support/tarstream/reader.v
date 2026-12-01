@@ -114,6 +114,12 @@ pub fn open(path string) !Reader {
 	return open_filtered(path, true)
 }
 
+pub fn open_bounded(path string, metadata_limit i64) !Reader {
+	mut reader := open(path)!
+	reader.metadata_limit = metadata_limit
+	return reader
+}
+
 // APK v2 concatenates signature, control and payload gzip/tar streams. Its
 // reader must continue beyond tar end markers to the physical stream EOF.
 pub fn open_concatenated(path string) !Reader {

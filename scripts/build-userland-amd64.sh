@@ -107,6 +107,8 @@ echo "==> Staging the Alpine amd64 userland..."
 rm -rf "$STAGING"
 mkdir -p "$STAGING"
 tar -xzf "$ARCHIVE_PATH" -C "$STAGING"
+"$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/alpine-provenance.v" \
+    stage-minirootfs "$STAGING" "$ALPINE_ARCH" "$REPOSITORY_ROOT" "$ARCHIVE_PATH" "$ALPINE_SHA256"
 
 if [ "$ALPINE_DEVTOOLS" = 1 ]; then
     echo "==> Staging Alpine's prebuilt C/C++ toolchain..."

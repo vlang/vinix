@@ -35,6 +35,7 @@ USERLAND_BUILD_DIR="${VINIX_AARCH64_USERLAND_BUILD_DIR:-$SCRIPT_DIR/build-aarch6
 SYSROOT="${VINIX_AARCH64_SYSROOT:-$USERLAND_BUILD_DIR/staging}"
 DEVTOOLS_ARCHIVE="${VINIX_AARCH64_DEVTOOLS_ARCHIVE:-$USERLAND_BUILD_DIR/alpine-devtools.tar}"
 ALPINE_UTILITIES_RECEIPT="usr/share/vinix/provenance/alpine-utilities.json"
+ALPINE_MINIROOTFS_RECEIPT="usr/share/vinix/provenance/alpine-minirootfs.json"
 LLVM_BIN="${LLVM_BIN:-/opt/homebrew/opt/llvm/bin}"
 if [ ! -x "$LLVM_BIN/clang" ]; then
     LLVM_CLANG="$(command -v clang || true)"
@@ -1021,8 +1022,11 @@ if [ "$REUSE_STAGING" -eq 0 ]; then
         fi
         # sshd needs the Alpine account database, including its dedicated
         # privilege-separation user, even on a compact image.
-        tar xf "$BASE_INITRAMFS" -C "$STAGING" ./bin/busybox \
-            ./etc/passwd ./etc/group ./etc/shadow
+        base_members=(./bin/busybox ./etc/passwd ./etc/group ./etc/shadow)
+        if archive_has_members "$BASE_INITRAMFS" "./$ALPINE_MINIROOTFS_RECEIPT"; then
+            base_members+=("./$ALPINE_MINIROOTFS_RECEIPT")
+        fi
+        tar xf "$BASE_INITRAMFS" -C "$STAGING" "${base_members[@]}"
         tar xf "$DEVTOOLS_ARCHIVE" -C "$STAGING"
 
         # The terminal runs zsh, which the developer-tools archive does not carry.

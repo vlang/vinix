@@ -12,7 +12,7 @@ fn C.mkdtemp(&char) &char
 
 const inventory_entry_limit = 32 * 1024
 const alpine_receipt_paths = [apkprovenance.network_receipt_path, apkprovenance.toolchain_receipt_path,
-	apkprovenance.utilities_receipt_path]!
+	apkprovenance.utilities_receipt_path, apkprovenance.minirootfs_receipt_path]!
 
 struct Source {
 	repository               string
@@ -56,6 +56,7 @@ struct Image {
 	alpine_network        ?apkprovenance.Layer @[omitempty]
 	alpine_toolchain      ?apkprovenance.Layer @[omitempty]
 	alpine_utilities      ?apkprovenance.Layer @[omitempty]
+	alpine_minirootfs      ?apkprovenance.MinirootfsLayer @[omitempty]
 	members                []Member
 }
 
@@ -233,6 +234,7 @@ fn capture_archive(path string, iso Artifact, architecture string, receipt ?Arti
 	members.sort(a.path < b.path)
 	notice_paths.sort()
 	mut alpine_layers := map[string]apkprovenance.Layer{}
+	mut minirootfs := ?apkprovenance.MinirootfsLayer(none)
 	if alpine_receipts.len > 0 {
 		mut files := map[string]string{}
 		for member in members {
@@ -240,6 +242,12 @@ fn capture_archive(path string, iso Artifact, architecture string, receipt ?Arti
 		}
 		for receipt_path in alpine_receipt_paths {
 			if content := alpine_receipts[receipt_path] {
+				if receipt_path == apkprovenance.minirootfs_receipt_path {
+					minirootfs = apkprovenance.match_minirootfs(content, architecture, files) or {
+						return error('${receipt_path}: ${err}')
+					}
+					continue
+				}
 				alpine_layers[receipt_path] = apkprovenance.match_image(content, architecture, files) or {
 					return error('${receipt_path}: ${err}')
 				}
@@ -256,6 +264,7 @@ fn capture_archive(path string, iso Artifact, architecture string, receipt ?Arti
 		alpine_network:         alpine_layer(alpine_layers, apkprovenance.network_receipt_path)
 		alpine_toolchain:       alpine_layer(alpine_layers, apkprovenance.toolchain_receipt_path)
 		alpine_utilities:       alpine_layer(alpine_layers, apkprovenance.utilities_receipt_path)
+		alpine_minirootfs:       minirootfs
 		members:                members
 	}
 }
