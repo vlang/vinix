@@ -32,6 +32,20 @@ fn test_portable_bootstrap_requires_exact_source_and_stamps_revision() {
 	}
 }
 
+fn test_portable_bootstrap_preserves_current_executable_lookup_order() {
+	pref := 'fn detect_vroot() string {\n\texecutable := os.executable()\n'
+		+ '\tif executable.len > 0 {\n\t\tvroot := detect_vroot_from(os.real_path(executable))\n'
+		+ '\t\tif vroot.len > 0 {\n\t\t\treturn vroot\n\t\t}\n\t}\n'
+		+ '\tbaked_root := @VMODROOT\n\tif baked_root.len > 0 {\n\t\treturn baked_root\n\t}\n'
+		+ '\treturn detect_vroot_from(os.getwd())\n}\n'
+	patched := portable_pref(pref)!
+	assert patched.count('detect_vroot_from(os.real_path(os.executable()))') == 1
+	selected := patched.index('VINIX_V_ROOT') or { panic('missing explicit root lookup') }
+	executable := patched.index('executable_root :=') or { panic('missing executable lookup') }
+	assert selected < executable
+	assert patched.ends_with('return detect_vroot_from(os.getwd())\n}\n')
+}
+
 fn test_reproducible_assert_sources_require_one_exact_generator_anchor() {
 	source := '\tposition := file.logical_position_at(start)\n\treturn AssertSourceDetail{\n\t\tfile:       position.filename\n\t\tline:       position.line\n\t\texpression: expression\n\t}\n'
 	patched := reproducible_assert_sources(source)!

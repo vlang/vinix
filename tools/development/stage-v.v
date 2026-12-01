@@ -96,28 +96,40 @@ fn stage_v() ! {
 	assert_source := 'vlib/v/gen/c/stmt.v'
 	patches[assert_source] = patch_source(root + '/' + assert_source,
 		vsource.reproducible_assert_sources(os.read_file(root + '/' + assert_source)!)!)!
+	paths_source := 'vlib/v/flat/source_paths.v'
+	parser_source := 'vlib/v/parser/parser.v'
+	paths, parser := vsource.reproducible_identifiers(os.read_file(root + '/' + paths_source)!,
+		os.read_file(root + '/' + parser_source)!)!
+	patches[paths_source] = patch_source(root + '/' + paths_source, paths)!
+	patches[parser_source] = patch_source(root + '/' + parser_source, parser)!
 	patched_hash := devcore.tree_hash(root)!
 	os.write_file(root + '/VERSION', commit + '\n')!
 	work := output + '/.build'
 	os.mkdir(work, mode: 0o700)!
 	c := work + '/v.c'
 	object := work + '/v.o'
-	helper_sources := ['vlib/os/execute_capture_nix.c', 'vlib/v/pthread_helper.c',
+	mut helper_sources := ['vlib/os/execute_capture_nix.c', 'vlib/v/pthread_helper.c',
 		'vlib/v/bench/peak_rss.c', 'vlib/v/modulecache/file_metadata.c',
 		'vlib/builtin/segfault_handler_nix.c']
+	for helper in ['vlib/v/diagserver/syscalls_linux.c', 'vlib/v/driver/run_signals_nix.c'] {
+		if os.is_file(root + '/' + helper) {
+			helper_sources << helper
+		}
+	}
 	mut helper_objects := []string{}
 	mut helper_commands := [][]string{}
 	for helper in helper_sources {
 		helper_object := root + '/' + helper.all_before_last('.') + '.o'
 		helper_objects << helper_object
-		helper_commands << [...cc, '-O2', '-std=gnu11', '-D_GNU_SOURCE', '-fPIC', '-c',
+		command := [...cc, '-O2', '-std=gnu11', '-D_GNU_SOURCE', '-fPIC', '-c',
 			root + '/' + helper, '-o', helper_object]
+		helper_commands << command
 	}
 	translate := [v, '-nocache', '-gc', 'none', '-d', 'no_backtrace', '-d', 'no_segfault_handler',
 		'-path', root + '/vlib|' + root, '-os', 'linux', '-arch',
 		if arch == 'aarch64' { 'arm64' } else { 'amd64' }, '-o', c, root + '/cmd/v']
 	compile := [...cc, optimization, '-std=gnu11', '-D_GNU_SOURCE', '-DV_COMMIT_HASH="' + commit + '"',
-		'-include', root + '/vlib/v/pthread_helper.h', '-c', c, '-o', object]
+		'-c', c, '-o', object]
 	link := [...cc, '-static', object, ...helper_objects, '-o', root + '/v', '-lm', '-lpthread']
 	mut receipt := VStage{
 		architecture:          arch

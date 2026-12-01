@@ -63,8 +63,7 @@ identifier `__discard_3286385631751763101_` derived from the full workspace
 path to `apple/ans/platform.v`. Diagnostic copies made with
 `llvm-objcopy --strip-debug` are byte-identical with SHA-256
 `c575c877a3cc3bfdce99fdba7f4152373a3a2866522e16102d09f231454871bf`.
-Bit-for-bit full ELF qualification remains open for a compiler with
-workspace-independent identifiers.
+The original V installation failed full ELF qualification.
 
 The source receipt, guest plan, two build receipts and logs, first-ELF
 boot transcript, assembler control and generated-C comparison are retained
@@ -72,6 +71,28 @@ with checksums under
 `/Users/alex/.local/state/vinix/section17-native-kernel-20261201`.
 The repeat's completed proof, two original and diagnostic ELFs, and both
 reboot transcripts are in its `repeat` directory.
+
+## Reproducible builds with the staged compiler
+
+The [native V stager](../../tools/development/stage-v.v) now adapts the
+compiler's anonymous aggregate and discarded binding names. With
+`SOURCE_DATE_EPOCH` set, a source inside the project keeps the same generated
+name across different absolute workspace paths. The compiler still opens
+and tracks the source by its original path.
+
+On 1 December 2026, the patched V `0a4108c8ff538f4a998e9db9b935c1b3e45a6196`
+staged as a static ELF on AArch64 and x86-64 with musl GCC 14.2.0. In the
+AArch64 HVF guest, the unchanged pinned Vinix source and Alpine SDK from
+the earlier control built in two private workspaces as UID/GID 1000. The
+controller verified both build receipts and booted both original ELFs.
+Their matching SHA-256 was
+`2d41b6879abdc317e536f6befdb7680f402825ea0ac3936a5c3bd973f57e7de4`.
+The receipt records `reproducible: true`. Both ELFs retain their debug sections.
+
+The two compiler stage manifests and the complete kernel gate are retained
+with `SHA256SUMS` under
+`/Users/alex/.local/state/vinix/section17-repro.cbpK2j`. The AArch64 compiler
+binary pin is `6b244cd591039c4ef6d0592e1a17f539225f0297fede4fdaa436ca6f2c9e24cc`.
 
 Remaining qualification covers a full installed desktop boot, physical
 hardware, amd64, and the combined kernel, desktop, userland and packages

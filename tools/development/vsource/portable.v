@@ -12,7 +12,13 @@ fn replace_one(source string, anchor string, replacement string) !string {
 // Keep these adaptations in V source, before compiler translation, and record
 // the original and resulting source hashes in the staging receipt.
 pub fn portable_pref(source string) !string {
-	anchor := 'fn detect_vroot() string {\n\tbaked_root := @VMODROOT\n\tif baked_root.len > 0 {\n\t\treturn baked_root\n\t}'
+	legacy_entry := 'fn detect_vroot() string {\n'
+	current_entry := legacy_entry + '\texecutable := os.executable()\n'
+		+ '\tif executable.len > 0 {\n\t\tvroot := detect_vroot_from(os.real_path(executable))\n'
+		+ '\t\tif vroot.len > 0 {\n\t\t\treturn vroot\n\t\t}\n\t}\n'
+	entry := if source.contains(current_entry) { current_entry } else { legacy_entry }
+	baked := '\tbaked_root := @VMODROOT\n\tif baked_root.len > 0 {\n\t\treturn baked_root\n\t}'
+	anchor := entry + baked
 	replacement := 'fn detect_vroot() string {\n' +
 		"\tif selected := os.getenv_opt('VINIX_V_ROOT') {\n" +
 		"\t\tif !os.is_abs_path(selected) || !os.is_dir(os.join_path(selected, 'vlib', 'builtin')) {\n" +

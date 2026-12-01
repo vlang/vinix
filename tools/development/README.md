@@ -53,6 +53,13 @@ numbers, expressions, assertions, explicit `#line` filenames and paths outside
 that directory retain their meaning. This adaptation is recorded with the
 other source hashes. Build each project from its source root.
 
+With `SOURCE_DATE_EPOCH` set, generated names for anonymous aggregates and
+discarded bindings also use project-relative source names. This keeps those
+identifiers stable across private build directories while the compiler still
+uses the real paths for source lookup. Names for sources outside the working
+directory continue to use their original paths. The stage records these
+compiler source adaptations alongside the assertion-path change.
+
 `VINIX_V_ROOT` can select an absolute, complete V library installation separately
 from the executable's location. Invalid roots are refused. Pin that installation
 as an SDK input in a build plan. This keeps `@VROOT`/`@VEXEROOT` library paths
@@ -359,8 +366,10 @@ complete tree SHA-256. Pass the full revision as the optional third argument
 to reproduce an earlier stage. Transfer the `source` tree with its permissions
 and use that recorded SHA-256 on the installed system. The build runs offline.
 
-As the developer account, use the installed native V and an Alpine-style GCC,
-binutils, GNU make and BusyBox toolchain.
+As the developer account, use a [staged native V compiler](#native-development-tools)
+and an Alpine-style GCC, binutils, GNU make and BusyBox toolchain. Use a stage
+with the generated-name adaptations for the two-workspace reproducibility
+check.
 
 ```
 vinix-build kernel-plan /path/to/source SOURCE_SHA256 /usr/lib/vlang \
