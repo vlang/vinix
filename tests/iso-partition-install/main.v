@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+module main
+
+import os
+import time
+
+const disk_bytes = i64(6) << 30
+const sector = i64(512)
+const other_start = i64(2048)
+const boot_start = other_start + (8 << 20) / sector
+const system_start = boot_start + (64 << 20) / sector
+const wrote = 'VINIX REBOOT PERSISTENCE: WROTE MARKER, REBOOTING'
+const passed = 'VINIX REBOOT PERSISTENCE: PASS'
+
+fn main() {
+	if os.args.len != 5 || os.args[1] !in ['amd64', 'arm64'] {
+		eprintln('usage: run amd64|arm64 REBOOT_FIXTURE_ISO QMP_CLIENT NEW_STATE_DIR')
+		exit(2)
+	}
+	check(os.args[1], os.real_path(os.args[2]), os.real_path(os.args[3]), os.abs_path(os.args[4])) or {
+		eprintln(err)
+		exit(1)
+	}
+}
+
+fn run(argv []string) ! {
+	result := os.exec_opt(argv)!
+	if result.exit_code != 0 { return error(result.output) }
+}
+
+fn read_at(path string, at i64, len int) ![]u8 {
+	mut file := os.open(path)!
+	defer { file.close() }
+	data := file.read_bytes_at(len, u64(at))
+	if data.len != len { return error('short read from ${path}') }
+	return data
+}
+
+fn write_at(path string, at i64, value string) ! {
+	mut file := os.open_file(path, 'r+')!
+	defer { file.close() }
+	file.seek(at, .start)!
+	file.write_string(value)!
+}
+
+fn check(arch string, iso string, qmp string, state string) ! {
+	os.mkdir(state)!
+	disk := os.join_path(state, 'target.img')
+	run(['truncate', '-s', disk_bytes.str(), disk])!
+	run(['sgdisk', '--clear', '--new=1:${other_start}:${boot_start - 1}', '--typecode=1:8300',
+		'--change-name=1:Other system', '--new=4:${boot_start}:${system_start - 1}', '--typecode=4:EF00',
+		'--change-name=4:Vinix Boot', '--new=8:${system_start}:0', '--typecode=8:8300',
+		'--change-name=8:Vinix System', disk])!
+	write_at(disk, other_start * sector + 4096, 'unrelated partition data')!
+	primary := read_at(disk, 0, int(34 * sector))!
+	backup := read_at(disk, disk_bytes - 33 * sector, int(33 * sector))!
+	other := read_at(disk, other_start * sector, 8 << 20)!
+	occupied := system_start * sector + (128 << 20)
+	occupied_data := 'unrelated data in the proposed system partition'
+	write_at(disk, occupied, occupied_data)!
+	boot(arch, iso, qmp, state, disk, 'refused', wrote)!
+	if read_at(disk, boot_start * sector, 64 << 20)!.any(it != 0)
+		|| read_at(disk, system_start * sector, 1024)!.any(it != 0)
+		|| read_at(disk, occupied, occupied_data.len)!.bytestr() != occupied_data {
+		return error('the installer wrote to an occupied target')
+	}
+	write_at(disk, occupied, '\x00'.repeat(occupied_data.len))!
+	boot(arch, iso, qmp, state, disk, 'installed', wrote)!
+	boot(arch, '', qmp, state, disk, 'disk-only', passed)!
+	if primary != read_at(disk, 0, primary.len)!
+		|| backup != read_at(disk, disk_bytes - 33 * sector, backup.len)!
+		|| other != read_at(disk, other_start * sector, other.len)! {
+		return error('the installer changed GPT bytes or an unrelated partition')
+	}
+	if read_at(disk, system_start * sector, 1024)!.any(it != 0) {
+		return error('the installer left a pending marker on the completed system')
+	}
+	println('${arch}: refused occupied space, preserved both GPT copies and other data, and booted from the installed disk')
+}
+
+fn boot(arch string, iso string, qmp string, state string, disk string, name string, expected string) ! {
+	arm := arch == 'arm64'
+	qemu := os.find_abs_path_of_executable(if arm {
+		'qemu-system-aarch64'
+	} else {
+		'qemu-system-x86_64'
+	})!
+	share := os.getenv_opt('VINIX_QEMU_FIRMWARE_DIR') or { os.join_path(os.dir(os.dir(qemu)), 'share', 'qemu') }
+	firmware := os.join_path(share, if arm { 'edk2-aarch64-code.fd' } else { 'edk2-x86_64-code.fd' })
+	log := os.join_path(state, '${name}.log')
+	socket := os.join_path(state, 'qmp.sock')
+	os.rm(socket) or {}
+	mut argv := ['-m', '2048', '-smp', '2', '-display', 'none', '-serial', 'file:${log}', '-qmp',
+		'unix:${socket},server=on,wait=off', '-no-reboot', '-nic', 'none']
+	if arm {
+		argv << ['-machine', 'virt,gic-version=3', '-bios', firmware, '-device', 'ramfb', '-device',
+			'qemu-xhci', '-device', 'usb-kbd', '-drive', 'if=none,id=target,format=raw,file=${disk}',
+			'-device', 'virtio-blk-device,drive=target']
+		$if macos && arm64 {
+			argv << ['-accel', 'hvf', '-cpu', 'host']
+		} $else {
+			argv << ['-accel', 'tcg', '-cpu', 'max']
+		}
+		if iso != '' {
+			argv << ['-device', 'virtio-scsi-pci', '-drive', 'if=none,id=cd,media=cdrom,file=${iso}',
+				'-device', 'scsi-cd,drive=cd']
+		}
+	} else {
+		argv << ['-machine', 'q35', '-cpu', 'max', '-drive',
+			'if=pflash,format=raw,unit=0,readonly=on,file=${firmware}', '-drive',
+			'format=raw,file=${disk}']
+		if iso != '' { argv << ['-boot', 'order=d', '-cdrom', iso] }
+	}
+	mut vm := os.new_process(qemu)
+	vm.set_args(argv)
+	vm.run()
+	defer {
+		if vm.is_alive() { vm.signal_kill() }
+		vm.wait()
+		vm.close()
+	}
+	if iso != '' {
+		wait_for(mut vm, log, 'Install Vinix on an SSD partition (UEFI)', true)!
+		for key in ['down', 'down', 'down', 'ret'] {
+			run([qmp, 'qmp', socket,
+				'{"execute":"send-key","arguments":{"keys":[{"type":"qcode","data":"${key}"}]}}'])!
+			time.sleep(250 * time.millisecond)
+		}
+	}
+	wait_for(mut vm, log, expected, false)!
+	for _ in 0 .. 100 {
+		if !vm.is_alive() { return }
+		time.sleep(100 * time.millisecond)
+	}
+	return error('the guest did not shut down after ${expected}')
+}
+
+fn wait_for(mut vm os.Process, log string, expected string, menu bool) ! {
+	deadline := time.now().add(240 * time.second)
+	for time.now() < deadline {
+		contents := os.read_file(log) or { '' }
+		observed := if menu { serial_text(contents) } else { contents }
+		if observed.contains(expected) { return }
+		if !vm.is_alive() { break }
+		time.sleep(150 * time.millisecond)
+	}
+	return error('did not see ${expected} in ${log}')
+}
+
+fn serial_text(contents string) string {
+	mut output := []u8{cap: contents.len}
+	for i := 0; i < contents.len; i++ {
+		if contents[i] == 27 && i + 1 < contents.len && contents[i + 1] == `[` {
+			i += 2
+			for i < contents.len && (contents[i] < 0x40 || contents[i] > 0x7e) { i++ }
+		} else {
+			output << contents[i]
+		}
+	}
+	return output.bytestr()
+}

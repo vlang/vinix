@@ -33,6 +33,7 @@ pub enum Mode {
 	none
 	live
 	install
+	install_partition
 	erase
 	installed
 	apple_ssd
@@ -44,6 +45,7 @@ pub fn mode() Mode {
 	return match devcore.boot_option('vinix.disk=') or { '' } {
 		'live' { .live }
 		'install' { .install }
+		'install-partition' { .install_partition }
 		'erase' { .erase }
 		'installed' { .installed }
 		'apple-ssd' { .apple_ssd }
@@ -56,6 +58,7 @@ pub fn mode() Mode {
 pub fn mount_or_install(boot Mode) Outcome {
 	return match boot {
 		.install, .erase { install_bootable(boot == .erase) }
+		.install_partition { install_prepared_partition() }
 		.installed { mount_bootable() }
 		.auto, .legacy { mount_legacy(boot == .auto) }
 		else { .in_memory }

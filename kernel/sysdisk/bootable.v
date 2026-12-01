@@ -29,7 +29,7 @@ fn install_bootable(erase bool) Outcome {
 	defer { memory.free(table) }
 	selection := if erase { select_erase_target(disks) } else { select_empty_target(disks, table) }
 	target := selection or {
-		println('sysdisk: starting Try Vinix')
+		println('sysdisk: running from initramfs')
 		return .in_memory
 	}
 	selected := target.disk
@@ -192,6 +192,9 @@ fn mount_bootable() Outcome {
 		selected = disk
 	}
 	if selected == unsafe { nil } {
+		if limine.booted_with_uefi64() && mount_prepared_installation(disks, table, disk_id, esp_id) {
+			return .booted
+		}
 		panic('sysdisk: could not find the Vinix boot disk')
 	}
 	device := root_device(selected) or { panic('sysdisk: could not open the installed system partition') }

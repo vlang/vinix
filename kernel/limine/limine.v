@@ -76,6 +76,28 @@ pub mut:
 	response &LimineBootloaderInfoResponse
 }
 
+struct FirmwareTypeResponse {
+	revision u64
+	kind     u64
+}
+
+struct FirmwareTypeRequest {
+	id       [4]u64 = [u64(0xc7b1dd30df4c8b88), 0x0a82e883a194f07b,
+		0x8c2f75d90bef28a8, 0x7045a4688eac00c3]!
+	revision u64
+	response &FirmwareTypeResponse = unsafe { nil }
+}
+
+@[_linker_section: '.requests']
+@[cinit]
+__global (
+	volatile firmware_type_req = FirmwareTypeRequest{}
+)
+
+pub fn booted_with_uefi64() bool {
+	return firmware_type_req.response != unsafe { nil } && firmware_type_req.response.kind == 2
+}
+
 // Stack size
 
 pub struct LimineStackSizeResponse {
