@@ -4,6 +4,7 @@ module term
 
 import dev.fbdev
 import dev.fbdev.simple
+import apple.typec.displaypolicy
 import limine
 import lib
 import memory
@@ -26,7 +27,7 @@ pub fn set_console_callback(callback voidptr) {
 }
 
 fn air_panel(fb &limine.LimineFramebuffer) bool {
-	return fb.width == 2560 && fb.height == 1600
+	return displaypolicy.air_panel(fb.width, fb.height)
 }
 
 // Read boot geometry before scanout or a second firmware output is selected.
@@ -96,8 +97,12 @@ pub fn prepare_firmware_display_switch() bool {
 
 fn C.flanterm_deinit(context voidptr, release voidptr)
 
+pub fn firmware_display_switch_ready() bool {
+	return standby_framebuffer != unsafe { nil }
+}
+
 pub fn switch_firmware_display(external_present bool) bool {
-	if standby_framebuffer == unsafe { nil } {
+	if !firmware_display_switch_ready() {
 		return false
 	}
 	use_standby := external_present == boot_framebuffer_is_panel

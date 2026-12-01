@@ -27,6 +27,7 @@ import apple.smc
 import apple.ans
 import apple.power
 import apple.typec
+import apple.typec.displaypolicy
 import apple.speakers
 import devicetree
 import devcore
@@ -46,7 +47,6 @@ import socket
 import socket.inet
 import limine
 import event
-import pagecache
 import gpu.agx.driver as agx_driver
 import gpu.agx.fake as fake_agx
 import gpu.dcp
@@ -89,6 +89,7 @@ __global (
 	apple_display_coldplug_reboot  = false
 	apple_display_reboot_attempted = false
 	external_display_handoff       = false
+	automatic_display_handoff      = false
 	force_qemu_platform            = false
 	aic_timer_irq                  = u32(3)
 )
@@ -100,24 +101,16 @@ fn segfault_kill_process(gpr_state voidptr, status int) {
 
 fn apple_display_hotplug(connected bool) {
 	width, height := term.selected_framebuffer_dimensions()
-	action := typec.hotplug_choose_action(i32(connected), i32(apple_display_coldplug_reboot), i32(apple_display_reboot_attempted), width, height)
+	restart := apple_display_coldplug_reboot
+		&& (!automatic_display_handoff || typec.restart_eligible())
+	action := typec.hotplug_choose_action(i32(connected), i32(restart), i32(apple_display_reboot_attempted), width, height)
 	if action == 2 {
 		apple_display_reboot_attempted = true
 		println('display: first post-boot Studio Display attach; rebooting once for firmware link training')
-		// Persistent ANS writes use FUA, but shut the controller down in order
-		// before resetting. If it cannot be made safe, retain the internal
-		// display and decline the recovery instead of risking stored data.
-		if !pagecache.sync_all() || !ans.shutdown() {
-			println('display: cold-attach reboot cancelled; storage shutdown failed')
-			return
+		if !syspower.transition(.restart) {
+			println('display: cold-attach reboot cancelled; could not prepare for restart')
 		}
-		cpu.psci_call(cpu.psci_system_reset)
-		// A successful PSCI reset does not return. Storage is already stopped,
-		// so a failed conduit cannot safely resume the running desktop.
-		println('display: PSCI reset failed after storage shutdown; powering off')
-		cpu.psci_call(cpu.psci_system_off)
-		for {
-		}
+		return
 	}
 	term.display_hotplug(connected)
 }
@@ -317,9 +310,13 @@ fn kmain_thread(qemu_platform bool, acpi_platform bool) {
 	power.initialise()
 
 	if enable_apple_display_hotplug {
+		width, height := term.selected_framebuffer_dimensions()
 		typec.register_hotplug_handler(apple_display_hotplug)
-		if !typec.initialise() {
+		if !typec.initialise(automatic_display_handoff && displaypolicy.air_panel(width, height)) {
 			println('apple-typec: display hot-plug unavailable')
+		} else if automatic_display_handoff && term.firmware_display_switch_ready() {
+			enable_apple_dcp = false
+			println('display: preserving both firmware scanouts; native DCP probe disabled')
 		}
 	}
 
@@ -441,6 +438,7 @@ fn kmain_thread(qemu_platform bool, acpi_platform bool) {
 	// the signal code -- above syspower -- does for it.
 	syspower.set_init_signal(userland.signal_init_if_handled)
 	syspower.start()
+	typec.start()
 
 	userland.start_program(false, vfs_root, '/sbin/init', ['/sbin/init'], [], '/dev/console', '/dev/console', '/dev/console') or { panic('Could not start init process') }
 
@@ -609,7 +607,7 @@ fn get_dt_base(compat string, default_base u64) u64 {
 // disabled by default to avoid hard resets on real hardware. Use kernel
 // cmdline "vinix.apple_gpu=1" and/or "vinix.apple_dcp=1". The legacy
 // "vinix.minimal_apple=0" spelling explicitly enables both.
-fn configure_apple_bringup_from_cmdline() {
+fn configure_apple_bringup_from_cmdline(automatic_display bool) {
 	kernel_file := limine.kernel_file()
 	if kernel_file == unsafe { nil } {
 		print('boot cmdline: unavailable, Apple GPU/DCP disabled\n')
@@ -625,6 +623,10 @@ fn configure_apple_bringup_from_cmdline() {
 		print('boot cmdline: empty, Apple GPU/DCP disabled\n')
 		return
 	}
+
+	automatic_display_handoff = automatic_display
+	enable_apple_display_hotplug = automatic_display
+	apple_display_coldplug_reboot = automatic_display
 
 	// Exact token matching avoids enabling a probe for '=10' or for a
 	// different parameter containing this name. Last explicit option wins.
@@ -676,14 +678,17 @@ fn configure_apple_bringup_from_cmdline() {
 	if cmdline.contains('vinix.qemu_platform=1') {
 		force_qemu_platform = true
 	}
-	if apple_display_coldplug_reboot {
+	if automatic_display {
+		apple_display_coldplug_reboot = apple_display_coldplug_reboot && enable_apple_display_hotplug
+	} else if apple_display_coldplug_reboot {
 		enable_apple_display_hotplug = true
 	}
 	// The current DCP driver binds the M1 Air's internal panel. Starting it
 	// while an external framebuffer inherited from firmware is scanning out can
 	// reset the display fabric and blank the only usable output. Handoff mode
 	// therefore owns the selected GOP surface and leaves DCP untouched.
-	if external_display_handoff {
+	width, height := term.selected_framebuffer_dimensions()
+	if external_display_handoff || (automatic_display && !displaypolicy.air_panel(width, height)) {
 		enable_apple_dcp = false
 		print('display: external GOP handoff active; native DCP probe disabled\n')
 	}
@@ -855,7 +860,8 @@ fn kmain() {
 	halt_at_stage = early_cmdline_value('vinix.halt_at=')
 	skip_early_term := early_cmdline_contains('vinix.no_early_term=1')
 	external_display := early_cmdline_has_token('vinix.display=external')
-	term.select_framebuffer(external_display)
+	automatic_display := !external_display && early_cmdline_has_token('vinix.display=auto')
+	term.select_framebuffer(external_display || automatic_display)
 
 	// Stage 0 deliberately precedes every access to hardware state, so its
 	// halt asks one question and no other: was the kernel entered at all?
@@ -928,11 +934,11 @@ fn kmain() {
 		// Both are drawn after its clear, so they survive on screen.
 		boot_stage(13)
 		print('\n=== Vinix aarch64 (early) ===\n')
-		term.report_framebuffer_selection()
+		term.report_framebuffer_selection(automatic_display)
 		boot_stage(14)
 	}
 
-	configure_apple_bringup_from_cmdline()
+	configure_apple_bringup_from_cmdline(automatic_display)
 
 	// QEMU's virt machine names itself in its ACPI tables, so an image booted
 	// in QEMU without vinix.qemu_platform=1 -- a release ISO, say -- still gets

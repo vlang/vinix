@@ -108,7 +108,7 @@ fn selected_framebuffer() &limine.LimineFramebuffer {
 // Emit this after the terminal exists. It makes a hardware boot unambiguous:
 // the log says which GOP surface Vinix owns and whether external preference
 // was requested, instead of requiring a guess from the visible panel.
-pub fn report_framebuffer_selection() {
+pub fn report_framebuffer_selection(automatic bool) {
 	fb := selected_framebuffer()
 	if fb == unsafe { nil } {
 		println('framebuffer: no usable GOP output')
@@ -119,7 +119,13 @@ pub fn report_framebuffer_selection() {
 	} else {
 		fb_req.response.framebuffer_count
 	}
-	mode := if framebuffer_external { c'external handoff' } else { c'firmware default' }
+	mode := if automatic {
+		c'automatic display'
+	} else if framebuffer_external {
+		c'external handoff'
+	} else {
+		c'firmware default'
+	}
 	C.kprintf(c'framebuffer: selected GOP %llu/%llu, %llux%llux%llu (%s)\n', u64(framebuffer_index + 1),
 		u64(count), u64(fb.width), u64(fb.height), u64(fb.bpp), mode)
 }

@@ -11,6 +11,7 @@ module typec
 import aarch64.kio
 import aarch64.pmgr
 import aarch64.timer
+import apple.typec.displaypolicy
 import devicetree
 import errno
 import event
@@ -72,6 +73,10 @@ mut:
 	port_status   [max_ports]u32
 	port_data     [max_ports]u32
 	port_seen     [max_ports]bool
+	port_restart  [max_ports]displaypolicy.Port
+	port_attached [max_ports]bool
+	automatic_panel bool
+	restart_eligible bool
 	state         &C.vinix_display_hotplug_state
 	io_lock       klock.Lock
 	l             klock.Lock
@@ -344,9 +349,8 @@ fn (controller &Controller) read_bytes(output &u8, length int) bool {
 	return true
 }
 
-// CD321x SMBus registers put a byte count in front of their payload.  Reject
-// both short and long replies: consuming only part of an unexpected response
-// leaves the controller FIFO out of phase for the next status read.
+// CD321x SMBus registers put the available byte count before the payload.
+// Read the requested prefix when the register provides at least that much.
 fn (mut controller Controller) smbus_read(address u8, reg u8, output &u8,
 	length int) bool {
 	controller.io_lock.acquire()
@@ -365,7 +369,7 @@ fn (mut controller Controller) smbus_read(address u8, reg u8, output &u8,
 	controller.write_reg(fifo_tx, tx_start | (u32(address) << 1) | 1)
 	controller.write_reg(fifo_tx, tx_read | tx_stop | u32(length + 1))
 	mut reply_length := u8(0)
-	if !controller.read_bytes(&reply_length, 1) || int(reply_length) != length {
+	if !controller.read_bytes(&reply_length, 1) || int(reply_length) < length {
 		return false
 	}
 	if !controller.read_bytes(output, length) {
@@ -382,12 +386,16 @@ fn read_le32(bytes &u8) u32 {
 
 fn (mut controller Controller) sample() int {
 	mut attached := false
+	mut restart_eligible := false
 	mut successful := 0
+	now_ms := timer.get_ns() / 1_000_000
 	for index in 0 .. controller.address_count {
 		mut status_bytes := [4]u8{}
 		mut data_bytes := [4]u8{}
 		if !controller.smbus_read(controller.addresses[index], cd321x_status, &status_bytes[0], 4)
 			|| !controller.smbus_read(controller.addresses[index], cd321x_data_status, &data_bytes[0], 4) {
+			// A failed read cannot establish a physical unplug.
+			attached = attached || controller.port_attached[index]
 			continue
 		}
 		status := read_le32(&status_bytes[0])
@@ -403,15 +411,20 @@ fn (mut controller Controller) sample() int {
 		if changed {
 			C.printf(c'apple-typec: port 0x%x status=0x%08x data=0x%08x\n', controller.addresses[index], status, data)
 		}
-		if hotplug_candidate(status, data) != 0 {
-			attached = true
+		if controller.automatic_panel {
+			armed := controller.port_restart[index].observe(status, now_ms, debounce_ms)
+			controller.port_attached[index] = displaypolicy.display_connected(status, data)
+			restart_eligible = restart_eligible || (armed && controller.port_attached[index])
+		} else {
+			controller.port_attached[index] = hotplug_candidate(status, data) != 0
 		}
+		attached = attached || controller.port_attached[index]
 	}
 	if successful == 0 {
 		return -1
 	}
-	now_ms := timer.get_ns() / 1_000_000
 	controller.l.acquire()
+	controller.restart_eligible = restart_eligible
 	// Feed the debouncer a normalized aggregate. A display on either physical
 	// port is the one supported external output; per-port raw values remain in
 	// the controller for diagnostics.
@@ -420,6 +433,11 @@ fn (mut controller Controller) sample() int {
 	result := hotplug_sample(controller.state, aggregate_status, aggregate_data, now_ms, debounce_ms)
 	controller.l.release()
 	return result
+}
+
+// Called by the hotplug handler on the polling thread.
+pub fn restart_eligible() bool {
+	return monitor.restart_eligible
 }
 
 fn service() {
@@ -483,7 +501,7 @@ pub fn connected() bool {
 // Must be called from a scheduled kernel thread after the device tree, PMGR
 // and timers exist.  Every hardware write follows complete, t8103-specific DT
 // discovery; there are no fixed-address fallbacks.
-pub fn initialise() bool {
+pub fn initialise(automatic_panel bool) bool {
 	if monitor != unsafe { nil } {
 		return !monitor.failed
 	}
@@ -491,7 +509,7 @@ pub fn initialise() bool {
 		println('apple-typec: no device tree; hot-plug unavailable')
 		return false
 	}
-	if !compatible(root, 'apple,t8103') {
+	if !compatible(root, 'apple,t8103') || (automatic_panel && !compatible(root, 'apple,j313')) {
 		println('apple-typec: hot-plug is currently limited to base M1/t8103')
 		return false
 	}
@@ -518,6 +536,7 @@ pub fn initialise() bool {
 		base: base
 		addresses: plan.addresses
 		address_count: plan.address_count
+		automatic_panel: automatic_panel
 		state: unsafe { &C.vinix_display_hotplug_state(memory.malloc(u64(hotplug_state_size()))) }
 		status: file.pollin
 	}
@@ -546,6 +565,13 @@ pub fn initialise() bool {
 		println('display: internal and external firmware framebuffers available for live switching')
 		term.switch_firmware_display(connected())
 	}
-	spawn service()
 	return true
+}
+
+// The monitor can initiate a restart as soon as it sees a new attachment.
+// Begin polling only once boot has finished bringing up drivers and disks.
+pub fn start() {
+	if monitor != unsafe { nil } {
+		spawn service()
+	}
 }

@@ -51,11 +51,12 @@ if find "$esp" -name '*.vinix-new' -print | grep -q .; then
     exit 1
 fi
 
-# The built-in panel profile starts DCP and preserves the firmware mode.
+# The default profile hands off an external GOP when present, and can start
+# panel DCP. The DCP recovery entry also turns off automatic handoff.
 conf="$esp/EFI/BOOT/limine.conf"
 [ "$(grep '^/' "$conf" | tr '\n' '|')" = '/Vinix|/Vinix without Apple DCP|' ]
 grep -Fxq 'timeout: 5' "$conf"
-sed -n '/^\/Vinix$/,/^$/p' "$conf" | grep -Fxq '    cmdline: vinix.hang_dump=1 vinix.apple_dcp=1'
+sed -n '/^\/Vinix$/,/^$/p' "$conf" | grep -Fxq '    cmdline: vinix.hang_dump=1 vinix.display=auto vinix.apple_dcp=1'
 sed -n '/^\/Vinix without Apple DCP$/,$p' "$conf" > "$work/dcp-recovery"
 grep -Fxq '    cmdline: vinix.hang_dump=1 vinix.apple_dcp=0' "$work/dcp-recovery"
 grep -Fxq '    kernel_path: boot():/boot/vinix' "$work/dcp-recovery"
@@ -70,9 +71,9 @@ fi
     "$esp" >"$work/wifi.log"
 [ "$(grep '^/' "$conf" | tr '\n' '|')" = '/Vinix|/Vinix without Wi-Fi|/Vinix without Apple DCP|' ]
 grep -Fxq 'timeout: 5' "$conf"
-sed -n '/^\/Vinix$/,/^$/p' "$conf" | grep -Fxq '    cmdline: vinix.apple_wifi=1 vinix.serror=report vinix.apple_speakers=0 vinix.hang_dump=1 vinix.apple_dcp=1'
+sed -n '/^\/Vinix$/,/^$/p' "$conf" | grep -Fxq '    cmdline: vinix.apple_wifi=1 vinix.serror=report vinix.apple_speakers=0 vinix.hang_dump=1 vinix.display=auto vinix.apple_dcp=1'
 sed -n '/^\/Vinix without Wi-Fi$/,/^$/p' "$conf" >"$work/plain-entry"
-grep -Fxq '    cmdline: vinix.serror=report vinix.apple_speakers=0 vinix.hang_dump=1 vinix.apple_dcp=1' "$work/plain-entry"
+grep -Fxq '    cmdline: vinix.serror=report vinix.apple_speakers=0 vinix.hang_dump=1 vinix.display=auto vinix.apple_dcp=1' "$work/plain-entry"
 grep -Fxq '    kernel_path: boot():/boot/vinix' "$work/plain-entry"
 grep -Fxq '    module_path: $boot():/boot/initramfs.tar' "$work/plain-entry"
 sed -n '/^\/Vinix without Apple DCP$/,$p' "$conf" | grep -Fxq '    cmdline: vinix.apple_wifi=1 vinix.serror=report vinix.apple_speakers=0 vinix.hang_dump=1 vinix.apple_dcp=0'

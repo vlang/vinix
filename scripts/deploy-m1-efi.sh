@@ -191,6 +191,9 @@ if [ "$USE_EXTERNAL_DISPLAY" -eq 1 ]; then
 elif [ "$USE_DESKTOP_INITRAMFS" -eq 1 ] && [ -z "$APPLE_DCP" ]; then
     APPLE_DCP=1
 fi
+if [ "$USE_DESKTOP_INITRAMFS" -eq 1 ] && [ "$APPLE_DCP" = 1 ]; then
+    CMDLINE_EXTRA="$CMDLINE_EXTRA vinix.display=auto"
+fi
 if [ -n "$APPLE_DCP" ]; then
     CMDLINE_EXTRA="$CMDLINE_EXTRA vinix.apple_dcp=$APPLE_DCP"
 fi
@@ -412,6 +415,7 @@ if [ "$WIFI_RECOVERY" -eq 1 ] || [ "$APPLE_DCP" = 1 ]; then
                 printf "\n/Vinix without Wi-Fi\n%s", wifi_entry
             }
             if (dcp == 1) {
+                gsub(/ vinix\.display=auto/, "", entry)
                 sub(/ vinix\.apple_dcp=1\n/, " vinix.apple_dcp=0\n", entry)
                 printf "\n/Vinix without Apple DCP\n%s", entry
             }

@@ -4,12 +4,19 @@ Vinix can use an Apple Studio Display as its framebuffer output when the
 Apple boot firmware and the m1n1/U-Boot chain have established the
 Thunderbolt/USB-C scanout. Vinix preserves the firmware display timings.
 
-The kernel monitors both CD321x Type-C controllers after boot. It polls cable
-presence and the negotiated DP, Thunderbolt, or USB4 mode every 100 ms and
-debounces transitions for 500 ms. First attach deliberately does not require
-DisplayPort HPD, because HPD may remain low until firmware starts the external
-DCP. The current aggregate state is also readable from
-`/dev/display-hpd` as `connected`, `disconnected`, or `unavailable`.
+The default M1 Air desktop entry uses `vinix.display=auto`. It selects the
+largest usable firmware framebuffer and monitors both CD321x Type-C ports.
+When booting on the panel alone, it starts internal DCP for brightness and
+panel modesetting. When firmware supplies an external scanout, Vinix uses it
+and leaves internal DCP off.
+
+The monitor polls every 100 ms and debounces transitions for 500 ms. An
+automatic first-attach restart requires DisplayPort negotiation or HPD on a
+port observed physically unplugged since boot. This keeps an attachment that
+negotiates late after reboot from triggering another restart. The explicit
+Studio Display profile also accepts Thunderbolt or USB4 negotiation as an
+attach signal. The aggregate state is readable from `/dev/display-hpd` as
+`connected`, `disconnected`, or `unavailable`.
 
 The behavior depends on the framebuffers available at boot.
 
@@ -22,10 +29,11 @@ The behavior depends on the framebuffers available at boot.
 - When firmware handed Vinix the Studio Display framebuffer, unplugging and
   reconnecting it keeps the same single output and repaints an idle console
   without rebooting.
-- When firmware exposed only the M1 Air's 2560×1600 panel, the first Studio
-  Display connection triggers one warm reboot with cold-attach recovery
-  enabled. Leave the cable attached so iBoot and m1n1 can train the link and
-  expose the external framebuffer on the next boot.
+- When firmware supplied only the M1 Air's 2560×1600 panel, a qualifying new
+  attachment triggers a warm reboot. Leave the cable attached so iBoot and
+  m1n1 can train the link and expose the external framebuffer on the next
+  boot. Set `vinix.display_coldplug=off` to keep monitoring and turn off the
+  restart.
 
 For cold-attach recovery, Vinix shuts down ANS storage first and cancels the
 reboot if that shutdown fails. Recovery is restricted to the exact base-M1 Air
@@ -44,11 +52,8 @@ inherit.
 
 ## Build and deploy
 
-On a desktop image deployed with the internal-panel DCP enabled, choose
-**Vinix on Studio Display** in Limine with the display connected. The
-default **Vinix** entry starts internal-panel DCP for brightness and
-panel modesetting. The Studio Display entry enables external framebuffer
-selection and Type-C hotplug monitoring using the same desktop image.
+Choose **Vinix** for automatic switching. **Vinix on Studio Display** uses
+the same desktop image with the explicit external profile.
 
 For an already installed image without that menu entry, select **Vinix**
 in Limine and press **E**. Append the following to the `cmdline:` line,
