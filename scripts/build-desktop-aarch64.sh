@@ -4,7 +4,7 @@
 #
 # Usage: ./scripts/build-desktop-aarch64.sh [--no-initramfs] [--compact-initramfs]
 #        [--with-firefox] [--with-libreoffice] [--with-minecraft] [--with-opengothic] [--with-dota2] [--with-asahi-gpu] [--with-x86-translation] [--with-roblox] [--wifi-bundle=DIR]
-#        [--with-python] [--with-v] [--with-oh-my-zsh] [--with-vendetta]
+#        [--with-python] [--with-v] [--with-oh-my-zsh] [--with-vendetta|--without-vendetta]
 # Set V or VINIX_V_COMPILER to a V executable or checkout directory to select
 # a compiler explicitly (for example V=~/code/v/v).
 #
@@ -290,7 +290,7 @@ WITH_MINECRAFT=0
 WITH_OPENGOTHIC=0
 WITH_FIREFOX=0
 WITH_X11=0
-WITH_VENDETTA=0
+WITH_VENDETTA=
 # Python, V with TCC, and Oh My Zsh: a full image keeps them, a compact one
 # only on request.
 WITH_PYTHON=
@@ -319,6 +319,7 @@ for arg in "$@"; do
         --with-firefox) WITH_FIREFOX=1 ;;
         --with-x11) WITH_X11=1 ;;
         --with-vendetta) WITH_VENDETTA=1 ;;
+        --without-vendetta) WITH_VENDETTA=0 ;;
         --with-python) WITH_PYTHON=1 ;;
         --with-v) WITH_V=1 ;;
         --with-oh-my-zsh) WITH_OH_MY_ZSH=1 ;;
@@ -328,8 +329,8 @@ for arg in "$@"; do
         --wifi-bundle=*) WIFI_BUNDLE="${arg#*=}" ;;
         --n1-firmware=*) N1_FIRMWARE="${arg#*=}" ;;
         --help|-h)
-            echo "usage: $0 [--no-initramfs] [--compact-initramfs] [--with-firefox] [--with-chromium] [--with-libreoffice] [--with-minecraft] [--with-opengothic] [--with-dota2] [--with-asahi-gpu] [--with-x86-translation] [--with-steam] [--with-qemu-system] [--with-android] [--with-roblox] [--wifi-bundle=DIR] [--n1-firmware=FILE] [--with-python] [--with-v] [--with-oh-my-zsh]"
-            echo "  --compact-initramfs stages the desktop, pkg and GCC"
+            echo "usage: $0 [--no-initramfs] [--compact-initramfs] [--with-firefox] [--with-chromium] [--with-libreoffice] [--with-minecraft] [--with-opengothic] [--with-dota2] [--with-asahi-gpu] [--with-x86-translation] [--with-steam] [--with-qemu-system] [--with-android] [--with-roblox] [--wifi-bundle=DIR] [--n1-firmware=FILE] [--with-python] [--with-v] [--with-oh-my-zsh] [--with-vendetta|--without-vendetta]"
+            echo "  --compact-initramfs stages the desktop, pkg, GCC and Vendetta"
             echo "  --with-python adds Python 3 to a compact image; otherwise pkg install python3"
             echo "  --with-v adds the V compiler with TCC to a compact image, with the desktop"
             echo "      sources vinix-desktop-build rebuilds the desktop from"
@@ -339,7 +340,8 @@ for arg in "$@"; do
             echo "  --with-x11 keeps X11 in a compact image; otherwise pkg installs it with the"
             echo "      first graphical application, and VINIX_X11_BUNDLE=FILE.tar.gz writes that"
             echo "      bundle (the options for applications that need X11 imply it)"
-            echo "  --with-vendetta builds Vendetta with the native Vinix window backend"
+            echo "  --with-vendetta adds the native Vinix player to a full image"
+            echo "  --without-vendetta omits the player from a compact image"
             echo "  --with-chromium adds a previously staged Chromium; otherwise it is a pkg install"
             echo "  --with-libreoffice adds a previously staged LibreOffice; otherwise it is a pkg install"
             echo "  --with-minecraft adds a previously staged Minecraft; otherwise it is a pkg install"
@@ -363,6 +365,9 @@ for arg in "$@"; do
             ;;
     esac
 done
+
+# M1 desktop deployments consume the compact image, just like arm64 ISOs.
+WITH_VENDETTA="${WITH_VENDETTA:-$COMPACT_INITRAMFS}"
 
 # X11 serves only the Linux applications the desktop hosts on Xvfb; native
 # applications, and OpenGL through a GPU driver's EGL, do without it. A compact

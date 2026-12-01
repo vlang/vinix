@@ -158,10 +158,11 @@ What it does:
 - native **Blender**: a Vinix GHOST backend renders with surfaceless EGL and
   publishes directly into a compositor-owned Vinix window, with no Xorg or
   Wayland server in the path
-- **Vendetta** is included in the amd64 and arm64 desktop release ISOs. Open it
-  from Start or run `vendetta /path/to/video` in Terminal. Its native window
+- **Vendetta** is included in the amd64 and arm64 desktop ISO builds and in the
+  compact arm64 images deployed to M1 Macs. Open it from Start or run
+  `vendetta /path/to/video` in Terminal. Its native window
   backend sends OpenGL frames and receives input over the Vinix framebuffer
-  protocol. Local desktop builds include it with `--with-vendetta`.
+  protocol. Full local desktop builds include it with `--with-vendetta`.
 - **framebuffer windows for any language**: request a shared XRGB pixel buffer
   over a Unix socket and wait on that descriptor for input, resize, focus, close,
   and frame acknowledgements; see [the protocol and client](FRAMEBUFFER.md)
