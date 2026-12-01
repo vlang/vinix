@@ -20,10 +20,9 @@ panel brightness in its standard desktop modes. The `desktop-basic`,
 `desktop-sound` and `studio` profiles skip the DCP probe. Shell deployments
 can request it with `--apple-dcp`.
 
-The current transport intentionally supports only t8103 internal panels and
-the 12.3 and 13.3/13.5-compatible IOMFB layouts advertised by the m1n1 device
-tree. It does not modeset, replace the boot framebuffer, probe external
-displays, or provide a software-dimming fallback.
+The transport supports t8103 internal panels and the 12.3 and
+13.3/13.5-compatible IOMFB layouts advertised by the m1n1 device tree. The
+M1 Air can also use the transport for optional native panel modesetting.
 
 ## What is implemented
 
@@ -178,6 +177,45 @@ whitespace, NUL bytes, multiple values, off commands and values above the
 advertised maximum are rejected. Separate writes are separate requests.
 Reads snapshot current state per read operation, not per open file descriptor.
 
+## Native M1 Air panel modesetting
+
+Boot with the internal panel selected. Add `vinix.apple_dcp_modeset=1` to the
+Limine kernel command line alongside `vinix.apple_dcp=1`. The M1 installer
+already preserves the native boot resolution when Apple DCP is enabled. The
+native path needs the J313's 2560×1600 boot framebuffer and the matching
+display-DART reservation from m1n1.
+
+Read the firmware's timing IDs and their refresh rates in millihertz.
+
+```sh
+cat /sys/class/graphics/apple-panel/modes
+cat /sys/class/graphics/apple-panel/mode
+```
+
+As root, write one listed ID to queue a timing change. Read `mode` again
+after it leaves `queued` or `running`. The driver reports `active` only after
+firmware confirms the scanout swap. The initial inherited timing is reported
+as `unknown`. A `faulted` status means firmware left the timing or scanout
+unconfirmed and further mode changes require a reboot.
+
+```sh
+printf '%s\n' "$timing_id" > /sys/class/graphics/apple-panel/select_timing
+cat /sys/class/graphics/apple-panel/mode
+```
+
+The driver sets the timing over IOMFB and scales `/dev/fb0` to the selected
+output dimensions as the console and desktop draw into it. The mode list
+contains progressive SDR RGB timings the driver can use with that buffer.
+Boot without `vinix.apple_dcp_modeset=1` to use the inherited timing and keep
+brightness controls. [Aurora timing parser](https://github.com/omacom/linux-aurora/blob/bed544bdf93a496ebf70ba180923bab12b6e01cf/drivers/gpu/drm/apple/parser.c),
+[Asahi IOMFB modesetting and swaps](https://github.com/AsahiLinux/linux/blob/asahi/drivers/gpu/drm/apple/iomfb_template.c),
+[m1n1 reserved display mappings](https://github.com/AsahiLinux/m1n1/blob/main/src/kboot.c).
+
+Use the external display handoff profile for Studio Display. Base M1 routes
+USB-C displays through an external DCP with its own link training.
+[External display handoff](../../docs/apple-studio-display.md),
+[Asahi display routing](https://asahilinux.org/docs/hw/soc/display-controllers/).
+
 ## Run the tests
 
 From the repository root, without kernel dependencies:
@@ -185,6 +223,7 @@ From the repository root, without kernel dependencies:
 ```sh
 V=/path/to/v sh tools/apple-backlight/test.sh
 V=/path/to/v sh desktop/tools/test-settings.sh
+v -gc none -path "@vlib|@vmodules|$PWD/kernel" -stats tests/apple-dcp-modeset/codec_test.v
 ```
 
 `VFLAGS` can choose the compiler, C backend or sanitizers for generated code.

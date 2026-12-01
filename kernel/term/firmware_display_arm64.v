@@ -29,6 +29,15 @@ fn air_panel(fb &limine.LimineFramebuffer) bool {
 	return fb.width == 2560 && fb.height == 1600
 }
 
+// Read boot geometry before scanout or a second firmware output is selected.
+pub fn boot_framebuffer_config() ?simple.SimpleFBConfig {
+	fb := selected_framebuffer()
+	if fb == unsafe { nil } || fb.address == unsafe { nil } || !air_panel(fb)
+		|| fb.bpp !in [u16(30), 32] || fb.pitch < fb.width * 4 || fb.pitch > 32768
+		|| !fb_address_usable(fb) { return none }
+	return framebuffer_config(fb)
+}
+
 fn switchable_framebuffer(fb &limine.LimineFramebuffer) bool {
 	if fb == unsafe { nil } || fb.address == unsafe { nil } || fb.bpp != 32
 		|| fb.width < 120 || fb.height < 60 || fb.width > 8192 || fb.height > 8192

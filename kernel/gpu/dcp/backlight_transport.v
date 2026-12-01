@@ -4,12 +4,11 @@
 @[has_globals]
 module dcp
 
-// Minimal, real IOMFB client for the t8103 internal panel backlight.
+// IOMFB client for the t8103 internal display.
 //
-// Vinix still scans out through the framebuffer inherited from m1n1.  This
-// client deliberately does not modeset or replace that surface.  It boots the
-// internal DCP, completes the firmware's normal IOMFB callback handshake and
-// submits surface-less swaps containing only the versioned backlight fields.
+// The client boots the internal DCP and submits versioned backlight swaps.
+// With native modesetting enabled, it can also present the inherited m1n1
+// framebuffer at a timing advertised by firmware.
 
 import apple.rtkit
 import apple.dart
@@ -17,6 +16,7 @@ import aarch64.cpu
 import aarch64.kio
 import aarch64.pmgr
 import aarch64.timer
+import devcore
 import devicetree
 import event
 import event.eventstruct
@@ -140,6 +140,7 @@ mut:
 	poisoned                 bool
 	brightness_failures      u32
 	device                   &backlight.Backlight = unsafe { nil }
+	native_panel             &NativePanel = unsafe { nil }
 	wake                     eventstruct.Event
 }
 
@@ -229,6 +230,9 @@ fn discover_iommu(node &devicetree.DTNode) ?(&devicetree.DTNode, DcpDartSpecifie
 	cells := devicetree.get_u32_array(node, 'iommus') or { return none }
 	defer {
 		unsafe { cells.free() }
+	}
+	if cells.len == 0 {
+		return none
 	}
 	provider := devicetree.find_phandle(cells[0]) or { return none }
 	if !has_compatible(provider, 'apple,t8103-dart') {
@@ -985,6 +989,13 @@ fn (mut transport RealTransport) dispatch_callback(id u32, input u64, input_len 
 	if output_len > 0 {
 		unsafe { C.memset(voidptr(output), 0, output_len) }
 	}
+	if transport.native_panel != unsafe { nil } {
+		first := if transport.firmware == .v12_3 { u32(122) } else { u32(126) }
+		if id >= first && id <= first + 2 {
+			return set_bool_output(output, output_len,
+				transport.native_panel.property_callback(id - first, input, input_len))
+		}
+	}
 	match id {
 		0, 1 {
 			return set_bool_output(output, output_len, true)
@@ -1197,6 +1208,12 @@ fn (mut transport RealTransport) dispatch_callback(id u32, input u64, input_len 
 			return true
 		}
 		589 {
+			if transport.native_panel != unsafe { nil } && transport.native_panel.waiting_swap {
+				if input_len < 4 { return false }
+				if read_le32_at(input) == transport.native_panel.swap_id {
+					transport.native_panel.swap_complete = true
+				}
+			}
 			return true
 		}
 		591 {
@@ -1462,7 +1479,10 @@ fn real_backlight_worker() {
 		poll_timer.disarm()
 		for transport.receive_one() {
 		}
-		if !transport.poisoned {
+		if !transport.poisoned && transport.native_panel != unsafe { nil } {
+			transport.run_native_modeset()
+		}
+		if !transport.poisoned && transport.device != unsafe { nil } {
 			if transport.submit_brightness() {
 				transport.brightness_failures = 0
 			} else {
@@ -1479,6 +1499,9 @@ fn real_backlight_worker() {
 	if transport.device != unsafe { nil } {
 		transport.device.set_online(false)
 	}
+	if transport.native_panel != unsafe { nil } {
+		transport.native_panel.finish(.faulted, transport.native_panel.active)
+	}
 	println('dcp-backlight: transport stopped after firmware/protocol failure')
 	unsafe { free(poll_timer) }
 	sched.dequeue_and_die()
@@ -1488,15 +1511,15 @@ fn real_backlight_worker() {
 // last brightness request again in case it dropped its applied level.
 pub fn restore_panel_brightness() {
 	mut transport := real_panel_transport
-	if transport != unsafe { nil } {
+	if transport != unsafe { nil } && transport.device != unsafe { nil } {
 		transport.device.reapply()
 	}
 }
 
-fn start_real_backlight(mut transport RealTransport) bool {
+fn register_real_backlight(mut transport RealTransport) {
 	if !transport.wait_backlight_ready() {
 		println('dcp-backlight: firmware did not publish a usable backlight service/scale')
-		return false
+		return
 	}
 	layout := if transport.firmware == .v12_3 {
 		backlight.Layout.v12_3
@@ -1505,13 +1528,10 @@ fn start_real_backlight(mut transport RealTransport) bool {
 	}
 	device := backlight.register_panel(layout, transport.panel.maximum_nits, transport.panel.write_limit_nits, transport.brightness_scale, transport.actual_raw_nits, transport.have_actual, voidptr(transport), real_backlight_notify) or {
 		println('dcp-backlight: failed to register /dev/apple-panel-bl')
-		return false
+		return
 	}
 	transport.device = device
-	real_panel_transport = transport
-	spawn real_backlight_worker()
 	C.printf(c'dcp-backlight: /dev/apple-panel-bl online (write limit %u nits, scale %u)\n', transport.panel.write_limit_nits, transport.brightness_scale)
-	return true
 }
 
 // Called by the opt-in DCP probe after devtmpfs and the scheduler are live.
@@ -1589,9 +1609,31 @@ fn initialise_real_backlight() bool {
 		println('dcp-backlight: RTKit boot failed')
 		return false
 	}
+	if devcore.boot_flag('vinix.apple_dcp_modeset=', false) {
+		transport.native_panel = discover_native_panel() or {
+			println('dcp: no supported native panel or boot scanout mapping')
+			unsafe { nil }
+		}
+	}
+	mut keep_native := false
+	defer {
+		if !keep_native && transport.native_panel != unsafe { nil } {
+			memory.free(transport.native_panel.property)
+			memory.free(transport.native_panel)
+			transport.native_panel = unsafe { nil }
+		}
+	}
 	if !transport.start_iomfb() || transport.poisoned {
 		println('dcp-backlight: IOMFB initialization failed')
 		return false
 	}
-	return start_real_backlight(mut transport)
+	register_real_backlight(mut transport)
+	if transport.poisoned || (transport.device == unsafe { nil } && transport.native_panel == unsafe { nil }) {
+		return false
+	}
+	transport.publish_native_panel()
+	keep_native = true
+	real_panel_transport = transport
+	spawn real_backlight_worker()
+	return true
 }
