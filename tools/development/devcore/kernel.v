@@ -15,9 +15,12 @@ fn kernel_command(name string) !Pin {
 	return error('native kernel build requires ' + name + ' in ' + kernel_path)
 }
 
-// Make builds a new copy of the standard production ARM64 target. Keep its
-// command search path fixed and pin every external command its recipe runs.
-pub fn arm64_kernel_plan(source Pin, v_root string, sdk_paths []string) !BuildPlan {
+// Make builds a new copy of the standard production target. Keep its command
+// search path fixed and pin the executable inputs to the recipe.
+pub fn kernel_plan(architecture string, source Pin, v_root string, sdk_paths []string) !BuildPlan {
+	if architecture !in ['aarch64', 'x86_64'] {
+		return error('unsupported native kernel architecture: ' + architecture)
+	}
 	if sdk_paths.len == 0 {
 		return error('supply native SDK paths for compiler subprograms and runtime')
 	}
@@ -40,24 +43,57 @@ pub fn arm64_kernel_plan(source Pin, v_root string, sdk_paths []string) !BuildPl
 		'rm', 'ln', 'dirname', 'cp', 'sed', 'mv', 'touch', 'ls'] {
 		tools[command] = kernel_command(command)!
 	}
-	plan := BuildPlan{
-		source:      source
-		inputs:      inputs
-		tools:       tools
-		epoch:       1700000000
-		environment: {
-			'PATH':                          kernel_path
-			'VJOBS':                         '1'
-			'V_C_ERROR_BUG_REPORT_DISABLED': '1'
+	mut env := {
+		'PATH':                          kernel_path
+		'VJOBS':                         '1'
+		'V_C_ERROR_BUG_REPORT_DISABLED': '1'
+	}
+	mut steps := []BuildStep{}
+	if architecture == 'x86_64' {
+		// The production recipe compiles this generated C into the x86 kernel.
+		// Run the same generator with the native SDK and V's no-GC runtime.
+		env['V'] = '{v}'
+		tools['readlink'] = kernel_command('readlink')!
+		for name in ['Scrt1.o', 'crt1.o', 'crti.o', 'crtn.o', 'libc.so', 'libm.a', 'libdl.a',
+			'libpthread.a', 'libutil.a', 'libssp_nonshared.a', 'libgcc_s.so', 'libgcc_s.so.1'] {
+			path := '/usr/lib/' + name
+			inputs << Pin{path, file_hash(path)!}
 		}
-		steps:       [BuildStep{
-			name:      'kernel'
+		steps << BuildStep{
+			name: 'sampler-build'
+			directory: 'tests/native-generators'
+			argv: ['{v}', '-cc', '{gcc}', '-gc', 'none', '-nocache', '-enable-globals', '-showcc',
+				'-path', '@vlib|{work}|{work}/tests/native-generators', '-o', 'kernel-sampler', 'main.v']
+			artifacts: ['tests/native-generators/kernel-sampler']
+		}
+		steps << BuildStep{
+			name: 'sampler-directory'
 			directory: 'kernel'
-			argv:      ['{make}', 'ARCH=aarch64', 'SHELL={sh}', 'V={v}', 'CC={gcc}', 'AR={ar}',
-				'LD_AARCH64={ld}', 'KERNEL_LINK_RANDOMIZE=0', 'VFLAGS=-no-parallel -no-memory-limit',
-				'CFLAGS=-O2 -fno-var-tracking -ffile-prefix-map={work}=.']
-			artifacts: ['kernel/bin/vinix']
-		}]
+			argv: ['{mkdir}', '-p', 'obj']
+		}
+		steps << BuildStep{
+			name: 'sampler-source'
+			directory: 'kernel'
+			argv: ['{work}/tests/native-generators/kernel-sampler', 'sampler', '{work}/kernel/obj/heap_benchmark.c']
+			artifacts: ['kernel/obj/heap_benchmark.c']
+		}
+	}
+	linker := if architecture == 'aarch64' { 'LD_AARCH64={ld}' } else { 'LD_X86_64={ld}' }
+	steps << BuildStep{
+		name:      'kernel'
+		directory: 'kernel'
+		argv:      ['{make}', 'ARCH=' + architecture, 'SHELL={sh}', 'V={v}', 'CC={gcc}', 'AR={ar}',
+			linker, 'KERNEL_LINK_RANDOMIZE=0', 'VFLAGS=-no-parallel -no-memory-limit',
+			'CFLAGS=-O2 -fno-var-tracking -ffile-prefix-map={work}=.']
+		artifacts: ['kernel/bin/vinix']
+	}
+	plan := BuildPlan{
+		source: source
+		inputs: inputs
+		tools: tools
+		epoch: 1700000000
+		environment: env
+		steps: steps
 	}
 	validate_plan(plan)!
 	return plan

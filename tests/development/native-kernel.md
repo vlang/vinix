@@ -1,6 +1,6 @@
-# Native ARM64 kernel build qualification
+# Native kernel build qualification
 
-The [ARM64 kernel build recipe](../../tools/development/README.md#rebuild-the-arm64-kernel-inside-vinix)
+The [kernel build recipe](../../tools/development/README.md#rebuild-the-kernel-inside-vinix)
 stages immutable source on the controller and builds it as UID/GID 1000
 in Vinix. The qualification controller uses a disposable QEMU build guest
 and boots each resulting kernel in a fresh guest.
@@ -8,22 +8,26 @@ and boots each resulting kernel in a fresh guest.
 ```
 v -cc cc run tests/native-guest-tools/development-kernel-main.v \
   /path/to/boot-kernel /path/to/kernel-source-stage /path/to/alpine-devtools \
-  /path/to/installed-vlang /path/to/aarch64-busybox /path/to/arm64-vinix-build \
+  /path/to/installed-vlang /path/to/native-busybox /path/to/native-vinix-build \
   /path/to/new-qualification-state
 ```
 
-The controller requires QEMU, the ARM64 ISO builder's dependencies, rsync,
-debugfs and the ARM64 musl cross-compiler for the V test init. Use
+The controller selects the architecture from the source receipt. It requires
+QEMU, the matching ISO builder's dependencies, rsync, mke2fs, debugfs and
+the matching musl cross-compiler for the V test init. Use
 `VINIX_DEBUGFS` if debugfs is outside PATH. The SDK must supply the native
 Alpine GCC 14.2, binutils 2.43.1 and make tool layout in the
-[test init](kernelguest/core.v), including its shared libraries.
-The V installation and `vinix-build` are prepared inputs.
+[test init](kernelguest/core.v), including its shared libraries. The x86-64
+SDK also needs the headers, startup objects and libraries for the sampler
+generator's userspace link. The V installation, BusyBox and `vinix-build`
+are prepared inputs for the selected architecture.
 
 The first guest generates the production kernel plan and executes it twice
 in separate private workspaces. It exports the recipe, runner receipts, logs
 and ELFs through a disposable ext2 evidence disk. The controller checks the
 UID, input and tool hashes, plan hash and each ELF's SHA-256 against its
-receipt. Each candidate guest must reach the V test init. A different kernel
+receipt. The x86-64 receipt also covers the native sampler executable and
+its generated C. Each candidate guest must reach the V test init. A different kernel
 SHA-256 leaves the reproducibility gate failing, with both results retained.
 
 ## Observed builds on 1 December 2026

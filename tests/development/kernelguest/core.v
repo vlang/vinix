@@ -7,6 +7,7 @@ module kernelguest
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/mount.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -30,6 +31,7 @@ fn C.fork() i32
 fn C.getgid() u32
 fn C.getuid() u32
 fn C.mkdir(&char, u32) i32
+fn C.mount(&char, &char, &char, uint, voidptr) i32
 fn C.open(&char, i32, ...) i32
 fn C.pause() i32
 fn C.printf(&char, ...) i32
@@ -37,6 +39,7 @@ fn C.read(i32, voidptr, u64) i64
 fn C.setgid(u32) i32
 fn C.setgroups(u64, voidptr) i32
 fn C.setuid(u32) i32
+fn C.snprintf(&char, uint, &char, ...) i32
 fn C.stat(&char, &C.stat) i32
 fn C.strcmp(&char, &char) i32
 fn C.sync()
@@ -83,6 +86,18 @@ fn copy_evidence(source &char, target &char) {
 	}
 }
 
+fn build_evidence(run i32, name &char, suffix &char, required bool) {
+	unsafe {
+		mut source := [128]char{}
+		mut target := [128]char{}
+		source_len := C.snprintf(&source[0], source.len, c'/tmp/developer/%c/%s', run, name)
+		target_len := C.snprintf(&target[0], target.len, c'/root/%c.%s', run, suffix)
+		check(source_len > 0 && source_len < source.len && target_len > 0 && target_len < target.len,
+			c'evidence paths')
+		if required || C.access(&source[0], C.F_OK) == 0 { copy_evidence(&source[0], &target[0]) }
+	}
+}
+
 fn developer() {
 	unsafe {
 		check(C.setgroups(0, nil) == 0 && C.setgid(1000) == 0 && C.setuid(1000) == 0
@@ -90,23 +105,38 @@ fn developer() {
 		fd := C.open(c'/source.sha256', C.O_RDONLY)
 		mut hash := [65]char{}
 		check(fd >= 0 && C.read(fd, &hash[0], 64) == 64 && C.close(fd) == 0, c'source hash')
-		plan := [c'/usr/bin/vinix-build', c'kernel-plan', c'/source', &hash[0], c'/usr/lib/vlang',
+		binutils := $if amd64 {
+			c'/usr/x86_64-alpine-linux-musl/bin'
+		} $else {
+			c'/usr/aarch64-alpine-linux-musl/bin'
+		}
+		mut plan := [c'/usr/bin/vinix-build', c'kernel-plan', c'x86_64', c'/source', &hash[0], c'/usr/lib/vlang',
 			c'/usr/libexec/gcc', c'/usr/lib/gcc', c'/usr/include', c'/lib',
-			c'/usr/aarch64-alpine-linux-musl/bin', c'/usr/lib/libbfd-2.43.1.so',
+			binutils, c'/usr/lib/libbfd-2.43.1.so',
 			c'/usr/lib/libopcodes-2.43.1.so', c'/usr/lib/libctf.so.0', c'/usr/lib/libjansson.so.4',
 			c'/usr/lib/libisl.so.23', c'/usr/lib/libmpc.so.3', c'/usr/lib/libmpfr.so.6',
 			c'/usr/lib/libgmp.so.10', c'/usr/lib/libz.so.1', c'/usr/lib/libzstd.so.1',
 			c'/usr/lib/libsframe.so.1', &char(nil)]!
+		$if !amd64 {
+			// Preserve the implicit ARM64 CLI used by the earlier staged runner.
+			for i in 2 .. plan.len - 1 { plan[i] = plan[i + 1] }
+		}
+		C.printf(c'KERNEL SELFHOST PLAN uid=%u gid=%u\n', C.getuid(), C.getgid())
+		C.fflush(nil)
 		command(&&char(voidptr(&plan[0])), c'/root/kernel-plan.json')
 		for i, output in [c'/tmp/developer/a', c'/tmp/developer/b']! {
+			C.printf(c'KERNEL SELFHOST BUILD %s\n', output)
+			C.fflush(nil)
 			build := [c'/usr/bin/vinix-build', c'build', c'/root/kernel-plan.json', output, &char(nil)]!
 			status := command_status(&&char(voidptr(&build[0])), nil)
-			if i == 0 {
-				copy_evidence(c'/tmp/developer/a/kernel.log', c'/root/a.log')
-				copy_evidence(c'/tmp/developer/a/receipt.json', c'/root/a.json')
-			} else {
-				copy_evidence(c'/tmp/developer/b/kernel.log', c'/root/b.log')
-				copy_evidence(c'/tmp/developer/b/receipt.json', c'/root/b.json')
+			label := i32(`a`) + i
+			build_evidence(label, c'receipt.json', c'json', true)
+			build_evidence(label, c'kernel.log', c'log', status == 0)
+			$if amd64 {
+				build_evidence(label, c'sampler-build.log', c'sampler-build.log', status == 0)
+				build_evidence(label, c'sampler-source.log', c'sampler-source.log', status == 0)
+				build_evidence(label, c'work/tests/native-generators/kernel-sampler', c'sampler-bin', status == 0)
+				build_evidence(label, c'work/kernel/obj/heap_benchmark.c', c'sampler.c', status == 0)
 			}
 			C.sync()
 			check(status == 0, c'build')
@@ -137,6 +167,9 @@ pub fn run() i32 {
 		} else {
 			check(C.mkdir(c'/tmp/developer', 0o700) == 0 && C.chown(c'/tmp/developer', 1000, 1000) == 0,
 				c'developer workspace')
+			$if amd64 {
+				check(C.mount(c'/dev/sd0', c'/root', c'ext2', 0, nil) == 0, c'mount evidence disk')
+			}
 			check(evidence_disk() && C.chown(c'/root', 1000, 1000) == 0
 				&& C.chmod(c'/root', 0o700) == 0,
 				c'evidence disk')

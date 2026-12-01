@@ -14,8 +14,29 @@ pub const kernel_git_dependencies = {
 
 pub const kernel_nanoprintf_sha256 = 'cb4f3b6fdb061c204fc641a3fd950d89daae1097bb1585f881cff056f775f6f1'
 
+const sampler_imports = {
+	'tests/native-generators/cachecli':      '../../build-support/cachecli'
+	'tests/native-generators/cachekey':      '../../build-support/cachekey'
+	'tests/native-generators/hosttest':      '../linuxkpi/hosttest'
+	'tests/native-generators/sourcecommand': '../../tools/sourcecommand'
+}
+
+const sampler_host_sources = [
+	'tests/linuxkpi/hosttest/core.v',
+	'tests/linuxkpi/hosttest/compiler.v',
+	'tests/linuxkpi/hosttest/module.v',
+	'tests/linuxkpi/hosttest/module_api.v',
+	'tests/linuxkpi/hosttest/module_fs_abi.h',
+	'tests/linuxkpi/hosttest/module_text.v',
+	'tests/linuxkpi/hosttest/module_unicode.v',
+]
+
 fn kernel_file(path string) bool {
 	return !os.file_name(path).starts_with('.')
+}
+
+fn kernel_and_sampler_file(path string) bool {
+	return kernel_file(path) && (!path.ends_with('_test.v') || path.starts_with('kernel/'))
 }
 
 fn move_kernel_sources(source string, target string) ! {
@@ -25,7 +46,7 @@ fn move_kernel_sources(source string, target string) ! {
 }
 
 fn normalize_directories(path string) ! {
-	if !os.is_dir(path) { return }
+	if os.is_link(path) || !os.is_dir(path) { return }
 	os.chmod(path, 0o755)!
 	for name in os.ls(path)! {
 		normalize_directories(path + '/' + name)!
@@ -38,10 +59,25 @@ fn lwip_file(path string) bool {
 		|| (path.starts_with('src/core/') && path.ends_with('.c'))
 }
 
-// Build the input to the standard generic ARM64 production make target.
+// Build the input to the standard generic production make target.
 // Dependencies come from the same immutable inputs as kernel/get-deps.
-pub fn export_arm64_kernel(root string, commit string, destination string, scratch string) ! {
-	export(root, commit, ['kernel'], destination, kernel_file)!
+pub fn export_kernel(root string, commit string, destination string, scratch string, architecture string) ! {
+	match architecture {
+		'aarch64' { export(root, commit, ['kernel'], destination, kernel_file)! }
+		'x86_64' {
+			export(root, commit, ['kernel', 'build-support/find-v.sh', 'build-support/run-v-tool.sh',
+				'tests/native-generators/main.v', 'tests/native-generators/generators',
+				'build-support/cachecli', 'build-support/cachekey', 'tools/packages/imageinputs',
+				'tools/sourcecommand', ...sampler_host_sources], destination, kernel_and_sampler_file)!
+			for path, target in sampler_imports {
+				if git(root, ['show', commit + ':' + path], 256)! != target {
+					return error('kernel sampler import changed: ' + path)
+				}
+				os.symlink(target, destination + '/' + path)!
+			}
+		}
+		else { return error('unsupported kernel source architecture: ' + architecture) }
+	}
 	kernel := destination + '/kernel'
 	recipe := os.read_file(kernel + '/get-deps')!
 	for name, revision in kernel_git_dependencies {

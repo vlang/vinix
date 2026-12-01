@@ -30,9 +30,13 @@ pub fn arm_persist_launch(command []string, disk string, state string, runner_ro
 }
 
 fn abi_home_volume(state string) ! {
+	ext2_home_volume(state, 64)!
+}
+
+pub fn ext2_home_volume(state string, capacity_mib int) ! {
 	disk := state + '/root.ext2'
 	os.write_file(disk, '')!
-	if unsafe { C.truncate(disk.str, i64(64 * 1024 * 1024)) } < 0 { return posix_error() }
+	if unsafe { C.truncate(disk.str, i64(capacity_mib) * 1024 * 1024) } < 0 { return posix_error() }
 	mut formatter := os.getenv('VINIX_MKE2FS')
 	if formatter == '' {
 		for candidate in ['mke2fs', 'mkfs.ext2', '/opt/homebrew/opt/e2fsprogs/sbin/mke2fs',
@@ -41,7 +45,7 @@ fn abi_home_volume(state string) ! {
 			break
 		}
 	}
-	if formatter == '' { return error('mke2fs is required for the private ARM ext2 home') }
+	if formatter == '' { return error('mke2fs is required for the private ext2 volume') }
 	run([formatter, '-q', '-F', '-t', 'ext2', '-b', '4096', '-I', '128', '-O',
 		'filetype,sparse_super,^has_journal,^resize_inode,^dir_index,^extent,^64bit,^metadata_csum',
 		disk])!

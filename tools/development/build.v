@@ -17,7 +17,10 @@ fn main() {
 		return
 	}
 	if args.len >= 5 && args[0] == 'kernel-plan' {
-		plan := devcore.arm64_kernel_plan(devcore.Pin{os.abs_path(args[1]), args[2]}, args[3], args[4..]) or {
+		explicit := args[1] in ['aarch64', 'x86_64']
+		architecture := if explicit { args[1] } else { 'aarch64' }
+		inputs := args[if explicit { 2 } else { 1 }..]
+		plan := devcore.kernel_plan(architecture, devcore.Pin{os.abs_path(inputs[0]), inputs[1]}, inputs[2], inputs[3..]) or {
 			eprintln(err)
 			exit(1)
 		}
@@ -26,7 +29,7 @@ fn main() {
 	}
 	if args.len != 3 || args[0] != 'build' {
 		println('Usage: vinix-build hash PATH | build PLAN.json FRESH-OUTPUT-DIRECTORY')
-		println('       vinix-build kernel-plan SOURCE SOURCE-SHA256 V-ROOT SDK-PATH ...')
+		println('       vinix-build kernel-plan [aarch64|x86_64] SOURCE SOURCE-SHA256 V-ROOT SDK-PATH ...')
 		exit(if args in [['--help'], []string{}] { 0 } else { 2 })
 	}
 	devcore.enable_interrupts(5) or { eprintln(err); exit(1) }
