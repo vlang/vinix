@@ -2374,6 +2374,30 @@ activity.inspector.io.unavailable
 activity.inspector.io.unknown
 不明
 -----
+activity.inspector.diagnostics
+履歴
+-----
+activity.inspector.resource_group
+リソースグループ：{0}
+-----
+activity.inspector.exited
+プロセスは終了しました。保存したデータを表示しています。
+-----
+activity.inspector.history
+最近のアクティビティ
+-----
+activity.inspector.history_time
+記録を開始してから {0}
+-----
+activity.inspector.history_usage
+CPU 時間 {0} · GPU 時間 {1} · メモリ {2}
+-----
+activity.inspector.final_usage
+終了時 · CPU 時間 {0} · GPU 時間 {1} · 最大メモリ {2}
+-----
+activity.inspector.history_counters
+受信 {0} B · 送信 {1} B · イベントによる再開 {2}
+-----
 activity.search.done
 検索を閉じる
 -----
@@ -5102,3 +5126,42 @@ settings.pointer.failed
 -----
 settings.pointer.restart
 ポインタの速度を変更するにはデスクトップを再起動してください。
+-----
+tray.share.title
+画面共有
+-----
+tray.share.active_short
+画面共有中
+-----
+tray.share.description
+別の端末にデスクトップを表示します。
+-----
+tray.share.invite
+SSH 接続を受け付ける
+-----
+tray.share.waiting
+SSH 接続を待っています。
+-----
+tray.share.cancel
+接続待ちを取り消す
+-----
+tray.share.viewer
+このアカウントに接続がありました。
+-----
+tray.share.confirm
+接続先に画面を共有しますか？
+-----
+tray.share.approve
+画面を共有
+-----
+tray.share.deny
+拒否
+-----
+tray.share.active
+表示のみで画面を共有しています。
+-----
+tray.share.stop
+共有を停止
+-----
+tray.share.failed
+画面共有ソケットを開けませんでした。

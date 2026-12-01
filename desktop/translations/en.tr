@@ -2375,6 +2375,30 @@ Process I/O counters are unavailable.
 activity.inspector.io.unknown
 Unknown
 -----
+activity.inspector.diagnostics
+History
+-----
+activity.inspector.resource_group
+Resource group: {0}
+-----
+activity.inspector.exited
+Process exited. Showing the readings retained by Activity Monitor.
+-----
+activity.inspector.history
+Latest activity samples
+-----
+activity.inspector.history_time
+{0} since monitoring began
+-----
+activity.inspector.history_usage
+CPU time {0} · GPU time {1} · Memory {2}
+-----
+activity.inspector.final_usage
+At exit · CPU time {0} · GPU time {1} · Peak memory {2}
+-----
+activity.inspector.history_counters
+Received {0} B · Sent {1} B · Event wakeups {2}
+-----
 activity.search.done
 Close search
 -----
@@ -5112,3 +5136,42 @@ The pointer speed could not be changed.
 -----
 settings.pointer.restart
 Restart the desktop to change the pointer speed.
+-----
+tray.share.title
+Screen sharing
+-----
+tray.share.active_short
+Sharing screen
+-----
+tray.share.description
+Let one viewer see your desktop.
+-----
+tray.share.invite
+Invite an SSH viewer
+-----
+tray.share.waiting
+Waiting for a viewer over SSH.
+-----
+tray.share.cancel
+Cancel invitation
+-----
+tray.share.viewer
+A viewer connected as this account.
+-----
+tray.share.confirm
+Share your screen with this viewer?
+-----
+tray.share.approve
+Share screen
+-----
+tray.share.deny
+Deny
+-----
+tray.share.active
+Your screen is shared in view-only mode.
+-----
+tray.share.stop
+Stop sharing
+-----
+tray.share.failed
+Could not open a screen sharing socket.

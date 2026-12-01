@@ -2374,6 +2374,30 @@ Les compteurs d'E/S du processus sont indisponibles.
 activity.inspector.io.unknown
 Inconnu
 -----
+activity.inspector.diagnostics
+Historique
+-----
+activity.inspector.resource_group
+Groupe de ressources : {0}
+-----
+activity.inspector.exited
+Le processus s’est arrêté. Le Moniteur d’activité affiche les mesures conservées.
+-----
+activity.inspector.history
+Dernières mesures d’activité
+-----
+activity.inspector.history_time
+{0} depuis le début de la surveillance
+-----
+activity.inspector.history_usage
+Temps CPU {0} · Temps GPU {1} · Mémoire {2}
+-----
+activity.inspector.final_usage
+À la fin · Temps CPU {0} · Temps GPU {1} · Pic de mémoire {2}
+-----
+activity.inspector.history_counters
+Reçus {0} o · Envoyés {1} o · Réveils sur événement {2}
+-----
 activity.search.done
 Fermer la recherche
 -----
@@ -5102,3 +5126,42 @@ Impossible de changer la vitesse du pointeur.
 -----
 settings.pointer.restart
 Redémarrez le bureau pour changer la vitesse du pointeur.
+-----
+tray.share.title
+Partage d’écran
+-----
+tray.share.active_short
+Écran partagé
+-----
+tray.share.description
+Autorisez une personne à voir votre écran.
+-----
+tray.share.invite
+Inviter par SSH
+-----
+tray.share.waiting
+En attente d’une connexion SSH.
+-----
+tray.share.cancel
+Annuler l’invitation
+-----
+tray.share.viewer
+Une personne utilise ce compte.
+-----
+tray.share.confirm
+Partager l’écran avec cette personne ?
+-----
+tray.share.approve
+Partager l’écran
+-----
+tray.share.deny
+Refuser
+-----
+tray.share.active
+Votre écran est partagé en lecture seule.
+-----
+tray.share.stop
+Arrêter le partage
+-----
+tray.share.failed
+Impossible d’ouvrir le socket de partage.

@@ -2375,6 +2375,30 @@ Los contadores de E/S del proceso no están disponibles.
 activity.inspector.io.unknown
 Desconocido
 -----
+activity.inspector.diagnostics
+Historial
+-----
+activity.inspector.resource_group
+Grupo de recursos: {0}
+-----
+activity.inspector.exited
+El proceso terminó. Se muestran los datos guardados por el Monitor de actividad.
+-----
+activity.inspector.history
+Muestras recientes de actividad
+-----
+activity.inspector.history_time
+{0} desde el inicio del seguimiento
+-----
+activity.inspector.history_usage
+Tiempo de CPU {0} · Tiempo de GPU {1} · Memoria {2}
+-----
+activity.inspector.final_usage
+Al terminar · Tiempo de CPU {0} · Tiempo de GPU {1} · Pico de memoria {2}
+-----
+activity.inspector.history_counters
+Recibidos {0} B · Enviados {1} B · Activaciones por eventos {2}
+-----
 activity.search.done
 Cerrar búsqueda
 -----
@@ -5103,3 +5127,42 @@ No se pudo cambiar la velocidad del puntero.
 -----
 settings.pointer.restart
 Reinicie el escritorio para cambiar la velocidad del puntero.
+-----
+tray.share.title
+Compartir pantalla
+-----
+tray.share.active_short
+Compartiendo
+-----
+tray.share.description
+Permite que una persona vea tu pantalla.
+-----
+tray.share.invite
+Invitar por SSH
+-----
+tray.share.waiting
+Esperando una conexión por SSH.
+-----
+tray.share.cancel
+Cancelar invitación
+-----
+tray.share.viewer
+Alguien se conectó con esta cuenta.
+-----
+tray.share.confirm
+¿Compartir la pantalla con esta persona?
+-----
+tray.share.approve
+Compartir pantalla
+-----
+tray.share.deny
+Rechazar
+-----
+tray.share.active
+La pantalla se comparte en modo de lectura.
+-----
+tray.share.stop
+Dejar de compartir
+-----
+tray.share.failed
+No se pudo abrir el socket de pantalla.

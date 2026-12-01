@@ -2375,6 +2375,30 @@ activity.inspector.io.unavailable
 activity.inspector.io.unknown
 Неизвестно
 -----
+activity.inspector.diagnostics
+История
+-----
+activity.inspector.resource_group
+Группа ресурсов: {0}
+-----
+activity.inspector.exited
+Процесс завершён. Показаны данные, сохранённые в «Мониторинге системы».
+-----
+activity.inspector.history
+Последние замеры активности
+-----
+activity.inspector.history_time
+{0} с начала наблюдения
+-----
+activity.inspector.history_usage
+Время ЦП {0} · Время ГП {1} · Память {2}
+-----
+activity.inspector.final_usage
+При завершении · Время ЦП {0} · Время ГП {1} · Пик памяти {2}
+-----
+activity.inspector.history_counters
+Получено {0} Б · Отправлено {1} Б · Пробуждения {2}
+-----
 activity.search.done
 Закрыть поиск
 -----
@@ -5103,3 +5127,42 @@ settings.pointer.failed
 -----
 settings.pointer.restart
 Перезапустите рабочий стол, чтобы менять скорость указателя.
+-----
+tray.share.title
+Показ экрана
+-----
+tray.share.active_short
+Показ экрана
+-----
+tray.share.description
+Разрешите одному зрителю видеть экран.
+-----
+tray.share.invite
+Пригласить зрителя по SSH
+-----
+tray.share.waiting
+Ожидание зрителя по SSH.
+-----
+tray.share.cancel
+Отменить приглашение
+-----
+tray.share.viewer
+Зритель вошёл под вашей учётной записью.
+-----
+tray.share.confirm
+Показать экран этому зрителю?
+-----
+tray.share.approve
+Показать экран
+-----
+tray.share.deny
+Отклонить
+-----
+tray.share.active
+Зритель видит экран без управления.
+-----
+tray.share.stop
+Остановить показ
+-----
+tray.share.failed
+Не удалось открыть сокет показа экрана.
