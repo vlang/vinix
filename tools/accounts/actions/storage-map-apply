@@ -1,0 +1,10 @@
+description = Apply a reviewed logical volume mapping
+auth = admin
+exec = /usr/sbin/vinix-volume
+arg = apply-map
+param = text
+param = number
+param = text
+param = text
+param = choice:ro,rw
+param = text

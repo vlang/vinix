@@ -56,6 +56,7 @@ fn decimal(text &char) ?u64 {
 }
 
 fn usage() i32 {
+	C.printf(c'       vinix-volume review-map DEVICE SLOT OFFSET_BYTES LENGTH_BYTES ro|rw\n       vinix-volume apply-map DEVICE SLOT OFFSET_BYTES LENGTH_BYTES ro|rw FINGERPRINT\n')
 	C.printf(c'       vinix-volume backup-file SOURCE ARCHIVE\n       vinix-volume backup-file-delta BASE_ARCHIVE SOURCE ARCHIVE\n       vinix-volume restore-file ARCHIVE DESTINATION\n       vinix-volume restore-file-delta BASE_ARCHIVE DELTA_ARCHIVE DESTINATION\n')
 	C.printf(c'       vinix-volume verify-volume-monitor REFERENCE TRANSCRIPT\n')
 	C.printf(c'       vinix-volume verify-data-monitor MANIFEST TRANSCRIPT\n')
@@ -120,6 +121,9 @@ fn usage() i32 {
 
 pub fn run(argc i32, argv &&char) i32 {
 	unsafe {
+		if argc >= 2 && (C.strcmp(argv[1], c'review-map') == 0 || C.strcmp(argv[1], c'apply-map') == 0) {
+			return managed_map(argc, argv, C.strcmp(argv[1], c'apply-map') == 0)
+		}
 		if argc >= 2 && (C.strcmp(argv[1], c'backup-file') == 0 || C.strcmp(argv[1], c'restore-file') == 0) {
 			if argc != 4 || argv[2][0] == 0 || argv[3][0] == 0 { return usage() }
 			return if C.strcmp(argv[1], c'backup-file') == 0 { backup_file(argv[2], nil, argv[3]) } else { restore_file(argv[2], nil, argv[3]) }

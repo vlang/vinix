@@ -56,6 +56,28 @@ replacement. Object, interface, parent and node ownership drain through the
 normal VFS grace period. Metadata is charged to the creating process, including
 retired objects, and dynamic policy rows are recycled with a fixed bound.
 
+## Reviewed logical volume creation
+
+Use these commands to review a range on a whole disk and apply the same request
+through the administrator authentication service. Choose an unused extent.
+
+```sh
+vinix-admin storage review-map /dev/vda 0 1048576 8388608 ro
+vinix-admin storage apply-map /dev/vda 0 1048576 8388608 ro "$fingerprint"
+```
+
+Use the `fingerprint=` value from the review. It binds the device path, GPT
+disk GUID or MBR disk signature, kernel disk identity, geometry, slot, range
+and mode. Review uses a read-only handle and requires read access to the disk.
+Use a direct root-owned block node under `/dev`. A GPT GUID or nonzero MBR
+signature is required. Review again after reboot or a hardware change.
+
+Apply validates the review against the pinned disk descriptor. The kernel
+checks free slots, overlapping mappings and protected extents when creating
+the mapping. The mapping remains live until it is removed or the machine
+reboots. A successful command prints its `/dev/mapper/vinixN` path.
+[Administration permissions](administration.md)
+
 ## Keyfile-encrypted block volumes
 
 `open-crypt` exposes an AES-256-XTS view of an unused physical extent. It uses
