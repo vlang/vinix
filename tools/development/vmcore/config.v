@@ -16,6 +16,8 @@ pub:
 	qemu          devcore.Pin
 	qemu_img      devcore.Pin
 	disk          devcore.Pin
+	disk_size_mib int
+	installer_iso devcore.Pin
 	firmware_code devcore.Pin
 	firmware_vars devcore.Pin
 	// TCG's executable mappings require an explicitly authorized JIT policy
@@ -25,18 +27,36 @@ pub:
 	ssh_port         int
 	shared_directory string
 	guest_agent      bool
+	serial_console   bool
 	start_paused     bool
 }
 
 pub fn validate(config Config) ! {
 	validate_settings(config)!
-	for pin in [config.qemu, config.qemu_img, config.disk, config.firmware_code, config.firmware_vars] {
+	has_raw_disk := config.disk.path != '' || config.disk.sha256 != ''
+	has_blank_disk := config.disk_size_mib != 0
+	if has_raw_disk == has_blank_disk
+		|| (has_blank_disk && (config.disk_size_mib < 64 || config.disk_size_mib > 4194304)) {
+		return error('configure either a raw disk pin or a blank disk of 64 to 4194304 MiB')
+	}
+	mut pins := [config.qemu, config.qemu_img, config.firmware_code, config.firmware_vars]
+	if config.disk_size_mib == 0 { pins << config.disk }
+	for pin in pins {
 		devcore.verify(pin)!
 		option_path(pin.path)!
 	}
+	if config.installer_iso.path != '' { verify_installer(config.installer_iso)! }
 	if !os.is_executable(config.qemu.path) || !os.is_executable(config.qemu_img.path) {
 		return error('QEMU and qemu-img must be executable')
 	}
+}
+
+fn verify_installer(pin devcore.Pin) ! {
+	option_path(pin.path)!
+	if os.lstat(pin.path)!.get_filetype() != .regular {
+		return error('installer ISO must be a regular file: ${pin.path}')
+	}
+	devcore.verify(pin)!
 }
 
 fn validate_settings(config Config) ! {
@@ -46,6 +66,9 @@ fn validate_settings(config Config) ! {
 		|| config.ssh_port < 0 || config.ssh_port > 65535 || config.ssh_port != 0 && !config.network
 		|| config.jit && config.accelerator != 'tcg' {
 		return error('invalid VM configuration')
+	}
+	if (config.installer_iso.path == '') != (config.installer_iso.sha256 == '') {
+		return error('configure an installer ISO with both a path and SHA-256')
 	}
 	if config.shared_directory != '' {
 		option_path(config.shared_directory)!
@@ -93,30 +116,56 @@ pub fn initialise(config_text string, destination string) ! {
 	// shared with another VM or with the user's original image.
 	os.cp(config.firmware_code.path, state + '/code.fd')!
 	os.cp(config.firmware_vars.path, state + '/vars.fd')!
-	status := devcore.run([config.qemu_img.path, 'convert', '-f', 'raw', '-O', 'qcow2',
-		config.disk.path, state + '/disk.qcow2'], state, devcore.environment(0), 3600,
-		state + '/import.log')!
-	if status != 0 { return error('disk import failed; see import.log') }
-	for pin in [config.disk, config.firmware_code, config.firmware_vars] { devcore.verify(pin)! }
+	if config.installer_iso.path != '' {
+		installer := state + '/installer.iso'
+		os.cp(config.installer_iso.path, installer)!
+		os.chmod(installer, 0o400)!
+		verify_installer(devcore.Pin{installer, config.installer_iso.sha256})!
+	}
+	disk := state + '/disk.qcow2'
+	command := if config.disk_size_mib == 0 {
+		[config.qemu_img.path, 'convert', '-f', 'raw', '-O', 'qcow2', config.disk.path, disk]
+	} else {
+		[config.qemu_img.path, 'create', '-f', 'qcow2', disk, '${config.disk_size_mib}M']
+	}
+	status := devcore.run(command, state, devcore.environment(0), 3600, state + '/import.log')!
+	if status != 0 { return error('disk provisioning failed; see import.log') }
+	if config.disk_size_mib == 0 { devcore.verify(config.disk)! }
+	for pin in [config.firmware_code, config.firmware_vars] { devcore.verify(pin)! }
 	os.write_file(state + '/config.json', json2.encode(config, prettify: true) + '\n')!
 	os.mkdir(state + '/snapshots', mode: 0o700)!
 }
 
 pub fn arguments(config Config, state string) ![]string {
+	return boot_arguments(config, state, false)!
+}
+
+fn boot_arguments(config Config, state string, install bool) ![]string {
 	option_path(state)!
+	serial_log := state + '/serial.log'
+	disk_device := if config.architecture == 'aarch64' { 'virtio-blk-device' } else { 'virtio-blk-pci' }
 	mut result := [config.qemu.path, '-name', 'vinix-managed', '-accel', config.accelerator, '-machine',
 		if config.architecture == 'aarch64' { 'virt,gic-version=3' } else { 'q35,smm=off' }, '-cpu',
 		if config.accelerator == 'tcg' { 'max' } else { 'host' }, '-m', config.memory_mib.str(),
 		'-smp', config.cpus.str(), '-display', 'none', '-monitor', 'none', '-qmp',
-		'unix:${state}/qmp.sock,server=on,wait=off', '-serial', 'file:${state}/serial.log', '-no-reboot',
+		'unix:${state}/qmp.sock,server=on,wait=off', '-no-reboot',
 		'-drive', 'if=pflash,format=raw,unit=0,readonly=on,file=${state}/code.fd', '-drive',
 		'if=pflash,format=raw,unit=1,file=${state}/vars.fd', '-drive',
 		'if=none,id=disk,format=qcow2,file=${state}/disk.qcow2', '-device',
-		if config.architecture == 'aarch64' {
-			'virtio-blk-device,drive=disk'
-		} else {
-			'virtio-blk-pci,drive=disk'
-		}]
+		'${disk_device},drive=disk' + if install { ',bootindex=1' } else { '' }]
+	if install {
+		result << ['-drive',
+			'if=none,id=installer,format=raw,media=cdrom,readonly=on,file=${state}/installer.iso',
+			'-device', 'virtio-scsi-pci,id=installer-scsi', '-device',
+			'scsi-cd,drive=installer,bus=installer-scsi.0,bootindex=0']
+	}
+	if config.serial_console {
+		result << ['-chardev',
+			'socket,id=serial,path=${state}/serial.sock,server=on,wait=off,logfile=${serial_log}',
+			'-serial', 'chardev:serial']
+	} else {
+		result << ['-serial', 'file:${serial_log}']
+	}
 	if config.architecture == 'aarch64' { result << ['-device', 'ramfb'] }
 	if config.start_paused { result << '-S' }
 	if config.network {

@@ -26,6 +26,7 @@ fn cancelled() bool {
 struct StartContext {
 	state string
 	guest_agent bool
+	serial_console bool
 mut:
 	agent_guard filelock.FileLock
 }
@@ -55,12 +56,8 @@ fn monitor_child(pid int, raw voidptr) ! {
 		time.sleep(20 * time.millisecond)
 	}
 	if !ready { return error('QEMU exited before its monitor was ready') }
-	if context.guest_agent {
-		st := os.lstat(context.state + '/agent.sock')!
-		if st.get_filetype() != .socket || st.uid != u32(os.getuid()) {
-			return error('QEMU guest agent channel is not a socket owned by this user')
-		}
-	}
+	if context.guest_agent { owned_channel(context.state + '/agent.sock', 'guest agent channel')! }
+	if context.serial_console { owned_channel(context.state + '/serial.sock', 'serial console')! }
 	// Start owns channel replacement until QEMU has initialized its endpoints.
 	// Release only this startup lease; run.lock still protects the live VM.
 	context.agent_guard.release()
@@ -80,12 +77,21 @@ fn monitor_child(pid int, raw voidptr) ! {
 }
 
 pub fn start(path string) !int {
+	return start_vm(path, false)!
+}
+
+pub fn start_install(path string) !int {
+	return start_vm(path, true)!
+}
+
+fn start_vm(path string, install bool) !int {
 	state, config := load(path)!
 	devcore.verify(config.qemu)!
 	devcore.verify(devcore.Pin{state + '/code.fd', config.firmware_code.sha256})!
 	mut guard := lease(state)!
 	defer { guard.release() }
 	mut context := StartContext{state: state, guest_agent: config.guest_agent,
+		serial_console: config.serial_console,
 		agent_guard: guest_lease(state)!}
 	// Also releases the lease after spawn failure, cancellation or an invalid
 	// startup channel. The monitor clears it on successful startup.
@@ -94,14 +100,18 @@ pub fn start(path string) !int {
 	if os.exists(state + '/snapshot.pending.json') {
 		return error('incomplete snapshot operation; recover it before starting')
 	}
+	if install {
+		if config.installer_iso.path == '' { return error('VM has no configured installer ISO') }
+		verify_installer(devcore.Pin{state + '/installer.iso', config.installer_iso.sha256})!
+	}
 	// A dead owner's socket cannot be used for PID-based signaling. Only the
 	// current QEMU's private monitor controls it; no saved PID is ever killed.
-	for name in ['qmp.sock', 'agent.sock'] {
+	for name in ['qmp.sock', 'agent.sock', 'serial.sock'] {
 		if os.exists(state + '/' + name) { os.rm(state + '/' + name)! }
 	}
 	mut env := devcore.environment(0)
 	if config.jit { env['VINIX_ALLOW_WX'] = '1' }
-	result := sourcecommand.run_logged_owned(arguments(config, state)!, env,
+	result := sourcecommand.run_logged_owned(boot_arguments(config, state, install)!, env,
 		cancelled, state + '/qemu.log', false, state, monitor_child, unsafe { &context }, 2) or {
 		os.write_file(state + '/exit.json', json2.encode({
 			'error': err.msg()
@@ -114,11 +124,19 @@ pub fn start(path string) !int {
 	return result.status
 }
 
+fn owned_channel(path string, label string) ! {
+	st := os.lstat(path)!
+	if st.get_filetype() != .socket || st.uid != u32(os.getuid()) {
+		return error('QEMU ${label} is not a socket owned by this user')
+	}
+}
+
 // A manager can be killed while QEMU survives. Keep that live monitor usable
 // and refuse a replacement even after the dead manager's record lock vanishes.
 fn ensure_stopped(state string) ! {
 	ensure_channel_stopped(state + '/qmp.sock', 'monitor')!
 	ensure_channel_stopped(state + '/agent.sock', 'guest agent channel')!
+	ensure_channel_stopped(state + '/serial.sock', 'serial console')!
 }
 
 fn ensure_channel_stopped(path string, label string) ! {

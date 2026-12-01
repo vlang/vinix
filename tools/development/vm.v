@@ -8,7 +8,7 @@ import vmcore
 fn dispatch() ! {
 	args := os.args[1..]
 	if args.len == 0 || args == ['--help'] {
-		println('Usage: vinix-vm init CONFIG.json FRESH-STATE | start|status|pause|resume|reset|shutdown|stop|snapshot-recover STATE | guest-ping|guest-info|guest-osinfo|guest-network STATE | snapshot-create|snapshot-restore|snapshot-delete STATE NAME')
+		println('Usage: vinix-vm init CONFIG.json FRESH-STATE | start|start-install|status|pause|resume|reset|shutdown|stop|snapshot-recover STATE | guest-ping|guest-info|guest-osinfo|guest-network STATE | snapshot-create|snapshot-restore|snapshot-delete STATE NAME')
 		return
 	}
 	if args.len == 3 && args[0] == 'init' {
@@ -28,10 +28,10 @@ fn dispatch() ! {
 		vmcore.snapshot_recover(args[1])!
 		return
 	}
-	if args[0] == 'start' {
+	if args[0] in ['start', 'start-install'] {
 		os.signal_opt(.int, vmcore.request_stop)!
 		os.signal_opt(.term, vmcore.request_stop)!
-		exit(vmcore.start(args[1])!)
+		exit(if args[0] == 'start' { vmcore.start(args[1])! } else { vmcore.start_install(args[1])! })
 	}
 	println(json2.encode(vmcore.control(args[0], args[1])!, prettify: true))
 }

@@ -1,9 +1,10 @@
 # Managed QEMU virtual machines
 
-`vinix-vm` imports a raw guest image into a private qcow2 disk and keeps a
-separate firmware-variable image, QMP socket, serial log and execution log per
-VM. It supports x86_64 and AArch64 QEMU machines, 64 MiB to 64 GiB of memory and
-1 to 64 virtual CPUs, subject to available host resources and QEMU support.
+`vinix-vm` creates a private qcow2 disk from a raw guest image or provisions a
+blank disk for an installer. Each VM has a separate firmware-variable image,
+QMP socket, serial log and execution log. It supports x86_64 and AArch64 QEMU
+machines, 64 MiB to 64 GiB of memory and 1 to 64 virtual CPUs, subject to
+available host resources and QEMU support.
 
 ```
 v -enable-globals -gc none -cc gcc -o vinix-vm tools/development/vm.v
@@ -19,25 +20,25 @@ then quit and retire the owned process group. Exit status is saved in
 `exit.json`. A file lock prevents a second manager or offline snapshot operation
 from opening a running VM. A failed or killed manager never signals a saved PID.
 
-A monitor or agent endpoint that still accepts connections blocks restart and
-every offline snapshot operation, including recovery, even after the manager
-has died. The one-second transport probe does not require a QMP greeting or status reply:
-a silent or malformed service is still occupied. Only a missing socket or an
+A monitor, agent or serial endpoint that still accepts connections blocks
+restart and every offline snapshot operation, including recovery, even after
+the manager has died. The one-second transport probe treats a silent or
+malformed service as occupied. Only a missing socket or an
 explicit connection refusal counts as inactive. Other connection errors and
 timeouts keep the operation blocked. Unexpected files, directories and symlinks
-at either `qmp.sock` or `agent.sock` are preserved for inspection. Use the
+at `qmp.sock`, `agent.sock` or `serial.sock` are preserved for inspection. Use the
 existing monitor to stop a surviving VM; an unresponsive monitor requires
-manual inspection rather than automatic socket removal or PID-based signaling. A missing monitor path does
-not make a reachable agent channel safe to replace or its VM safe to snapshot.
+manual inspection. The agent and serial endpoint checks also run if the monitor
+path is absent.
 
 Startup takes the VM lease and then the agent-query lease before checking or
-replacing either endpoint. An active query refuses startup before sockets or
+replacing endpoints. An active query refuses startup before sockets or
 execution logs are changed. Queries are refused while QEMU initializes its
-channels. After a successful QMP status check, startup verifies the configured
-agent socket exists and is owned by the caller, then releases the query lease
-while retaining the VM lease. Cancellation, child failure and spawn errors also
-release the query lease. An abandoned socket with an explicit connection
-refusal can still be removed during startup.
+channels. After a successful QMP status check, startup verifies that enabled
+agent and serial sockets exist and belong to the caller. It then releases the
+query lease while retaining the VM lease. Cancellation, child failure and spawn
+errors also release the query lease. Startup can remove an abandoned socket
+after an explicit connection refusal.
 
 Example configuration (supply actual hashes from `vinix-build hash`):
 
@@ -69,6 +70,66 @@ needs `tcg`: `/dev/kvm` is absent and its small native Intel hypervisor cannot
 run QEMU. `jit: true` requests Vinix's existing `VINIX_ALLOW_WX` execution mode;
 the kernel still requires an administrator-authorized executable mount. The
 manager never modifies mount policy, identities, capabilities or device access.
+
+## Install from an ISO
+
+For a fresh guest, replace `disk` in the configuration with the desired sparse
+disk size. Add the absolute path and SHA-256 of a bootable UEFI ISO that matches
+the guest architecture. Enable the serial console for interactive access.
+
+```json
+  "disk_size_mib": 8192,
+  "installer_iso": {"path": "/home/developer/alpine.iso", "sha256": "ISO_HASH"},
+  "serial_console": true
+```
+
+`disk_size_mib` accepts 64 to 4,194,304 MiB. An existing raw disk pin can also
+be used with an installer ISO for recovery. `init` imports the ISO into the
+private state directory and verifies that copy. `start-install` verifies the
+copy again and presents it to the guest as a read-only virtio-SCSI CD-ROM with
+boot priority over the existing virtio disk. For a serial install, select media
+with both guest storage drivers and serial support in its bootloader and installer.
+[QEMU device boot order](https://www.qemu.org/docs/master/system/bootindex.html)
+
+```
+./vinix-vm init vm.json /home/developer/vm-state
+./vinix-vm start-install /home/developer/vm-state
+```
+
+Connect to the VM's serial port from a second terminal with a Unix-socket client.
+For example, `socat STDIO,raw,echo=0 UNIX-CONNECT:/home/developer/vm-state/serial.sock`
+provides interactive input and output. `nc -U /home/developer/vm-state/serial.sock`
+can be used for a line-oriented console. The socket is inside the caller's
+private state directory, and QEMU writes serial output to `serial.log` even
+when no client is attached. Some guests require explicit serial boot arguments,
+for example `console=ttyS0,115200` with the x86_64 Alpine 3.22.2 installer.
+
+After the installer shuts down or reboots the VM, use `vinix-vm start STATE`
+to boot the installed disk with the CD-ROM detached. You can delete the state
+directory's `installer.iso` when you no longer need `start-install`. The serial
+console is available in both start modes, with login handled by the guest OS.
+
+On 1 December 2026, QEMU 11.1.3 booted the published Alpine Standard 3.22.2
+ISOs and accepted serial input at an interactive root shell on AArch64 HVF and
+x86_64 TCG on a Darwin ARM host. On AArch64, `setup-disk -s 0 -m sys /dev/vda`
+installed Alpine to the managed 2 GiB qcow2. With the ISO removed from the VM
+directory, `start` booted twice, mounted `/dev/vda2` as writable ext4 and
+retained a file written in the first disk boot. The guest saw no optical drive
+on either disk boot. The x86_64 guest confirmed a read-only ISO mount and a
+visible virtio target disk. The host regression also checks bad disk sizes,
+pinned media, refusal of altered or symlinked media, QMP read-only attachment,
+and preservation of occupied consoles across starts and snapshots. Linux
+ELF64 cross-staging passed for both architectures. Full guest installation
+inside a Vinix host and x86_64 installed-disk boot remain open.
+[Alpine AArch64 releases](https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/aarch64/),
+[Alpine x86_64 releases](https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/x86_64/)
+
+The checksummed result bundle is at
+`/Users/alex/.cache/vinix-vm-install-20261201` with base revision, changed-source
+hashes, serial transcripts, image check and staging receipts. Its `SHA256SUMS`
+hash is `00419883234ca557d42cde30bb349a6831bb97b5e7670150f672536fa2c1bb83`.
+
+## Networking, file sharing and guest queries
 
 Network access is disabled unless `network` is true. User-mode networking needs
 no tap device or root. Optional SSH forwarding binds only to 127.0.0.1; SSH

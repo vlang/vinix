@@ -40,6 +40,7 @@ fn test_offline_guard_preserves_reachable_agent_when_the_qmp_path_is_absent() {
 fn guarded_operation(action string, state string) ! {
 	match action {
 		'start' { start(state)! }
+		'start-install' { start_install(state)! }
 		'snapshot-recover' { snapshot_recover(state)! }
 		else { snapshot(action, state, 'baseline')! }
 	}
@@ -60,10 +61,10 @@ fn test_all_offline_operations_preserve_an_occupied_monitor_and_existing_state()
 		qemu_img: tool
 		firmware_code: devcore.Pin{root + '/code.fd', devcore.file_hash(root + '/code.fd')!}
 	}))!
-	for endpoint in ['qmp.sock', 'agent.sock'] {
+	for endpoint in ['qmp.sock', 'agent.sock', 'serial.sock'] {
 		mut listener := unix.listen_stream(root + '/' + endpoint)!
 		inode := os.lstat(root + '/' + endpoint)!.inode
-		for action in ['start', 'snapshot-create', 'snapshot-restore', 'snapshot-delete', 'snapshot-recover'] {
+		for action in ['start', 'start-install', 'snapshot-create', 'snapshot-restore', 'snapshot-delete', 'snapshot-recover'] {
 			if action == 'snapshot-recover' { os.write_file(root + '/snapshot.pending.json', '{}')! }
 			mut refused := false
 			guarded_operation(action, root) or {
@@ -94,7 +95,7 @@ fn test_offline_guard_accepts_only_absent_or_refused_sockets_and_preserves_other
 	devcore.fresh_directory(root)!
 	defer { os.rmdir_all(root) or {} }
 	ensure_stopped(root)!
-	for endpoint in ['qmp.sock', 'agent.sock'] {
+	for endpoint in ['qmp.sock', 'agent.sock', 'serial.sock'] {
 		// Closing the socket without unlinking leaves its inode behind.
 		mut listener := unix.listen_stream(root + '/' + endpoint)!
 		listener.sock.close()!
