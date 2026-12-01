@@ -1129,12 +1129,11 @@ VINIX_ASAHI_STAGING="$PWD/build-aarch64-asahi/staging" \
 This produces `build-support/init-aarch64/initramfs.tar`; copy that file and
 `kernel/bin/vinix` back to the macOS checkout before deploying.
 
-To put the accelerated native desktop and Firefox in the M1 image, rebuild the
-desktop after copying the Asahi staging tree, then select both the GPU and that
-image at deployment:
+To build the accelerated desktop for the standard M1 EFI partition, use the
+compact image after copying the Asahi staging tree:
 
 ```sh
-./scripts/build-desktop-aarch64.sh --compact-initramfs
+./scripts/build-desktop-aarch64.sh --compact-initramfs --without-vendetta --with-asahi-gpu
 ./scripts/deploy-m1-efi.sh --apple-gpu --desktop-initramfs /Volumes/EFI
 ```
 
@@ -1144,8 +1143,10 @@ before handing the module to Vinix. This is required because the Asahi EFI
 System Partition is only 500 MiB; free space reported for the macOS APFS data
 volume is unrelated to ESP capacity.
 
-The M1 desktop image includes Codex CLI. Deployment checks the compressed
-archive for the launcher and runtime before copying it to the EFI partition.
+The M1 desktop image includes Codex CLI. The M1 build omits the optional
+Vendetta player to leave room for Codex, the kernel, and the bootloader on the
+EFI partition. Deployment checks the compressed archive for the launcher and
+runtime before copying it to the partition.
 
 The installed M1 deployment helper enables the GPU in its default desktop mode,
 alongside Wi-Fi, so the normal hardware test is simply:
@@ -1207,7 +1208,7 @@ post-boot connection performs one ANS-ordered warm reboot so firmware can
 establish the external scanout.
 
 ```sh
-./scripts/build-desktop-aarch64.sh
+./scripts/build-desktop-aarch64.sh --compact-initramfs --without-vendetta
 make -C kernel ARCH=aarch64 CC=clang
 ./scripts/deploy-m1-efi.sh --apple-studio-display --desktop-initramfs /Volumes/EFI
 ```

@@ -71,7 +71,7 @@ profile.
 Build the desktop image and the AArch64 kernel as usual:
 
 ```sh
-./scripts/build-desktop-aarch64.sh
+./scripts/build-desktop-aarch64.sh --compact-initramfs --without-vendetta
 make -C kernel ARCH=aarch64 CC=clang
 ```
 
