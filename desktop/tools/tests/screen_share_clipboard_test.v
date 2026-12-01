@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 module main
 
+import compress.zlib
 import desktop.remoteshare
 import desktop.sessioncore
 import desktop.sessionipc
 import desktop.windowfb
+import encoding.binary
 import os
 
 fn screen_share_test_root() string {
@@ -135,6 +137,62 @@ fn test_screen_share_clipboard_changes_only_on_local_panel_actions() ! {
 	assert desktop.tray.flyout == .none_
 	mut byte := u8(0)
 	assert desktop_read(peer.fd, &byte, 1) == 0
+}
+
+fn test_screen_share_extended_text_uses_local_sensitive_paste() ! {
+	pixels := [u32(0), 0, 0, 0]!
+	mut desktop := Desktop{
+		running: true
+		canvas: Canvas{ width: 2, height: 2, physical_width: 2, physical_height: 2, stride: 2,
+			pixels: unsafe { &pixels[0] } }
+	}
+	desktop.hub.initialized = true
+	desktop.hub.clipboard = &sessioncore.Exchange{}
+	now := monotonic_millis()
+	mut peer := share_clipboard_test_peer(mut desktop, now)!
+	defer {
+		desktop.stop_screen_share()
+		peer.close()
+	}
+	desktop.tray.flyout = .share
+	desktop.record_session_copy('original', C.getpid(), false)
+	encodings := [u8(2), 0, 0, 1, 0xc0, 0xa1, 0xe5, 0xce]!
+	assert desktop_write_all(peer.fd, &encodings[0], u64(encodings.len))
+	desktop.tick_screen_share(false)
+	mut ack := [16]u8{}
+	sessionipc.session_read_exact(peer.fd, &ack[0], ack.len, 100)!
+	assert ack == [u8(3), 0, 0, 0, 0xff, 0xff, 0xff, 0xf8, 0x1b, 0, 0, 1, 0, 0, 0, 0]!
+
+	text := '世界 مرحبا 🌍'
+	mut plain := []u8{len: 5 + text.len}
+	binary.big_endian_put_u32(mut plain, u32(text.len + 1))
+	unsafe { vmemcpy(&plain[4], text.str, text.len) }
+	payload := zlib.compress(plain)!
+	mut offer := []u8{len: 12, cap: 12 + payload.len}
+	offer[0] = 6
+	binary.big_endian_put_u32_at(mut offer, u32(-(payload.len + 4)), 4)
+	binary.big_endian_put_u32_at(mut offer, u32(0x10000001), 8)
+	offer << payload
+	assert desktop.screen_share_clipboard_action(action_screen_share_receive_text, now)
+	assert desktop_write_all(peer.fd, offer.data, u64(offer.len))
+	desktop.tick_screen_share(false)
+	assert desktop.hub.clipboard.current.data() == 'original'
+	assert desktop.screen_share.clipboard_phase() == .received
+	assert desktop.screen_share_clipboard_action(action_screen_share_copy_text, now)
+	assert desktop.hub.clipboard.current.data() == text
+	assert desktop.hub.clipboard.current.sensitive
+	assert desktop.clipboard.local_available && desktop.clipboard.local_length == text.len
+	assert desktop.hub.clipboard.count == 1
+	assert desktop.hub.clipboard.history[0].data() == 'original'
+	assert !desktop.screen_share_clipboard_action(action_screen_share_send_text, now)
+
+	assert desktop.screen_share_clipboard_action(action_screen_share_receive_text, now)
+	assert desktop_write_all(peer.fd, offer.data, u64(offer.len))
+	desktop.tick_screen_share(false)
+	assert desktop.screen_share.clipboard_phase() == .received
+	peer.close()
+	assert !desktop.screen_share_clipboard_action(action_screen_share_copy_text, now)
+	assert desktop.screen_share.phase() == .off
 }
 
 fn test_file_offer_requires_local_selection_and_stops_with_the_share() ! {

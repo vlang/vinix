@@ -50,10 +50,14 @@ The local session must allow app clipboard access.
   pending transfer. Copied viewer text is sensitive and excluded from clipboard
   history and later sends.
 
-The panel supports up to 4 KiB of printable Latin-1 text per transfer, plus
-tabs and line breaks within that limit. Each transfer expires after 30 seconds
-and is canceled when the panel closes, the session locks or sharing ends.
-[RFB clipboard message format](https://www.rfc-editor.org/rfc/rfc6143.html#section-7.5.6)
+Viewers that negotiate RFB Extended Clipboard can transfer up to 4 KiB of
+plain UTF-8 text, counted after line endings are normalized. An announced viewer
+clipboard can be requested when you select **Receive viewer text**. Viewers
+using the original RFB clipboard can transfer up to 4 KiB of printable Latin-1.
+Both formats accept tabs and line breaks within the limit. Each transfer
+expires after 30 seconds. Closing the panel, locking the session, taking back
+control, or losing the viewer connection cancels pending text.
+[Extended Clipboard specification](https://github.com/rfbproto/rfbproto/blob/master/rfbproto.rst#extended-clipboard-pseudo-encoding) · [Original RFB clipboard message format](https://www.rfc-editor.org/rfc/rfc6143.html#section-7.5.6)
 
 ## Send a file
 
@@ -131,7 +135,11 @@ The socket tests exercise the permission mode, one-shot listener, approval,
 denial and consent expiration, fragmented RFB handshake and commands,
 view-only input handling, the ordered control queue and local revocation,
 pixel format negotiation, display-size revocation, stalled connections, and
-bounded clipboard encoding, consent and revocation. The file test uses curl
+bounded clipboard encoding, consent and revocation. The Extended Clipboard
+cases exercise fragmented UTF-8 messages, one-shot request and reply, viewers
+with and without explicit capabilities, invalid encodings, oversized
+decompressed payloads, and removal of expired or revoked transfers. The file
+test uses curl
 to read the selected file, checks that replacing its pathname leaves the
 offer pinned to the opened file, and checks request rejection, expiry and
 one-shot delivery. The compositor tests
@@ -141,6 +149,20 @@ local file picker confirmation and display-off revocation. They also verify
 each file-transfer label and its bundled font glyphs in all six languages.
 The receiving tests cover actual curl uploads, fragmented and invalid HTTP
 headers, expiry, discard, local-only save and refusal to overwrite a file.
+
+The native interoperability fixture runs a stock LibVNCClient 0.9.15 viewer
+against the production RFB server over a same-account Unix socket. Build the
+`vncclient` static library with zlib enabled. Supply the source and build
+directories as `LIBVNC_SOURCE` and `LIBVNC_BUILD`.
+[LibVNCClient 0.9.15 sources](https://github.com/LibVNC/libvncserver/tree/LibVNCServer-0.9.15)
+
+```sh
+v -cc clang -gc none -manualfree -enable-globals -path '@vlib|@vmodules|.' \
+    -cflags "-I$LIBVNC_SOURCE/include -I$LIBVNC_BUILD/include" \
+    -ldflags "$LIBVNC_BUILD/libvncclient.a -lz" \
+    -o /tmp/vinix-extended-client tests/remote-screen-sharing/extended-client.c.v
+/tmp/vinix-extended-client
+```
 
 Run the socket and credential integration check with a built Vinix kernel.
 The suite accepts `aarch64` and `x86_64` and uses the hardware-platform suite's

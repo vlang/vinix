@@ -73,6 +73,15 @@ fn put_u16(mut data []u8, offset int, value int) {
 	data[offset + 1] = u8(value)
 }
 
+fn put_u32(data &u8, offset int, value u32) {
+	unsafe {
+		data[offset] = u8(value >> 24)
+		data[offset + 1] = u8(value >> 16)
+		data[offset + 2] = u8(value >> 8)
+		data[offset + 3] = u8(value)
+	}
+}
+
 fn choose_format(data &u8) ?PixelFormat {
 	bits := unsafe { int(data[4]) }
 	depth := unsafe { int(data[5]) }

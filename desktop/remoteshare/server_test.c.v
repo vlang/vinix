@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 module remoteshare
 
+import compress.zlib
 import desktop.sessionipc
 import desktop.windowfb
 import os
@@ -356,6 +357,154 @@ fn test_clipboard_revocation_closes_a_partially_written_transport_message() ! {
 	assert read_bytes(peer.fd, cut_text_header)! == [u8(3), 0, 0, 0, 0, 0, 0, 7]
 	mut byte := u8(0)
 	assert C.recv(peer.fd, &byte, 1, 0) == 0
+}
+
+fn viewer_extended(flags u32, body []u8) []u8 {
+	mut wire := []u8{len: cut_text_header + 4 + body.len}
+	wire[0] = 6
+	put_u32(wire.data, 4, u32(-(4 + body.len)))
+	put_u32(wire.data, cut_text_header, flags)
+	if body.len > 0 { unsafe { vmemcpy(&wire[cut_text_header + 4], body.data, body.len) } }
+	return wire
+}
+
+fn viewer_utf8_payload(text string, sync_flush bool) ![]u8 {
+	mut plain := []u8{len: 5 + text.len}
+	put_u32(plain.data, 0, u32(text.len + 1))
+	unsafe { vmemcpy(&plain[4], text.str, text.len) }
+	if !sync_flush { return zlib.compress(plain) }
+	// A zlib header, a nonfinal stored block, then the empty sync block.
+	mut encoded := [u8(0x78), 0x01, 0, u8(plain.len), u8(plain.len >> 8),
+		u8(~u16(plain.len)), u8(~u16(plain.len) >> 8)]
+	encoded << plain
+	encoded << [u8(0), 0, 0, 0xff, 0xff]
+	return encoded
+}
+
+fn read_extended_packet(fd int, flags u32) ![]u8 {
+	header := read_bytes(fd, cut_text_header)!
+	assert header[0] == 3
+	length := -int(i32(get_u32(header.data, 4)))
+	assert length >= 4 && length <= extended_wire_limit
+	message := read_bytes(fd, length)!
+	assert get_u32(message.data, 0) == flags
+	return message[4..].clone()
+}
+
+fn negotiate_extended(mut server Server, fd int, frame Frame, now i64) ! {
+	send_bytes(fd, [u8(2), 0, 0, 2, 0, 0, 0, 0, 0xc0, 0xa1, 0xe5, 0xce])
+	server.tick(frame, false, now)
+	assert read_extended_packet(fd, clipboard_caps | clipboard_default_flags)! == [u8(0), 0, 0, 0]
+}
+
+fn test_extended_clipboard_unicode_round_trip_is_single_use() ! {
+	mut server := Server{}
+	defer { server.stop() }
+	mut peer := connect_test_peer(mut server, 100)!
+	defer { peer.close() }
+	pixels := [u32(0)]!
+	frame := Frame{ pixels: unsafe { &pixels[0] }, width: 1, height: 1, stride: 1 }
+	finish_handshake(mut server, peer.fd, frame, 200, .view_only)!
+	negotiate_extended(mut server, peer.fd, frame, 240)!
+	notify := viewer_extended(clipboard_notify | clipboard_utf8, [])
+	request := viewer_extended(clipboard_request | clipboard_utf8, [])
+	text := '日本語 🇻🇮\nПривет\tمرحبا'
+	wire_text := '日本語 🇻🇮\r\nПривет\tمرحبا'
+	wire := viewer_extended(clipboard_provide | clipboard_utf8, viewer_utf8_payload(wire_text, true)!)
+	send_bytes(peer.fd, notify)
+	send_bytes(peer.fd, request)
+	send_bytes(peer.fd, wire)
+	server.tick(frame, false, 250)
+	assert server.clipboard_phase() == .idle
+	assert no_bytes_available(peer.fd)
+	assert server.arm_clipboard(260)
+	server.tick(frame, false, 260)
+	assert read_extended_packet(peer.fd, clipboard_request | clipboard_utf8)!.len == 0
+	send_bytes(peer.fd, wire[..cut_text_header + 5])
+	server.tick(frame, false, 261)
+	assert server.take_clipboard(261) == none
+	send_bytes(peer.fd, wire[cut_text_header + 5..])
+	send_bytes(peer.fd, wire)
+	server.tick(frame, false, 262)
+	assert server.take_clipboard(262)? == text
+	assert server.take_clipboard(263) == none
+	assert no_bytes_available(peer.fd)
+
+	// Extension without client Caps uses the protocol's default size.
+	assert server.send_clipboard(text, 270)
+	server.tick(frame, false, 270)
+	plaintext := zlib.decompress(read_extended_packet(peer.fd, clipboard_provide | clipboard_utf8)!)!
+	assert get_u32(plaintext.data, 0) == u32(wire_text.len + 1)
+	assert plaintext[4..plaintext.len - 1].bytestr() == wire_text
+	assert plaintext.last() == 0
+
+	// A viewer that advertises zero asks for an announcement first.
+	send_bytes(peer.fd, viewer_extended(clipboard_caps | clipboard_default_flags, [u8(0), 0, 0, 0]))
+	server.tick(frame, false, 280)
+	assert server.send_clipboard(text, 281)
+	server.tick(frame, false, 281)
+	assert read_extended_packet(peer.fd, clipboard_notify | clipboard_utf8)!.len == 0
+	server.tick(frame, false, 282)
+	assert no_bytes_available(peer.fd)
+	send_bytes(peer.fd, request)
+	send_bytes(peer.fd, request)
+	server.tick(frame, false, 283)
+	assert zlib.decompress(read_extended_packet(peer.fd, clipboard_provide | clipboard_utf8)!)! == plaintext
+	server.tick(frame, false, 284)
+	assert no_bytes_available(peer.fd)
+}
+
+fn test_extended_clipboard_rejects_invalid_text_and_revokes_pending_packets() ! {
+	mut server := Server{}
+	defer { server.stop() }
+	mut peer := connect_test_peer(mut server, 100)!
+	defer { peer.close() }
+	pixels := [u32(0)]!
+	frame := Frame{ pixels: unsafe { &pixels[0] }, width: 1, height: 1, stride: 1 }
+	finish_handshake(mut server, peer.fd, frame, 200, .view_only)!
+	negotiate_extended(mut server, peer.fd, frame, 240)!
+
+	for invalid in ['bad\x00text', 'bad\x1btext', 'bad\xc2\x85text', 'bad\xc0\xa0text',
+		'€'.repeat(max_clipboard / 3 + 1), '界'.repeat(25_000)] {
+		assert !server.send_clipboard(invalid, 250)
+		assert server.arm_clipboard(250)
+		wire := viewer_extended(clipboard_provide | clipboard_utf8, viewer_utf8_payload(invalid, false)!)
+		send_bytes(peer.fd, wire)
+		server.tick(frame, false, 251)
+		assert server.clipboard_phase() == .idle
+		assert server.clipboard.input[0] == 0
+		assert server.take_clipboard(252) == none
+	}
+	line_breaks := '\n'.repeat(max_clipboard)
+	assert server.send_clipboard(line_breaks, 260)
+	server.tick(frame, false, 260)
+	plaintext := zlib.decompress(read_extended_packet(peer.fd, clipboard_provide | clipboard_utf8)!)!
+	assert plaintext[4..plaintext.len - 1].bytestr() == '\r\n'.repeat(max_clipboard)
+
+	assert server.arm_clipboard(270)
+	wire := viewer_extended(clipboard_provide | clipboard_utf8, viewer_utf8_payload('秘密', false)!)
+	send_bytes(peer.fd, wire[..cut_text_header + 5])
+	server.tick(frame, false, 270)
+	server.tick(frame, false, 270 + clipboard_consent_ms)
+	assert !server.arm_clipboard(270 + clipboard_consent_ms)
+	send_bytes(peer.fd, wire[cut_text_header + 5..])
+	server.tick(frame, false, 271 + clipboard_consent_ms)
+	assert server.take_clipboard(271 + clipboard_consent_ms) == none
+
+	send_bytes(peer.fd, viewer_extended(clipboard_caps | clipboard_default_flags, [u8(0), 0, 0, 0]))
+	server.tick(frame, false, 40_000)
+	assert server.send_clipboard('秘密', 40_001)
+	server.tick(frame, false, 40_001)
+	assert read_extended_packet(peer.fd, clipboard_notify | clipboard_utf8)!.len == 0
+	server.revoke_control()
+	send_bytes(peer.fd, viewer_extended(clipboard_request | clipboard_utf8, []))
+	server.tick(frame, false, 40_002)
+	assert no_bytes_available(peer.fd)
+
+	// Signed INT32_MIN must be rejected without attempting to buffer it.
+	send_bytes(peer.fd, [u8(6), 0, 0, 0, 0x80, 0, 0, 0])
+	server.tick(frame, false, 40_003)
+	assert server.phase() == .off
 }
 
 fn test_local_file_offer_is_bounded_and_one_shot() ! {

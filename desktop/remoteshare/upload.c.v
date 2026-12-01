@@ -98,7 +98,7 @@ pub fn (mut s Server) save_upload(path string, now i64) bool {
 	return true
 }
 
-fn wipe_upload(data voidptr, length int) {
+fn wipe_transfer(data voidptr, length int) {
 	$if macos {
 		C.memset_s(data, uint(length), 0, uint(length))
 	} $else {
@@ -109,9 +109,9 @@ fn wipe_upload(data voidptr, length int) {
 fn (mut f FileUpload) finish(phase UploadPhase) {
 	f.listener.close()
 	if f.peer >= 0 { sessionipc.desktop_close(f.peer) }
-	if f.header_len > 0 { wipe_upload(unsafe { &f.header[0] }, f.header_len) }
+	if f.header_len > 0 { wipe_transfer(unsafe { &f.header[0] }, f.header_len) }
 	if f.body.cap > 0 {
-		wipe_upload(f.body.data, f.body.len)
+		wipe_transfer(f.body.data, f.body.len)
 		unsafe { f.body.free() }
 	}
 	f = FileUpload{ phase: phase }
@@ -193,7 +193,7 @@ fn (mut f FileUpload) read_header() bool {
 	f.body = []u8{len: length}
 	if prefix > 0 { unsafe { vmemcpy(f.body.data, &f.header[end + 4], prefix) } }
 	f.received = prefix
-	wipe_upload(unsafe { &f.header[0] }, f.header_len)
+	wipe_transfer(unsafe { &f.header[0] }, f.header_len)
 	f.header_len = 0
 	f.phase = if prefix == length { .acknowledging } else { .receiving }
 	return true

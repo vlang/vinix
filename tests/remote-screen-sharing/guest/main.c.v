@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 module main
 
+import compress.zlib
 import desktop.remoteshare
 import desktop.sessionipc
 import desktop.windowfb
+import encoding.binary
 import os
 
 #include <fcntl.h>
@@ -93,6 +95,64 @@ fn clipboard_test(mut server remoteshare.Server, viewer_fd int, frame remoteshar
 	if readable(viewer_fd, 0) { return error('clipboard data was sent after revocation') }
 }
 
+fn extended_packet(kind u8, flags u32, body []u8) []u8 {
+	mut wire := []u8{len: 12, cap: 12 + body.len}
+	wire[0] = kind
+	binary.big_endian_put_u32_at(mut wire, u32(-(body.len + 4)), 4)
+	binary.big_endian_put_u32_at(mut wire, flags, 8)
+	wire << body
+	return wire
+}
+
+fn unicode_clipboard_test(mut server remoteshare.Server, viewer_fd int, frame remoteshare.Frame) ! {
+	send_bytes(viewer_fd, [u8(2), 0, 0, 1, 0xc0, 0xa1, 0xe5, 0xce])!
+	server.tick(frame, false, 300)
+	if read_bytes(viewer_fd, 16)! != extended_packet(3, 0x1b000001, [u8(0), 0, 0, 0]) {
+		return error('extended clipboard capability negotiation failed')
+	}
+	text := 'こんにちは Grüß 🌍\r\nΚαλημέρα'
+	mut plain := []u8{len: 5 + text.len}
+	binary.big_endian_put_u32(mut plain, u32(text.len + 1))
+	unsafe { vmemcpy(&plain[4], text.str, text.len) }
+	provide := extended_packet(6, 0x10000001, zlib.compress(plain)!)
+	notify := extended_packet(6, 0x08000001, [])
+	send_bytes(viewer_fd, notify)!
+	send_bytes(viewer_fd, provide)!
+	server.tick(frame, false, 310)
+	if server.clipboard_phase() != .idle || readable(viewer_fd, 0) {
+		return error('extended clipboard accepted viewer data without consent')
+	}
+	if !server.arm_clipboard(320) { return error('could not arm extended clipboard') }
+	server.tick(frame, false, 320)
+	request := extended_packet(3, 0x02000001, [])
+	if read_bytes(viewer_fd, request.len)! != request {
+		return error('extended clipboard did not request the announced text')
+	}
+	send_bytes(viewer_fd, provide)!
+	server.tick(frame, false, 330)
+	copy := server.take_clipboard(330) or { return error('extended clipboard did not receive text') }
+	defer { unsafe { copy.free() } }
+	if copy != 'こんにちは Grüß 🌍\nΚαλημέρα' || server.take_clipboard(331) != none {
+		return error('extended clipboard altered Unicode or repeated a transfer')
+	}
+	if !server.send_clipboard(copy, 340) { return error('could not send the Unicode clipboard') }
+	server.tick(frame, false, 340)
+	header := read_bytes(viewer_fd, 8)!
+	length := -int(i32(binary.big_endian_u32_at(header, 4)))
+	if header[0] != 3 || length < 4 || length > 10 * 1024 {
+		return error('invalid outgoing extended clipboard header')
+	}
+	message := read_bytes(viewer_fd, length)!
+	if binary.big_endian_u32_at(message, 0) != u32(0x10000001)
+		|| zlib.decompress(message[4..])! != plain || readable(viewer_fd, 0) {
+		return error('outgoing extended clipboard text disagrees with the expected wire form')
+	}
+	if !server.send_clipboard('discard π', 350) { return error('could not stage Unicode revocation') }
+	server.revoke_control()
+	server.tick(frame, false, 360)
+	if readable(viewer_fd, 0) { return error('revoked extended clipboard payload was sent') }
+}
+
 fn session_test(ready_pipe int) ! {
 	if C.setgid(session_uid) != 0 || C.setuid(session_uid) != 0 || C.geteuid() != session_uid {
 		return error('fixture could not enter the ordinary desktop account')
@@ -155,6 +215,7 @@ fn session_test(ready_pipe int) ! {
 		return error('revoking control failed to preserve view-only sharing')
 	}
 	clipboard_test(mut server, viewer.fd, frame)!
+	unicode_clipboard_test(mut server, viewer.fd, frame)!
 	server.stop()
 	expect_eof(viewer.fd)!
 }

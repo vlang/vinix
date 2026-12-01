@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 module remoteshare
 
+import desktop.sessionipc
+
 const cut_text_header = 8
 const clipboard_consent_ms = 30_000
 
@@ -10,6 +12,14 @@ pub enum ClipboardPhase {
 	received
 }
 
+enum ClipboardPacket {
+	none
+	capabilities
+	request
+	notify
+	text
+}
+
 struct ClipboardTransfer {
 mut:
 	input           [2 * max_clipboard]u8
@@ -17,10 +27,11 @@ mut:
 	phase           ClipboardPhase
 	deadline        i64
 	reading         bool
-	output          [cut_text_header + max_clipboard]u8
+	output          [cut_text_header + extended_wire_limit]u8
 	output_len      int
 	output_deadline i64
-	writing         bool
+	packet          ClipboardPacket
+	extended        ExtendedClipboard
 }
 
 // RFB 3.8 cut text uses Latin-1. Accept printable text, LF, and tabs.
@@ -34,6 +45,7 @@ fn (mut clip ClipboardTransfer) clear_input() {
 	clip.phase = .idle
 	clip.deadline = 0
 	clip.reading = false
+	clip.extended.request = .none
 }
 
 fn (mut clip ClipboardTransfer) read_chunk(bytes &u8, count int) {
@@ -101,12 +113,17 @@ pub fn (mut s Server) arm_clipboard(now i64) bool {
 	}
 	s.clipboard.phase = .waiting
 	s.clipboard.deadline = now + clipboard_consent_ms
+	s.clipboard.request_viewer_text()
 	return true
 }
 
 pub fn (mut s Server) take_clipboard(now i64) ?string {
 	if s.clipboard.deadline != 0 && now >= s.clipboard.deadline { s.discard_received_clipboard() }
 	if !s.clipboard_available() || s.clipboard.phase != .received { return none }
+	if !sessionipc.desktop_peer_connected(s.peer_fd) {
+		s.stop()
+		return none
+	}
 	text := unsafe { tos(&s.clipboard.input[0], s.clipboard.input_len).clone() }
 	s.clipboard.clear_input()
 	return text
@@ -118,25 +135,26 @@ pub fn (mut s Server) discard_received_clipboard() {
 		for i in 0 .. s.used { s.input[i] = 0 }
 	}
 	s.clipboard.clear_input()
+	s.cancel_clipboard_packet(.request)
 }
 
 pub fn (mut s Server) send_clipboard(text string, now i64) bool {
-	if !s.clipboard_available() || s.clipboard.output_len != 0 || s.clipboard.writing
+	if !s.clipboard_available() || s.clipboard.output_len != 0 || s.clipboard.packet == .text
 		|| text.len == 0 || text.len > 2 * max_clipboard {
 		return false
 	}
-	if !s.clipboard.prepare_output(text) { return false }
+	if !s.clipboard.prepare_extended_output(text) && !s.clipboard.prepare_output(text) { return false }
 	s.clipboard.output_deadline = now + clipboard_consent_ms
 	return true
 }
 
 fn (mut s Server) clear_clipboard_packet() {
-	if !s.clipboard.writing { return }
+	if s.clipboard.packet == .none { return }
 	for i in 0 .. s.length { s.output[i] = 0 }
 	s.length = 0
 	s.sent = 0
-	s.clipboard.writing = false
-	s.clipboard.output_deadline = 0
+	if s.clipboard.packet == .text { s.clipboard.output_deadline = 0 }
+	s.clipboard.packet = .none
 }
 
 pub fn (mut s Server) revoke_clipboard() {
@@ -147,8 +165,15 @@ pub fn (mut s Server) revoke_clipboard() {
 fn (mut s Server) revoke_clipboard_output() {
 	if s.clipboard.output_len != 0 { s.clipboard.clear_output() }
 	s.clipboard.output_deadline = 0
+	s.clipboard.extended.notify_pending = false
+	s.clipboard.extended.waiting_request = false
+	if s.clipboard.packet in [.notify, .text]! { s.cancel_clipboard_packet(s.clipboard.packet) }
+}
+
+fn (mut s Server) cancel_clipboard_packet(packet ClipboardPacket) {
+	if s.clipboard.packet != packet { return }
 	// A partial wire message cannot be retracted or followed by pixels.
-	if s.clipboard.writing && s.sent > 0 && s.sent < s.length {
+	if s.sent > 0 && s.sent < s.length {
 		s.stop()
 		return
 	}
@@ -159,6 +184,6 @@ fn (mut s Server) queue_clipboard(now i64) {
 	length := cut_text_header + s.clipboard.output_len
 	for i in 0 .. length { s.output[i] = s.clipboard.output[i] }
 	s.clipboard.clear_output()
-	s.clipboard.writing = true
+	s.clipboard.packet = .text
 	s.queue(length, now)
 }
