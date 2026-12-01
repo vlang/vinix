@@ -438,12 +438,17 @@ fn (mut this Console) ioctl(handle voidptr, request u64, argp voidptr) ?int {
 	mut resize_session := 0
 	mut detach_group := 0
 	mut detach_session := 0
+	mut line_released := false
 	this.l.acquire()
 	old_group := this.foreground_pgid
 	old_session := this.session
 	proc.retain_job_identity(old_group, old_session)
 	defer {
 		this.l.release()
+		if line_released {
+			event.trigger(mut console_res.event, false)
+			event.trigger(mut console_event, false)
+		}
 		if resize_group != 0 { userland.signal_group(resize_group, resize_session, userland.sigwinch) }
 		if detach_session != 0 {
 			userland.signal_group(detach_group, detach_session, userland.sighup)
@@ -549,8 +554,13 @@ fn (mut this Console) ioctl(handle voidptr, request u64, argp voidptr) ?int {
 				errno.set(errno.efault)
 				return none
 			}
+			line := this.termios.c_lflag & termios.icanon != 0
 			this.termios = settings
-			if settings.c_lflag & termios.icanon != 0 { console_key_events = false }
+			if settings.c_lflag & termios.icanon != 0 {
+				console_key_events = false
+			} else if line {
+				line_released = release_line()
+			}
 			if request == ioctl.tcsetsf {
 				discard_console_input()
 			}
@@ -655,6 +665,24 @@ fn (mut this Console) ioctl(handle voidptr, request u64, argp voidptr) ?int {
 			return resource.default_ioctl(handle, request, argp)
 		}
 	}
+}
+
+// A line that was begun is read as it is from now on, as in Linux: what was typed while
+// a command ran is there when the shell takes the terminal back. Whether there is any.
+fn release_line() bool {
+	console_read_lock.acquire()
+	mut moved := u64(0)
+	for moved < console_buffer_i && console_bigbuf_i < console_bigbuf_size {
+		console_bigbuf[console_bigbuf_i] = console_buffer[moved]
+		console_bigbuf_i++
+		moved++
+	}
+	console_buffer_i = 0
+	if moved != 0 {
+		console_res.status |= file.pollin
+	}
+	console_read_lock.release()
+	return moved != 0
 }
 
 // Throw away anything typed but not yet read.
