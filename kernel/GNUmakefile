@@ -101,12 +101,20 @@ LDFLAGS :=
 LD_X86_64 ?=
 
 # LLD can shuffle the generated C object's individual function sections.
-# Seed zero asks LLD for a fresh random seed; a positive seed reproduces an
-# exact layout for debugging. Native compiler-driver links remain compatible.
+# Use a fixed layout when the build supplies a source date. Seed zero asks
+# LLD for a fresh random seed in ordinary builds.
 KERNEL_LINK_RANDOMIZE ?= 1
-KERNEL_LINK_SEED ?= 0
+KERNEL_LINK_SEED ?= $(if $(strip $(SOURCE_DATE_EPOCH)),1,0)
 ifneq ($(filter $(KERNEL_LINK_RANDOMIZE),0 1),$(KERNEL_LINK_RANDOMIZE))
     $(error KERNEL_LINK_RANDOMIZE must be 0 or 1)
+endif
+
+# Retain debug information and give it a stable source root. The same
+# compiler flags reach the C compiler runtime's recursive build.
+ifneq ($(strip $(SOURCE_DATE_EPOCH)),)
+    override CFLAGS += "-ffile-prefix-map=$(CURDIR)=/usr/src/vinix/kernel"
+    KERNEL_C_NORMALIZER := ../build-support/kernel-reproducibility/normalize.v
+    KERNEL_C_NORMALIZER_DEPS := $(KERNEL_C_NORMALIZER) ../build-support/run-v-tool.sh ../build-support/find-v.sh
 endif
 
 PROD :=
@@ -404,6 +412,14 @@ override HEADER_DEPS := $(addprefix obj/c/,$(CFILES:.c=.c.d)) $(addprefix obj/as
 all: bin/$(OUTPUT)
 $(LINUXKPI_COBJ): $(V_CONFIG_STAMP)
 
+# A source date changes compiler and linker inputs even when the source
+# timestamps stay fixed. Keep the stamp's mtime on no-op builds.
+.PHONY: kernel-source-date
+obj/.kernel-source-date: kernel-source-date
+	@mkdir -p obj
+	@printf '%s\n' "$$SOURCE_DATE_EPOCH" > $@.tmp
+	@cmp -s $@.tmp $@ && rm -f $@.tmp || mv -f $@.tmp $@
+
 ifeq ($(ACPI_SYNC_TEST),1)
 ACPI_SYNC_V_ARCH := $(if $(filter aarch64,$(ARCH)),arm64,amd64)
 obj/acpi-sync/native.c: ../tests/acpi-sync/nativefixture/core.v ../tests/acpi-sync/native-abi.h ../tests/acpi-sync/compile-v-native ../tests/acpi-sync/compile-v-native.v ../tests/apple-protocols/fixturecompiler/controller.v ../tests/linuxkpi/hosttest/module.v $(V_CONFIG_STAMP)
@@ -590,7 +606,7 @@ obj/nanoprintf.o: c/nanoprintf.h GNUmakefile
 		-DNANOPRINTF_USE_BINARY_FORMAT_SPECIFIERS=1 \
 		-DNANOPRINTF_USE_WRITEBACK_FORMAT_SPECIFIERS=1 -c $< -o $@
 
-obj/blob.c.o: GNUmakefile $(VFILES) $(V_CONFIG_STAMP)
+obj/blob.c.o: GNUmakefile $(VFILES) $(V_CONFIG_STAMP) $(KERNEL_C_NORMALIZER_DEPS)
 	mkdir -p "$$(dirname $@)"
 	rm -rf obj/vsrc
 	for f in $(VFILES); do mkdir -p "obj/vsrc/$$(dirname $$f)" && ln -sf "$(CURDIR)/$$f" "obj/vsrc/$$f"; done
@@ -601,7 +617,12 @@ obj/blob.c.o: GNUmakefile $(VFILES) $(V_CONFIG_STAMP)
 	cp v.mod obj/vsrc/v.mod
 	$(V) $(VFLAGS) -o obj/blob.c obj/vsrc
 	sed 's/call 0(/call *(/g;/Wimplicit-function-declaration/d' < obj/blob.c > obj/blob.c.tmp
+ifneq ($(KERNEL_C_NORMALIZER),)
+	V="$(V)" sh ../build-support/run-v-tool.sh $(KERNEL_C_NORMALIZER) obj/blob.c.tmp obj/blob.c
+	rm -f obj/blob.c.tmp
+else
 	mv obj/blob.c.tmp obj/blob.c
+endif
 	$(CC) $(CFLAGS) $(CPPFLAGS) -DVINIX_V_RUNTIME -w -c obj/blob.c -o $@
 
 # Compilation rules for *.c files.
@@ -613,6 +634,11 @@ obj/c/%.c.o: c/%.c GNUmakefile
 obj/asm/%.S.o: asm/%.S GNUmakefile
 	mkdir -p "$$(dirname $@)"
 	$(CC) $(CFLAGS) $(CPPFLAGS) -c $< -o $@
+
+$(OBJ) obj/blob.c.o cc-runtime-$(ARCH)/cc-runtime.a: obj/.kernel-source-date
+ifeq ($(ARCH),x86_64)
+obj/heap_benchmark.c: obj/.kernel-source-date
+endif
 
 # Remove object files and the final executable.
 .PHONY: clean

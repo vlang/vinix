@@ -914,9 +914,12 @@ pub fn (mut f GpuFile) ioctl_gem_create(data &ioctl.DrmAsahiGemCreate) int {
 	size_error := agxbo.create_size_error(request.size)
 	if size_error != 0 { return size_error }
 	if !f.objects.reserve_handle_entry() { return -12 }
+	registration := gem.MmapRegistration{
+		mmap_device: u64(f.dev)
+	}
 	obj := gem.create_aligned_with_cache(request.size, pgtable.uat_pgsz, private_identity,
 		request.flags & ioctl.asahi_gem_writeback != 0, f.objects.uses_local_handles(),
-		mmap_device: u64(f.dev)) or { return -12 }
+		registration) or { return -12 }
 	gem.set_creator(obj, f.client_serial)
 	request.handle = f.objects.add_created(obj)
 	return 0
