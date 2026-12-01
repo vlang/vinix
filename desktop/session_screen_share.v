@@ -2,6 +2,7 @@
 module main
 
 import desktop.remoteshare
+import desktop.sessioncore
 import ui2
 
 const action_screen_share = 'tray.share.panel'
@@ -14,6 +15,8 @@ const action_screen_share_send_text = 'tray.share.text.send'
 const action_screen_share_receive_text = 'tray.share.text.receive'
 const action_screen_share_copy_text = 'tray.share.text.copy'
 const action_screen_share_discard_text = 'tray.share.text.discard'
+const action_screen_share_offer_file = 'tray.share.file.offer'
+const action_screen_share_cancel_file = 'tray.share.file.cancel'
 const screen_share_badge_width = 100
 
 fn screen_share_available() bool {
@@ -30,6 +33,7 @@ fn (d &Desktop) screen_share_frame() remoteshare.Frame {
 }
 
 fn (mut d Desktop) stop_screen_share() {
+	if d.hub.dialog.share_file { d.finish_shell_dialog('') }
 	if d.screen_share.phase() == .off { return }
 	d.screen_share.stop()
 	d.release_screen_share_input()
@@ -41,6 +45,7 @@ fn (mut d Desktop) tick_screen_share(presented bool) {
 	before := d.screen_share.phase()
 	clipboard_before := d.screen_share.clipboard_phase()
 	clipboard_available_before := d.screen_share.clipboard_available()
+	file_before := d.screen_share.file_phase()
 	if before == .off { return }
 	if !d.running || d.idle.display_off || d.idle.sleep_requested {
 		d.stop_screen_share()
@@ -65,7 +70,8 @@ fn (mut d Desktop) tick_screen_share(presented bool) {
 	}
 	if after == before {
 		if d.tray.flyout == .share && (clipboard_before != d.screen_share.clipboard_phase()
-			|| clipboard_available_before != d.screen_share.clipboard_available()) {
+			|| clipboard_available_before != d.screen_share.clipboard_available()
+			|| file_before != d.screen_share.file_phase()) {
 			d.dirty = true
 		}
 		return
@@ -73,6 +79,7 @@ fn (mut d Desktop) tick_screen_share(presented bool) {
 	if after == .consent {
 		d.open_tray_flyout(.share, action_screen_share)
 	} else if after == .off {
+		if d.hub.dialog.share_file { d.finish_shell_dialog('') }
 		d.release_screen_share_input()
 		if d.tray.flyout == .share { d.close_tray_flyout() }
 	}
@@ -118,6 +125,8 @@ fn (mut d Desktop) handle_screen_share_action(action string) {
 			}
 		}
 		action_screen_share_stop { d.stop_screen_share() }
+		action_screen_share_offer_file { d.open_screen_share_file_dialog() }
+		action_screen_share_cancel_file { d.screen_share.cancel_file() }
 		action_screen_share_send_text, action_screen_share_receive_text, action_screen_share_copy_text,
 			action_screen_share_discard_text {
 			d.screen_share_failed = !d.screen_share_clipboard_action(action, monotonic_millis())
@@ -125,6 +134,22 @@ fn (mut d Desktop) handle_screen_share_action(action string) {
 		else { return }
 	}
 	d.dirty = true
+}
+
+fn (d &Desktop) screen_share_file_allowed() bool {
+	return d.running && !d.idle.display_off && !d.idle.sleep_requested && d.screen_share.file_available()
+}
+
+fn (mut d Desktop) open_screen_share_file_dialog() {
+	if d.tray.flyout != .share || d.hub.dialog.pid > 0 || !d.screen_share_file_allowed()
+		|| d.screen_share.file_phase() in [.offered, .sending]! { return }
+	directory := sessioncore.text(d.home) or {
+		unsafe { err.free() }
+		return
+	}
+	d.close_tray_flyout()
+	if !d.screen_share_file_allowed() { return }
+	d.show_shell_dialog(ShellDialog{ pid: C.getpid(), share_file: true, directory: directory })
 }
 
 fn (d &Desktop) screen_share_clipboard_allowed() bool {
@@ -204,12 +229,13 @@ fn (d &Desktop) screen_share_controls(mut children []ui2.Element, pad int, width
 		.sharing {
 			children << tray_flyout_line(if d.screen_share.controlling() { tr('tray.share.control_active') }
 			else { tr('tray.share.active') }, pad, 40, width, false)
-			if d.screen_share_clipboard_allowed() {
-				return d.screen_share_clipboard_controls(mut children, pad, width)
-			}
+			mut y := if d.screen_share_clipboard_allowed() {
+				d.screen_share_clipboard_controls(mut children, pad, width)
+			} else { 66 }
+			if d.screen_share_file_allowed() { y = d.screen_share_file_controls(mut children, pad, width, y) }
 			children << d.tray_flyout_button(action_screen_share_stop, tr('tray.share.stop'), pad,
-				66, width)
-			return 108
+				y, width)
+			return y + 42
 		}
 	}
 }
@@ -235,6 +261,24 @@ fn (d &Desktop) screen_share_clipboard_controls(mut children []ui2.Element, pad 
 	if d.screen_share_failed {
 		children << tray_flyout_line(tr('tray.share.text.failed'), pad, 174, width, true)
 	}
-	children << d.tray_flyout_button(action_screen_share_stop, tr('tray.share.stop'), pad, 202, width)
-	return 244
+	return 202
+}
+
+fn (d &Desktop) screen_share_file_controls(mut children []ui2.Element, pad int, width int, y int) int {
+	phase := d.screen_share.file_phase()
+	if phase in [.offered, .sending]! {
+		children << d.tray_flyout_button(action_screen_share_cancel_file, tr('tray.share.file.cancel'), pad, y, width)
+	} else {
+		children << d.tray_flyout_button(action_screen_share_offer_file, tr('tray.share.file.offer'), pad, y, width)
+	}
+	if phase == .idle { return y + 36 }
+	message := match phase {
+		.offered { tr('tray.share.file.waiting') }
+		.sending { tr('tray.share.file.sending') }
+		.complete { tr('tray.share.file.complete') }
+		.failed { tr('tray.share.file.failed') }
+		else { '' }
+	}
+	children << tray_flyout_line(message, pad, y + 42, width, phase == .failed)
+	return y + 66
 }

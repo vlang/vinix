@@ -132,3 +132,81 @@ fn test_screen_share_clipboard_changes_only_on_local_panel_actions() ! {
 	mut byte := u8(0)
 	assert desktop_read(peer.fd, &byte, 1) == 0
 }
+
+fn test_file_offer_requires_local_selection_and_stops_with_the_share() ! {
+	pixels := [u32(0), 0, 0, 0]!
+	base := os.join_path(os.temp_dir(), 'vinix-offer-${os.getpid()}')
+	os.mkdir(base)!
+	outgoing := base + '/outgoing.bin'
+	os.write_file(outgoing, 'selected file')!
+	mut desktop := Desktop{
+		running: true
+		next_id: 1
+		home: base
+		canvas: Canvas{ width: 2, height: 2, physical_width: 2, physical_height: 2, stride: 2,
+			pixels: unsafe { &pixels[0] } }
+	}
+	mut peer := share_clipboard_test_peer(mut desktop, monotonic_millis())!
+	previous := os.getenv_opt('VINIX_SESSION_RUNTIME')
+	os.setenv('VINIX_SESSION_RUNTIME', base, true)
+	defer {
+		desktop.stop_screen_share()
+		peer.close()
+		if value := previous { os.setenv('VINIX_SESSION_RUNTIME', value, true) }
+		else { os.unsetenv('VINIX_SESSION_RUNTIME') }
+		os.rmdir_all(base) or { panic(err) }
+	}
+	desktop.open_screen_share_file_dialog()
+	assert !desktop.hub.dialog.share_file
+	desktop.tray.flyout = .share
+	desktop.targets << HitTarget{
+		action_id: action_screen_share_offer_file
+		world: .desktop
+		width: 2
+		height: 2
+	}
+	desktop.screen_share_pointer(remoteshare.InputEvent{ kind: .pointer, buttons: 1 })
+	desktop.screen_share_pointer(remoteshare.InputEvent{ kind: .pointer })
+	assert !desktop.hub.dialog.share_file
+	endpoint := sessionipc.session_runtime_directory() + '/screen-share-file'
+	desktop.open_screen_share_file_dialog()
+	assert desktop.hub.dialog.share_file
+	assert desktop.windows.len == 1
+	assert !os.exists(endpoint)
+	for row in 0 .. desktop.hub.dialog.count {
+		if desktop.hub.dialog.entries[row].str() == 'outgoing.bin' {
+			assert desktop.handle_shell_dialog(desktop.hub.dialog.actions[row])
+			break
+		}
+	}
+	assert desktop.hub.dialog.selected >= 0
+	assert !os.exists(endpoint)
+	assert desktop.handle_shell_dialog('dialog.accept')
+	assert !desktop.hub.dialog.share_file
+	assert desktop.windows.len == 0
+	assert desktop.screen_share.file_phase() == .offered
+	assert os.exists(endpoint)
+	desktop.idle.display_off = true
+	desktop.tick_screen_share(false)
+	assert desktop.screen_share.phase() == .off
+	assert !os.exists(endpoint)
+}
+
+fn test_file_offer_labels_are_translated_and_renderable() {
+	fonts := load_fonts()
+	for language in desktop_languages {
+		for key in ['tray.share.file.offer', 'tray.share.file.cancel', 'tray.share.file.waiting',
+			'tray.share.file.sending', 'tray.share.file.complete', 'tray.share.file.failed',
+			'tray.share.file.invalid']! {
+			text := desktop_translations[language.code()][key]
+			assert text.len > 0, '${language.code()} ${key} lacks a label'
+			for point in text.runes() {
+				if point == ` ` { continue }
+				for font in fonts {
+					glyph := font.glyph_for(u32(point))
+					assert glyph.width > 0 && glyph.height > 0, '${language.code()} ${key} cannot render ${point}'
+				}
+			}
+		}
+	}
+}

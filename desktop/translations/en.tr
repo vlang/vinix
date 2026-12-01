@@ -5211,3 +5211,24 @@ Waiting for viewer text.
 -----
 tray.share.text.failed
 Clipboard transfer failed.
+-----
+tray.share.file.offer
+Offer a file
+-----
+tray.share.file.cancel
+Cancel file offer
+-----
+tray.share.file.waiting
+Waiting for download.
+-----
+tray.share.file.sending
+Sending file…
+-----
+tray.share.file.complete
+File sent.
+-----
+tray.share.file.failed
+File transfer failed.
+-----
+tray.share.file.invalid
+Choose a regular file up to 8 MiB.

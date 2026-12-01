@@ -5201,3 +5201,24 @@ tray.share.text.waiting
 -----
 tray.share.text.failed
 テキストを転送できませんでした。
+-----
+tray.share.file.offer
+ファイルを提供
+-----
+tray.share.file.cancel
+提供を取り消す
+-----
+tray.share.file.waiting
+ダウンロード待ちです。
+-----
+tray.share.file.sending
+ファイルを送信中…
+-----
+tray.share.file.complete
+ファイルを送信しました。
+-----
+tray.share.file.failed
+ファイルの送信に失敗しました。
+-----
+tray.share.file.invalid
+8 MiB 以下の通常ファイルを選択してください。

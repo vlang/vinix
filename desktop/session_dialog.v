@@ -25,6 +25,7 @@ mut:
 	window      int
 	status      sessioncore.Text
 	actions     [128]string
+	share_file  bool
 }
 
 fn session_dialog_open(key string, kind int, title string, directory string, filename string, filter string) bool {
@@ -55,9 +56,22 @@ fn session_dialog_cli(kind int, directory string, filter string) {
 fn (mut d Desktop) open_shell_dialog(m SessionMessage) {
 	if m.count != 7 { return }
 	if d.hub.dialog.pid > 0 { d.finish_shell_dialog('') }
-	mut dialog := ShellDialog{ pid: m.pid, key: m.fields[1], kind: int(sessioncore.number(m.fields[2].str(), 0, 2) or { return }), title: m.fields[3], directory: m.fields[4], filename: m.fields[5], filter: m.fields[6] }
+	d.show_shell_dialog(ShellDialog{
+		pid:       m.pid
+		key:       m.fields[1]
+		kind:      int(sessioncore.number(m.fields[2].str(), 0, 2) or { return })
+		title:     m.fields[3]
+		directory: m.fields[4]
+		filename:  m.fields[5]
+		filter:    m.fields[6]
+	})
+}
+
+fn (mut d Desktop) show_shell_dialog(initial ShellDialog) {
+	mut dialog := initial
 	for i in 0 .. dialog.actions.len { dialog.actions[i] = 'dialog.row.${i}' }
-	dialog.window = d.spawn('Choose a file or folder', .dialog, 140, 90, 650, 450)
+	title := if dialog.share_file { tr('tray.share.file.offer') } else { 'Choose a file or folder' }
+	dialog.window = d.spawn(title, .dialog, 140, 90, 650, 450)
 	d.hub.dialog = dialog
 	d.read_shell_dialog()
 }
@@ -98,12 +112,14 @@ fn (mut d Desktop) read_shell_dialog() {
 }
 
 fn (mut d Desktop) finish_shell_dialog(path string) {
-	pid := d.hub.dialog.pid.str()
-	args := [pid, d.hub.dialog.key.str(), path]
-	_ = session_call_ok('dialog.result', args)
-	unsafe {
-		pid.free()
-		(&array(&args)).free()
+	if !d.hub.dialog.share_file {
+		pid := d.hub.dialog.pid.str()
+		args := [pid, d.hub.dialog.key.str(), path]
+		_ = session_call_ok('dialog.result', args)
+		unsafe {
+			pid.free()
+			(&array(&args)).free()
+		}
 	}
 	id := d.hub.dialog.window
 	for action in d.hub.dialog.actions { if action.len > 0 { unsafe { action.free() } } }
@@ -153,6 +169,17 @@ fn (mut d Desktop) handle_shell_dialog(action string) bool {
 				path = os.join_path(d.hub.dialog.directory.str(), d.hub.dialog.entries[d.hub.dialog.selected].str())
 			}
 			if path.len > 0 {
+				if d.hub.dialog.share_file {
+					defer { unsafe { path.free() } }
+					if !d.screen_share_file_allowed() || !d.screen_share.offer_file(path, monotonic_millis()) {
+						d.hub.dialog.status.set(tr('tray.share.file.invalid')) or {}
+						d.dirty = true
+						return true
+					}
+					d.finish_shell_dialog('')
+					d.open_tray_flyout(.share, action_screen_share)
+					return true
+				}
 				d.finish_shell_dialog(path)
 				unsafe { path.free() }
 			}
@@ -191,8 +218,11 @@ fn (d &Desktop) shell_dialog_contents(width int, height int) []ui2.Element {
 	out << muted_line(d.hub.dialog.status.str(), 16, height - 72, width - 32)
 	out << settings_choice('dialog.previous', 'Previous', 16, height - 40, 90, false)
 	out << settings_choice('dialog.next', 'Next', 114, height - 40, 80, false)
-	out << settings_choice('dialog.cancel', 'Cancel', width - 220, height - 40, 90, false)
-	out << settings_choice('dialog.accept', 'Choose', width - 122, height - 40, 106, true)
+	accept_width := if d.hub.dialog.share_file { 154 } else { 106 }
+	accept_x := width - 16 - accept_width
+	out << settings_choice('dialog.cancel', 'Cancel', accept_x - 98, height - 40, 90, false)
+	accept_label := if d.hub.dialog.share_file { tr('tray.share.file.offer') } else { 'Choose' }
+	out << settings_choice('dialog.accept', accept_label, accept_x, height - 40, accept_width, true)
 	return out
 }
 

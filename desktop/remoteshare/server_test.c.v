@@ -4,6 +4,7 @@ module remoteshare
 import desktop.sessionipc
 import desktop.windowfb
 import os
+import time
 
 fn connect_test_peer(mut server Server, now i64) !&windowfb.Connection {
 	base := os.join_path(os.temp_dir(), 'vinix-share-${os.getpid()}')
@@ -355,4 +356,98 @@ fn test_clipboard_revocation_closes_a_partially_written_transport_message() ! {
 	assert read_bytes(peer.fd, cut_text_header)! == [u8(3), 0, 0, 0, 0, 0, 0, 7]
 	mut byte := u8(0)
 	assert C.recv(peer.fd, &byte, 1, 0) == 0
+}
+
+fn test_local_file_offer_is_bounded_and_one_shot() ! {
+	mut server := Server{}
+	defer { server.stop() }
+	mut rfb := connect_test_peer(mut server, 100)!
+	defer { rfb.close() }
+	pixels := [u32(0), 0, 0, 0]!
+	frame := Frame{ pixels: unsafe { &pixels[0] }, width: 2, height: 2, stride: 2 }
+	base := os.join_path(os.temp_dir(), 'vinix-file-${os.getpid()}')
+	old_base := os.getenv_opt('VINIX_SESSION_RUNTIME')
+	os.mkdir(base)!
+	os.setenv('VINIX_SESSION_RUNTIME', base, true)
+	defer {
+		if previous := old_base { os.setenv('VINIX_SESSION_RUNTIME', previous, true) }
+		else { os.unsetenv('VINIX_SESSION_RUNTIME') }
+		os.rmdir_all(base) or { panic(err) }
+	}
+	source := base + '/selected-test-file'
+	payload := '0123456789abcdef'.repeat(file_chunk_size / 8) + '\x00end'
+	os.write_file(source, payload)!
+	assert !server.offer_file(source, 101)
+	finish_handshake(mut server, rfb.fd, frame, 200, .view_only)!
+	assert !server.offer_file(base, 201)
+	os.symlink(source, base + '/alias')!
+	assert !server.offer_file(base + '/alias', 201)
+	os.write_file(base + '/oversized', '')!
+	os.truncate(base + '/oversized', u64(file_size_limit + 1))!
+	assert !server.offer_file(base + '/oversized', 201)
+
+	assert server.offer_file(source, 210)
+	assert !server.offer_file(source, 211)
+	endpoint := sessionipc.session_runtime_directory() + '/' + file_socket_name
+	assert os.lstat(endpoint)!.mode & 0o777 == 0o600
+	mut bad := windowfb.connect(endpoint)!
+	send_bytes(bad.fd, 'GET /etc/passwd HTTP/1.0\r\n\r\n'.bytes())
+	server.tick(frame, false, 212)
+	assert server.file_phase() == .failed
+	mut byte := u8(0)
+	assert C.recv(bad.fd, &byte, 1, 0) == 0
+	bad.close()
+	assert server.phase() == .sharing
+
+	assert server.offer_file(source, 220)
+	os.mv(source, base + '/previous')!
+	os.write_file(source, 'replacement')!
+	output := base + '/received'
+	curl := os.find_abs_path_of_executable('curl')!
+	mut receiver := os.new_process(curl)
+	defer { receiver.close() }
+	receiver.set_args(['-q', '--fail', '--silent', '--show-error', '--http1.0', '--max-time', '5',
+		'--noproxy', '*', '--unix-socket', endpoint, '--output', output, 'http://localhost/file'])
+	receiver.run()
+	for tick in 0 .. 3500 {
+		server.tick(frame, false, 220 + tick)
+		if !receiver.is_alive() { break }
+		time.sleep(time.millisecond)
+	}
+	receiver.wait()
+	assert receiver.code == 0
+	assert os.read_file(output)! == payload
+	assert server.file_phase() == .complete
+	assert server.file_poll_fd() < 0
+	assert !os.exists(endpoint)
+
+	assert server.offer_file(source, 4000)
+	server.tick(frame, false, 4000 + file_offer_ms)
+	assert server.file_phase() == .failed
+	assert !os.exists(endpoint)
+	assert server.offer_file(base + '/previous', 65_000)
+	mut sending := windowfb.connect(endpoint)!
+	defer { sending.close() }
+	send_bytes(sending.fd, 'GET /file HTTP/1.0\r\n\r\n'.bytes())
+	server.tick(frame, false, 65_001)
+	assert server.file_phase() == .sending
+	header := 'HTTP/1.0 200 OK\r\nConnection: close\r\nContent-Type: application/octet-stream\r\nCache-Control: no-store\r\nContent-Length: ${payload.len}\r\n\r\n'
+	assert read_bytes(sending.fd, header.len)!.bytestr() == header
+	server.cancel_file()
+	assert server.file_phase() == .idle
+	assert !os.exists(endpoint)
+	assert C.recv(sending.fd, &byte, 1, 0) == 0
+
+	assert server.offer_file(source, 66_000)
+	mut pending := windowfb.connect(endpoint)!
+	defer { pending.close() }
+	send_bytes(pending.fd, 'GET /file HTTP/1.0\r\n'.bytes())
+	server.tick(frame, false, 66_001)
+	assert no_bytes_available(pending.fd)
+	send_bytes(pending.fd, '\r\n'.bytes())
+	rfb.close()
+	server.tick(frame, false, 66_002)
+	assert server.phase() == .off
+	count := C.recv(pending.fd, &byte, 1, 0)
+	assert count == 0 || (count < 0 && C.errno == C.ECONNRESET)
 }

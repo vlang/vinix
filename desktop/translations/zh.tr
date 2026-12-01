@@ -5201,3 +5201,24 @@ tray.share.text.waiting
 -----
 tray.share.text.failed
 无法传输剪贴板文本。
+-----
+tray.share.file.offer
+提供文件
+-----
+tray.share.file.cancel
+取消文件发送
+-----
+tray.share.file.waiting
+等待下载。
+-----
+tray.share.file.sending
+正在发送文件…
+-----
+tray.share.file.complete
+文件已发送。
+-----
+tray.share.file.failed
+文件传输失败。
+-----
+tray.share.file.invalid
+请选择不超过 8 MiB 的普通文件。

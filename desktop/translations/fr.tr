@@ -5201,3 +5201,24 @@ En attente du texte distant.
 -----
 tray.share.text.failed
 Échec du transfert de texte.
+-----
+tray.share.file.offer
+Proposer un fichier
+-----
+tray.share.file.cancel
+Annuler l’envoi
+-----
+tray.share.file.waiting
+En attente du téléchargement.
+-----
+tray.share.file.sending
+Envoi du fichier…
+-----
+tray.share.file.complete
+Fichier envoyé.
+-----
+tray.share.file.failed
+Échec du transfert.
+-----
+tray.share.file.invalid
+Choisissez un fichier ordinaire de 8 Mio maximum.

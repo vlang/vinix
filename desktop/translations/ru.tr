@@ -5202,3 +5202,24 @@ tray.share.text.waiting
 -----
 tray.share.text.failed
 Не удалось передать текст.
+-----
+tray.share.file.offer
+Предложить файл
+-----
+tray.share.file.cancel
+Отменить отправку
+-----
+tray.share.file.waiting
+Ожидание загрузки.
+-----
+tray.share.file.sending
+Отправка файла…
+-----
+tray.share.file.complete
+Файл отправлен.
+-----
+tray.share.file.failed
+Не удалось передать файл.
+-----
+tray.share.file.invalid
+Выберите обычный файл размером до 8 МиБ.

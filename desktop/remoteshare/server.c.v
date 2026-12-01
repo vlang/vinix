@@ -67,6 +67,7 @@ mut:
 	used          int
 	cut_remaining int
 	clipboard     ClipboardTransfer
+	file          FileOffer
 	output        []u8
 	length        int
 	sent          int
@@ -89,6 +90,7 @@ pub fn (s &Server) input_pending() bool { return s.input_count != 0 }
 
 pub fn (mut s Server) revoke_control() {
 	s.revoke_clipboard()
+	s.cancel_file()
 	s.access = .view_only
 	s.inputs = [input_capacity]InputEvent{}
 	s.input_head = 0
@@ -140,34 +142,41 @@ pub fn (mut s Server) invite(now i64) ! {
 pub fn (mut s Server) stop() {
 	s.listener.close()
 	if s.peer_fd >= 0 { sessionipc.desktop_close(s.peer_fd) }
+	s.cancel_file()
 	s.clear_clipboard_packet()
 	if s.output.cap > 0 { unsafe { s.output.free() } }
 	s = Server{}
 }
 
-fn (mut s Server) accept(now i64) {
-	fd := C.accept(s.listener.fd, unsafe { nil }, unsafe { nil })
-	if fd < 0 { return }
+fn accept_owner(listener int) int {
+	fd := C.accept(listener, unsafe { nil }, unsafe { nil })
+	if fd < 0 { return -1 }
 	if !sessionipc.desktop_set_cloexec(fd, true) || !sessionipc.desktop_set_nonblocking(fd, true) {
 		sessionipc.desktop_close(fd)
-		return
+		return -1
 	}
 	// session_peer requires the kernel-reported UID to match our real UID.
 	peer := sessionipc.session_peer(fd) or {
 		sessionipc.desktop_close(fd)
-		return
+		return -1
 	}
 	if peer.pid <= 0 {
 		sessionipc.desktop_close(fd)
-		return
+		return -1
 	}
 	$if macos {
 		option := 1
 		if C.setsockopt(fd, C.SOL_SOCKET, C.SO_NOSIGPIPE, unsafe { &option }, u32(sizeof(int))) != 0 {
 			sessionipc.desktop_close(fd)
-			return
+			return -1
 		}
 	}
+	return fd
+}
+
+fn (mut s Server) accept(now i64) {
+	fd := accept_owner(s.listener.fd)
+	if fd < 0 { return }
 	s.listener.close()
 	s.peer_fd = fd
 	s.state = .consent
@@ -391,6 +400,9 @@ pub fn (mut s Server) tick(frame Frame, presented bool, now i64) {
 				return
 			}
 		}
+	}
+	defer {
+		if s.file_available() { s.file.tick(now) }
 	}
 	if s.clipboard.deadline != 0 && now >= s.clipboard.deadline { s.discard_received_clipboard() }
 	if s.clipboard.output_deadline != 0 && now >= s.clipboard.output_deadline {

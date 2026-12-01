@@ -5202,3 +5202,24 @@ Esperando texto del visor.
 -----
 tray.share.text.failed
 No se pudo transferir el texto.
+-----
+tray.share.file.offer
+Ofrecer un archivo
+-----
+tray.share.file.cancel
+Cancelar el envío
+-----
+tray.share.file.waiting
+Esperando la descarga.
+-----
+tray.share.file.sending
+Enviando archivo…
+-----
+tray.share.file.complete
+Archivo enviado.
+-----
+tray.share.file.failed
+Error en la transferencia.
+-----
+tray.share.file.invalid
+Elige un archivo regular de hasta 8 MiB.

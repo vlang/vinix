@@ -55,6 +55,39 @@ tabs and line breaks within that limit. Each transfer expires after 30 seconds
 and is canceled when the panel closes, the session locks or sharing ends.
 [RFB clipboard message format](https://www.rfc-editor.org/rfc/rfc6143.html#section-7.5.6)
 
+## Send a file
+
+During a view-only share, open the red taskbar badge and select **Offer a
+file**. Choose one regular file up to 8 MiB in the local picker and confirm
+the offer. Vinix opens that file and accepts one download by the same
+ordinary account through a private Unix socket. The peer chooses the
+destination filename. A fresh output directory keeps the download separate
+from the viewer's existing files.
+
+On the viewer's machine, create a private directory and forward the file
+socket in a second terminal. Use the same Vinix UID and account as for the
+viewer. Keep the existing viewer connected.
+
+```sh
+receive=$(mktemp -d)
+echo "$receive"
+ssh -N -L "$receive/file.sock:/run/user/1000/vinix-session.1000/screen-share-file" user@vinix
+```
+
+After the local user confirms the offer, use the printed directory in
+another terminal and choose a filename.
+
+```sh
+receive=/path/printed/by/mktemp
+curl -q --fail --http1.0 --max-time 60 --remove-on-error --noproxy '*' \
+    --unix-socket "$receive/file.sock" --output "$receive/saved-file" http://localhost/file
+```
+
+The offer lasts up to 60 seconds. **Cancel file offer**, disconnecting the
+viewer, locking, or stopping the share closes both the offer and any
+in-progress download. A failed or interrupted attempt requires a fresh local
+offer. [OpenSSH local forwarding](https://man.openbsd.org/ssh#L) · [curl download options](https://curl.se/docs/manpage.html#--unix-socket)
+
 ## Verification
 
 ```sh
@@ -66,9 +99,14 @@ The socket tests exercise the permission mode, one-shot listener, approval,
 denial and consent expiration, fragmented RFB handshake and commands,
 view-only input handling, the ordered control queue and local revocation,
 pixel format negotiation, display-size revocation, stalled connections, and
-bounded clipboard encoding, consent and revocation. The compositor tests
+bounded clipboard encoding, consent and revocation. The file test uses curl
+to read the selected file, checks that replacing its pathname leaves the
+offer pinned to the opened file, and checks request rejection, expiry and
+one-shot delivery. The compositor tests
 check application dispatch, release of mouse capture, local-only shell and
-sharing controls, and explicit installation of sensitive clipboard text.
+sharing controls, explicit installation of sensitive clipboard text, and the
+local file picker confirmation and display-off revocation. They also verify
+each file-transfer label and its bundled font glyphs in all six languages.
 
 Run the socket and credential integration check with a built Vinix kernel.
 The suite accepts `aarch64` and `x86_64` and uses the hardware-platform suite's
@@ -116,3 +154,9 @@ kernel checksums, and tested source hashes based on revision
 `b7a4e80873d09b6a1d030938a2350534a82dec16`. Its verified sibling
 `.inventory.json` receipt has SHA-256
 `4c9ffa7702db5de95daf495e4fa157a7e667a9c21f5b26038f1b2e9131f18c95`.
+
+Ten native socket tests and five headless compositor tests passed for the
+file offer, clipboard and input paths. The tested source hashes, patch and
+logs are under `~/.local/state/vinix/section18-screen-file.iRLgc2`. The
+verified sibling `.inventory.json` receipt has SHA-256
+`4d817f6bc556a9976b5c4226c727a3410db4c21d0dd1262eea43f5e7a9bd10dd`.
