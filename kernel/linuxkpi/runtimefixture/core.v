@@ -62,9 +62,9 @@ fn C.refcount_set(&C.refcount_t, i32)
 fn C.refcount_inc(&C.refcount_t)
 fn C.refcount_dec_and_test(&C.refcount_t) bool
 fn C.refcount_inc_not_zero(&C.refcount_t) bool
-fn C.atomic_long_set(&C.atomic_long_t, int)
-fn C.atomic_long_read(&C.atomic_long_t) int
-fn C.atomic_long_try_cmpxchg(&C.atomic_long_t, &int, int) bool
+fn C.atomic_long_set(&C.atomic_long_t, isize)
+fn C.atomic_long_read(&C.atomic_long_t) isize
+fn C.atomic_long_try_cmpxchg(&C.atomic_long_t, &isize, isize) bool
 fn C.spin_lock_init(&C.spinlock_t)
 fn C.spin_lock_irqsave(&C.spinlock_t, uint)
 fn C.spin_lock_irqsave_nested(&C.spinlock_t, uint, i32)
@@ -96,9 +96,9 @@ fn C.kstrtos16(&char, u32, &i16) i32
 fn C.kstrtouint(&char, u32, &u32) i32
 fn C.kstrtoint(&char, u32, &i32) i32
 fn C._kstrtoul(&char, u32, &uint) i32
-fn C._kstrtol(&char, u32, &int) i32
+fn C._kstrtol(&char, u32, &isize) i32
 fn C.kstrtoul(&char, u32, &uint) i32
-fn C.kstrtol(&char, u32, &int) i32
+fn C.kstrtol(&char, u32, &isize) i32
 fn C.strsep(&&char, &char) &char
 fn C.strchr(&char, i32) &char
 fn C.strpbrk(&char, &char) &char
@@ -113,8 +113,8 @@ fn C.match_string(voidptr, uint, &char) i32
 fn C.__sysfs_match_string(voidptr, uint, &char) i32
 fn C.sysfs_streq(&char, &char) bool
 fn C.strreplace(&char, i32, i32) &char
-fn C.strscpy_pad(&char, &char, uint) int
-fn C.strscpy(&char, &char, uint) int
+fn C.strscpy_pad(&char, &char, uint) isize
+fn C.strscpy(&char, &char, uint) isize
 fn C.kstrndup(&char, uint, u32) &char
 fn C.kzalloc(uint, u32) voidptr
 fn C.krealloc(voidptr, uint, u32) voidptr
@@ -376,14 +376,14 @@ fn kstrtox() i32 {
 		mut integer_unsigned := u32(7)
 		mut integer_signed := i32(7)
 		mut long_unsigned := uint(7)
-		mut long_signed := int(7)
+		mut long_signed := isize(7)
 		if C.kstrtou8(c'255', 10, &small_unsigned) != 0 || small_unsigned != 255 || C.kstrtou8(c'256', 10, &small_unsigned) != -34 || small_unsigned != 255
 			|| C.kstrtos8(c'-128', 10, &small_signed) != 0 || small_signed != -128 || C.kstrtos8(c'128', 10, &small_signed) != -34 || small_signed != -128
 			|| C.kstrtos16(c'-32768', 10, &medium_signed) != 0 || medium_signed != -32768 || C.kstrtos16(c'32768', 10, &medium_signed) != -34 || medium_signed != -32768
 			|| C.kstrtouint(c'4294967295', 10, &integer_unsigned) != 0 || integer_unsigned != ~u32(0) || C.kstrtouint(c'4294967296', 10, &integer_unsigned) != -34 || integer_unsigned != ~u32(0)
 			|| C.kstrtoint(c'-2147483648', 10, &integer_signed) != 0 || integer_signed != i32(-2147483647 - 1) || C.kstrtoint(c'2147483648', 10, &integer_signed) != -34 || integer_signed != i32(-2147483647 - 1)
-			|| C._kstrtoul(c'18446744073709551615', 10, &long_unsigned) != 0 || long_unsigned != ~uint(0) || C._kstrtol(c'-9223372036854775808', 10, &long_signed) != 0 || long_signed != int(-9223372036854775807 - 1)
-			|| C.kstrtoul(c'18446744073709551615', 10, &long_unsigned) != 0 || long_unsigned != ~uint(0) || C.kstrtol(c'-9223372036854775808', 10, &long_signed) != 0 || long_signed != int(-9223372036854775807 - 1) {
+			|| C._kstrtoul(c'18446744073709551615', 10, &long_unsigned) != 0 || long_unsigned != ~uint(0) || C._kstrtol(c'-9223372036854775808', 10, &long_signed) != 0 || long_signed != isize(-9223372036854775807 - 1)
+			|| C.kstrtoul(c'18446744073709551615', 10, &long_unsigned) != 0 || long_unsigned != ~uint(0) || C.kstrtol(c'-9223372036854775808', 10, &long_signed) != 0 || long_signed != isize(-9223372036854775807 - 1) {
 			result = -5
 		}
 		if !C.irqs_disabled() || C.preempt_count() != depth + 1 { result = -5 }
@@ -662,9 +662,9 @@ pub fn selftest() i32 {
 			result = -5
 		}
 		mut wide := C.atomic_long_t{}
-		C.atomic_long_set(&wide, int(1) << 40)
-		mut expected := int(1) << 40
-		if !C.atomic_long_try_cmpxchg(&wide, &expected, expected + 1) || C.atomic_long_read(&wide) != (int(1) << 40) + 1 {
+		C.atomic_long_set(&wide, isize(1) << 40)
+		mut expected := isize(1) << 40
+		if !C.atomic_long_try_cmpxchg(&wide, &expected, expected + 1) || C.atomic_long_read(&wide) != (isize(1) << 40) + 1 {
 			result = -5
 		}
 		mut spin_guard := C.spinlock_t{}

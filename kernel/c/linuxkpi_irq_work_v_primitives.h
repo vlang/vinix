@@ -2,6 +2,7 @@
 #ifndef VINIX_LINUXKPI_IRQ_WORK_V_PRIMITIVES_H
 #define VINIX_LINUXKPI_IRQ_WORK_V_PRIMITIVES_H
 #include "linuxkpi_v_primitives.h"
+#include "stack_slots.h"
 struct irq_work;
 typedef void (*vkiw_callback_fn)(struct irq_work *);
 /* Data-only view checked against the unchanged original record. */

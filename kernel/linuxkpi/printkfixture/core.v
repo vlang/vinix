@@ -78,12 +78,13 @@ fn C.get_taint() uint
 fn C.cond_resched() i32
 fn C.kmalloc(uint, u32) voidptr
 fn C.kfree(voidptr)
+fn C.kzalloc(uint, u32) voidptr
 fn C.memset(voidptr, i32, uint) voidptr
 fn C.memcpy(voidptr, voidptr, uint) voidptr
 fn C.strcpy(&char, &char) &char
 fn C.strcmp(&char, &char) i32
 fn C.memchr_inv(voidptr, i32, uint) voidptr
-fn C.ERR_PTR(int) voidptr
+fn C.ERR_PTR(isize) voidptr
 fn C.BUG_ON(bool)
 fn C.kprintf(&char, ...) i32
 @[c_extern] __global (
@@ -235,7 +236,7 @@ fn formats() i32 {
   expect(&result, C.snprintf(&text[0], sizeof(text), c'%p4cc', &fourcc) == 31 && C.strcmp(&text[0], c'NV12 little-endian (0x3231564e)') == 0, 114)
   expect(&result, C.snprintf(&text[0], sizeof(text), c'%3ph', &bytes[0]) == 8 && C.strcmp(&text[0], c'c0 ff ee') == 0, 116)
   expect(&result, C.snprintf(&text[0], sizeof(text), c'%20pbl', &bitmap) == 19 && C.strcmp(&text[0], c'2-3,5,7,11,13,17,19') == 0, 119)
-  expect(&result, C.snprintf(&text[0], sizeof(text), c'%pe', C.ERR_PTR(int(-1234))) == 5 && C.strcmp(&text[0], c'-1234') == 0, 121)
+  expect(&result, C.snprintf(&text[0], sizeof(text), c'%pe', C.ERR_PTR(isize(-1234))) == 5 && C.strcmp(&text[0], c'-1234') == 0, 121)
   C.memset(&text[0], i32(`x`), sizeof(text))
   expect(&result, C.snprintf(&text[0], 5, c'%s', c'abcdef') == 6 && C.strcmp(&text[0], c'abcd') == 0 && text[5] == char(`x`), 124)
   expect(&result, C.snprintf(&text[0], 0, c'%s', c'abcdef') == 6 && text[0] == char(`a`), 125)
@@ -331,7 +332,7 @@ fn detach(capture &Capture) i32 {
   C.complete_all(&capture.late_release)
   C.BUG_ON(C.vinix_linuxkpi_printk_test_pause(false, 0) != 0)
   expect(&result, C.vinix_linuxkpi_printk_flush(C.vinix_linuxkpi_printk_snapshot(), 2000) == 0, 229)
-  // Quiesce every callback before removing its borrowed stack argument.
+  // Quiesce every callback before removing its borrowed argument.
   C.BUG_ON(C.vinix_linuxkpi_printk_test_pause(true, 2000) != 0)
   C.BUG_ON(C.vinix_linuxkpi_printk_test_sink(Sink(nil), nil) != 0)
   C.BUG_ON(C.vinix_linuxkpi_printk_test_pause(false, 0) != 0)
@@ -392,14 +393,16 @@ fn basic_emit(result &i32) {
 }
 fn basic() i32 {
  unsafe {
-  mut capture := Capture{}
-  mut result := attach(&capture, .basic)
+  capture := &Capture(C.kzalloc(sizeof(Capture), C.GFP_KERNEL)) @[freed]
+  if capture == nil { return -C.ENOMEM }
+  defer { C.kfree(capture) }
+  mut result := attach(capture, .basic)
   if result != 0 { return result }
   mut before := C.vinix_linuxkpi_printk_state{}
   mut after := C.vinix_linuxkpi_printk_state{}
   C.vinix_linuxkpi_printk_get_state(&before)
   basic_emit(&result)
-  cleanup := detach(&capture)
+  cleanup := detach(capture)
   if result == 0 { result = cleanup }
   if result != 0 { return result }
   C.vinix_linuxkpi_printk_get_state(&after)
@@ -477,8 +480,10 @@ fn producers_body(tests &Producer, result &i32) {
 }
 fn producers() i32 {
  unsafe {
-  mut capture := Capture{}
-  mut result := attach(&capture, .producers)
+  capture := &Capture(C.kzalloc(sizeof(Capture), C.GFP_KERNEL)) @[freed]
+  if capture == nil { return -C.ENOMEM }
+  defer { C.kfree(capture) }
+  mut result := attach(capture, .producers)
   if result != 0 { return result }
   mut tests := [4]Producer{}
   mut before := C.vinix_linuxkpi_printk_state{}
@@ -494,7 +499,7 @@ fn producers() i32 {
    C.BUG_ON(C.pthread_join(tests[i].thread, nil) != 0)
    if result == 0 && tests[i].result != 0 { result = tests[i].result }
   }
-  cleanup := detach(&capture)
+  cleanup := detach(capture)
   if result == 0 { result = cleanup }
   if result != 0 { return result }
   C.vinix_linuxkpi_printk_get_state(&after)
@@ -522,15 +527,17 @@ fn overflow_body(capture &Capture, before &C.vinix_linuxkpi_printk_state, result
 }
 fn overflow() i32 {
  unsafe {
-  mut capture := Capture{}
-  mut result := attach(&capture, .overflow)
+  mut capture := &Capture(C.kzalloc(sizeof(Capture), C.GFP_KERNEL)) @[freed]
+  if capture == nil { return -C.ENOMEM }
+  defer { C.kfree(capture) }
+  mut result := attach(capture, .overflow)
   if result != 0 { return result }
   capture.hold_first = true
   mut before := C.vinix_linuxkpi_printk_state{}
   mut after := C.vinix_linuxkpi_printk_state{}
   C.vinix_linuxkpi_printk_get_state(&before)
-  overflow_body(&capture, &before, &result)
-  cleanup := detach(&capture)
+  overflow_body(capture, &before, &result)
+  cleanup := detach(capture)
   if result == 0 { result = cleanup }
   if result != 0 { return result }
   C.vinix_linuxkpi_printk_get_state(&after)
@@ -571,8 +578,10 @@ fn snapshot_body(capture &Capture, flusher &Flusher, started &bool, result &i32)
 }
 fn snapshot() i32 {
  unsafe {
-  mut capture := Capture{}
-  mut result := attach(&capture, .snapshot)
+  mut capture := &Capture(C.kzalloc(sizeof(Capture), C.GFP_KERNEL)) @[freed]
+  if capture == nil { return -C.ENOMEM }
+  defer { C.kfree(capture) }
+  mut result := attach(capture, .snapshot)
   if result != 0 { return result }
   capture.hold_first = true
   capture.hold_late = true
@@ -580,11 +589,11 @@ fn snapshot() i32 {
   mut started := false
   C.init_completion(&flusher.entered)
   C.init_completion(&flusher.done)
-  snapshot_body(&capture, &flusher, &started, &result)
+  snapshot_body(capture, &flusher, &started, &result)
   C.complete_all(&capture.first_release)
   C.complete_all(&capture.late_release)
   if started { C.BUG_ON(C.pthread_join(flusher.thread, nil) != 0) }
-  cleanup := detach(&capture)
+  cleanup := detach(capture)
   if result == 0 { result = cleanup }
   if result != 0 { return result }
   expect(&result, capture.count == 2 && C.strcmp(&capture.records[0].text[0], c'old') == 0 && C.strcmp(&capture.records[1].text[0], c'late') == 0, 500)

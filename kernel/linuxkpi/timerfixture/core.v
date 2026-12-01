@@ -4,6 +4,11 @@
 module timerfixture
 
 #include "linuxkpi_timer_fixture_v_contract.h"
+#include "stack_slots.h"
+
+fn C.vinix_stack_alloc(u64) voidptr
+fn C.memset(voidptr, i32, uint) voidptr
+
 struct C.task_struct {
 	__state u32
 }
@@ -168,17 +173,19 @@ pub fn worker(argument voidptr) voidptr {
 @[export: 'vinix_linuxkpi_timer_native_selftest']
 pub fn selftest() i32 {
 	unsafe {
-		mut workers := [4]NativeTimerWorker{}
+		worker_bytes := 4 * sizeof(NativeTimerWorker)
+		workers := &NativeTimerWorker(C.vinix_stack_alloc(worker_bytes))
+		C.memset(workers, 0, worker_bytes)
 		mut threads := [4]C.pthread_t{}
 		mut result := i32(0)
 		for i in 0 .. 4 {
-			C.BUG_ON(C.pthread_create(&threads[i], nil, C.vinix_linuxkpi_fixture_timer_worker, &workers[i]) != 0)
+			C.BUG_ON(C.pthread_create(&threads[i], nil, C.vinix_linuxkpi_fixture_timer_worker, workers + i) != 0)
 		}
 		for i in 0 .. 4 {
 			C.BUG_ON(C.pthread_join(threads[i], nil) != 0)
 			if workers[i].result != 0 { result = -C.EIO }
 			for round in 0 .. 12 {
-				failure := &workers[i].failures[round]
+				failure := workers[i].failures[round]
 				if failure.reasons == 0 { continue }
 				C.kprintf(c'linuxkpi: timer test worker=%u round=%u reasons=0x%x callback=0x%x calls=%u elapsed=%lu ticks depth=%u tick=%lu expires=%lu irq=0x%lx\n',
 					u32(i), u32(round), failure.reasons, failure.callback_reasons, failure.calls,

@@ -25,7 +25,7 @@ fn C.WARN_ON_ONCE(bool) bool
 @[c_extern]
 __global C.current &C.task_struct
 fn C.schedule()
-fn C.schedule_timeout(int) int
+fn C.schedule_timeout(isize) isize
 fn C.signal_pending_state(u32, &C.task_struct) i32
 @[c_extern]
 __global C.jiffies uint
@@ -70,7 +70,7 @@ pub fn common_iowait_field(task voidptr) voidptr { return unsafe { &(&C.task_str
 @[export: 'vkp_schedule']
 pub fn common_schedule() { C.schedule() }
 @[export: 'vkp_schedule_timeout']
-pub fn common_schedule_timeout(timeout int) int { return C.schedule_timeout(timeout) }
+pub fn common_schedule_timeout(timeout isize) isize { return C.schedule_timeout(timeout) }
 @[export: 'vkp_signal_pending']
 pub fn common_signal_pending(mode i32) bool { return C.signal_pending_state(u32(mode), C.current) != 0 }
 @[export: 'vkp_jiffies']

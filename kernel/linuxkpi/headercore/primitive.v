@@ -331,14 +331,16 @@ pub fn size_add(a uint, b uint) uint {
 @[export: 'size_mul']
 pub fn size_mul(a uint, b uint) uint { return array_size(a, b) }
 
+// The Linux ABI uses a signed machine word. V's C wrapper for int can be
+// C int, so keep the explicit pointer-width type at this boundary.
 @[export: 'ERR_PTR']
-pub fn error_pointer(error int) voidptr {
+pub fn error_pointer(error isize) voidptr {
 	return unsafe { voidptr(uint(error)) }
 }
 
 @[export: 'PTR_ERR']
-pub fn pointer_error(p C.vhp_const_voidp) int {
-	return int(uint(voidptr(p)))
+pub fn pointer_error(p C.vhp_const_voidp) isize {
+	return isize(uint(voidptr(p)))
 }
 
 @[export: 'ERR_CAST']

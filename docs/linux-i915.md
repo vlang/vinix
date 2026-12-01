@@ -1,8 +1,9 @@
 # Linux i915 compatibility layer
 
-**Status: initial kernel API support, not a working Intel graphics driver.**
-Vinix does not yet compile, link or bind the complete Linux i915 driver.
-The existing firmware framebuffer remains the display backend.
+**Status: LinuxKPI bring-up.** The opt-in x86-64 kernel links with selected
+upstream i915 components. The full driver syntax audit passes 11 of 269
+translation units. The Tiger Lake device remains unbound and Vinix uses the
+firmware framebuffer for display.
 
 The initial hardware target is the Tiger Lake-LP GT2 GPU in the Core
 i5-1135G7. The current PCI filter accepts only `8086:9a49`, with a display
@@ -821,6 +822,31 @@ incomplete.
 
 ## Verification
 
+The 2026-12-01 build used `0ecab55c7a6c96f6f7a46b4a1dd733e76ffcc4f3` with the
+LinuxKPI changes in this commit. Both x86-64 kernel profiles linked. The
+generated-header check passed GNU99 and GNU11 in both profiles. It compared
+the `fcntl.h` and `bpf_perf_event.h` forwarders with the original Kbuild
+output and checked the native `off_t` definition.
+
+The complete audit verified all 7,668 imported files and improved from 6 to
+11 passing i915 units. First errors in the 258 other units were
+`preempt_fold_need_resched` (176), missing `task_struct.mm` (47), missing
+`MAX_RT_PRIO` (34), and an incomplete `entry_stack_page` (1). The retained
+bundle is `/Users/alex/.local/state/vinix/i915-20261201.c6GOQ9/audit-bundle.tar.gz`
+with SHA256 `b7e5b273f2a6f154eee499bd8a47b63d3f06836bb9522d1d99b6cebb246937a7`.
+
+The four-CPU diagnostic QEMU run passed every required serial check, including
+the IRQ-work and i915 software-fence page and live-heap equalities. The
+production kernel reached the userland test and printed `LINUXKPI GUEST: PASS`.
+Its runner timed out waiting for kernel diagnostic messages suppressed by the
+production profile. The audit-generation tests passed. The broader host suite
+verified the V core's allocator imports and stopped at the overflow-policy
+probe, where included headers failed to compile on Darwin.
+
+The retained build and guest bundle is
+`/Users/alex/.local/state/vinix/i915-20261201.c6GOQ9/validation-bundle.tar.gz`
+with SHA256 `679b019322b8f72937eb6845702d2f4b717832e2f12e5152cfaf91c223a0c368`.
+
 ```sh
 tests/linuxkpi/run.sh
 sh build-support/run-v-tool.sh tests/linuxkpi/nocache.v
@@ -837,12 +863,12 @@ sh build-support/run-v-tool.sh tests/linuxkpi/pagefault.v
 sh build-support/run-v-tool.sh tests/linuxkpi/irq_context.v
 sh build-support/run-v-tool.sh tests/linuxkpi/uaccess.v
 sh build-support/run-v-tool.sh tests/linuxkpi/bounds_generation.v
-python3 tests/linuxkpi/audit_generation_test.py
-python3 kernel/linuxkpi/audit.py
-python3 tests/linuxkpi/run_vm.py \
+tests/linuxkpi/audit_generation_test
+build-support/run-v-tool.sh tests/linuxkpi/audit_full.v --keep-dir /tmp/vinix-i915-audit
+tests/linuxkpi/run_vm \
     --kernel build-amd64-kernel/bin/vinix \
     --state-dir /tmp/vinix-linuxkpi-guest
-python3 tests/linuxkpi/run_vm.py \
+tests/linuxkpi/run_vm \
     --kernel build-amd64-kernel/bin/vinix \
     --cpu max,hypervisor=off --state-dir /tmp/vinix-linuxkpi-guest-sse
 ```

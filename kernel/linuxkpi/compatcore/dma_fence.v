@@ -21,7 +21,7 @@ struct C.vdf_ops {
 	get_timeline_name fn (&C.dma_fence) C.vdf_const_char_p
 	enable_signaling fn (&C.dma_fence) bool
 	signaled fn (&C.dma_fence) bool
-	@wait fn (&C.dma_fence, bool, int) int
+	@wait fn (&C.dma_fence, bool, i64) i64
 	release fn (&C.dma_fence)
 	set_deadline fn (&C.dma_fence, C.vdf_ktime_t)
 }
@@ -47,6 +47,7 @@ mut:
 	task voidptr
 }
 fn C.vdf_load_flags(&u64) u64
+fn C.vdf_call_wait(&C.vdf_ops, &C.dma_fence, bool, i64) i64
 fn C.vdf_or_flags(&u64, u64) u64
 fn C.vdf_fetch_context(&u64, u64) u64
 fn C.vdf_stub_storage() voidptr
@@ -280,8 +281,9 @@ pub fn dma_fence_wait_timeout(storage voidptr, intr bool, timeout i64) i64 {
 	dma_fence_enable_sw_signaling(storage)
 	unsafe {
 		fence := &C.vdf_fence(storage)
-		custom_wait := fence.ops.@wait
-		if !is_null(voidptr(custom_wait)) { return i64(custom_wait(&C.dma_fence(storage), intr, int(timeout))) }
+		if !is_null(voidptr(fence.ops.@wait)) {
+			return C.vdf_call_wait(fence.ops, &C.dma_fence(storage), intr, timeout)
+		}
 	}
 	return dma_fence_default_wait(storage, intr, timeout)
 }

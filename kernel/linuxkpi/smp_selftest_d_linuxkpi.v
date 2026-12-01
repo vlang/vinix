@@ -253,7 +253,7 @@ fn smp_probe_lifecycle() bool {
 	held.sequence = 2
 	held.csd_owner = C.kmalloc(32, 3264)
 	if held.csd_owner == unsafe { nil } { return false }
-	C.memset(held.csd_owner, 0, 32)
+	unsafe { C.memset(held.csd_owner, 0, 32) }
 	held.free_csd = true
 	katomic.store(mut &held.hold, true)
 	started := smp_hpet_clock.nanoseconds()
@@ -273,7 +273,7 @@ fn smp_probe_lifecycle() bool {
 		held.sequence = round + 3
 		held.csd_owner = C.kmalloc(32, 3264)
 		if held.csd_owner == unsafe { nil } { return false }
-		C.memset(held.csd_owner, 0, 32)
+		unsafe { C.memset(held.csd_owner, 0, 32) }
 		C.vks_smp_csd_set_callback(held.csd_owner, smp_probe_callback, held)
 		if C.vks_smp_async(1, held.csd_owner) != 0 { lib.kpanic(unsafe { nil }, c'linuxkpi: SMP self-free submission failed') }
 		if !smp_probe_wait(1, held.sequence, false) { lib.kpanic(unsafe { nil }, c'linuxkpi: SMP self-free retirement failed') }
@@ -285,7 +285,7 @@ fn smp_probe_lifecycle() bool {
 	old.sequence = 27
 	old.csd_owner = C.kmalloc(32, 3264)
 	if old.csd_owner == unsafe { nil } { return false }
-	C.memset(old.csd_owner, 0, 32)
+	unsafe { C.memset(old.csd_owner, 0, 32) }
 	old.free_csd = false
 	old.pause_callback = true
 	C.vks_smp_csd_set_callback(old.csd_owner, smp_probe_callback, old)
@@ -307,7 +307,7 @@ fn smp_probe_lifecycle() bool {
 	batch_count := u32(2048)
 	raw := C.kmalloc(uint(batch_count) * 32 + 31, 3264)
 	if raw == unsafe { nil } { return false }
-	C.memset(raw, 0, uint(batch_count) * 32 + 31)
+	unsafe { C.memset(raw, 0, uint(batch_count) * 32 + 31) }
 	aligned := (uint(raw) + 31) & ~uint(31)
 	smp_batch_probe = SmpBatchProbe{ count: batch_count }
 	katomic.store(mut &old.allow_irqs, false)

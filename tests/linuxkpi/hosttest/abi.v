@@ -108,7 +108,8 @@ fn abi_native_type(value string, types map[string]map[string]AbiValue) !string {
 		if kind == 'typedef' { return name }
 		return error('Unknown native declaration kind: ${kind}')
 	}
-	types_by_name := {'voidptr': 'void *', 'usize': 'size_t', 'u32': 'uint32_t', 'i32': 'int32_t',
+	// V's platform-width uint lowers to size_t, like the older usize spelling.
+	types_by_name := {'voidptr': 'void *', 'uint': 'size_t', 'usize': 'size_t', 'u32': 'uint32_t', 'i32': 'int32_t',
 		'u64': 'uint64_t', 'i64': 'int64_t', 'u16': 'uint16_t', 'i16': 'int16_t',
 		'u8': 'uint8_t', 'i8': 'int8_t', 'bool': 'bool'}
 	if value !in types_by_name { return error('Unsupported native declaration type: ${value}') }

@@ -66,8 +66,8 @@ fn C.__atomic_load_n(&u32, i32) u32
 fn C.ww_load_short(&u16, i32) u16
 
 fn C.READ_ONCE(&C.ww_acquire_ctx) &C.ww_acquire_ctx
-fn C.atomic_long_set(&C.atomic_long_t, int)
-fn C.atomic_long_read(&C.atomic_long_t) int
+fn C.atomic_long_set(&C.atomic_long_t, isize)
+fn C.atomic_long_read(&C.atomic_long_t) isize
 fn C.ww_mutex_init(&C.ww_mutex, &C.ww_class)
 fn C.ww_mutex_destroy(&C.ww_mutex)
 fn C.ww_mutex_is_locked(&C.ww_mutex) bool
@@ -91,6 +91,8 @@ fn C.raw_spin_unlock_irqrestore(&C.raw_spinlock_t, uint)
 fn C.list_empty(&C.list_head) bool
 fn C.BUG_ON(bool)
 fn C.kprintf(&char, ...) i32
+fn C.kzalloc(uint, u32) voidptr
+fn C.kfree(voidptr)
 
 @[c_extern]
 __global C.current &C.task_struct
@@ -112,6 +114,9 @@ __global C.EIO i32
 
 @[c_extern]
 __global C.ENOMEM i32
+
+@[c_extern]
+__global C.GFP_KERNEL u32
 
 @[c_extern]
 __global C.EDEADLK i32
@@ -329,7 +334,7 @@ fn inversion_body(test &NativeWwTest, ctx &C.ww_acquire_ctx, held &bool, wait_di
 			held[2] = true
 		}
 		if start(test) != 0 { return -C.EIO }
-		if int(test.stamp - stamp) <= 0 { result = -C.EIO }
+		if isize(test.stamp - stamp) <= 0 { result = -C.EIO }
 		C.complete(&test.go)
 		if !wait_die && parked(test.task, C.TASK_UNINTERRUPTIBLE) != 0 { result = -C.EIO }
 		if C.ww_mutex_lock(&test.locks[1], ctx) != 0 { return -C.EIO }
@@ -345,19 +350,21 @@ fn inversion_body(test &NativeWwTest, ctx &C.ww_acquire_ctx, held &bool, wait_di
 
 fn inversion(wait_die bool, wrap bool) i32 {
 	unsafe {
-		mut test := NativeWwTest{}
+		test := &NativeWwTest(C.kzalloc(sizeof(NativeWwTest), C.GFP_KERNEL)) @[freed]
+		if test == nil { return -C.ENOMEM }
+		defer { C.kfree(test) }
 		mut ctx := C.ww_acquire_ctx{}
 		mut held := [false, false, false]!
-		init_test(&test, wait_die, if wait_die { Operation.inversion } else { Operation.wounded }, true)
+		init_test(test, wait_die, if wait_die { Operation.inversion } else { Operation.wounded }, true)
 		if wrap { C.atomic_long_set(&test.class.stamp, -2) }
 		C.ww_acquire_init(&ctx, &test.class)
-		mut result := inversion_body(&test, &ctx, &held[0], wait_die, ctx.stamp)
+		mut result := inversion_body(test, &ctx, &held[0], wait_die, ctx.stamp)
 		if held[1] { C.ww_mutex_unlock(&test.locks[1]) }
 		if held[0] { C.ww_mutex_unlock(&test.locks[0]) }
 		if held[2] { C.ww_mutex_unlock(&test.locks[2]) }
 		if ctx.acquired != 0 { result = -C.EIO }
 		C.ww_acquire_fini(&ctx)
-		if finish(&test) != 0 { result = -C.EIO }
+		if finish(test) != 0 { result = -C.EIO }
 		return result
 	}
 }
@@ -371,7 +378,7 @@ fn first_body(test &NativeWwTest, ctx &C.ww_acquire_ctx, held &bool, wait_die bo
 			return -C.EIO
 		}
 		if !wait_die { C.ww_acquire_init(ctx, &test.class) }
-		age := int(test.stamp - ctx.stamp)
+		age := isize(test.stamp - ctx.stamp)
 		age_bad := if wait_die { age <= 0 } else { age >= 0 }
 		if age_bad { result = -C.EIO }
 		if C.ww_mutex_lock(&test.locks[0], ctx) != 0 { return -C.EIO }
@@ -387,15 +394,17 @@ fn first_body(test &NativeWwTest, ctx &C.ww_acquire_ctx, held &bool, wait_die bo
 
 fn first(wait_die bool) i32 {
 	unsafe {
-		mut test := NativeWwTest{}
+		test := &NativeWwTest(C.kzalloc(sizeof(NativeWwTest), C.GFP_KERNEL)) @[freed]
+		if test == nil { return -C.ENOMEM }
+		defer { C.kfree(test) }
 		mut ctx := C.ww_acquire_ctx{}
 		mut held := false
-		init_test(&test, wait_die, .first, true)
-		mut result := first_body(&test, &ctx, &held, wait_die)
+		init_test(test, wait_die, .first, true)
+		mut result := first_body(test, &ctx, &held, wait_die)
 		if held { C.ww_mutex_unlock(&test.locks[0]) }
 		if ctx.acquired != 0 { result = -C.EIO }
 		C.ww_acquire_fini(&ctx)
-		if finish(&test) != 0 { result = -C.EIO }
+		if finish(test) != 0 { result = -C.EIO }
 		return result
 	}
 }
@@ -416,7 +425,7 @@ fn single_body(test &NativeWwTest, held &bool, interruptible bool) i32 {
 			}
 			mut flags := uint(0)
 			C.raw_spin_lock_irqsave(&test.locks[0].base.wait_lock, flags)
-			if !C.list_empty(&test.locks[0].base.wait_list) || C.atomic_long_read(&test.locks[0].base.owner) != int(uint(C.current)) {
+			if !C.list_empty(&test.locks[0].base.wait_list) || C.atomic_long_read(&test.locks[0].base.owner) != isize(uint(C.current)) {
 				result = -C.EIO
 			}
 			C.raw_spin_unlock_irqrestore(&test.locks[0].base.wait_lock, flags)
@@ -427,16 +436,18 @@ fn single_body(test &NativeWwTest, held &bool, interruptible bool) i32 {
 
 fn single(interruptible bool, use_context bool) i32 {
 	unsafe {
-		mut test := NativeWwTest{}
+		test := &NativeWwTest(C.kzalloc(sizeof(NativeWwTest), C.GFP_KERNEL)) @[freed]
+		if test == nil { return -C.ENOMEM }
+		defer { C.kfree(test) }
 		mut held := false
-		init_test(&test, true, if interruptible {
+		init_test(test, true, if interruptible {
 			Operation.interrupt
 		} else {
 			Operation.context_free
 		}, use_context)
-		mut result := single_body(&test, &held, interruptible)
+		mut result := single_body(test, &held, interruptible)
 		if held { C.ww_mutex_unlock(&test.locks[0]) }
-		if finish(&test) != 0 { result = -C.EIO }
+		if finish(test) != 0 { result = -C.EIO }
 		return result
 	}
 }

@@ -85,7 +85,8 @@ pub fn vkr_log_emit(facility i32, input_level i32, dev_info voidptr, fmt &char, 
 		if input_level < -2 || input_level > 7 || uint(fmt) == 0 { return -22 }
 		if vkr_log_suppress() != 0 { return 0 }
 		mut level := if input_level == -2 { i32(-1) } else { input_level }
-		mut record := PrintRecord{}
+		mut record := &PrintRecord(C.vinix_stack_alloc(sizeof(PrintRecord)))
+		*record = PrintRecord{}
 		result := vkr_format_entry(&record.text[0], sizeof(record.text), fmt, args, &record.format_status)
 		if result < 0 { return result }
 		mut length := uint(u32(result))
@@ -130,7 +131,7 @@ pub fn vkr_log_emit(facility i32, input_level i32, dev_info voidptr, fmt &char, 
 			vkr_log_dropped++
 		}
 		slot := (vkr_log_head + vkr_log_count) % 64
-		vkr_log_records[slot] = record
+		vkr_log_records[slot] = *record
 		vkr_log_count++
 		if (record.flags & 4) != 0 { vkr_log_truncated++ }
 		if (record.format_status & 3) != 0 { vkr_log_errors++ }
@@ -204,8 +205,8 @@ fn vkrp_worker(_ voidptr) voidptr {
 		vkr_log_task = task
 		vkrp_unlock(flags)
 		vkr_log_complete(vkr_log_ready())
+		mut record := &PrintRecord(C.vinix_stack_alloc(sizeof(PrintRecord)))
 		for {
-			mut record := PrintRecord{}
 			mut sink := voidptr(0)
 			mut argument := voidptr(0)
 			flags = vkrp_lock()
@@ -213,7 +214,7 @@ fn vkrp_worker(_ voidptr) voidptr {
 			ready := !vkr_log_paused && vkr_log_count != 0
 			key_ready := vkr_log_key_ready
 			if ready {
-				record = vkr_log_records[vkr_log_head]
+				*record = vkr_log_records[vkr_log_head]
 				vkr_log_head = (vkr_log_head + 1) % 64
 				vkr_log_count--
 				vkr_log_in_flight = record.sequence
@@ -240,7 +241,7 @@ fn vkrp_worker(_ voidptr) voidptr {
 			}
 			require(C.vinix_linuxkpi_may_sleep())
 			if uint(sink) != 0 {
-				vkr_log_call_sink(sink, &record, argument)
+				vkr_log_call_sink(sink, record, argument)
 			} else if i32(record.level) < vkr_log_console(0) {
 				record.text[record.length] = char(`\n`)
 				vkr_log_write(&record.text[0], uint(record.length) + 1)

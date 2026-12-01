@@ -32,7 +32,7 @@ fn C.up_read(&C.rw_semaphore)
 fn C.up_read_non_owner(&C.rw_semaphore)
 fn C.up_write(&C.rw_semaphore)
 fn C.downgrade_write(&C.rw_semaphore)
-fn C.atomic_long_read(&C.atomic_long_t) int
+fn C.atomic_long_read(&C.atomic_long_t) isize
 fn C.raw_spin_lock_irqsave(&C.raw_spinlock_t, uint)
 fn C.raw_spin_unlock_irqrestore(&C.raw_spinlock_t, uint)
 fn C.init_completion(&C.completion)

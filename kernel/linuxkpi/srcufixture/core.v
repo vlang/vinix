@@ -89,7 +89,7 @@ fn C.start_poll_synchronize_srcu(&C.srcu_struct) uint
 fn C.poll_state_synchronize_srcu(&C.srcu_struct, uint) bool
 fn C.call_srcu(&C.srcu_struct, &C.rcu_head, SrcuCallback)
 fn C.per_cpu_ptr(&C.srcu_data, u32) &C.srcu_data
-fn C.atomic_long_read(&C.atomic_long_t) int
+fn C.atomic_long_read(&C.atomic_long_t) isize
 fn C.kzalloc(uint, u32) voidptr
 fn C.kfree(voidptr)
 fn C.alloc_workqueue(&char, u32, i32, ...) &C.workqueue_struct
@@ -284,12 +284,12 @@ fn readers_body(ssp &C.srcu_struct, old &SrcuThread, late &SrcuThread,
 			locks := if bank <= 1 {
 				C.atomic_long_read(&source.srcu_lock_count[bank])
 			} else {
-				int(-1)
+				isize(-1)
 			}
 			unlocks := if bank <= 1 {
 				C.atomic_long_read(&destination.srcu_unlock_count[bank])
 			} else {
-				int(-1)
+				isize(-1)
 			}
 			C.kprintf(c'linuxkpi: SRCU self-test nested reader counts failed at line %u: bank=%u nested=%d locks=%ld unlocks=%ld\n', u32(155), bank, old.idx[1], locks, unlocks)
 			return -C.EIO
@@ -346,26 +346,28 @@ fn readers_body(ssp &C.srcu_struct, old &SrcuThread, late &SrcuThread,
 fn readers() i32 {
 	unsafe {
 		mut ssp := C.srcu_struct{}
-		mut old := SrcuThread{}
-		mut late := SrcuThread{}
-		mut sync := SrcuThread{}
-		mut barrier := SrcuThread{}
+		old := &SrcuThread(C.kzalloc(4 * sizeof(SrcuThread), C.GFP_KERNEL)) @[freed]
+		if old == nil { return -C.ENOMEM }
+		defer { C.kfree(old) }
+		late := old + 1
+		sync := old + 2
+		barrier := old + 3
 		mut result := C.init_srcu_struct(&ssp)
 		if result != 0 {
 			C.kprintf(c'linuxkpi: SRCU self-test reader domain init failed at line %u: error=%d\n', u32(140), result)
 			return result
 		}
-		result = readers_body(&ssp, &old, &late, &sync, &barrier)
+		result = readers_body(&ssp, old, late, sync, barrier)
 		// All failure paths open both nesting gates before joining any waiter.
 		if old.initialized {
 			C.complete_all(&old.release_one)
 			C.complete_all(&old.release)
 		}
 		if late.initialized { C.complete_all(&late.release) }
-		if join(&old) != 0 { result = -C.EIO }
-		if join(&late) != 0 { result = -C.EIO }
-		if join(&sync) != 0 { result = -C.EIO }
-		if join(&barrier) != 0 { result = -C.EIO }
+		if join(old) != 0 { result = -C.EIO }
+		if join(late) != 0 { result = -C.EIO }
+		if join(sync) != 0 { result = -C.EIO }
+		if join(barrier) != 0 { result = -C.EIO }
 		C.srcu_barrier(&ssp)
 		C.cleanup_srcu_struct(&ssp)
 		return result

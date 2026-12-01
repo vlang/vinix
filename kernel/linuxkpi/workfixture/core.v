@@ -225,8 +225,10 @@ fn ordered_body(batch &OrderedBatch) i32 {
 @[export: 'vinix_linuxkpi_workqueue_native_selftest']
 pub fn ordered_selftest() i32 {
 	unsafe {
-		mut batch := OrderedBatch{}
-		mut result := ordered_body(&batch)
+		batch := &OrderedBatch(C.kzalloc(sizeof(OrderedBatch), C.GFP_KERNEL)) @[freed]
+		if batch == nil { return -C.ENOMEM }
+		defer { C.kfree(batch) }
+		mut result := ordered_body(batch)
 		for cpu in 0 .. 4 {
 			if batch.queues[cpu] != nil { C.destroy_workqueue(batch.queues[cpu]) }
 			if batch.results[cpu] != 0 { result = batch.results[cpu] }
@@ -337,7 +339,9 @@ fn delayed_body(batch &DelayedBatch) i32 {
 			if batch.tests[i].calls != 0 || C.work_busy(&batch.tests[i].work.work) != 0 {
 				batch.results[i] = -C.EIO
 			}
-			if !C.queue_delayed_work(batch.queues[i], &batch.tests[i].work, 100000) || !C.cancel_delayed_work_sync(&batch.tests[i].work) {
+			queued := C.queue_delayed_work(batch.queues[i], &batch.tests[i].work, 100000)
+			cancelled := C.cancel_delayed_work_sync(&batch.tests[i].work)
+			if !queued || !cancelled {
 				batch.results[i] = -C.EIO
 			}
 		}
@@ -373,8 +377,10 @@ fn delayed_body(batch &DelayedBatch) i32 {
 @[export: 'vinix_linuxkpi_delayed_work_native_selftest']
 pub fn delayed_selftest() i32 {
 	unsafe {
-		mut batch := DelayedBatch{}
-		mut result := delayed_body(&batch)
+		batch := &DelayedBatch(C.kzalloc(sizeof(DelayedBatch), C.GFP_KERNEL)) @[freed]
+		if batch == nil { return -C.ENOMEM }
+		defer { C.kfree(batch) }
+		mut result := delayed_body(batch)
 		for i in 0 .. 4 {
 			if !batch.submitted {
 				for j in 0 .. 8 { C.kfree(batch.heap[i][j]) }
@@ -641,8 +647,10 @@ fn parallel_body(batch &ParallelBatch) i32 {
 @[export: 'vinix_linuxkpi_unbound_work_native_selftest']
 pub fn parallel_selftest() i32 {
 	unsafe {
-		mut batch := ParallelBatch{}
-		result := parallel_body(&batch)
+		batch := &ParallelBatch(C.kzalloc(sizeof(ParallelBatch), C.GFP_KERNEL)) @[freed]
+		if batch == nil { return -C.ENOMEM }
+		defer { C.kfree(batch) }
+		result := parallel_body(batch)
 		for q in 0 .. 3 {
 			if batch.held_submitted {
 				for i := u32(0); i < parallel_limits[q]; i++ { C.complete(&batch.held[q][i].gate) }
@@ -968,8 +976,13 @@ fn bound_body(batch &BoundBatch) {
 pub fn bound_selftest() i32 {
 	unsafe {
 		count := C.vinix_linuxkpi_percpu_count()
-		mut batch := BoundBatch{ cpus: if count < 4 { count } else { u32(4) }, heap_watchdog_count: -1, heap_final_count: -1 }
-		bound_body(&batch)
+		mut batch := &BoundBatch(C.kzalloc(sizeof(BoundBatch), C.GFP_KERNEL)) @[freed]
+		if batch == nil { return -C.ENOMEM }
+		defer { C.kfree(batch) }
+		batch.cpus = if count < 4 { count } else { u32(4) }
+		batch.heap_watchdog_count = -1
+		batch.heap_final_count = -1
+		bound_body(batch)
 		if batch.held_initialized {
 			for cpu := u32(0); cpu < batch.cpus; cpu++ {
 				for slot in 0 .. 2 { C.complete(&batch.held[cpu][slot].gate) }

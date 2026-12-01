@@ -49,31 +49,31 @@ pub fn strnlen(s &char, n uint) uint {
 }
 
 @[export: 'strscpy']
-pub fn strscpy(dest &char, src &char, count uint) int {
+pub fn strscpy(dest &char, src &char, count uint) i64 {
 	unsafe {
 		if !count || count > uint(2147483647) {
-			return int(-7)
+			return -7
 		}
 		for i := uint(0); i < count; i++ {
 			c := src[i]
 			dest[i] = c
 			if !c {
-				return int(int(i))
+				return i64(i)
 			}
 		}
 		dest[count - uint(1)] = i8(`\0`)
-		return int(-7)
+		return -7
 	}
 }
 
 @[export: 'strscpy_pad']
-pub fn strscpy_pad(dest &char, src &char, count uint) int {
+pub fn strscpy_pad(dest &char, src &char, count uint) i64 {
 	unsafe {
 		len := strscpy(dest, src, count)
-		if len >= int(0) {
+		if len >= 0 {
 			C.memset(voidptr(dest + len + 1), 0, count - uint(len) - uint(1))
 		}
-		return int(len)
+		return len
 	}
 }
 

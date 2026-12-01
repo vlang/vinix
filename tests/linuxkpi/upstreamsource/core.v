@@ -32,12 +32,12 @@ struct C.archive_entry {}
 fn C.archive_read_new() &C.archive
 fn C.archive_read_support_filter_xz(&C.archive) i32
 fn C.archive_read_support_format_tar(&C.archive) i32
-fn C.archive_read_open_filename(&C.archive, &char, usize) i32
+fn C.archive_read_open_filename(&C.archive, &char, uint) i32
 fn C.archive_read_next_header(&C.archive, &&C.archive_entry) i32
 fn C.archive_entry_pathname(&C.archive_entry) &char
 fn C.archive_entry_filetype(&C.archive_entry) u32
 fn C.archive_entry_hardlink(&C.archive_entry) &char
-fn C.archive_read_data(&C.archive, voidptr, usize) isize
+fn C.archive_read_data(&C.archive, voidptr, uint) i64
 fn C.archive_error_string(&C.archive) &char
 fn C.archive_read_free(&C.archive) i32
 
@@ -135,10 +135,10 @@ fn copy_member(reader &C.archive, output string, mut buffer []u8) ! {
 	mut closed := false
 	defer { if !closed { C.fclose(stream) } }
 	for {
-		read := C.archive_read_data(reader, buffer.data, usize(buffer.len))
+		read := C.archive_read_data(reader, buffer.data, uint(buffer.len))
 		if read < 0 { return archive_error(reader) }
 		if read == 0 { break }
-		if C.fwrite(buffer.data, 1, usize(read), stream) != usize(read) { return os.error_posix() }
+		if C.fwrite(buffer.data, 1, uint(read), stream) != uint(read) { return os.error_posix() }
 	}
 	status := C.fclose(stream)
 	closed = true

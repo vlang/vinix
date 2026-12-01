@@ -55,7 +55,7 @@ fn C.wait_var_event(voidptr, u32)
 fn C.wait_var_event_killable(voidptr, u32) i32
 fn C.__wait_var_event_killable(voidptr, u32) i32
 fn C.__wait_var_event_interruptible(voidptr, u32) i32
-fn C.wait_var_event_timeout(voidptr, u32, uint) int
+fn C.wait_var_event_timeout(voidptr, u32, uint) isize
 fn C.READ_ONCE(u32) u32
 fn C.WRITE_ONCE(u32, u32)
 fn C.smp_mb()
