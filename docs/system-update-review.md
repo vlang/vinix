@@ -121,3 +121,14 @@ The complete fixture workspace, binaries and test logs are retained in
 `~/.local/state/vinix/section18-system-update.LFrUST`. Its verified adjacent
 `.inventory.json` has SHA-256
 `c19b84e1071e6e57be49fb57891d705af97af5250520c93a5088395a1ef7ea83`.
+
+Revision `ae72903e6` passed the focused staging and shared signature suites
+on macOS with APFS. Using the release tools, the fixture generated and signed
+both x86-64 and AArch64 image inventories, staged only the selected assets,
+and produced byte-identical checks from each cache after moving the source
+bundle. V also generated C for the Linux target.
+
+The fixture workspace, binaries, and logs are retained in
+`~/.local/state/vinix/section18-update-stage.bb2tRm/evidence.tar.gz`. The
+complete archive was checked against the original workspace. Its SHA-256 is
+`643ff3ffd3bfbfd17cd931ed7e20ce9030637cfbffeee7efcdb7f4b0c935f695`.
