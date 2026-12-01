@@ -128,12 +128,16 @@ and `SHA256SUMS` are retained in `~/.local/state/vinix/s18-ssh.DkIBHK`.
 
 The certificate preflight passed the OpenSSH-backed host test, including
 the `vinix-account` command, and built as a static program for AArch64 and
-x86-64. The updated guest runs stopped while preparing boot media and still
-need replay. The retained workspaces and verified adjacent inventory receipts
-are under `~/.local/state/vinix`.
+x86-64. The updated packaged OpenSSH guest passed on both architectures.
+The guest used revision `2e558c5ed` with the fixture reporting its pass marker
+after the listener stopped. The guest workspaces retain the fixture patch,
+kernel digests, compiled tools, and serial logs. The retained workspaces
+and verified adjacent inventory receipts are under `~/.local/state/vinix`.
 
 | Evidence | Workspace | Inventory SHA-256 |
 | --- | --- | --- |
+| AArch64 QEMU | `section18-organization-cert-aarch64-qemu` | `9b4ff28c9afdf93b10691f99c73ecc58146367bcee114882cc480124ba5e1dbb` |
+| x86-64 QEMU | `section18-organization-cert-amd64-qemu` | `b968e574b5b1ff3adc143581e11960fbf00bffc39e57bf59d5dc481d5a8b0e16` |
 | Signature, policy and command tests | `section18-organization-cert-cli` | `82bdbcd971782d6316a229abe38cad8c9213d28a1d3842a6708f8c39eb31e8d1` |
 | Static account builds | `section18-organization-cert-host` | `9bf9363410eacce9b5ea860f696dc4f95a9ec7dc8dff22067926f31704d4f535` |
 

@@ -73,7 +73,7 @@ fn organization_smoke(work string, common []string) ! {
 	mut daemon := os.new_process('/usr/sbin/sshd')
 	// All the rejection cases use one loopback address. Keep the daemon's
 	// source penalty from masking later credential checks.
-	daemon.set_args(['-D', '-e', '-4', '-p', '2224', '-o', 'ListenAddress=127.0.0.1', '-o',
+	daemon.set_args(['-D', '-4', '-p', '2224', '-o', 'ListenAddress=127.0.0.1', '-o',
 		'PidFile=${work}/organization-sshd.pid', '-o', 'PerSourcePenalties=no'])
 	daemon.run()
 	defer {
@@ -151,7 +151,6 @@ fn organization_smoke(work string, common []string) ! {
 		return error('fixture did not reuse the removed account ID')
 	}
 	organization_denied(options, identity, 'replacement account inherited an SSH certificate mapping')!
-	println('VINIX ORGANIZATION SSH: PASS')
 }
 
 fn smoke() ! {
@@ -188,6 +187,7 @@ fn main() {
 		eprintln('VINIX ORGANIZATION SSH: FAIL: ${err}')
 		status = 1
 	}
+	if status == 0 { println('VINIX ORGANIZATION SSH: PASS') }
 	flush_stdout()
 	if os.getpid() != 1 {
 		exit(status)
