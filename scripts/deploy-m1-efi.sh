@@ -1,10 +1,42 @@
 #!/bin/bash
 # Deploy Vinix ARM64 boot files to an already-mounted EFI System Partition.
 # Usage: ./scripts/deploy-m1-efi.sh [--apple-studio-display] [--desktop-initramfs] /path/to/mounted/esp
+# Check a desktop payload without mounting an ESP: --check-desktop-initramfs IMAGE
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+
+check_desktop_initramfs() {
+    local image="$1" contents path
+    if [ ! -f "$image" ]; then
+        echo "error: compressed desktop initramfs not built: $image" >&2
+        echo "hint: run ./scripts/build-desktop-aarch64.sh --compact-initramfs --with-asahi-gpu" >&2
+        return 1
+    fi
+    if ! gzip -t "$image" || ! contents="$(tar -tf "$image" | sed 's#^\./##')"; then
+        echo "error: compressed desktop initramfs is corrupt: $image" >&2
+        return 1
+    fi
+    for path in usr/bin/codex usr/lib/codex/bin/codex usr/lib/codex/codex-package.json; do
+        if ! grep -Fxq "$path" <<< "$contents"; then
+            echo "error: M1 desktop initramfs is missing /$path: $image" >&2
+            echo "hint: rebuild the compact desktop image before deploying" >&2
+            return 1
+        fi
+    done
+    echo "M1 desktop initramfs includes Codex CLI"
+}
+
+if [ "${1:-}" = --check-desktop-initramfs ]; then
+    if [ "$#" -ne 2 ]; then
+        echo "usage: $0 --check-desktop-initramfs <initramfs-desktop.tar.gz>" >&2
+        exit 2
+    fi
+    check_desktop_initramfs "$2"
+    exit
+fi
+
 ESP_MOUNT=""
 ENABLE_APPLE_GPU=0
 APPLE_DCP=""
@@ -152,6 +184,7 @@ for argument in "$@"; do
             ;;
         --help|-h)
             echo "usage: $0 [--apple-studio-display|--external-display] [--apple-display-hotplug] [--apple-gpu] [--gpu-probe-only] [--apple-dcp|--no-apple-dcp] [--apple-battery] [--apple-wifi] [--apple-ans] [--ans-rw=UUID] [--ans-persist=UUID] [--ans-root=UUID] [--all-drivers] [--minimal-initramfs] [--sound-initramfs] [--apple-speakers] [--no-apple-speakers] [--desktop-initramfs] [--no-early-term] [--halt-at=N] [--native-resolution] [--force-fault] <mounted_esp_path>"
+            echo "       $0 --check-desktop-initramfs <initramfs-desktop.tar.gz>"
             exit 0
             ;;
         --*)
@@ -207,17 +240,6 @@ if [ "$APPLE_DCP" = 1 ]; then
     USE_NATIVE_RESOLUTION=1
 fi
 
-# macOS indexes every volume it mounts, this one included: Spotlight stored a
-# 20 MB index of the boot image in the same 500 MiB ESP that barely holds the
-# image. Keep Spotlight and fsevents off this volume and drop what they kept,
-# before the free space is measured.
-if [ "$(uname -s)" = Darwin ]; then
-    mdutil -i off "$ESP_MOUNT" >/dev/null 2>&1 || true
-    rm -rf "$ESP_MOUNT/.Spotlight-V100/Store-V1" "$ESP_MOUNT/.Spotlight-V100/Store-V2"
-    touch "$ESP_MOUNT/.metadata_never_index" 2>/dev/null || true
-    mkdir -p "$ESP_MOUNT/.fseventsd" 2>/dev/null && touch "$ESP_MOUNT/.fseventsd/no_log" 2>/dev/null || true
-fi
-
 KERNEL="$SCRIPT_DIR/kernel/bin/vinix"
 INITRAMFS="$SCRIPT_DIR/build-support/init-aarch64/initramfs.tar"
 MINIMAL_INITRAMFS="$SCRIPT_DIR/build-support/init-aarch64/initramfs-minimal.tar"
@@ -230,15 +252,7 @@ LIMINE_CONF="$SCRIPT_DIR/build-support/limine.conf"
 LIMINE_EFI="$LIMINE_EFI_BIN"
 
 if [ "$USE_DESKTOP_INITRAMFS" -eq 1 ]; then
-    if [ ! -f "$DESKTOP_INITRAMFS_GZ" ]; then
-        echo "error: compressed desktop initramfs not built: $DESKTOP_INITRAMFS_GZ" >&2
-        echo "hint: run ./scripts/build-desktop-aarch64.sh --compact-initramfs --with-asahi-gpu" >&2
-        exit 1
-    fi
-    if ! gzip -t "$DESKTOP_INITRAMFS_GZ"; then
-        echo "error: compressed desktop initramfs is corrupt: $DESKTOP_INITRAMFS_GZ" >&2
-        exit 1
-    fi
+    check_desktop_initramfs "$DESKTOP_INITRAMFS_GZ"
     INITRAMFS="$DESKTOP_INITRAMFS_GZ"
     INITRAMFS_COMPRESSED=1
     echo "using compressed desktop initramfs ($(wc -c < "$INITRAMFS" | tr -d ' ') bytes on ESP)"
@@ -384,6 +398,15 @@ if ! echo "$KERNEL_FILE_INFO" | grep -Eiq '(ARM aarch64|ARM64|AArch64)'; then
     echo "error: kernel is not AArch64: $KERNEL_FILE_INFO"
     echo "hint: rebuild with: make -C kernel ARCH=aarch64 CC=clang"
     exit 1
+fi
+
+# Keep Spotlight and fsevents off the 500 MiB ESP and reclaim the space they
+# used. Wait until the deployment inputs have passed preflight.
+if [ "$(uname -s)" = Darwin ]; then
+    mdutil -i off "$ESP_MOUNT" >/dev/null 2>&1 || true
+    rm -rf "$ESP_MOUNT/.Spotlight-V100/Store-V1" "$ESP_MOUNT/.Spotlight-V100/Store-V2"
+    touch "$ESP_MOUNT/.metadata_never_index" 2>/dev/null || true
+    mkdir -p "$ESP_MOUNT/.fseventsd" 2>/dev/null && touch "$ESP_MOUNT/.fseventsd/no_log" 2>/dev/null || true
 fi
 
 mkdir -p "$ESP_MOUNT/EFI/BOOT"

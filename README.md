@@ -1142,6 +1142,9 @@ before handing the module to Vinix. This is required because the Asahi EFI
 System Partition is only 500 MiB; free space reported for the macOS APFS data
 volume is unrelated to ESP capacity.
 
+The M1 desktop image includes Codex CLI. Deployment checks the compressed
+archive for the launcher and runtime before copying it to the EFI partition.
+
 The installed M1 deployment helper enables the GPU in its default desktop mode,
 alongside Wi-Fi, so the normal hardware test is simply:
 

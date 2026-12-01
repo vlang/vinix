@@ -21,10 +21,35 @@ printf '%s\n' 'Limine 12.9.3 (aarch64, UEFI)' \
 cp "$repo/build-support/limine.conf" "$fixture/build-support/limine.conf"
 mkdir -p "$work/root/sbin"
 printf '#!/bin/sh\n' > "$work/root/sbin/init"
-tar --format=ustar -cf "$work/initramfs-desktop.tar" -C "$work/root" .
-gzip -n -6 -c "$work/initramfs-desktop.tar" \
-    > "$fixture/build-support/init-aarch64/initramfs-desktop.tar.gz"
+image="$fixture/build-support/init-aarch64/initramfs-desktop.tar.gz"
 printf '%s\n' old > "$esp/boot/initramfs.tar"
+
+# Old compact images can still be on disk after a source update. Reject them
+# before replacing any boot payload, including when checked on the build host.
+tar --format=ustar -czf "$image" -C "$work/root" .
+if "$fixture/scripts/deploy-m1-efi.sh" --desktop-initramfs "$esp" \
+    >"$work/stale.log" 2>&1; then
+    echo "deployment accepted a desktop without Codex CLI" >&2
+    exit 1
+fi
+grep -Fq 'M1 desktop initramfs is missing /usr/bin/codex' "$work/stale.log"
+grep -Fxq old "$esp/boot/initramfs.tar"
+test ! -e "$esp/boot/vinix"
+mkdir -p "$work/root/usr/bin" "$work/root/usr/lib/codex/bin"
+printf '#!/bin/sh\n' > "$work/root/usr/bin/codex"
+tar --format=ustar -czf "$image" -C "$work/root" .
+if "$fixture/scripts/deploy-m1-efi.sh" --check-desktop-initramfs "$image" \
+    >"$work/incomplete.log" 2>&1; then
+    echo "deployment preflight accepted Codex without its runtime" >&2
+    exit 1
+fi
+grep -Fq 'M1 desktop initramfs is missing /usr/lib/codex/bin/codex' "$work/incomplete.log"
+cp "$work/root/usr/bin/codex" "$work/root/usr/lib/codex/bin/codex"
+printf '{}\n' > "$work/root/usr/lib/codex/codex-package.json"
+tar --format=ustar -cf "$work/initramfs-desktop.tar" -C "$work/root" .
+gzip -n -6 -c "$work/initramfs-desktop.tar" > "$image"
+"$fixture/scripts/deploy-m1-efi.sh" --check-desktop-initramfs "$image" > "$work/check.log"
+grep -Fq 'M1 desktop initramfs includes Codex CLI' "$work/check.log"
 
 # A direct/default kernel build omits the MP request. It must be rejected
 # before the old single-core image can be copied to a real M1.
