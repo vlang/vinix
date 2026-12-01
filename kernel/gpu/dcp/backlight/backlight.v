@@ -89,7 +89,8 @@ pub fn register_panel(layout Layout, maximum u32, write_limit u32, scale u32, in
 	}
 	res.stat.blksize = 192
 	res.stat.rdev = resource.create_dev_id()
-	res.stat.mode = 0o600 | stat.ifchr
+	// devtmpfs gates this device to the active seat, including descriptor use.
+	res.stat.mode = 0o666 | stat.ifchr
 	res.status = file.pollin | file.pollout
 	panel_registered = true
 	fs.devtmpfs_add_device(res, 'apple-panel-bl')

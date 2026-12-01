@@ -48,11 +48,10 @@ MMIO, firmware messaging, or floating point. It provides:
 
 `kernel/gpu/dcp/backlight/backlight.v` adapts the core to Vinix's resource
 and devtmpfs interfaces. The real t8103 transport registers it only after a
-successful firmware handshake. It creates a mode-0600 character device, invokes
-the scheduling hook outside its state lock, supports offset-aware text reads,
-and refuses writes while offline. The resource and callback context have boot
-lifetime. Registration is boot-time, single-threaded, for one internal panel;
-it is not hotplug support.
+successful firmware handshake. It creates a character device gated to the active
+seat, invokes the scheduling hook outside its state lock, supports offset-aware
+text reads, and refuses writes while offline. The resource and callback context
+have boot lifetime. The driver registers one internal panel at boot.
 
 The core is platform-independent and tested directly with V. State is stored
 inline in the resource; there is no opaque C allocation or custom C ABI.
