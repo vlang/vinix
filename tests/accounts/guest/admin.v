@@ -2,6 +2,7 @@
 module main
 
 import accountcore
+import os
 
 const admin_program = '/usr/bin/vinix-admin'
 
@@ -37,4 +38,31 @@ fn scenario_admin(mut t Test) {
 		t.check(audit.contains('uid=${alex.uid} run ${action} as alex: exit 0'), 'audit attributes ${action} to the administrator')
 	}
 	t.check(!audit.contains(alex_password) && !audit.contains(sam_password), 'audit omits credentials')
+	qualify_auth_log(mut t, db, sam) or { t.check(false, 'auth log fixture: ${err.msg()}') }
+}
+
+fn qualify_auth_log(mut t Test, db accountcore.Database, sam accountcore.User) ! {
+	log := '/var/log/vinix/auth.log'
+	recent := 'most recent complete legacy entry\n'
+	os.write_file(log, 'x'.repeat(256 * 1024) + '\n' + recent + 'incomplete entry')!
+	checked := run([admin_program, 'users', 'check'], '', none, none)
+	t.check(checked.status == 0, 'authentication daemon serves after migrating an oversized log')
+	t.check(read_text(log + '.1') == recent && mode_of(log + '.1') == 0o600,
+		'oversized log keeps the newest complete lines in the private previous file')
+	t.check(read_text(log).contains('uid=0 run account-check as root: exit 0') && mode_of(log) == 0o600,
+		'the current file contains the new attributed decision')
+	for path in [log, log + '.1', log + '.lock'] {
+		t.check(probe(['read', path], db, sam).output.starts_with('errno'),
+			'an ordinary account cannot read ${path}')
+	}
+	victim := '/tmp/auth-log-fixture'
+	os.write_file(victim, 'unchanged\n')!
+	os.chmod(victim, 0o600)!
+	os.rm(log)!
+	os.symlink(victim, log)!
+	hostname := run([admin_program, 'network', 'hostname', 'vinix-audit-sink-test'], '', none, none)
+	t.check(hostname.status == 0 && read_text(victim) == 'unchanged\n',
+		'a substituted symlink cannot redirect the file or stop administration')
+	t.check(read_text('/proc/security_events').contains('auth:run_hostname-set_as_root:exit_0'),
+		'the kernel receives the decision when the file is unavailable')
 }

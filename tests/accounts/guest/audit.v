@@ -86,7 +86,7 @@ fn scenario_audit(mut t Test) {
 		}
 		t.check(found, 'no record of sam being refused ${wanted[0]} ${wanted[1]}')
 	}
-	mut bind_port := u64(0)
+	mut refused_bind_80 := false
 	mut killed := u64(0)
 	mut logins := 0
 	mut root_allowed := false
@@ -94,8 +94,9 @@ fn scenario_audit(mut t Test) {
 	mut auth_ran := false
 	for event in snapshot.events {
 		kind := eventcore.kind_name(event.kind)
-		if kind == 'network' && event.uid == sam.uid {
-			bind_port = event.arg
+		if kind == 'network' && event.label == 'bind' && event.denied && event.uid == sam.uid
+			&& event.session == sam_session && event.arg == 80 {
+			refused_bind_80 = true
 		}
 		if kind == 'signal' && event.uid == sam.uid {
 			killed = event.arg
@@ -118,7 +119,7 @@ fn scenario_audit(mut t Test) {
 			auth_ran = true
 		}
 	}
-	t.check(bind_port == 80, 'the refused port is recorded as ${bind_port}')
+	t.check(refused_bind_80, 'the rejected bind records port 80 in sam\'s sweep session')
 	t.check(killed == 1, 'the process sam tried to signal is recorded as ${killed}')
 	t.check(logins == 3, '${logins} logins recorded, not 3')
 	t.check(root_allowed, 'no record of root, outside any login, being allowed to set the host name')

@@ -70,23 +70,23 @@ fn reply(status u16, fields ...string) authproto.Frame {
 	return authproto.text_frame(status, ...fields)
 }
 
-// One line in the log. What is written was either validated as a name or is
-// made printable here; nothing a caller sends can start a second line.
-fn (env Env) record(peer Peer, what string, result string) {
-	mut clean := []u8{cap: what.len}
-	for i in 0 .. what.len {
-		if i == 200 {
-			break
-		}
-		ch := what[i]
+fn audit_text(value string, limit int) string {
+	count := if value.len < limit { value.len } else { limit }
+	mut clean := []u8{cap: count}
+	for i in 0 .. count {
+		ch := value[i]
 		clean << if ch >= 0x20 && ch < 0x7f { ch } else { `?` }
 	}
-	line := '${env.clock()} pid=${peer.pid} uid=${peer.uid} ${clean.bytestr()}: ${result}\n'
-	os.mkdir_all(os.dir(env.log), mode: 0o700) or {}
-	mut file := os.open_file(env.log, 'a', 0o600) or { return }
-	file.write_string(line) or {}
-	file.close()
-	env.report(peer, clean.bytestr(), result)
+	return clean.bytestr()
+}
+
+// One line in the log, with control bytes removed from both fields.
+fn (env Env) record(peer Peer, what string, result string) {
+	action := audit_text(what, 200)
+	outcome := audit_text(result, 128)
+	line := '${env.clock()} pid=${peer.pid} uid=${peer.uid} ${action}: ${outcome}\n'
+	append_audit(env.log, line) or {}
+	env.report(peer, action, outcome)
 }
 
 // The same decision, to the kernel's stream: about the caller's process,
