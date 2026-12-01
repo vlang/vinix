@@ -477,7 +477,8 @@ The direct launcher writes Firefox's upstream graphics and GTK diagnostics to
 enable glamor/DRI3 and Firefox WebRender over X11 EGL. The embedded window uses
 Xvfb's software surface so the native compositor can copy it into the desktop.
 
-Vox has a native UI2 Start-menu entry. Its CPU renderer publishes shared
+The release desktop ISOs and M1 desktop image preinstall Vox. Open it from
+Start or run `vox`. Its CPU renderer publishes shared
 surfaces directly to the Vinix compositor, with browser input over native IPC.
 The browser uses its existing DOM, layout, JavaScript and tab implementation;
 its private runtime needs no X11 libraries or display server. See

@@ -791,6 +791,7 @@ if [ "$BUILD_AMD64" -eq 1 ]; then
     VINIX_AMD64_DESKTOP_ISO="$OUT/vinix-amd64.iso" \
     VINIX_AMD64_X11_BUNDLE="$OUT/vinix-x11-amd64.tar.gz" \
     VINIX_VENDETTA_CACHE="$CACHE/vendetta-x86_64" \
+    VINIX_REQUIRE_VOX=1 \
         "$SRC/scripts/build-desktop-amd64.sh" --with-vendetta
     [ -f "$OUT/vinix-amd64.iso" ] || die "the amd64 build made no ISO"
     [ -s "$OUT/vinix-x11-amd64.tar.gz.sha256" ] || die "the amd64 build made no X11 bundle"
@@ -827,6 +828,7 @@ if [ "$BUILD_ARM64" -eq 1 ]; then
     VINIX_DESKTOP_INITRAMFS="$WORK/arm64-initramfs-desktop.tar" \
     VINIX_X11_BUNDLE="$OUT/vinix-x11-arm64.tar.gz" \
     VINIX_VENDETTA_CACHE="$CACHE/vendetta-aarch64" \
+    VINIX_REQUIRE_VOX=1 \
         "$SRC/scripts/build-desktop-aarch64.sh" --compact-initramfs --with-vendetta
     [ -s "$OUT/vinix-x11-arm64.tar.gz.sha256" ] || die "the arm64 build made no X11 bundle"
     BUNDLES+=("$OUT/vinix-x11-arm64.tar.gz" "$OUT/vinix-x11-arm64.tar.gz.sha256")

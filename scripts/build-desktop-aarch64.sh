@@ -1898,6 +1898,14 @@ done
     aarch64 "$V" "$LLVM_BIN/clang" "$SYSROOT" "$UI2_SOURCE" \
     "${VINIX_FUSECODE_CACHE:-$APP_CACHE_DIR/fusecode}" "$STAGING"
 
+vox_requirement=optional
+if [ "${VINIX_REQUIRE_VOX:-0}" = 1 ] ||
+   { [ "$COMPACT_INITRAMFS" -eq 1 ] && [ -d "${VINIX_VOX_SOURCE:-$HOME/code/vox}" ]; }; then
+    vox_requirement=required
+fi
+"$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/vox/stage.v" \
+    aarch64 "$STAGING" "$vox_requirement"
+
 VINIX_UI2_SOURCE="$UI2_SOURCE" "$SCRIPT_DIR/build-support/run-v-tool.sh" \
     "$SCRIPT_DIR/desktop/tools/build-airdrop.v" arm64 "$STAGING/usr/bin/vinix-airdrop" \
     "$LLVM_BIN/clang" "$SYSROOT" "$GCCLIB"
@@ -2135,6 +2143,9 @@ fi
 if [ -x "$STAGING/usr/bin/fusecode" ]; then
     CONTENT_KEY_INPUTS+=("$STAGING/usr/bin/fusecode" "$STAGING/usr/libexec/vinix-fusecode/fusecode" \
         "$STAGING/usr/libexec/vinix-fusecode/build-key" "$STAGING/usr/bin/assets/fusecode.png")
+fi
+if [ -x "$STAGING/usr/bin/vox" ]; then
+    CONTENT_KEY_INPUTS+=("$STAGING/usr/bin/vox" "$STAGING/usr/libexec/vinix-vox")
 fi
 "$SCRIPT_DIR/build-support/content-key" \
     "${CONTENT_KEY_INPUTS[@]}" > "$CONTENT_KEY_EXPECTED"

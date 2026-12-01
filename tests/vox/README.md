@@ -1,6 +1,6 @@
 # Vox on the native Vinix desktop
 
-The browser is built from `../vox2/main.v`, with its existing DOM, CSS, layout,
+The browser is built from `~/code/vox/main.v`, with its existing DOM, CSS, layout,
 JavaScript, browser tabs and UI2 chrome. The module overlay in
 `build-support/vox` supplies a CPU implementation of GG's drawing contract and
 UI2's native desktop embedding API. Frames use Vinix's shared surface protocol;
@@ -32,11 +32,12 @@ server or Sokol window is started. A WebGL vendor is not provided by this port.
 
 ## Build
 
-Run from the repository root on an ARM64 Mac with Homebrew LLVM, GN, Ninja,
-QEMU, Rust's `aarch64-unknown-linux-musl` target, the existing ARM64 musl SDK in
-`build-aarch64-userland/staging`, and the fonts/certificates in
-`build-aarch64-firefox/staging`. The builder uses the adjacent `v`, `ui2` and
-`vox2` checkouts. It does not modify their sources or build the macOS bundle.
+Run from the repository root on an ARM64 Mac with Homebrew LLVM and LLD, QEMU,
+the adjacent `v` and `ui2` checkouts, and a Vinix musl SDK with Alpine's GCC
+runtime. The ARM64 default SDK is `build-aarch64-userland/staging`. For an
+amd64 package, run `VINIX_ALPINE_DEVTOOLS=1 ./scripts/build-userland-amd64.sh`,
+set `VINIX_VOX_ARCH=x86_64`, and use `build-amd64-userland/staging`.
+`VINIX_VOX_SYSROOT` selects an SDK in another location.
 
 Keep generated files outside Git:
 
@@ -49,19 +50,24 @@ v -prod -path '.|build-support|@vlib|@vmodules' \
 "$VINIX_VOX_STATE/builder" javascriptcore
 "$VINIX_VOX_STATE/builder" runtime
 "$VINIX_VOX_STATE/builder" glvnd
-"$VINIX_VOX_STATE/builder" skia
 "$VINIX_VOX_STATE/builder" extras
 "$VINIX_VOX_STATE/builder" full
 "$VINIX_VOX_STATE/builder" native
-"$VINIX_VOX_STATE/builder" checks
+"$VINIX_VOX_STATE/builder" package
 ```
 
 `VINIX_VOX_SOURCE` can select a different Vox checkout; `V_BIN` selects its
-compiler. Builds have a 12 GiB process-tree RSS guard and V has a 10 GiB limit.
-Skia and libglvnd sources are pinned by revision/release and checksum. Skia's GN
-helper and the orchestration are V; the upstream generated libglvnd release
-files allow building without Python. Cached native objects must be removed
-when changing their upstream source, SDK or compiler flags.
+compiler. Use a separate `VINIX_VOX_STATE` for each architecture. The default
+amd64 state directory is `$HOME/.local/state/vinix-vox-amd64`. Builds have a
+12 GiB process-tree RSS guard and V has a 10 GiB limit. The libglvnd archive
+is pinned by release and checksum.
+
+`package` publishes the launcher, private runtime and build identity at
+`$VINIX_VOX_STATE/preinstall`. The ISO release builders and M1 desktop
+deployment use the latest published Vinix package for their architecture.
+For packages built in custom state
+directories, set `VINIX_VOX_ARM64_STAGING` or `VINIX_VOX_AMD64_STAGING` to the
+corresponding `preinstall` path when building the image.
 
 The browser uses Vox's scoped `-prealloc` arenas. The V builder stages the
 bounded realloc and persistent closure metadata changes that Vox's production
@@ -78,7 +84,7 @@ The current Vox compiler uses 64-bit V `int`. The desktop still uses its pinned
   -path '@vlib|.|desktop/tools|build-support|tests/linuxkpi|@vmodules' \
   -o "$VINIX_VOX_STATE/build-desktop" run tests/vox/build-desktop.v
 "$VINIX_VOX_STATE/builder" guard "$VINIX_DESKTOP_V" -memory-limit 10G \
-  -path '@vlib|.|tests/hardware-platform|build-support/source-tools|tests/linuxkpi|@vmodules' \
+  -path '@vlib|.|tests/hardware-platform|build-support|build-support/source-tools|tests/linuxkpi|@vmodules' \
   -o "$VINIX_VOX_STATE/runner" tests/vox/run.v
 ```
 
@@ -86,12 +92,12 @@ The current Vox compiler uses 64-bit V `int`. The desktop still uses its pinned
 
 ```sh
 "$VINIX_VOX_STATE/builder" host-checks
+"$VINIX_VOX_STATE/builder" checks
 "$VINIX_VOX_STATE/runner" package
 "$VINIX_VOX_STATE/runner"
 ```
 
-The package is `$VINIX_VOX_STATE/staging`. Install its contents into an ARM64
-Vinix root filesystem with the updated desktop. `/usr/bin/vox` is a static V
+The VM runner's package is `$VINIX_VOX_STATE/staging`. `/usr/bin/vox` is a static V
 launcher; it preserves the desktop descriptors and executes the browser using
 Vinix's musl interpreter and the private libraries, fonts and certificates under
 `/usr/libexec/vinix-vox/root`. Executing the browser ELF directly preserves its

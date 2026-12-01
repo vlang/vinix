@@ -8,7 +8,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
 check_desktop_initramfs() {
-    local image="$1" contents path revision
+    local image="$1" contents path revision digest expected
+    local vox_runtime=usr/libexec/vinix-vox/root
     if [ ! -f "$image" ]; then
         echo "error: compressed desktop initramfs not built: $image" >&2
         echo "hint: run ./scripts/build-desktop-aarch64.sh --compact-initramfs --with-asahi-gpu" >&2
@@ -49,6 +50,36 @@ check_desktop_initramfs() {
         fi
         echo "M1 desktop initramfs includes native FuseCode $revision"
     fi
+    for path in usr/bin/vox "$vox_runtime/usr/bin/vox" "$vox_runtime/lib/ld-musl-aarch64.so.1" \
+        "$vox_runtime/usr/share/fonts/vinix/Roboto-Regular.ttf" "$vox_runtime/etc/fonts/vox.conf" \
+        "$vox_runtime/etc/ssl/certs/ca-certificates.crt" \
+        usr/libexec/vinix-vox/source-revision usr/libexec/vinix-vox/browser-sha256; do
+        if ! grep -Fxq "$path" <<< "$contents"; then
+            echo "error: M1 desktop initramfs is missing /$path: $image" >&2
+            return 1
+        fi
+    done
+    path=usr/libexec/vinix-vox/source-revision
+    revision="$(tar -xOf "$image" "./$path" 2>/dev/null || tar -xOf "$image" "$path")"
+    if ! [[ "$revision" =~ ^[0-9a-f]{40}$ ]]; then
+        echo "error: invalid Vox source revision in $image" >&2
+        return 1
+    fi
+    path=usr/libexec/vinix-vox/browser-sha256
+    digest="$(tar -xOf "$image" "./$path" 2>/dev/null || tar -xOf "$image" "$path")"
+    if ! [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+        echo "error: invalid Vox browser checksum in $image" >&2
+        return 1
+    fi
+    local vox_package="${VINIX_VOX_ARM64_STAGING:-${HOME:-}/.local/state/vinix-vox/preinstall}"
+    if [ -f "$vox_package/$path" ]; then
+        expected="$(cat "$vox_package/$path")"
+        if [ "$digest" != "$expected" ]; then
+            echo "error: M1 desktop initramfs has Vox build $digest, expected $expected" >&2
+            return 1
+        fi
+    fi
+    echo "M1 desktop initramfs includes Vox $revision (${digest:0:12})"
 }
 
 if [ "${1:-}" = --check-desktop-initramfs ]; then

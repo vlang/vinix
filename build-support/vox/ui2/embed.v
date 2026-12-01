@@ -109,11 +109,11 @@ pub fn install_embedded_wheel(handler fn (f64, f64, f64, f64) bool) { vox_native
 
 pub fn embedded_elements_event(_ &gg.Event) bool { return false }
 
-pub fn select_embedded_textbox() {
-	focus('address')
-	mut editor := vinix_text_editors['address'] or { text_editor(text('address')) }
+pub fn select_embedded_textbox(id string) {
+	focus(id)
+	mut editor := vinix_text_editors[id] or { text_editor(text(id)) }
 	editor.select_all()
-	vinix_text_editors['address'] = editor
+	vinix_text_editors[id] = editor
 }
 
 pub fn select_embedded_text_range(id string, start int, end int) {

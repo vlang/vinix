@@ -407,6 +407,14 @@ done
     x86_64 "$V" "$CLANG" "$SYSROOT" "$UI2_SOURCE" \
     "${VINIX_FUSECODE_CACHE:-$BUILD_DIR/fusecode}" "$STAGING"
 
+vox_requirement=optional
+if [ "${VINIX_REQUIRE_VOX:-0}" = 1 ] ||
+   { [ "$MAKE_ISO" -eq 1 ] && [ -d "${VINIX_VOX_SOURCE:-$HOME/code/vox}" ]; }; then
+    vox_requirement=required
+fi
+"$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/vox/stage.v" \
+    x86_64 "$STAGING" "$vox_requirement"
+
 VINIX_UI2_SOURCE="$UI2_SOURCE" "$SCRIPT_DIR/build-support/run-v-tool.sh" \
     "$SCRIPT_DIR/desktop/tools/build-airdrop.v" amd64 "$STAGING/usr/bin/vinix-airdrop" \
     "$CLANG" "$SYSROOT" "$GCCLIB"

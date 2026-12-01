@@ -11,6 +11,7 @@ pub struct Desc {
 pub mut:
 	width  int
 	height int
+	event_userdata_cb fn (&Event, voidptr) = unsafe { nil }
 }
 
 pub struct Event {
@@ -36,13 +37,24 @@ pub mut:
 	framebuffer_height int
 }
 
-pub fn isvalid() bool { return false }
+__global vinix_window_active = false
+
+pub fn isvalid() bool { return vinix_window_active }
+
+pub fn set_window_active(active bool) { vinix_window_active = active }
 
 pub fn dpi_scale() f32 { return 1 }
 
 pub fn frame_duration() f64 { return 1.0 / 30 }
 
 pub fn set_mouse_cursor(_ MouseCursor) {}
+
+// UI2 polls for frames independently of Sokol's presentation API.
+@[export: 'sapp_set_present_on_demand']
+fn set_present_on_demand(_ bool) bool { return false }
+
+@[export: 'sapp_request_present']
+fn request_present() {}
 
 pub fn quit() { ui2.native_quit() }
 

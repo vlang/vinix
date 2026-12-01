@@ -10,6 +10,7 @@ import image.png
 import os
 import qmpclient
 import time
+import voxruntime
 
 fn key_name(character u8) !string {
 	if (character >= `a` && character <= `z`) || (character >= `0` && character <= `9`) {
@@ -31,37 +32,6 @@ fn run(args []string) !string {
 	result := os.exec(args)
 	if result.exit_code != 0 { return error('${args}\n${result.output}') }
 	return result.output
-}
-
-fn copy_file(source string, destination string) ! {
-	os.mkdir_all(os.dir(destination))!
-	os.cp(os.real_path(source), destination)!
-	os.chmod(destination, int(os.stat(source)!.mode & 0o777))!
-}
-
-fn library(name string, roots []string) !string {
-	for root in roots {
-		for directory in ['usr/lib', 'lib'] {
-			path := '${root}/${directory}/${name}'
-			if os.is_file(path) { return path }
-		}
-	}
-	return error('missing runtime library: ' + name)
-}
-
-fn closure(source string, destination string, guest string, roots []string, mut copied map[string]bool) ! {
-	if destination in copied { return }
-	copy_file(source, destination)!
-	copied[destination] = true
-	info := run(['/opt/homebrew/opt/llvm/bin/llvm-readelf', '-d', source])!
-	for line in info.split_into_lines() {
-		if !line.contains('(NEEDED)') { continue }
-		name := line.all_after('[').all_before(']')
-		if name.starts_with('libX') || name.contains('xcb') || name.contains('wayland') || name.starts_with('libgtk') || name.contains('sokol') {
-			return error('unexpected display-server dependency: ' + name)
-		}
-		closure(library(name, roots)!, guest + '/usr/lib/' + name, guest, roots, mut copied)!
-	}
 }
 
 fn main() {
@@ -146,21 +116,21 @@ fn start() ! {
 	roots := [work + '/glvnd', work + '/sysroot', stable]
 	mut copied := map[string]bool{}
 	for entry in ['bin/busybox', 'bin/zsh'] {
-		closure(stable + '/' + entry, guest + '/' + entry, guest, roots, mut copied)!
+		voxruntime.closure(stable + '/' + entry, guest + '/' + entry, guest, roots, mut copied)!
 	}
 	package(root, work, guest)!
-	copy_file(stable + '/lib/ld-musl-aarch64.so.1', guest + '/lib/ld-musl-aarch64.so.1')!
-	copy_file(work + '/vinix-desktop', guest + '/usr/bin/vinix-desktop')!
-	copy_file(work + '/init', guest + '/sbin/init')!
-	copy_file(work + '/native-tests', guest + '/usr/bin/vox-native-tests')!
+	voxruntime.copy_file(stable + '/lib/ld-musl-aarch64.so.1', guest + '/lib/ld-musl-aarch64.so.1')!
+	voxruntime.copy_file(work + '/vinix-desktop', guest + '/usr/bin/vinix-desktop')!
+	voxruntime.copy_file(work + '/init', guest + '/sbin/init')!
+	voxruntime.copy_file(work + '/native-tests', guest + '/usr/bin/vox-native-tests')!
 	if os.is_file(work + '/libvox-trace.so') {
-		closure(work + '/libvox-trace.so', guest + '/usr/lib/libvox-trace.so', guest, roots, mut copied)!
+		voxruntime.closure(work + '/libvox-trace.so', guest + '/usr/lib/libvox-trace.so', guest, roots, mut copied)!
 		os.mv(guest + '/usr/bin/vox', guest + '/usr/bin/vox-real')!
-		copy_file(work + '/trace-launcher', guest + '/usr/bin/vox')!
+		voxruntime.copy_file(work + '/trace-launcher', guest + '/usr/bin/vox')!
 	}
 	for name in ['vinix-session', 'vinix-timesync', 'vinix-service-runner'] {
 		if os.is_file(work + '/services/' + name) {
-			copy_file(work + '/services/' + name, guest + '/usr/bin/' + name)!
+			voxruntime.copy_file(work + '/services/' + name, guest + '/usr/bin/' + name)!
 		}
 	}
 	for directory in ['etc/fonts', 'usr/share/fonts'] {
@@ -179,7 +149,7 @@ fn start() ! {
 	os.mkdir_all(guest + '/etc/ssl/certs')!
 	certificates := root + '/build-aarch64-firefox/staging/etc/ssl/certs/ca-certificates.crt'
 	if os.is_file(certificates) {
-		copy_file(certificates, guest + '/etc/ssl/certs/ca-certificates.crt')!
+		voxruntime.copy_file(certificates, guest + '/etc/ssl/certs/ca-certificates.crt')!
 	}
 	os.write_file(guest + '/etc/passwd', 'root:x:0:0:root:/root:/bin/zsh\n')!
 	os.write_file(guest + '/etc/group', 'root:x:0:\n')!
@@ -230,15 +200,20 @@ fn welcome_favicon() !string {
 }
 
 fn package(root string, work string, staging string) ! {
+	if os.is_dir(work + '/preinstall/usr') {
+		os.mkdir_all(staging + '/usr')!
+		run(['cp', '-Rp', work + '/preinstall/usr/.', staging + '/usr'])!
+		return
+	}
 	private := staging + '/usr/libexec/vinix-vox/root'
 	if os.exists(private) { os.rmdir_all(private)! }
 	os.mkdir_all(private)!
 	stable := root + '/build-aarch64-userland/staging'
 	roots := [work + '/glvnd', work + '/sysroot', stable]
 	mut copied := map[string]bool{}
-	closure(work + '/vox', private + '/usr/bin/vox', private, roots, mut copied)!
-	copy_file(stable + '/lib/ld-musl-aarch64.so.1', private + '/lib/ld-musl-aarch64.so.1')!
-	copy_file(work + '/launcher', staging + '/usr/bin/vox')!
+	voxruntime.closure(work + '/vox', private + '/usr/bin/vox', private, roots, mut copied)!
+	voxruntime.copy_file(stable + '/lib/ld-musl-aarch64.so.1', private + '/lib/ld-musl-aarch64.so.1')!
+	voxruntime.copy_file(work + '/launcher', staging + '/usr/bin/vox')!
 	for directory in ['etc/fonts', 'usr/share/fonts', 'etc/ssl/certs'] {
 		source := root + '/build-aarch64-firefox/staging/' + directory
 		if !os.is_dir(source) { return error('missing browser data: ' + source) }
@@ -249,7 +224,7 @@ fn package(root string, work string, staging string) ! {
 	os.mkdir_all(fonts)!
 	for name in ['Roboto-Regular.ttf', 'Roboto-Bold.ttf', 'Roboto-Italic.ttf', 'Roboto-BoldItalic.ttf',
 		'RobotoMono-Regular.ttf', 'RobotoMono-Bold.ttf', 'Roboto-OFL.txt', 'RobotoMono-OFL.txt'] {
-		copy_file(root + '/third_party/ui2/assets/fonts/' + name, fonts + '/' + name)!
+		voxruntime.copy_file(root + '/third_party/ui2/assets/fonts/' + name, fonts + '/' + name)!
 	}
-	copy_file(root + '/build-support/vox/fonts.conf', private + '/etc/fonts/vox.conf')!
+	voxruntime.copy_file(root + '/build-support/vox/fonts.conf', private + '/etc/fonts/vox.conf')!
 }
