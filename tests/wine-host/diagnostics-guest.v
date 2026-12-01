@@ -53,6 +53,7 @@ fn (b Builder) build_desktop_fixture(ui2 string) !string {
 		root + '/desktop/tools/ui2_headless_bounds.v'])!
 	b.run([root + '/desktop/tools/stage_app', app, root + '/desktop', ui2 + '/examples/calculator'])!
 	os.cp(root + '/tests/wine-host/diagnostics-fixture.v', app + '/main.v')!
+	os.cp(root + '/tests/wine-host/ping-fixture.v', app + '/ping-fixture.v')!
 	b.run([root + '/build-support/compile-v-module', root + '/desktop/execinfocore',
 		desktop + '/execinfo.c', '--arch', arch, '--header', desktop + '/execinfo_compat.h'])!
 	b.run([root + '/build-support/compile-v-module', root + '/desktop/gpucore',
@@ -80,6 +81,21 @@ fn (b Builder) build_diagnostics(binary string) ! {
 		generated, root + '/desktop/services/diagnostics'])!
 	runtime := b.work + '/v-runtime'
 	b.link_static(binary, [generated, runtime + '/execute_capture_nix.c'], [runtime])!
+}
+
+fn (b Builder) build_ping_client(binary string) ! {
+	arch := if b.host.arch == 'aarch64' { 'arm64' } else { 'amd64' }
+	generated := b.work + '/ping-client.c'
+	b.run([b.host.v, '-os', 'linux', '-arch', arch, '-gc', 'none', '-manualfree', '-prod', '-d',
+		'no_backtrace', '-d', 'no_segfault_handler', '-o', generated,
+		b.host.root + '/tests/wine-host/ping-client.v'])!
+	lib := b.sysroot + '/usr/lib'
+	b.run([b.llvm + '/clang', '--target=${b.host.arch}-linux-musl', '-no-pie', '-nostdinc', '-nostdlib',
+		'-isystem', b.gcc + '/include', '-isystem', b.sysroot + '/usr/include', '-D_GNU_SOURCE',
+		'-O2', '-w', lib + '/crt1.o', lib + '/crti.o', b.gcc + '/crtbegin.o', generated,
+		b.work + '/v-runtime/execute_capture_nix.c', '-L' + lib, '-L' + b.gcc, '-lX11', '-lgcc_eh',
+		'-lc', '-lgcc', '-lm', '-lpthread', b.gcc + '/crtend.o', lib + '/crtn.o', '-fuse-ld=lld',
+		'-Wl,--dynamic-linker=/lib/ld-musl-${b.host.arch}.so.1', '-o', binary])!
 }
 
 fn (b Builder) stage_libraries(extras string, binaries []string) ! {
@@ -135,6 +151,9 @@ fn (b Builder) stage_runtime() !string {
 		os.cp(source, extras + '/usr/bin/' + name)!
 		binaries << source
 	}
+	client := extras + '/usr/bin/vinix-ping-client'
+	b.build_ping_client(client)!
+	binaries << client
 	shell := b.userland + '/bin/busybox'
 	os.cp(shell, extras + '/bin/sh')!
 	binaries << shell
@@ -178,7 +197,8 @@ fn qualify() ! {
 	extras := b.stage_runtime()!
 	mut selected := map[string]string{}
 	for path in [kernel, guest, extras + '/usr/bin/vinix-wine-host', extras + '/usr/bin/Xvfb',
-		extras + '/usr/bin/xclock', extras + '/usr/bin/vinix-diagnostics'] {
+		extras + '/usr/bin/xclock', extras + '/usr/bin/vinix-ping-client',
+		extras + '/usr/bin/vinix-diagnostics'] {
 		selected[path] = sha256.sum(os.read_bytes(path)!).hex()
 	}
 	os.write_file(work + '/input-sha256.json', json2.encode(selected) + '\n')!
@@ -190,6 +210,7 @@ fn qualify() ! {
 		required:     ['HWTEST START ' + fixture_name,
 			'HWTEST INFO hosted X11 authenticated reply, stalled server timeout, and late reply PASS',
 			'HWTEST INFO hosted X11 actual client crash, reaping, and redacted export PASS',
+			'HWTEST INFO hosted X11 EWMH ping recovery, server stall, and replacement controls PASS',
 			'HWTEST PASS ' + fixture_name]
 		ending:       .poweroff
 	}
@@ -198,7 +219,7 @@ fn qualify() ! {
 		guest:   guest
 		extras:  extras
 		state:   work + '/boot'
-		timeout: 120
+		timeout: 220
 		keep:    true
 	})
 	os.write_file(work + '/outcome.json', json2.encode(outcome) + '\n')!

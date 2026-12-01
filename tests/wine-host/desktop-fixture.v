@@ -97,7 +97,7 @@ fn check_hosted_health() ! {
 	os.mkdir(home)!
 	os.chmod(home, 0o700)!
 	defer { os.rmdir_all(home) or {} }
-	for mode in ['probe-reply', 'probe-delayed', 'probe-legacy', 'probe-close'] {
+	for mode in ['probe-reply', 'probe-delayed', 'probe-legacy', 'probe-close', 'probe-client'] {
 		child := desktop_spawn_x11_program(os.executable(), home + '/' + mode, 1, 1,
 			'/usr/bin/true', [mode, '/private/file.txt'], true, false, false, false) or {
 			return error('could not start the hosted health fixture')
@@ -107,6 +107,7 @@ fn check_hosted_health() ! {
 			input_fd: child.input
 			host_status_fd: child.status
 			health: HostedHealth{fd: child.health, probe_at: hosted_health_announcement_ms}
+			diagnostic_component: 'fixture-ping'
 		}
 		assert app.health.fd > 2 && C.fcntl(app.health.fd, C.F_GETFL) & C.O_NONBLOCK != 0
 		assert C.fcntl(app.health.fd, C.F_GETFD) & C.FD_CLOEXEC != 0
@@ -115,7 +116,7 @@ fn check_hosted_health() ! {
 			assert app.health.fd == -1
 		} else {
 			mut ready := C.pollfd{fd: app.health.fd, events: C.POLLIN}
-			assert C.poll(unsafe { &ready }, 1, 2_000) == 1 && ready.revents & C.POLLIN != 0
+			assert C.poll(unsafe { &ready }, 1, 2_000) == 1 && ready.revents & C.POLLIN != 0, mode
 			assert !app.poll_host(home, 100)
 			assert app.health.active && app.health.deadline == 100 + hosted_health_deadline_ms
 			expiry := app.health.deadline
@@ -125,7 +126,13 @@ fn check_hosted_health() ! {
 				assert !app.poll_host(home, expiry + 1)
 				assert C.write(app.input_fd, c'x', 1) == 1
 			}
-			if mode in ['probe-reply', 'probe-delayed'] {
+			if mode == 'probe-client' {
+				assert app.health.client_ping
+				assert C.poll(unsafe { &ready }, 1, 2_000) == 1 && ready.revents & C.POLLIN != 0
+				assert !app.poll_host(home, expiry)
+				assert app.health.deadline == expiry && !app.health.reported
+			}
+			if mode in ['probe-reply', 'probe-delayed', 'probe-client'] {
 				assert C.poll(unsafe { &ready }, 1, 2_000) == 1 && ready.revents & C.POLLIN != 0
 				assert !app.poll_host(home, expiry + 2)
 				assert app.health.deadline == 0 && !app.health.reported
@@ -136,9 +143,10 @@ fn check_hosted_health() ! {
 		assert app.health.fd == -1 && desktop_wait_child(child.pid) == 0
 	}
 	journal := diagnosticlog.session(home)!
-	assert journal.summary()!.events == [diagnosticlog.Count{.application_response_timeout, 1}]
+	assert journal.summary()!.events == [diagnosticlog.Count{.application_response_timeout, 2}]
 	raw := os.read_file(home + '/.vinix-diagnostics/events.jsonl')!
 	assert raw.contains('"kind":"application_response_timeout","component":"x11-host"')
+	assert raw.contains('"kind":"application_response_timeout","component":"fixture-ping","pid":0')
 	assert raw.contains('"value":${hosted_health_deadline_ms}}') && !raw.contains('/private/file.txt')
 	println('HOSTED HEALTH PASS: probe receipt, live timeout once, recovery, ignored legacy channel and explicit close')
 }
@@ -148,10 +156,14 @@ fn exercise_probe_child(mode string) {
 	assert fd > 2
 	mut byte := u8(0)
 	if mode != 'probe-legacy' {
-		assert C.write(fd, c'H', 1) == 1
+		assert C.write(fd, if mode == 'probe-client' { c'L' } else { c'H' }, 1) == 1
 		mut wait := C.pollfd{fd: fd, events: C.POLLIN}
 		assert C.poll(unsafe { &wait }, 1, 2_000) == 1
 		assert C.read(fd, unsafe { &byte }, 1) == 1 && byte == `P`
+		if mode == 'probe-client' {
+			assert os.getenv('VINIX_X11_CLIENT_PING') == '1'
+			assert C.write(fd, c'T', 1) == 1
+		}
 		if mode == 'probe-delayed' { assert C.read(0, unsafe { &byte }, 1) == 1 && byte == `x` }
 		if mode != 'probe-close' { assert C.write(fd, c'A', 1) == 1 }
 	}
@@ -210,7 +222,7 @@ fn main() {
 				return
 			}
 			'bridge-failure' { C._exit(17) }
-			'probe-reply', 'probe-delayed', 'probe-legacy', 'probe-close' {
+			'probe-reply', 'probe-delayed', 'probe-legacy', 'probe-close', 'probe-client' {
 				exercise_probe_child(os.args[6])
 				return
 			}

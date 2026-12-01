@@ -212,6 +212,7 @@ fn fixture_ordinary_x11() ! {
 	fixture_wait_for_reply(mut app)!
 	if app.health.reported { return error('late real reply did not reset probe state') }
 	fixture_crash_xclock(mut app, client.pid, server)!
+	fixture_client_ping()!
 }
 
 fn fixture_init_x11() ! {
@@ -277,6 +278,7 @@ fn main() {
 	}
 	println('HWTEST INFO hosted X11 authenticated reply, stalled server timeout, and late reply PASS')
 	println('HWTEST INFO hosted X11 actual client crash, reaping, and redacted export PASS')
+	println('HWTEST INFO hosted X11 EWMH ping recovery, server stall, and replacement controls PASS')
 	println('HWTEST PASS ' + x11_fixture_scenario)
 	C.reboot(C.RB_POWER_OFF)
 }

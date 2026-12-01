@@ -1438,7 +1438,10 @@ fn desktop_spawn_x11_program(host string, directory string, width int, height in
 		&char(desktop_shell_entry.str), &char(desktop_runtime_entry.str), &char(desktop_config_entry.str), &char(desktop_cache_entry.str), &char(desktop_data_entry.str), &char(desktop_state_entry.str), c'LD_LIBRARY_PATH=/usr/lib:/usr/lib/xorg/modules',
 		c'LIBGL_DRIVERS_PATH=/usr/lib/xorg/modules/dri:/usr/lib/dri']
 	if report[1] >= 0 { envp << &char(report_entry.str) }
-	if health[1] >= 0 { envp << &char(health_entry.str) }
+	if health[1] >= 0 {
+		envp << &char(health_entry.str)
+		envp << c'VINIX_X11_CLIENT_PING=1'
+	}
 	if roblox_apk_env.len > 0 {
 		envp << &char(roblox_apk_env.str)
 	}

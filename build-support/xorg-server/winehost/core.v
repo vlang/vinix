@@ -25,11 +25,17 @@ struct C.XClientData { mut: l [5]i64 }
 @[typedef]
 struct C.XClientMessageEvent { mut: @type i32 window u64 message_type u64 format i32 data C.XClientData }
 @[typedef]
+struct C.XPropertyEvent { window u64 atom u64 time u64 send_event i32 }
+@[typedef]
+struct C.XUnmapEvent { window u64 send_event i32 }
+@[typedef]
+struct C.XDestroyWindowEvent { window u64 send_event i32 }
+@[typedef]
 struct C.XSelectionEvent { mut: @type i32 display &C.Display requestor u64 selection u64 target u64 property u64 time u64 }
 @[typedef]
 struct C.XSelectionRequestEvent { owner u64 requestor u64 selection u64 target u64 property u64 time u64 }
 @[typedef]
-struct C.XEvent { mut: @type i32 xclient C.XClientMessageEvent xselection C.XSelectionEvent xselectionrequest C.XSelectionRequestEvent }
+struct C.XEvent { mut: @type i32 xclient C.XClientMessageEvent xselection C.XSelectionEvent xselectionrequest C.XSelectionRequestEvent xproperty C.XPropertyEvent xunmap C.XUnmapEvent xdestroywindow C.XDestroyWindowEvent }
 struct HostEvent { mut: magic u32 kind u32 x i32 y i32 length u32 }
 struct HeldKey { mut: code u8 release_at_ms u64 }
 struct UnicodeKey { mut: code u8 symbol u64 tap_number u64 tapped_at_ms u64 }
@@ -139,6 +145,7 @@ fn C.XInternAtom(voidptr, &char, i32) u64
 fn C.XGetWMProtocols(voidptr, u64, voidptr, voidptr) i32
 fn C.XGetInputFocus(voidptr, voidptr, voidptr) i32
 fn C.XSendEvent(voidptr, u64, i32, i64, voidptr) i32
+fn C.XSelectInput(voidptr, u64, i64) i32
 fn C.XMoveResizeWindow(voidptr, u64, i32, i32, u32, u32) i32
 fn C.XRaiseWindow(voidptr, u64) i32
 fn C.XCreateSimpleWindow(voidptr, u64, i32, i32, u32, u32, u32, u64, u64) u64
@@ -882,6 +889,7 @@ pub fn host_main(argc i32, argv &&char) i32 {
 		status_channel := application_status_channel()
 		defer { if status_channel >= 0 { C.close(status_channel) } }
 		mut health := health_channel()
+		want_client_ping := client_ping_requested()
 		defer { if health >= 0 { C.close(health) } }
 		legacy_arguments[0] = command
 		command_arguments := if literal_arguments { argv + 5 } else { &legacy_arguments[0] }
@@ -948,7 +956,9 @@ pub fn host_main(argc i32, argv &&char) i32 {
 		wine_pid = spawn_wine(display_name, &authority[0], command, command_arguments)
 		if wine_pid > 1 && C.strcmp(command, c'/usr/bin/run-roblox-client') == 0 { application_group = wine_pid }
 		if wine_pid < 0 { C.perror(c'vinix-wine-host: fork Wine'); C.vwh_set_running(0) }
-		if health >= 0 && (wine_pid <= 0 || !send_health(health, `H`)) {
+		mut ping := ClientPing{}
+		if health >= 0 && want_client_ping && wine_pid > 0 { ping = start_client_ping(display) }
+		if health >= 0 && (wine_pid <= 0 || !send_health(health, if ping.clock != 0 { `L` } else { `H` })) {
 			C.close(health)
 			health = -1
 		}
@@ -982,10 +992,12 @@ pub fn host_main(argc i32, argv &&char) i32 {
 				if C.XGetSelectionOwner(display,clipboard_selection)!=clipboard_window { clipboard_copy_deadline=monotonic_millis()+2000; clipboard_copy_target=clipboard_targets; C.XConvertSelection(display,clipboard_selection,clipboard_targets,clipboard_utf8,clipboard_window,0); C.XFlush(display) }
 			}
 			if fill_surface { if fill_tick % 10 == 0 { fill_top_window(display) }; fill_tick++ }
+			if health >= 0 && C.vwh_running() != 0 { ping.check(display, monotonic_millis()) }
 			mut drawn := false
 			for C.XPending(display) > 0 {
 				C.memset(x_event, 0, sizeof(C.XEvent))
 				C.XNextEvent(display, x_event)
+				if health >= 0 && ping.target != 0 { ping.observe(display, x_event) }
 				if x_event.@type == C.SelectionRequest { clipboard_selection_request(display, &x_event.xselectionrequest) }
 				if x_event.@type == C.SelectionNotify { clipboard_copy_reply(display,&x_event.xselection,directory) }
 				if damage != 0 && x_event.@type == damage_event_base + C.XDamageNotify { drawn = true }
@@ -995,6 +1007,10 @@ pub fn host_main(argc i32, argv &&char) i32 {
 				if C.vwh_running() != 0 { report_application_status(status_channel, wine_pid, status) }
 				wine_pid = -1
 				C.vwh_set_running(0)
+			}
+			if health >= 0 && C.vwh_running() != 0 && ping.deadline != 0
+				&& ping.overdue(monotonic_millis()) && send_health(health, `T`) {
+				ping.reported = true
 			}
 			if hold_game_keys { release_expired_game_keys(display) }
 			sleep_10ms()

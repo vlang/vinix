@@ -79,6 +79,26 @@ requires a guest-initiated QEMU poweroff. This is a headless boot of the current
 desktop diagnostic code, with installed-session menus and signed application
 routing exercised by the separate Software X11 fixture.
 
+### Hosted application responsiveness
+
+The bridge also monitors the current visible top-level window when the
+window advertises `_NET_WM_PING` in `WM_PROTOCOLS`. It sends a server-timestamped
+ping and checks the timestamp and window in the response routed to the X11
+root. Regular X server round trips and revalidation of the window guard the
+five-second deadline. A missed reply adds one `application_response_timeout`
+for the hosted component, with PID zero. A reply resumes monitoring. Window
+closure, replacement, and interrupted server progress cancel an unreported
+probe. The journal notification is negotiated separately from the XSync
+heartbeat. [EWMH window manager protocols](https://specifications.freedesktop.org/wm/latest/ar01s06.html)
+
+The native fixture also starts a small Xlib client that replies to normal
+pings, sends a mismatched timestamp while suppressing a valid reply, and
+replaces its probed window with a window that omits support. It pauses Xvfb
+mid-probe to verify cancellation, checks one client timeout when only the
+client withholds a reply, and then verifies recovery through a late reply.
+
+### Retained guest results
+
 Revision `18bad6a7d` passed on AArch64 HVF in 26.5 seconds and x86-64 TCG
 in 55.8 seconds. The final boots used separate scratch directories with the
 same fixture binaries and staged root files. Both QMP transcripts recorded

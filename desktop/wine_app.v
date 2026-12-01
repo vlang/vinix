@@ -575,15 +575,21 @@ fn (mut app HostedX11App) reap_host(home string) bool {
 
 fn (mut app HostedX11App) poll_host(home string, now i64) bool {
 	if app.reap_host(home) { return true }
-	if !app.health.poll(now) { return false }
+	event := app.health.poll(now)
+	if event == .none { return false }
 	// Observe a real exit before attributing a missing reply to a live host.
 	if app.reap_host(home) { return true }
 	journal := diagnosticlog.session(home) or {
 		unsafe { err.free() }
 		return false
 	}
-	journal.report(diagnosticlog.event(.application_response_timeout, 'x11-host', app.host_pid,
-		int(hosted_health_deadline_ms)))
+	if event == .client_timeout {
+		journal.report(diagnosticlog.event(.application_response_timeout, app.diagnostic_component,
+			0, hosted_client_ping_deadline_ms))
+	} else {
+		journal.report(diagnosticlog.event(.application_response_timeout, 'x11-host', app.host_pid,
+			int(hosted_health_deadline_ms)))
+	}
 	return false
 }
 
