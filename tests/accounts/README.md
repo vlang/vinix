@@ -55,6 +55,25 @@ personal-file retention through the real package CLI.
 | `audit` | After an account in a login session ran the sweep and gave a wrong password, and an administrator ran an action: the kernel's stream holds a refused `policy` record for the host name, restart, mount and the clock, and refused `network`, `signal`, `identity`, `seat` and `file` records, each with the account's uid, its login uid and a login session that is not the system's; the refused port is 80 and the signalled process is 1; three logins are recorded; root outside any login is recorded as allowed to set the host name; the authentication service's refusal and its run of an action are there as `service` records in the callers' logins. An account can read neither stream nor the log directory, and its attempt to report a record of its own is refused and leaves nothing. The collector writes every record once to a 0600 log in a 0700 directory, adds nothing on a second pass, and after 600 refusals between two passes writes exactly one gap whose numbers match the kernel's count; with a small size and two kept, more records leave exactly the log and two set-aside logs. |
 | `keyring` | As an account in a login session, with the service running: no store, then one made (a 39-character recovery key; a second `init` refused), a secret set, read back, listed; locked, when reading is refused; a wrong password refused and the right one accepted; the password changed, the old one then refused, and a change with the wrong old password refused; a wrong recovery key refused, the right one opening the store, setting a new password and being replaced, after which the old recovery key is refused; the socket 0600 in a 0700 directory. On disk the store is the account's, 0600, one item, and holds neither the secret, the names it is stored under nor any of the passwords. Another account cannot read it; root is told it has no store. Then two logins through the session manager: the account with a store finds it open, with its secret, as soon as its session's first program asks; the account without finds none and none is made; and no keyring service is left when the sessions are over. |
 
+## Service administration receipts
+
+The `service-admin` scenario passed on AArch64 and x86_64 for revision
+`fc3052969`. The guest ran the installed CLI, authentication daemon, desktop
+broker and service runner. The native `desktop/tools/test-services.v` suite
+also passed, including the heap checks for repeated status reads and rejected
+service starts.
+
+The complete QEMU workspaces and verified `.inventory.json` receipts are under
+`~/.local/state/vinix`.
+
+| Architecture | Workspace | Inventory SHA-256 |
+| --- | --- | --- |
+| AArch64 | `section18-service-admin-arm64-release` | `4246b08119b654ecea2a1032a409bbe58721fedc1bda5839bb0960ed8f307319` |
+| x86_64 | `section18-service-admin-amd64-release` | `017654cd5d93966faea7f0463a44d34c2b5ff55c75d6ef84ef908dc07a40c69e` |
+
+The same directory holds `section18-service-admin-host.log` with SHA-256
+`6ee016c503165b9b340690b587358854b28da9b5c5e6e4f768183c381cc6d767`.
+
 ## What this does not cover
 
 No desktop and no login screen: the scenarios test the tools and the kernel
