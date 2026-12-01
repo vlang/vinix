@@ -182,3 +182,24 @@ The retained evidence is at `~/.local/state/vinix/section18-x11-provenance.Ov2AW
 It includes the selected archives, receipts, test ISOs, source patch and
 build logs. Its verified adjacent `.inventory.json` has SHA-256
 `bf26c9f7350422d4d32e617c692d9de830e49b0adb8dbfc24302450a8a268902`.
+
+### Ruby runtime verification
+
+The production Ruby staging script from `e583dc83f` recorded 17 cached
+Alpine 3.21 APKs for AArch64. Replaying receipt capture from those selected
+archives produced identical receipt bytes. The fixture matched both staged
+executables, then verified an ISO containing the original Ruby binary and
+a replaced Rake. The final match list included Ruby and omitted Rake.
+Repeated manifest capture returned identical bytes.
+
+Three V test files passed. The previous 898-entry AArch64 and 7,206-entry
+x86-64 image fixture manifests also verified unchanged. This qualification
+covered the Ruby staging script and a small ISO fixture. A production
+desktop ISO rebuild remains open.
+
+The complete stage, selected APKs, fixture ISO, source patch and logs are
+under `~/.local/state/vinix/section18-ruby-provenance`. The retained
+`ruby-overlay-proof.tar.gz` matched its original workspace and has SHA-256
+`91fca1cd908e6d38b5e4d8ee04b0778f30eb05d85cc4a01583f5289be82050e8`.
+Its verified adjacent inventory receipt has SHA-256
+`17ce6bc51157c9a0f0f44313abf1480b025b6274758e6deeb939b19e6db52cb9`.
