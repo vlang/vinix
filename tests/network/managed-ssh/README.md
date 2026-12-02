@@ -92,3 +92,18 @@ CLI and authorization test suite also passed.
 The fixture workspaces and kernel-independent tool builds are retained under
 `~/.local/state/vinix/m1-ssh-persist.rYCXvS`. The `SHA256SUMS` digest is
 `1417f20fa93717b32ed03e2e0ecf8d5c100110bec004ac9e461746aaa7002192`.
+
+### Configuration preflight qualification
+
+Implementation `12cfefa51` passed the two-boot managed SSH suite on AArch64
+HVF and x86-64 TCG using packaged OpenSSH 9.9p2 and kernels from `14021c7db`.
+The guest verified administrator authorization and its audit entries, fixed
+failure diagnostics, the timeout on a blocked host key, and that validation
+left the running listener, authenticated session, and saved profile intact.
+All four native administrator CLI and authorization test files passed.
+
+The two restored workspaces matched their archives under
+`~/.local/state/vinix/section18-ssh-preflight.j5J1Z0/proof`. The bundle includes
+the native and guest logs, test commands, tool versions, and input checksums.
+The adjacent `proof.inventory.json` verified the retained bundle and has SHA-256
+`cc546aad8654bcd9118ba58802e5d76d7c444ffd1b2ce0187e5f697c6cedee83`.
