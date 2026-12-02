@@ -321,3 +321,22 @@ receipt has SHA-256
 The checked sibling `.inventory.json` covers the complete retained workspace.
 Its SHA-256 is
 `98dd9bc3b9a594c8d02be8d352c59cdd209b95a6156bf4307c9ec72db4ef874f`.
+
+### Firefox ESR verification
+
+The production staging scripts with revision `fa4e55a77` recorded the
+Alpine v3.22 Firefox ESR 140.11.0 closure from 124 AArch64 APKs and
+125 x86-64 APKs. Replaying each receipt from its input archives produced
+identical bytes, and both builders reused their completed staging caches.
+
+The fixture ISO for each architecture matched the original Firefox
+executable to its APK and excluded the replaced `application.ini` from
+the match list. Both produced identical manifests on repeat capture.
+Four native V test files passed, and the previously retained AArch64
+and x86-64 musl fixtures verified with their original manifests.
+
+The retained workspace `~/.local/state/vinix/section18-firefox-provenance.vJWy5L`
+contains both production stages, source APKs and indexes, fixture ISOs,
+source revision and test logs. The sibling inventory was recorded and
+checked against the complete workspace. Its SHA-256 is
+`e5cb251e8ef4eb0c31b0a033eaa26e6c222a48df703e6e6f3e093ea7605570ec`.
