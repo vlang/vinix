@@ -256,6 +256,30 @@ complete retained workspace passed typed inventory read-back. Its adjacent
 `live-ipv4-trial.inventory.json` has SHA-256
 `be2060481145a2e752d115a2150ab518076f69ebb431f08df82db4414d44e5e0`.
 
+### IPv4 trial cancellation qualification
+
+Revision `8992b585c` passed `managed-ipv4-cancel` and `managed-ipv4-trial`
+on AArch64 HVF and x86-64 TCG with the retained live-profile kernels.
+The new fixture verified the exact address, prefix and gateway after
+acknowledgement, restored UDP connectivity, and successful and denied
+administrator audit records. Both guests refused wrong and stale
+fingerprints, malformed packets and a superseded revision. They also
+restored the previous profile after a requester disconnected before
+reading the acknowledgement. The existing confirmation and timeout
+scenarios passed. All four guests powered off through QMP's guest-shutdown
+path. Three native test files and the Linux system-tool check passed.
+
+The stock guest links exceeded the 300-second controller limit. The replay
+linked the retained generated C at `-O0`, built the changed admin and system
+tools with the standard cross-build helper, and used pinned account and
+authentication binaries from the earlier trial qualification. It exercised
+guest-local administration and real UDP traffic.
+
+The source patch, commands, failed link attempts, executables and guest
+logs are in `~/.local/state/vinix/section18-ipv4-cancel.fsXRr5`. The verified
+sibling `.inventory.json` has SHA-256
+`4ab0bdfdc996a603050260e4556b623fecdcdf5498e9add9174b6e596b089133`.
+
 ### SSH reconnect during a live trial
 
 On AArch64 HVF and x86-64 TCG, host OpenSSH connected to the packaged
