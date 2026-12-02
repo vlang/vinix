@@ -2362,6 +2362,12 @@ CPU 制限回数
 activity.groups.cpu_throttle_time
 CPU 制限予定時間
 -----
+activity.groups.cpu_quota
+CPU 使用上限
+-----
+activity.groups.cpu_period
+CPU 周期
+-----
 activity.groups.io_throttles
 ディスク制限回数
 -----

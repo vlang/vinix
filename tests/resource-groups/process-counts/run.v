@@ -38,6 +38,7 @@ fn main() {
 				required:     ['HWTEST START process-counts', 'HWTEST GROUP DISK I/O PASS',
 					'HWTEST CASE group pressure reported CPU throttle events',
 					'HWTEST CASE verified scheduled CPU throttle time',
+					'HWTEST CASE verified finite and unlimited CPU quotas, periods and same-device bind refusal PASS',
 					'HWTEST CASE group pressure reported disk throttle events',
 					'HWTEST CASE group memory pressure normal, warning, normal PASS',
 					'HWTEST CASE verified configured memory limits and pressure events PASS',

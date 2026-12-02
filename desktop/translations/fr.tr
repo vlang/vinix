@@ -2362,6 +2362,12 @@ Limitations CPU
 activity.groups.cpu_throttle_time
 Durée de bridage CPU prévue
 -----
+activity.groups.cpu_quota
+Quota CPU
+-----
+activity.groups.cpu_period
+Période CPU
+-----
 activity.groups.io_throttles
 Limitations disque
 -----

@@ -166,6 +166,9 @@ fn check_group_cpu() ! {
 	if activitygroupio.cpu_times(ancestor, device, true, &data[0]) != activitygroupio.CpuTimes{} {
 		return error('global root placeholder was shown as measured CPU time')
 	}
+	if activitygroupio.cpu_limit(ancestor, device, &data[0]) != none {
+		return error('global root exposed a configured CPU quota')
+	}
 	parent_before := activitygroupio.cpu_times(workload, device, false, &data[0]).usage_ns or {
 		return error('workload has no measured CPU time')
 	}
@@ -176,7 +179,13 @@ fn check_group_cpu() ! {
 	throttled_before := initial_cpu.throttled_ns or { return error('descendant has no throttle duration') }
 	before := group_pressure(descendant, device, &data[0])!
 	write_control(leaf + '/cpu.max', '1000 100000', 0)!
-	defer { write_control(leaf + '/cpu.max', 'max', 0) or {} }
+	defer { write_control(leaf + '/cpu.max', 'max 100000', 0) or {} }
+	finite := activitygroupio.cpu_limit(descendant, device, &data[0]) or {
+		return error('descendant has no verified CPU quota')
+	}
+	if finite.quota_us != ?u64(1000) || finite.period_us != 100000 {
+		return error('unexpected finite CPU quota or period')
+	}
 	pid := i32(C.fork())
 	if pid == 0 {
 		write_control(leaf + '/cgroup.procs', '0', 0) or { C._exit(1) }
@@ -210,6 +219,24 @@ fn check_group_cpu() ! {
 		return error('invalid scheduled CPU throttle duration: ${throttled_before} -> ${throttled_after} ns')
 	}
 	report('HWTEST CASE verified scheduled CPU throttle time ${throttled_before} -> ${throttled_after} ns PASS')
+	write_control(leaf + '/cpu.max', 'max 250000', 0)!
+	unlimited := activitygroupio.cpu_limit(descendant, device, &data[0]) or {
+		return error('unlimited CPU setting became unreadable')
+	}
+	if unlimited.quota_us != none || unlimited.period_us != 250000 {
+		return error('unlimited CPU setting lost its configured period')
+	}
+	limit_source := sibling + '/cpu.max'
+	limit_target := leaf + '/cpu.max'
+	if C.mount(&char(limit_source.str), &char(limit_target.str), unsafe { nil }, u64(C.MS_BIND), unsafe { nil }) != 0 {
+		return error('bind a sibling CPU quota over the target: errno ${last_error()}')
+	}
+	verified := activitygroupio.cpu_limit(descendant, device, &data[0])
+	if C.umount2(&char(limit_target.str), 0) != 0 { return error('unmount the substitute CPU quota') }
+	if verified != none || activitygroupio.cpu_times(descendant, device, false, &data[0]).throttled_ns == none {
+		return error('CPU quota reader accepted a substitute or lost independent throttle data')
+	}
+	report('HWTEST CASE verified finite and unlimited CPU quotas, periods and same-device bind refusal PASS')
 	verified_count := activitygroupio.open_control(descendant, c'cgroup.vinix.processes')
 	if verified_count < 0 { return error('verified count path failed: errno ${last_error()}') }
 	C.close(verified_count)
@@ -455,6 +482,12 @@ fn check_child_namespace(group_fd i32, ancestor_fd i32, outside_identity i32, pa
 	cpu := activitygroupio.cpu_times(directory, device, true, &data[0])
 	if cpu.usage_ns == none || cpu.throttled_ns == none {
 		return error('namespace root hid the real group CPU time')
+	}
+	limit := activitygroupio.cpu_limit(directory, device, &data[0]) or {
+		return error('namespace root hid the real group CPU setting')
+	}
+	if limit.quota_us != none || limit.period_us != 100000 {
+		return error('namespace root reported a different group CPU setting')
 	}
 	if activitygroupio.charged_memory_bytes(directory, device, &data[0]) == none {
 		return error('namespace root hid the real group memory charge')

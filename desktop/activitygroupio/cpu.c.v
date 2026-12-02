@@ -62,6 +62,38 @@ pub:
 	throttled_ns ?u64
 }
 
+pub struct CpuLimit {
+pub:
+	// An absent quota within a verified limit means cpu.max says "max".
+	quota_us  ?u64
+	period_us u64
+}
+
+pub fn cpu_limit(directory int, device u64, buffer &u8) ?CpuLimit {
+	return parse_cpu_limit(verified_control_text(directory, c'cpu.max', device, buffer, 64)?)
+}
+
+fn parse_cpu_limit(data string) ?CpuLimit {
+	mut quota := ?u64(none)
+	mut separator := 3
+	if !data.starts_with('max ') {
+		if data.len == 0 || data[0] < `0` || data[0] > `9` { return none }
+		value, end := activityhistory.number(data, 0)?
+		if value < 1000 || value > max_u64 / 1000 { return none }
+		quota = value
+		separator = end
+	}
+	start := separator + 1
+	if start >= data.len || data[separator] != ` ` || data[start] < `0` || data[start] > `9` {
+		return none
+	}
+	period, end := activityhistory.number(data, start)?
+	if period < 1000 || period > 1_000_000 || end != data.len - 1 || data[end] != `\n` {
+		return none
+	}
+	return CpuLimit{quota_us: quota, period_us: period}
+}
+
 pub fn cpu_times(directory int, device u64, root_path bool, buffer &u8) CpuTimes {
 	if root_path {
 		// Vinix's global cgroup root publishes placeholder cpu.stat and has

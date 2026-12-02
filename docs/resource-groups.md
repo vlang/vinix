@@ -44,6 +44,10 @@ verified Groups view.
 When that group first enters throttling in a period, the kernel adds the
 remaining scheduled time in that period. Activity Monitor shows the
 cumulative counter as **Scheduled CPU throttle time** in Groups.
+The same view shows the group's configured **CPU quota** and **CPU period**
+in microseconds from its verified `cpu.max`. `max` displays as **Unlimited**
+with its configured period, while unavailable fields display a dash.
+Ancestor quotas continue to constrain a group with an unlimited local quota.
 
 `memory.current` is logical committed anonymous usage plus conservative kernel
 capacity reservations, rather than RSS. `memory.stat` separates `anon`, `kernel`

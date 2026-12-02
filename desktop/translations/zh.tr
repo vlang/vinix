@@ -2362,6 +2362,12 @@ CPU 限流次数
 activity.groups.cpu_throttle_time
 CPU 预计限流时间
 -----
+activity.groups.cpu_quota
+CPU 时间上限
+-----
+activity.groups.cpu_period
+CPU 周期
+-----
 activity.groups.io_throttles
 磁盘限流次数
 -----

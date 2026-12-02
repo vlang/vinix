@@ -2363,6 +2363,12 @@ CPU throttle events
 activity.groups.cpu_throttle_time
 Scheduled CPU throttle time
 -----
+activity.groups.cpu_quota
+CPU quota
+-----
+activity.groups.cpu_period
+CPU period
+-----
 activity.groups.io_throttles
 Disk throttle events
 -----

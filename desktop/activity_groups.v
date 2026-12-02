@@ -5,7 +5,7 @@ import desktop.activitygroupio
 import ui2
 
 const activity_group_top = 38
-const activity_group_height = 352
+const activity_group_height = 392
 const activity_group_read_limit = 4096
 const activity_group_mount_limit = 32768
 const activity_group_count_file = 'cgroup.vinix.processes'
@@ -24,6 +24,7 @@ struct ActivityGroupAccounting {
 	counts       ActivityGroupCounts
 	cpu_ns       ?u64
 	cpu_throttled_ns ?u64
+	cpu_limit    ?activitygroupio.CpuLimit
 	memory_bytes ?u64
 	memory       activitygroupio.MemoryControls
 	disk_bytes   ?activitygroupio.DiskBytes
@@ -52,6 +53,8 @@ mut:
 	disk_write_text string = '—'
 	cpu_throttles_text string = '—'
 	cpu_throttle_time_text string = '—'
+	cpu_quota_text     string = '—'
+	cpu_period_text    string = '—'
 	io_throttles_text  string = '—'
 	tasks_text         string = '—'
 	task_limit_text    string = '—'
@@ -213,6 +216,7 @@ fn activity_group_read_accounting(path string, identity ActivityGroupIdentity, r
 		counts: counts
 		cpu_ns: cpu.usage_ns
 		cpu_throttled_ns: cpu.throttled_ns
+		cpu_limit: if siblings_verified { activitygroupio.cpu_limit(directory, identity.device, buffer) } else { none }
 		memory_bytes: pressure.memory_bytes
 		memory: pressure.memory
 		disk_bytes: if siblings_verified { activitygroupio.disk_bytes(directory, identity.device, root_path, buffer, activity_group_read_limit) } else { none }
@@ -274,7 +278,11 @@ fn activity_group_time(value ?u64) string {
 fn activity_group_throttle_time(value ?u64) string {
 	ns := value or { return '—' }
 	if ns == 0 || ns >= 10_000_000 { return activity_group_time(value) }
-	microseconds := (ns / 1000).str()
+	return activity_group_microseconds(ns / 1000)
+}
+
+fn activity_group_microseconds(value u64) string {
+	microseconds := value.str()
 	defer { unsafe { microseconds.free() } }
 	return '${microseconds} µs'
 }
@@ -325,6 +333,10 @@ fn (mut groups ActivityGroups) sample(monitor &ActivityMonitor, proc_root string
 			row.count_text = '${direct} / ${subtree}'
 			if cpu_ns := live.cpu_ns { cpu_time = cpu_ns }
 			row.cpu_throttle_time_text = activity_group_throttle_time(live.cpu_throttled_ns)
+			if limit := live.cpu_limit {
+				if quota := limit.quota_us { row.cpu_quota_text = activity_group_microseconds(quota) }
+				row.cpu_period_text = activity_group_microseconds(limit.period_us)
+			}
 			if charged := live.memory_bytes { memory_bytes = charged }
 			high := live.memory.high_bytes or { u64(max_u64) }
 			limit := live.memory.max_bytes or { u64(max_u64) }
@@ -374,6 +386,8 @@ fn (mut groups ActivityGroups) clear() {
 			row.disk_write_text.free()
 			row.cpu_throttles_text.free()
 			row.cpu_throttle_time_text.free()
+			row.cpu_quota_text.free()
+			row.cpu_period_text.free()
 			row.io_throttles_text.free()
 			row.tasks_text.free()
 			row.task_limit_text.free()
@@ -418,6 +432,12 @@ fn (row &ActivityGroupRow) task_limit_label() string {
 	return if limit == activitygroupio.unlimited_tasks { tr('activity.groups.unlimited') } else { row.task_limit_text }
 }
 
+fn (row &ActivityGroupRow) cpu_quota_label() string {
+	live := row.live or { return row.cpu_quota_text }
+	limit := live.cpu_limit or { return row.cpu_quota_text }
+	return if limit.quota_us == none { tr('activity.groups.unlimited') } else { row.cpu_quota_text }
+}
+
 fn activity_group_memory_limit_label(value ?u64, formatted string) string {
 	limit := value or { return formatted }
 	return if limit == max_u64 { tr('activity.groups.unlimited') } else { formatted }
@@ -433,7 +453,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 	}
 	last := (scroll + viewport - activity_group_top) / activity_group_height + 1
 	end := if last < groups.rows.len { last } else { groups.rows.len }
-	mut children := frame_elements(2 + if end > first { (end - first) * 38 } else { 0 })
+	mut children := frame_elements(2 + if end > first { (end - first) * 42 } else { 0 })
 	if scroll < activity_group_top {
 		if groups.skipped > 0 {
 			count := groups.skipped.str()
@@ -499,11 +519,13 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 		}
 		memory := if live := row.live { live.memory } else { activitygroupio.MemoryControls{} }
 		control_values := [
+			row.cpu_quota_label(), row.cpu_period_text,
 			activity_group_memory_limit_label(memory.high_bytes, row.memory_high_text),
 			activity_group_memory_limit_label(memory.max_bytes, row.memory_limit_text),
 			row.memory_high_events_text, row.memory_limit_events_text,
 			row.tasks_text, row.task_limit_label(), row.task_peak_text, row.task_denials_text]!
-		for metric, title in ['activity.groups.memory_high', 'activity.groups.memory_limit',
+		for metric, title in ['activity.groups.cpu_quota', 'activity.groups.cpu_period',
+			'activity.groups.memory_high', 'activity.groups.memory_limit',
 			'activity.groups.memory_high_events', 'activity.groups.memory_limit_events',
 			'activity.groups.tasks', 'activity.groups.task_limit',
 			'activity.groups.task_peak', 'activity.groups.task_denials']! {

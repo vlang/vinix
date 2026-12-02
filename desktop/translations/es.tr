@@ -2363,6 +2363,12 @@ Límites de CPU
 activity.groups.cpu_throttle_time
 Tiempo de limitación de CPU previsto
 -----
+activity.groups.cpu_quota
+Cuota de CPU
+-----
+activity.groups.cpu_period
+Período de CPU
+-----
 activity.groups.io_throttles
 Límites de disco
 -----

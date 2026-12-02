@@ -2363,6 +2363,12 @@ activity.groups.cpu_throttles
 activity.groups.cpu_throttle_time
 Запланированное время ограничения ЦП
 -----
+activity.groups.cpu_quota
+Квота ЦП
+-----
+activity.groups.cpu_period
+Период ЦП
+-----
 activity.groups.io_throttles
 Ограничения диска
 -----
