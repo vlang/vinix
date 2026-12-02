@@ -114,3 +114,23 @@ The two restored workspaces matched their archives under
 the native and guest logs, test commands, tool versions, and input checksums.
 The adjacent `proof.inventory.json` verified the retained bundle and has SHA-256
 `cc546aad8654bcd9118ba58802e5d76d7c444ffd1b2ce0187e5f697c6cedee83`.
+
+### Configuration preflight journal qualification
+
+Implementation `36e09ea5d` passed the two-boot managed SSH fixture on AArch64
+HVF and x86-64 TCG with packaged OpenSSH 9.9p2 and kernels from `14021c7db`.
+Each guest verified three passes and three failures in the aggregate export,
+the fixed fields in the raw journal, and the absence of check records from
+denied requests and automatic validation. The native event compatibility
+test, 15 journal tests with heap tracking, and four administrator CLI and
+authorization test files passed.
+
+The first x86-64 attempt failed the existing occupied-listener startup check
+during high host load. A fresh run of the same fixture passed. The archive
+retains all attempts, staged package files, hashes of generated C and guest
+executables, and serial and QMP logs. It matched every byte, path, type,
+mode and link target in the retained workspace.
+
+The archive is
+`~/.local/state/vinix/section18-ssh-check-journal.fLUK6j/managed-ssh-check-journal.tar.gz`.
+Its SHA-256 is `9a3183ec56690b049811b1c6c150ef9ca234e4c057608b967569fff3830ecda8`.
