@@ -107,3 +107,12 @@ The source was the retained November 28 desktop release, whose original
 inventory verified all 3,251 initramfs entries. Separate QEMU BIOS and UEFI
 boots of the assembled bytes unpacked those entries and reached desktop
 startup. An incorrect source ISO checksum was rejected before staging.
+
+The complete replay evidence is retained at
+`~/.local/state/vinix/section18-desktop-release-repro-9b6296ba2/release-replay.tar.zst`
+with SHA-256 `e5a98b0c140dbb07dd07da84023829b541eb92d00ffb7ab5faca0e5376acd147`.
+The archive contains both assembled ISOs, both boot logs, the original release
+inventory, input checksums, and tool and source identities. A read-back check
+verified bytes, paths, file types, modes, and link targets for the complete
+archive root. The pinned source ISO and Limine archive are retained at the
+input paths recorded in the bundle.
