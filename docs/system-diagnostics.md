@@ -629,3 +629,24 @@ The tested binaries, source patch, logs and kernel digests are retained in
 `~/.local/state/vinix/section18-diagnostics-retained-boot.eBBR1W`. The
 verified sibling `.inventory.json` has SHA-256
 `591ca79060ada4f248857a749914b8ca4fe541d25331c4a2b74b108a643a4728`.
+
+### Installed readiness qualification
+
+Revision `9ee092d04` passed the diagnostics scenario on AArch64 HVF and
+x86-64 TCG with the retained boot-identity kernels. The guest fixtures
+seeded a previous boot stamp, removed it with the synchronous preparation
+command, and switched the console to graphics mode. The boot probe then
+published the running kernel UUID. UID 1000 could read the stamp and was
+denied write access, preparation and reads from the private system journal.
+The live-root guest refused an installed readiness receipt.
+
+All seven native diagnostic and trial boot test files passed. The sanitized
+init policy fixture checked that AArch64 PID 1 waits for preparation before
+it starts the probe and graphical manager. The freestanding AArch64 init
+linked, the x86-64 startup script passed syntax validation, and a native
+package stage installed the boot helper alias and reused its build cache.
+
+The source patch, guest binaries and workspaces, kernels and build logs are
+retained in `~/.local/state/vinix/section18-first-frame.n1RxJv`. The verified
+sibling `.inventory.json` has SHA-256
+`b07af0ffc2f02a3d974c9f9ed21731589d64a6409094c0d687b182e9c1838d1f`.
