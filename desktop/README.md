@@ -685,7 +685,18 @@ success only after acknowledgement; failed or unavailable copies preserve its
 previous contents.
 The bit editor comparison is [Apple's programmer Calculator guide](https://support.apple.com/en-bh/guide/calculator/calc8990e3ee/mac).
 
-Terminal supports mouse selection of UTF-8 cells across physical output rows,
+The Terminal shortcut opens Witty on the native UI2 desktop. The amd64 and
+arm64 desktop images include it as `/usr/bin/witty`, including the compact M1
+deployment image. The image builders use a committed revision of the sibling
+`witty` checkout. Set `VINIX_WITTY_SOURCE` to use a different checkout, or
+`VINIX_WITTY_AARCH64_BINARY` or `VINIX_WITTY_X86_64_BINARY` to stage a prebuilt
+static Vinix Witty executable for that architecture. Set `VINIX_WITTY_V` to
+reuse a V compiler prepared by Witty's `install-v.sh`. The builders also stage
+Witty's terminfo, shell integration and themes from its installation prefix.
+
+The built-in terminal handles first-run installs, desktop rebuild recovery,
+and the Software command console. It also opens on images without Witty.
+It supports mouse selection of UTF-8 cells across physical output rows,
 including scrollback and the alternate screen. Drag to select, then choose
 Copy from the context menu or Cmd-C. Right-click output for Find, Copy,
 Text/Block selection and Clear scrollback. The search bar appears only while

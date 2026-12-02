@@ -23,6 +23,10 @@ check_desktop_initramfs() {
         echo "error: M1 desktop initramfs still contains the obsolete FuseCode launcher: $image" >&2
         return 1
     fi
+    if ! grep -Fxq 'usr/bin/witty' <<< "$contents"; then
+        echo "error: M1 desktop initramfs is missing /usr/bin/witty: $image" >&2
+        return 1
+    fi
     for path in usr/bin/codex usr/lib/codex/bin/codex usr/lib/codex/codex-package.json; do
         if ! grep -Fxq "$path" <<< "$contents"; then
             echo "error: M1 desktop initramfs is missing /$path: $image" >&2

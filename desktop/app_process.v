@@ -1526,6 +1526,16 @@ fn start_remote_app(factory AppFactory, mut desktop Desktop) !NativeApp {
 // their initial response has a distinct (and deliberately longer) deadline.
 // The returned app uses app_response_timeout_ms for every later transaction.
 fn start_remote_app_with_timeout(factory AppFactory, mut desktop Desktop, timeout_ms int) !NativeApp {
+	// Keep the Terminal identity for shortcuts and session restore. The
+	// multicall terminal still consumes setup and rebuild handoffs.
+	if factory.process_name == 'vinix-terminal' && !os.exists(app_selection_request_path)
+		&& !os.exists(terminal_rebuild_notice_path) && os.is_executable(witty_terminal_path) {
+		return start_remote_app_at_with_timeout(witty_terminal_path, AppFactory{
+			...factory
+			standalone: true
+			poll_interval_ms: 24
+		}, mut desktop, timeout_ms)
+	}
 	// Files Settings has its own app identity but shares Files' installed binary.
 	path := native_app_directory + if factory.process_name == files_settings_process_name {
 		'vinix-files'
@@ -1539,6 +1549,8 @@ fn start_remote_app_with_timeout(factory AppFactory, mut desktop Desktop, timeou
 	unsafe { path.free() }
 	return app
 }
+
+const witty_terminal_path = '/usr/bin/witty'
 
 /*
 // Kept separate from the installed-path wrapper so the protocol can be

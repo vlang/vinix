@@ -1904,6 +1904,10 @@ for app_name in vinix-files vinix-calculator vinix-terminal vinix-settings \
     ln -sf vinix-desktop "$STAGING/usr/bin/$app_name"
 done
 
+"$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/witty" \
+    aarch64 "$LLVM_BIN/clang" "$SYSROOT" "$GCCLIB" \
+    "${VINIX_WITTY_CACHE:-$APP_CACHE_DIR/witty}" "$STAGING"
+
 "$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/fusecode" \
     aarch64 "$V" "$LLVM_BIN/clang" "$SYSROOT" "$UI2_SOURCE" \
     "${VINIX_FUSECODE_CACHE:-$APP_CACHE_DIR/fusecode}" "$STAGING"
@@ -2035,6 +2039,10 @@ CONTENT_KEY_INPUTS=(
     "$MESA_DESKTOP_CONTENT"
     "$BUILD_DIR/wifi-ctl"
     "$STAGING/usr/bin/vinix-airdrop"
+    "$STAGING/usr/bin/witty"
+    "$STAGING/usr/share/witty"
+    "$STAGING/usr/share/terminfo/w/witty"
+    "$STAGING/usr/share/terminfo/x/xterm-witty"
     "$BUILD_DIR/wallpapers"
     "$SCRIPT_DIR/desktop"
     "$SCRIPT_DIR/build-support/security-tools"
