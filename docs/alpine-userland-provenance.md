@@ -370,6 +370,32 @@ v -cc clang -path '@vlib|@vmodules|build-support' \
   build-aarch64-hyprland/staging /path/to/new-state
 ```
 
+## Docker runtime and offline smoke image
+
+The AArch64 Docker builder records its runtime APK closure and the Alpine
+`busybox-static` input to its offline smoke image in
+`/usr/share/vinix/provenance/alpine-docker.json`. The receipt records each
+archive's SHA-256, declared license and available Alpine recipe metadata.
+The build directory retains both resolver selections, their combined
+selection and the downloaded APKs.
+
+An image that includes this Docker stage carries the optional `alpine_docker`
+manifest field. It binds the receipt and lists regular files whose original
+paths and bytes match the APKs. The Vinix launcher and generated offline tar
+have separate image digests. The qualification fixture also verifies that
+`bin/busybox` inside that tar matches the original APK's `bin/busybox.static`.
+The dedicated Docker guest fixture consumes this stage. Earlier stages and
+image manifests remain usable without the receipt.
+
+```sh
+./scripts/build-docker-aarch64.sh
+v -cc clang -path '@vlib|@vmodules|.|build-support|tools/accounts' \
+  -o /tmp/vinix-image-manifest build-support/isoboot/imagemanifest/main.v
+v -cc clang -path '@vlib|@vmodules|build-support' \
+  run tests/iso-docker-provenance /tmp/vinix-image-manifest \
+  build-aarch64-docker/staging /path/to/new-state
+```
+
 ## Verification
 
 Both userland build scripts completed with development tools enabled. The

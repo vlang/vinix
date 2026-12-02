@@ -104,6 +104,13 @@ install -m755 "$SCRIPT_DIR/build-support/docker/vinix-dockerd" \
 install -m644 "$SCRIPT_DIR/build-support/docker/daemon.json" \
     "$STAGING/etc/docker/daemon.json"
 
+# The runtime and offline image may resolve a common dependency.
+LC_ALL=C sort -u "$BUILD_DIR/packages" "$BUILD_DIR/image-packages" \
+    > "$BUILD_DIR/provenance-packages"
+"$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/alpine-provenance.v" \
+    stage docker "$STAGING" "$ALPINE_ARCH" "$ALPINE_MIRROR" \
+    "$BUILD_DIR/provenance-packages" "$DOWNLOADS"
+
 echo
 echo "staged: $(du -sh "$STAGING" | cut -f1)"
 echo "packages: $(wc -l < "$BUILD_DIR/packages" | tr -d ' ')"
