@@ -22,6 +22,7 @@
 //	vinix-account ssh-status NAME
 //	vinix-account ssh-snapshot NAME
 //	vinix-account ssh-snapshot-batch NAME [NAME ...]
+//	vinix-account ssh-snapshot-inventory SHA256:FINGERPRINT
 //	vinix-account ssh-check-certificate NAME < USER-cert.pub
 //	vinix-account ssh-revoke NAME
 //	vinix-account ssh-revoke-reviewed NAME < DIRECTORY-ABSENCE.tsv
@@ -69,6 +70,7 @@ fn usage() {
 	eprintln('       vinix-account [--root DIR] ssh-status NAME | ssh-revoke NAME')
 	eprintln('       vinix-account [--root DIR] ssh-snapshot NAME')
 	eprintln('       vinix-account [--root DIR] ssh-snapshot-batch NAME [NAME ...]')
+	eprintln('       vinix-account [--root DIR] ssh-snapshot-inventory SHA256:FINGERPRINT')
 	eprintln('       vinix-account [--root DIR] ssh-revoke-reviewed NAME < DIRECTORY-ABSENCE.tsv')
 	eprintln('       vinix-account [--root DIR] ssh-check-certificate NAME < USER-cert.pub')
 	exit(2)
@@ -322,6 +324,14 @@ fn (t Tool) organization_ssh_snapshot_batch(names []string) !string {
 	return rows.join('')
 }
 
+fn (t Tool) organization_ssh_inventory(fingerprint string) !string {
+	held := t.store.lock(false)!
+	defer { held.release() }
+	mut db := t.store.load()!
+	defer { db.close() }
+	return t.store.organization_ssh_inventory(&db, fingerprint)
+}
+
 fn (t Tool) organization_ssh(command string, args []string) ! {
 	if args.len != (if command == 'ssh-enroll' { 3 } else { 1 }) {
 		usage()
@@ -464,6 +474,14 @@ fn main() {
 		}
 		'ssh-snapshot-batch' {
 			output := tool.organization_ssh_snapshot_batch(rest) or {
+				fail(err.msg())
+				return
+			}
+			print(output)
+		}
+		'ssh-snapshot-inventory' {
+			if rest.len != 1 { usage() }
+			output := tool.organization_ssh_inventory(rest[0]) or {
 				fail(err.msg())
 				return
 			}

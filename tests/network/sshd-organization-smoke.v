@@ -79,6 +79,17 @@ fn organization_snapshot_batch(authority string, pin string, status string, opti
 		|| ordinary.output.contains('vinix-ssh-enrollment\t') {
 		return error('an ordinary SSH login bypassed the batch snapshot privilege boundary')
 	}
+	inventory := checked([account, 'ssh-snapshot-inventory', pin])!
+	if inventory != batch {
+		return error('the installed command did not discover both enrollments in account order')
+	}
+	denied := os.exec(['/usr/bin/ssh', ...options, '-i', identity, 'org-test@127.0.0.1',
+		'/usr/sbin/vinix-account ssh-snapshot-inventory ${pin}'])
+	if denied.exit_code != 1 || !denied.output.contains('only root may')
+		|| denied.output.contains('vinix-ssh-enrollment\t') {
+		return error('an ordinary SSH login bypassed the authority inventory privilege boundary')
+	}
+	println('VINIX HOST SSH AUTHORITY INVENTORY: PASS')
 	println('VINIX HOST SSH BATCH SNAPSHOT: PASS')
 }
 

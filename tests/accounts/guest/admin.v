@@ -24,6 +24,7 @@ fn scenario_admin(mut t Test) {
 	t.check(denied.status != 0 && denied.output.contains('not permitted'), 'standard account cannot lock an administrator: ${denied.output}')
 	checked := run([admin_program, 'users', 'check'], alex_password + '\n', db, alex)
 	t.check(checked.status == 0 && checked.output.contains('account database is consistent'), 'authenticated account check: ${checked.output}')
+	qualify_ssh_inventory(mut t, db, alex, sam)
 	locked := run([admin_program, 'users', 'lock', 'sam', 'on'], alex_password + '\n', db, alex)
 	t.check(locked.status == 0, 'authenticated account lock: ${locked.output}')
 	shadow := load_db().shadow('sam') or { accountcore.Shadow{} }
@@ -39,6 +40,31 @@ fn scenario_admin(mut t Test) {
 	}
 	t.check(!audit.contains(alex_password) && !audit.contains(sam_password), 'audit omits credentials')
 	qualify_auth_log(mut t, db, sam) or { t.check(false, 'auth log fixture: ${err.msg()}') }
+}
+
+fn qualify_ssh_inventory(mut t Test, db accountcore.Database, alex accountcore.User, sam accountcore.User) {
+	pin := 'SHA256:17l6/d0eYT4dFTS7ILvmeQB1U2/CoGfBn24IwpCKDiU'
+	key := 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPxrTfNmMulh28wJPHCbaKjF2/O+n8YBFXthnpOo2hJp\n'
+	account := '/usr/sbin/vinix-account'
+	os.mkdir_all('/etc/ssh', mode: 0o755) or {
+		t.check(false, 'prepare SSH configuration directory: ${err.msg()}')
+		return
+	}
+	setup := run([account, 'ssh-enroll', 'sam', 'sam@example.test', pin], key, none, none)
+	if !t.check(setup.status == 0, 'enrolled the fixture account: ${setup.output}') { return }
+	help := run([admin_program, 'help', 'users'], '', db, sam)
+	t.check(help.status == 0 && help.output.contains('users ssh-inventory SHA256:FINGERPRINT'), 'user inventory is discoverable in administrative help')
+	command := [admin_program, 'users', 'ssh-inventory', pin]
+	denied := run(command, sam_password + '\n', db, sam)
+	t.check(denied.status != 0 && denied.output.contains('not permitted')
+		&& !denied.output.contains('vinix-ssh-enrollment\t'), 'ordinary account cannot collect its own authority inventory')
+	expected := run([account, 'ssh-snapshot', 'sam'], '', none, none)
+	captured := run(command, alex_password + '\n', db, alex)
+	t.check(expected.status == 0 && expected.output.starts_with('vinix-ssh-enrollment\t')
+		&& captured.status == 0 && captured.output.contains(expected.output), 'authenticated inventory matches the installed enrollment')
+	audit := read_text('/var/log/vinix/auth.log')
+	t.check(audit.contains('uid=${alex.uid} run account-ssh-inventory as alex: exit 0')
+		&& !audit.contains('sam@example.test'), 'inventory audit records the actor without including the directory principal')
 }
 
 fn qualify_auth_log(mut t Test, db accountcore.Database, sam accountcore.User) ! {

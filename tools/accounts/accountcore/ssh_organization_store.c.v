@@ -130,6 +130,10 @@ fn (s Store) read_organization_ssh(user User) !(bool, SshOrganizationIdentity, s
 		return false, SshOrganizationIdentity{}, ''
 	}
 	defer { C.close(dir) }
+	return s.read_organization_ssh_at(dir, name)
+}
+
+fn (s Store) read_organization_ssh_at(dir int, name string) !(bool, SshOrganizationIdentity, string) {
 	fd := C.openat(dir, name.str, C.O_RDONLY | C.O_NONBLOCK | C.O_NOFOLLOW | C.O_CLOEXEC)
 	if fd < 0 {
 		if C.errno == C.ENOENT {
@@ -148,6 +152,36 @@ fn (s Store) read_organization_ssh(user User) !(bool, SshOrganizationIdentity, s
 	// Include the file identity for legacy records written without a generation.
 	revision := sha256.hexhash('${name}\n${u64(info.st_dev)} ${u64(info.st_ino)} ${info.st_ctime}\n${content}')
 	return true, identity, revision
+}
+
+// The caller holds the shared account lock from database load through the
+// complete read. Only current ordinary accounts can contribute rows.
+pub fn (s Store) organization_ssh_inventory(db &Database, fingerprint string) !string {
+	if !valid_ssh_authority_fingerprint(fingerprint) {
+		return error('expected an OpenSSH SHA256 authority fingerprint')
+	}
+	dir := s.open_organization_ssh_dir(false)!
+	if dir < 0 { return '' }
+	defer { C.close(dir) }
+	mut rows := []string{cap: max_ssh_reconciliation_batch}
+	for user in db.users {
+		if !is_person(user) { continue }
+		name := ssh_identity_name(user)!
+		enrolled, identity, revision := s.read_organization_ssh_at(dir, name) or {
+			return error('${user.name}: ${err.msg()}')
+		}
+		if !enrolled || fingerprint != identity.fingerprint { continue }
+		if !valid_ssh_directory_principal(identity.principal) {
+			return error('enrollment for ${user.name} must have a directory mail principal')
+		}
+		if rows.len == max_ssh_reconciliation_batch {
+			return error('authority inventory exceeds ${max_ssh_reconciliation_batch} enrollments; nominate a smaller batch')
+		}
+		rows << SshEnrollmentSnapshot{user.name, user.uid, identity.principal, identity.fingerprint,
+			revision}.encode()
+	}
+	rows.sort()
+	return rows.join('')
 }
 
 // Missing files are already revoked. Only the named entry in the pinned

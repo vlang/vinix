@@ -50,6 +50,12 @@ fn valid_sha256_hex(value string) bool {
 		&& (it < `a` || it > `f`))
 }
 
+fn valid_ssh_authority_fingerprint(value string) bool {
+	return value.len == 50 && value.starts_with('SHA256:')
+		&& !value[7..].bytes().any((it < `a` || it > `z`) && (it < `A` || it > `Z`)
+		&& (it < `0` || it > `9`) && it != `+` && it != `/`)
+}
+
 fn valid_review_field(line string, prefix string, limit int) bool {
 	if !line.starts_with(prefix) || line.len <= prefix.len || line.len > prefix.len + limit {
 		return false
@@ -69,10 +75,8 @@ pub fn parse_ssh_enrollment_snapshot(text string) !SshEnrollmentSnapshot {
 	account, uid_text, principal, fingerprint, revision := fields[0], fields[1], fields[2], fields[3], fields[4]
 	uid := uid_text.u32()
 	if !valid_name(account) || uid_text != uid.str() || !is_person(User{ uid: uid })
-		|| !valid_ssh_principal(principal) || fingerprint.len != 50
-		|| !fingerprint.starts_with('SHA256:')
-		|| fingerprint[7..].bytes().any((it < `a` || it > `z`) && (it < `A` || it > `Z`)
-			&& (it < `0` || it > `9`) && it != `+` && it != `/`) || !valid_sha256_hex(revision) {
+		|| !valid_ssh_principal(principal) || !valid_ssh_authority_fingerprint(fingerprint)
+		|| !valid_sha256_hex(revision) {
 		return error('invalid SSH enrollment snapshot')
 	}
 	return SshEnrollmentSnapshot{account, uid, principal, fingerprint, revision}

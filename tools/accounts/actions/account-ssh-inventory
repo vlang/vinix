@@ -1,0 +1,5 @@
+description = Export organization SSH enrollments for one authority
+auth = admin
+exec = /usr/sbin/vinix-account
+arg = ssh-snapshot-inventory
+param = text

@@ -140,6 +140,29 @@ confirm any withdrawal with the organization, and explicitly apply a selected
 `absent` result on the original Vinix host with `ssh-revoke-reviewed`. The
 host rechecks the selected enrollment's UID and generation before removing it.
 
+### Discover a host's enrollments for one authority
+
+Use the independently verified OpenSSH authority fingerprint to discover
+current enrollments without listing account names. The authenticated command
+records the caller and outcome in the host's private authentication audit.
+
+```sh
+umask 077
+vinix-admin users ssh-inventory 'SHA256:VERIFIED_FINGERPRINT' > enrollments.tsv
+```
+
+The host captures the current ordinary accounts and their enrollments under
+one shared account lock. It exports complete rows for the selected authority
+in account name order. The resulting file feeds the same `--reconcile-batch`
+and `--select-review` commands above. There are zero rows when the authority
+has no current enrollments. If the selected authority has more than 16
+enrollments or a principal that lacks a directory mail value, the command
+fails before writing rows. Use explicit nominations for a smaller batch.
+
+Keep the exported inventory under administrator control. Applying a
+withdrawal still requires selecting one reviewed absence and asking the
+original Vinix host to recheck that account's enrollment.
+
 ## Check and renew a user certificate
 
 To check a candidate Ed25519 user certificate against the current enrollment,

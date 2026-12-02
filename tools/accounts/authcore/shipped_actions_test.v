@@ -54,6 +54,10 @@ fn test_shipped_actions_parse() ! {
 		if action.exec == '/usr/sbin/vinix-account' || name == 'hostname-set' || name.starts_with('network-hosts-') {
 			assert action.auth == .admin, name
 		}
+		if name == 'account-ssh-inventory' {
+			assert action.exec == '/usr/sbin/vinix-account' && action.args == ['ssh-snapshot-inventory']
+			assert !action.input && action.params.map(it.kind) == [ParamKind.text]
+		}
 		if name in ['network-hosts-set', 'network-hosts-remove'] {
 			assert action.exec == '/usr/sbin/vinix-system', name
 			assert action.args == ['hosts', 'apply-' + name.all_after('network-hosts-')], name

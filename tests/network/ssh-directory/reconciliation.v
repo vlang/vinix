@@ -91,6 +91,7 @@ fn exercise_reconciliation(f Fixture) ! {
 	os.write_file('${root}/etc/group', group)!
 	os.write_file('${root}/etc/shadow', shadow)!
 	os.chmod('${root}/etc/shadow', 0o600)!
+	exercise_inventory(f)!
 	alice := 'Alice.Cert@example.test'
 	for item in [
 		ReconciliationCase{ name: 'match', account: 'alice', principal: alice, result: 'match', report_principal: alice },
