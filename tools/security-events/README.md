@@ -182,3 +182,19 @@ The source, native logs, boot init and guest workspaces are archived at
 `~/.local/state/vinix/section18-security-events-boot/collector-boot.tar.zst`.
 Its SHA-256 is `b3052ddf5a209b785ca2e0d5c1f3045304673b1fb483a8307754ba53c3a51cda`. The decoded archive matched the complete
 source workspace's bytes, paths, modes, types and link targets.
+
+### Collector status qualification
+
+Revision `a9107c471` passed the `audit`, `admin`, and desktop boot scenarios
+on AArch64 and x86-64 QEMU. An authenticated administrator saw the collector
+running. Both guests kept that status across in-place restarts, refused a
+second collector and reported stopped after termination. Both desktop init
+programs started a collector that reported running and persisted the observer's
+event. Native tests also passed, with peak resident memory of 10,320 KiB
+over 60 measurements with a full 256-record ring.
+
+The staged tools, source patch, boot input digests and full workspaces are in
+`~/.local/state/vinix/section18-audit-liveness/collector-liveness.tar.zst`.
+Its SHA-256 is `66899226c153e7d5914f36ca86625fcebf3c4dfdfc346f9bc85b515f8d021104`.
+A full comparison of the decoded archive verified every path, file's bytes,
+type, mode and link target against the original workspace.
