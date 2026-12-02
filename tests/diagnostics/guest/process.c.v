@@ -28,6 +28,16 @@ struct ObservedTask {
 	syscall_number ?int
 }
 
+struct ObservedSeries {
+	version int
+	samples []TimedObservation
+}
+
+struct TimedObservation {
+	elapsed_ms i64
+	task       ObservedTask
+}
+
 struct ObservedStack {
 	version int
 	pid     int
@@ -94,6 +104,58 @@ fn require_wait_report(executable string, pid int, tid int, threads int, args []
 	return error('worker never reported a sleeping state')
 }
 
+fn require_observation(executable string, pid int, tid int, threads int, args []string) ! {
+	result := run(executable, args)
+	if result.exit_code != 0 { return error('task observation failed: ${result.output}') }
+	series := json2.decode[ObservedSeries](result.output)!
+	if series.version != 1 || series.samples.len != 2 || result.output.contains('0x')
+		|| result.output.contains('private-task') {
+		return error('observation did not return exactly two private snapshots')
+	}
+	first, last := series.samples[0], series.samples[1]
+	if first.elapsed_ms < 0 || last.elapsed_ms - first.elapsed_ms < 900 {
+		return error('observation snapshots did not span the requested interval')
+	}
+	for sample in series.samples {
+		number := sample.task.syscall_number or { return error('waiting sample has no syscall') }
+		if sample.task.pid != pid || sample.task.tid != tid || sample.task.threads != threads
+			|| sample.task.state != 'sleeping' || number != C.SYS_read {
+			return error('observation reported the wrong task or syscall')
+		}
+	}
+}
+
+fn wait_for_observer_sleep(mut observer os.Process) ! {
+	path := '/proc/${observer.pid}/syscall'
+	for _ in 0 .. 250 {
+		if !observer.is_alive() { break }
+		call := os.read_file(path) or { '' }
+		number := call.all_before(' ').int()
+		if number == C.SYS_nanosleep || number == C.SYS_clock_nanosleep { return }
+		C.usleep(4_000)
+	}
+	return error('observer never entered the interval after its first snapshot')
+}
+
+fn revoke_during_observation(pid int, gate int, ready int) ! {
+	mut observer := os.new_process(program)
+	defer {
+		if observer.is_alive() { observer.signal_term(); observer.wait() }
+		observer.close()
+	}
+	observer.set_redirect_stdio()
+	observer.set_args(['observe', pid.str(), '2'])
+	observer.run()
+	wait_for_observer_sleep(mut observer)!
+	release_wait(gate, `d`)!
+	awaiting_tid(ready)!
+	observer.wait()
+	if observer.code != 1 || observer.stdout_slurp() != ''
+		|| !observer.stderr_slurp().contains('permission denied') {
+		return error('observation published results after inspection permission was revoked')
+	}
+}
+
 fn require_stack_report(executable string, pid int, tid int, args []string) ! {
 	path := if args.contains('--thread') { '/proc/${pid}/task/${tid}/user_stack' } else { '/proc/${pid}/user_stack' }
 	mut sample := [305]u8{}
@@ -158,6 +220,7 @@ fn inspect_own_process() ! {
 	if awaiting_tid(ready[0])! != pid { return error('wrong worker PID') }
 	require_wait_report('/usr/bin/vinix-admin', pid, pid, 1, ['diagnostics', ...args])!
 	require_stack_report('/usr/bin/vinix-admin', pid, pid, ['diagnostics', ...stack_args])!
+	require_observation('/usr/bin/vinix-admin', pid, pid, 1, ['diagnostics', 'observe', pid.str(), '1'])!
 	if C.kill(pid, C.SIGSTOP) != 0 || C.waitpid(pid, &status, C.WUNTRACED) != pid {
 		return error('could not stop worker')
 	}
@@ -166,10 +229,10 @@ fn inspect_own_process() ! {
 		return error('snapshot missed a stopped worker')
 	}
 	if C.kill(pid, C.SIGCONT) != 0 { return error('could not resume worker') }
-	release_wait(gate[1], `d`)!
-	awaiting_tid(ready[0])!
+	revoke_during_observation(pid, gate[1], ready[0])!
 	check_denied(program, args)!
 	check_denied(program, stack_args)!
+	check_denied(program, ['observe', pid.str(), '1'])!
 	release_wait(gate[1], `x`)!
 	reaped = C.waitpid(pid, &status, 0) == pid
 	if !reaped || status != 0 { return error('worker exited unexpectedly') }
@@ -205,6 +268,7 @@ fn inspect_own_thread() ! {
 	if tid == pid { return error('worker has no separate task identity') }
 	require_wait_report(program, pid, tid, 2, ['inspect', pid.str(), '--thread', tid.str()])!
 	require_stack_report(program, pid, tid, ['stack', pid.str(), '--thread', tid.str()])!
+	require_observation(program, pid, tid, 2, ['observe', pid.str(), '--thread', tid.str(), '1'])!
 }
 
 fn ordinary_process_inspection(foreign int, foreign_crash int) !int {
@@ -215,7 +279,8 @@ fn ordinary_process_inspection(foreign int, foreign_crash int) !int {
 	admin := '/usr/bin/vinix-admin'
 	help := run(admin, ['help', 'diagnostics'])
 	if help.exit_code != 0 || !help.output.contains('diagnostics inspect PID')
-		|| !help.output.contains('diagnostics stack PID') || !help.output.contains('diagnostics failures') {
+		|| !help.output.contains('diagnostics observe PID SECONDS') || !help.output.contains('diagnostics stack PID')
+		|| !help.output.contains('diagnostics failures') {
 		return error('administrative help does not list task inspection')
 	}
 	os.setenv('HOME', private_home, true)
@@ -223,6 +288,7 @@ fn ordinary_process_inspection(foreign int, foreign_crash int) !int {
 	if before.exit_code != 0 { return error('could not read initial diagnostics summary') }
 	check_denied(admin, ['diagnostics', 'inspect', '1'])!
 	check_denied(admin, ['diagnostics', 'stack', '1'])!
+	check_denied(admin, ['diagnostics', 'observe', '1', '1'])!
 	inspect_own_process()!
 	inspect_own_thread()!
 	inspect_failures(foreign)!

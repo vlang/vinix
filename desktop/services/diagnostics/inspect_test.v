@@ -32,6 +32,17 @@ fn test_task_syscall_returns_only_published_call_number() ! {
 	assert !without_call.contains('syscall_number')
 }
 
+fn test_observation_requires_a_bounded_integral_duration() ! {
+	leader, first := parse_observation(['14', '1'])!
+	assert leader.pid == 14 && leader.tid == 14 && first == 1
+	thread, last := parse_observation(['14', '--thread', '15', '30'])!
+	assert thread.path() == '/proc/14/task/15' && last == 30
+	for args in [['14'], ['14', '0'], ['14', '-1'], ['14', '31'], ['14', '1.5'],
+		['14', '--thread', '15'], ['14', '--thread', '0', '1']] {
+		if _, _ := parse_observation(args) { return error('accepted invalid observation arguments') }
+	}
+}
+
 fn test_task_stack_report_preserves_order_and_exact_addresses() ! {
 	target := parse_task_target(['14', '--thread', '15'], 'stack')!
 	assert target.path() == '/proc/14/task/15'

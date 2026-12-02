@@ -120,6 +120,28 @@ prints only the listed fields and erases the temporary raw read buffers. Its
 output stays separate from the diagnostic journals and aggregate exports.
 [Process inspection on Vinix](../tests/process-inspection/README.md#blocked-syscall-snapshots)
 
+### Observe a task over time
+
+Use `observe` to investigate a suspected stall. It takes an initial snapshot,
+then samples the same task once per second for the requested 1 to 30 seconds.
+
+```sh
+vinix-diagnostics observe 2471 5
+vinix-diagnostics observe 2471 --thread 2476 5
+vinix-admin diagnostics observe 2471 5
+```
+
+The version 1 JSON report contains a `samples` array. Each entry has an
+`elapsed_ms` timestamp relative to the start of the observation and a `task`
+object in the same format as `inspect`. Repeated sleeping samples with the
+same syscall number can help identify a wait. Normal idle tasks can also show
+that pattern.
+
+Each sample rechecks access through the original task descriptor. If a sample
+fails because the target exited, replaced its image, or became inaccessible,
+the command fails without printing a partial report. The samples stay out of
+the diagnostic journals and aggregate export.
+
 ### Sample a user stack
 
 Use `stack` when investigating a blocked process or thread. It needs a kernel

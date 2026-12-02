@@ -2,6 +2,7 @@
 module main
 
 import os
+import time
 
 #include <errno.h>
 #include <fcntl.h>
@@ -40,6 +41,22 @@ struct TaskTarget {
 	pid      int
 	tid      int
 	threaded bool
+}
+
+struct TaskReader {
+	target      TaskTarget
+	status_path string
+	syscall_fd  int
+}
+
+struct TaskObservation {
+	version int = 1
+	samples []TimedTaskSnapshot
+}
+
+struct TimedTaskSnapshot {
+	elapsed_ms i64
+	task       TaskSnapshot
 }
 
 fn parse_task_target(args []string, command string) !TaskTarget {
@@ -163,38 +180,83 @@ fn task_status(path string) !TaskStatus {
 	return parse_task_status(unsafe { tos(data, count) })
 }
 
-fn inspect(args []string) !TaskSnapshot {
-	target := parse_task_target(args, 'inspect')!
+fn open_task_reader(target TaskTarget) !TaskReader {
 	base := target.path()
-	status_path := base + '/status'
 	syscall_path := base + '/syscall'
 	defer {
 		unsafe {
 			base.free()
-			status_path.free()
 			syscall_path.free()
 		}
 	}
 	// Opening syscall pins the kernel's inspection identity for this task.
-	// Sample status afterwards, then read the pinned descriptor. That read
-	// checks permission and rejects a task replaced by exit, reuse or exec.
 	fd := open_task_file(syscall_path, 'syscall')!
-	defer { C.close(fd) }
-	status := task_status(status_path)!
+	return TaskReader{ target: target, status_path: base + '/status', syscall_fd: fd }
+}
+
+fn (reader TaskReader) close() {
+	C.close(reader.syscall_fd)
+	unsafe { reader.status_path.free() }
+}
+
+fn (reader TaskReader) snapshot() !TaskSnapshot {
+	// The pinned read checks permission and rejects a task replaced by
+	// exit, reuse, or exec after status was read by name.
+	status := task_status(reader.status_path)!
 	capacity := 256
 	data := unsafe { malloc(capacity) }
 	defer { release_task_bytes(data, uint(capacity)) }
-	count := C.diagnostics_pread(fd, data, capacity, 0)
+	count := C.diagnostics_pread(reader.syscall_fd, data, capacity, 0)
 	if count < 0 { return task_read_error('syscall', C.errno) }
-	if count == 0 || count >= capacity || status.pid != target.pid || status.tid != target.tid {
+	if count == 0 || count >= capacity || status.pid != reader.target.pid
+		|| status.tid != reader.target.tid {
 		return error('task changed during inspection')
 	}
 	number := parse_task_syscall(unsafe { tos(data, count) })!
 	return TaskSnapshot{
-		pid:            target.pid
-		tid:            target.tid
+		pid:            reader.target.pid
+		tid:            reader.target.tid
 		threads:        status.threads
 		state:          status.state
 		syscall_number: if number >= 0 { ?int(number) } else { none }
 	}
+}
+
+fn inspect(args []string) !TaskSnapshot {
+	reader := open_task_reader(parse_task_target(args, 'inspect')!)!
+	defer { reader.close() }
+	return reader.snapshot()
+}
+
+const observe_usage = 'usage: vinix-diagnostics observe PID [--thread TID] SECONDS'
+
+fn parse_observation(args []string) !(TaskTarget, int) {
+	if args.len != 2 && !(args.len == 4 && args[1] == '--thread') {
+		return error(observe_usage)
+	}
+	seconds := decimal(args.last()) or { return error('observation duration must be 1 to 30 seconds') }
+	if seconds < 1 || seconds > 30 {
+		return error('observation duration must be 1 to 30 seconds')
+	}
+	return parse_task_target(args[..args.len - 1], 'observe')!, seconds
+}
+
+fn observe(args []string) !TaskObservation {
+	target, seconds := parse_observation(args)!
+	reader := open_task_reader(target)!
+	defer { reader.close() }
+	started := time.sys_mono_now()
+	mut samples := []TimedTaskSnapshot{cap: seconds + 1}
+	for step in 0 .. seconds + 1 {
+		if step > 0 { time.sleep(time.second) }
+		task := reader.snapshot() or {
+			unsafe { samples.free() }
+			return err
+		}
+		samples << TimedTaskSnapshot{
+			elapsed_ms: (time.sys_mono_now() - started) / time.millisecond
+			task:       task
+		}
+	}
+	return TaskObservation{samples: samples}
 }
