@@ -545,6 +545,33 @@ discarded passing boot media with `--failures-only`. The verified sibling
 `.inventory.json` has SHA-256
 `c5112704d46bebb1862c3d5d1e84aa102f15b23251223d49e03c99c523e9a691`.
 
+### Group CPU periods elapsed qualification
+
+Revision `43d33859b` passed `process-counts` on AArch64 HVF and x86-64 TCG
+with the retained kernels from the peak-memory qualification. Both guests
+read zero in a fresh group. The finite leaf advanced to six and eight
+periods, respectively, and both unlimited ancestors advanced. The leaf
+kept its count after worker exit and reconfiguration. UID 1000 could read
+the count at its cgroup namespace root. Both guests refused the global
+root placeholder and a same-device bind over `cpu.stat`.
+
+All 15 native reader cases, 81 desktop integration cases and 16 lifetime
+cases passed. The desktop checked the elapsed count in a narrow Groups
+view and all six languages. The parser covered missing, malformed,
+incomplete, duplicate and overflowing fields. Repeated Groups sampling
+and drawing retained zero heap bytes.
+
+The normal hook published the AArch64 binary with SHA-256
+`d04cbe2e08405337914f012844792dbcc5ead2cca29c1adc058d652734527ef6`.
+The [live install fixture](live-sync/README.md) verified that the graphical
+guest installed the exact binary with version `4085507745 18443456` after
+entering graphics mode and then shut down from the guest.
+
+The source patch, kernel pins, guest workspaces, published application and
+logs are in `~/.local/state/vinix/section18-cpu-periods.iqz3pH`. The verified
+sibling `.inventory.json` has SHA-256
+`bdf1d3d18ae8c77608cc29797a214f50811a4f89c892ab6974b2a7320e450d2f`.
+
 ### Group memory limit and event qualification
 
 Revision `297b85870` passed on AArch64 HVF and x86-64 TCG with the pinned
