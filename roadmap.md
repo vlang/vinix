@@ -2969,6 +2969,8 @@ records the native workflows and the remaining acceptance gates.
   [Installed-system builds](tests/development/installed-system.md) compiled
   and tested the shipped `lscpu` as UID/GID 1000 on both architectures.
   Each system ran its persisted executable after a second disk-only boot.
+  The [installed ARM64 package check](tests/development/installed-system.md#aarch64-package-run-on-2-december-2026)
+  packaged its built ELF and verified the same package after the cold boot.
 - [ ] Qualify C/C++/V, Python, JavaScript/TypeScript, Rust, Go, Java and other
   reference toolchains, package managers, debuggers, IDEs and build systems.
   [Native x86-64 C and C++](tests/development/c-cpp.md#2-december-2026-qualification)
@@ -2998,6 +3000,10 @@ records the native workflows and the remaining acceptance gates.
   [user-namespace file ownership](docs/linux-posix-qualification.md#user-namespace-file-ownership)
   and [confined `openat2` lookup](docs/linux-posix-qualification.md#confined-openat2-beneath-paths)
   checks against Linux.
+  [Rootful `crun`](tests/development/oci.md#2-december-2026-aarch64-qualification)
+  created, inspected, deleted and ran an offline AArch64 OCI container with
+  cgroup limits disabled. Its payload observed PID 1, the container hostname,
+  a separate root and `EROFS` on writes to that root.
 - [ ] Expand VM hosting beyond the small VT-x interface: practical memory sizes,
   multiple vCPUs, interrupts/devices, Intel/AMD and ARM virtualization backends.
   Native Intel now supports [queued maskable interrupts](docs/hypervisor.md#external-interrupts).
