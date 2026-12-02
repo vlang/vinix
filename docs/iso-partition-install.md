@@ -112,7 +112,8 @@ hangs. [UEFI load option processing](https://uefi.org/specs/UEFI/2.11/03_Boot_Ma
 The signed installed-slot fixture can supervise a trial automatically. It
 requires a verified installed receipt by a deadline and resets its own QEMU
 guest on failure. After reset it verifies the original slot and its durable
-marker. [Supervised installed-slot trial](../tests/iso-alternate-install/README.md#supervised-installed-slot-trial)
+marker. The readiness mode also requires current-boot first-frame evidence
+for either outcome. [Supervised installed-slot trial](../tests/iso-alternate-install/README.md#supervised-installed-slot-trial) · [Supervised first-frame trial](../tests/iso-alternate-install/README.md#supervised-desktop-first-frame-trial)
 
 This procedure is qualified for the 528 KiB x86-64 QEMU/OVMF layout with an
 idle firmware write queue. It edits a new offline VM image file. Automatic

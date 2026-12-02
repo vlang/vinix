@@ -117,6 +117,34 @@ The supervised mode depends on the signed test guest's private serial probe.
 An inaccessible QEMU monitor or a failed original-slot check leaves the run
 failed for inspection.
 
+### Supervised desktop first-frame trial
+
+Use the retained [first-frame fixture](#desktop-first-frame-receipt-qualification)
+for this mode. Pass its `proof/qemu` directory after verifying the original
+workspace against its inventory. The supervisor attaches the retained sparse
+`target.raw` as backing for a fresh QCOW2 overlay.
+
+```sh
+v -cc cc -path '@vlib|@vmodules|.|tests/hardware-platform' run \
+    tests/iso-alternate-install --boot-health-ready /tmp/vinix-uefi-boot-once \
+    "$system_update" "$signed_readiness_evidence" "$ovmf_vars" "$new_state_dir" 100
+```
+
+The supervisor first verifies fresh original-slot readiness and records its
+kernel boot UUID. To confirm the candidate, it verifies the installed receipt
+and the matching first-frame receipt against the signed inventory, expected
+EFI partition UUID, fresh challenge and baseline boot UUID. If the candidate
+cannot provide this evidence by the deadline, the supervisor resets the same
+guest and verifies a fresh first-frame receipt from the restored original.
+
+Append `--withhold-candidate-ready` in a new state directory to exercise
+recovery after the candidate's installed receipt already passed verification.
+This control discards the candidate's first-frame message in the workstation
+supervisor. The serial trace still records it. The deadline must trigger the
+reset, and the original must answer a new challenge with a fresh boot UUID.
+The fixture drives the console transition observed by the production boot
+helper, which keeps this check scoped to first-frame evidence in QEMU.
+
 ## Qualification
 
 On December 2, 2026, the x86-64 QEMU TCG fixture passed all seven boots

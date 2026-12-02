@@ -77,16 +77,19 @@ fn refuse(args []string, expected string) ! {
 	}
 }
 
-fn prepare_boot_once(args []string) !BootOnceTrial {
+fn prepare_boot_once(args []string, require_ready bool) !BootOnceTrial {
 	tool, update, reference, template, state := os.abs_path(args[0]), os.abs_path(args[1]), os.abs_path(args[2]), os.abs_path(args[3]), os.abs_path(args[4])
 	os.mkdir(state, mode: 0o700)!
 	root := hwhost.find_root(@FILE)!
 	host := hwhost.find_host(root, 'x86_64', '')!
 	signing := Signing{ update: update }
-	backing := os.join_path(reference, 'target.qcow2')
+	// The readiness qualification retains the sparse original disk in
+	// raw format. In either case only the QCOW2 overlay is writable.
+	format := if require_ready { 'raw' } else { 'qcow2' }
+	backing := os.join_path(reference, 'target.' + format)
 	backing_digest := pkgcore.hash_file(backing)!
 	disk := os.join_path(state, 'boot-once.qcow2')
-	checked_output(['qemu-img', 'create', '-f', 'qcow2', '-F', 'qcow2', '-b', backing, disk])!
+	checked_output(['qemu-img', 'create', '-f', 'qcow2', '-F', format, '-b', backing, disk])!
 	source := os.join_path(state, 'original-vars.fd')
 	select_esp_pair(template, source)!
 	initial := signing.challenge(state, 'boot-default')!
@@ -123,7 +126,7 @@ fn (t BootOnceTrial) check_firmware() ! {
 		return error('firmware default, source image or backing disk changed')
 	}
 	os.write_file(os.join_path(t.state, 'input-sha256.txt'), [
-		t.backing_digest + '  target.qcow2',
+		t.backing_digest + '  ' + os.file_name(t.backing),
 		t.reviewed.selection.source_sha256 + '  original-vars.fd',
 	].join('\n') + '\n')!
 }
@@ -132,7 +135,7 @@ fn boot_once(args []string) ! {
 	if args.len != 5 {
 		return error('usage: run --boot-once BOOT_ONCE SYSTEM_UPDATE SIGNED_QEMU_EVIDENCE_DIR OVMF_VARS NEW_STATE_DIR')
 	}
-	t := prepare_boot_once(args)!
+	t := prepare_boot_once(args, false)!
 	trial := t.signing.challenge(t.state, 'boot-candidate-once')!
 	boot_retained(t.host, t.state, t.disk, t.staged, Boot{
 		name: 'boot-candidate-once'

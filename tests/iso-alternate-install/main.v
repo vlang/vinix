@@ -198,7 +198,10 @@ fn run() ! {
 		return boot_once(os.args[2..])
 	}
 	if os.args.len > 1 && os.args[1] == '--boot-health' {
-		return boot_health(os.args[2..])
+		return boot_health(os.args[2..], false)
+	}
+	if os.args.len > 1 && os.args[1] == '--boot-health-ready' {
+		return boot_health(os.args[2..], true)
 	}
 	signed := os.args.len == 9 && os.args[5] == '--signed'
 	if os.args.len != 5 && !signed {
