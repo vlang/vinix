@@ -9,6 +9,9 @@ import json2
 import os
 import time
 
+fn C.setuid(u32) int
+fn C.setgid(u32) int
+
 fn wait_ready() {
 	for _ in 0 .. 100 {
 		if sessionipc.session_call_ok('ping', []) { return }
@@ -199,7 +202,87 @@ fn check_failed_spawn_journal() ! {
 	println('SERVICE CHECK: three failed spawns, 100/200 ms backoff, exhausted budget and private export PASS')
 }
 
+fn check_log_command(name string, lines string, code int, expected string) ! {
+	mut command := os.new_process('/usr/bin/vinix-admin')
+	defer { command.close() }
+	command.set_args(['services', 'logs', name, lines])
+	command.set_redirect_stdio()
+	command.run()
+	output := command.stdout_slurp()
+	command.wait()
+	if command.code != code || output != expected {
+		return error('service logs got status ${command.code} and ${output.len} bytes: ${command.stderr_slurp()}')
+	}
+}
+
+fn exercise_ordinary_logs(home string) ! {
+	os.setenv('VINIX_SESSION_RUNTIME', home, true)
+	// The broker's profile is authoritative even with a different client HOME.
+	os.setenv('HOME', '/tmp', true)
+	check_log_command('log-probe', '2', 1, '')!
+	assert !os.exists(home + '/vinix-session.1000')
+	mut config := sessioncore.Supervisor{count: 1}
+	config.services[0] = sessioncore.Service{
+		name:           sessioncore.text('log-probe')!
+		executable:     sessioncore.text('/sbin/init')!
+		argument_count: 1
+	}
+	config.services[0].arguments[0].set('--emit-service-log')!
+	config.validate()!
+	sessioncore.save(home + '/.vinix-services', config.encode())!
+	broker := sessionipc.session_start_broker(home) or { return error('cannot start service log fixture broker') }
+	wait_ready()
+	mut finished := false
+	for _ in 0 .. 100 {
+		reply := sessionipc.session_call('service.status', [])!
+		if reply.contains('log-probe\tfailed\t1\t1\t0') {
+			finished = true
+			break
+		}
+		time.sleep(50 * time.millisecond)
+	}
+	assert finished
+	check_log_command('log-probe', '2', 0, 'second\\x1b[2J\nlast')
+	check_log_command('log-probe', '201', 2, '')!
+	check_log_command('../log-probe', '2', 1, '')!
+	path := home + '/.vinix-service-logs/log-probe.log'
+	os.chmod(path, 0o640)!
+	check_log_command('log-probe', '2', 1, '')!
+	os.chmod(path, 0o600)!
+	assert sessionipc.session_call_ok('service.enable', ['0', '0'])
+	assert sessionipc.session_call_ok('service.remove', ['log-probe'])
+	assert os.read_file(path)! == 'first\nsecond\x1b[2J\nlast'
+	check_log_command('log-probe', '2', 1, '')!
+	assert sessionipc.session_call_ok('shutdown', [])
+	mut status := 0
+	assert C.waitpid(broker, &status, 0) == broker && status == 0
+	sessionipc.session_close_control()
+}
+
+fn check_service_logs() ! {
+	home := '/tmp/service-log-probe'
+	os.mkdir(home, mode: 0o700)!
+	os.chown(home, 1000, 1000)!
+	child := C.fork()
+	assert child >= 0
+	if child == 0 {
+		assert C.setgid(1000) == 0 && C.setuid(1000) == 0
+		exercise_ordinary_logs(home) or {
+			eprintln(err)
+			C._exit(1)
+		}
+		C._exit(0)
+	}
+	mut status := 0
+	assert C.waitpid(child, &status, 0) == child && status == 0
+	println('SERVICE CHECK: ordinary private service log tail and refusal PASS')
+}
+
 fn main() {
+	if os.args.len == 2 && os.args[1] == '--emit-service-log' {
+		print('first\nsecond\x1b[2J\nlast')
+		return
+	}
 	$if amd64 {
 		serial := C.open(c'/dev/com1', C.O_WRONLY, 0)
 		assert serial >= 0
@@ -240,6 +323,7 @@ fn main() {
 	println('SERVICE CHECK: broker crash closes the lease and retires the group PASS')
 	check_desktop_health()!
 	check_failed_spawn_journal()!
+	check_service_logs()!
 	println('SESSION SERVICES PASS')
 	println('HWTEST PASS session-services')
 	for { time.sleep(time.second) }

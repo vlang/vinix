@@ -24,7 +24,7 @@ fn test_only_a_discoverable_command_with_the_right_arity_is_admitted() ! {
 		['diagnostics', 'observe', '1'], ['diagnostics', 'observe', '1', '2', '3'],
 		['diagnostics', 'stack'], ['diagnostics', 'stack', '1', '--thread', '2'],
 		['diagnostics', 'failures', '--system'], ['diagnostics', 'crashes', '42'],
-		['services', 'start'], ['services', 'stop', 'owner', 'name']] {
+		['services', 'start'], ['services', 'stop', 'owner', 'name'], ['services', 'logs', 'clock-sync']] {
 		find(args) or { continue }
 		assert false, 'accepted ${args}'
 	}
@@ -79,4 +79,10 @@ fn test_service_lifecycle_uses_named_own_account_authentication_actions() ! {
 		assert command.program == auth
 		assert command.argv(['example.service'], false) == ['run', 'session-service-${verb}', 'example.service']
 	}
+}
+
+fn test_service_logs_runs_in_the_callers_session() ! {
+	command := find(['services', 'logs', 'clock-sync', '20'])!
+	assert command.program == '/usr/bin/vinix-session'
+	assert command.argv(['clock-sync', '20'], false) == ['--service-logs', 'clock-sync', '20']
 }

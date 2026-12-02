@@ -7,7 +7,7 @@ session, use `ssh -t` when a command needs an interactive password prompt.
 
 | Group | Commands | Access |
 | --- | --- | --- |
-| `services` | `list`, `status`, `start NAME`, `stop NAME`, `enable NAME`, `disable NAME` | Running desktop session for the calling UID. Changes require the ordinary account's own password |
+| `services` | `list`, `status`, `logs NAME LINES`, `start NAME`, `stop NAME`, `enable NAME`, `disable NAME` | Running desktop session for the calling UID. Changes require the ordinary account's own password |
 | `services` | `ssh-status`, `ssh-start`, `ssh-stop`, `ssh-reload` manage the packaged OpenSSH listener | Administrator password or root through `vinix-authd` |
 | `services` | `audit-status` shows the background collector's state and progress. `audit-flush` saves the current kernel security snapshot | Administrator password or root through `vinix-authd` |
 | `users` | `list`, `check`, `add`, `remove`, `rename`, `password`, `lock`, `admin` | Administrator password or root through `vinix-authd` |
@@ -36,6 +36,14 @@ After the header, each tab-delimited row contains `service`, index, hex-encoded
 name, state, PID, exit status, configured enable flag and failure count. State
 values 0 through 5 correspond to stopped, starting, running, stopping, backoff
 and failed.
+
+Use `vinix-admin services logs NAME LINES` to read recent standard output and
+errors for a service registered in your running desktop session. Request
+1 to 200 lines. The broker reads at most 16 KiB from the private service
+log and marks output cropped by the byte limit. The command displays
+printable ASCII, tabs and newlines directly, with other bytes shown as
+`\xNN`. A stopped service can still have retained output. Read the logs
+under the same account, including when connecting over SSH.
 
 Run `ssh-keygen -A` as root once to prepare host keys. Use
 `vinix-admin services ssh-start` to start the managed listener on the addresses

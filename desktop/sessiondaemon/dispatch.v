@@ -59,6 +59,7 @@ const session_routes = [
 	SessionRoute{.service_status, session_handle_service_status, false},
 	SessionRoute{.service_authorized, session_handle_service_authorized, false},
 	SessionRoute{.desktop_health, session_handle_desktop_health, false},
+	SessionRoute{.service_logs, session_handle_service_logs, false},
 	SessionRoute{.shutdown, session_handle_shutdown, false},
 ]!
 

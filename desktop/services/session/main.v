@@ -19,6 +19,23 @@ fn desktop_health_receipt(challenge string) !sessionipc.DesktopHealth {
 }
 
 fn main() {
+	if os.args.len >= 2 && os.args[1] == '--service-logs' {
+		if os.args.len != 4 {
+			eprintln('usage: vinix-session --service-logs NAME LINES')
+			exit(2)
+		}
+		lines := sessioncore.number(os.args[3], 1, sessioncore.service_log_lines) or {
+			eprintln('vinix-session: expected 1 to 200 log lines')
+			exit(2)
+		}
+		log := sessionipc.service_logs(os.args[2], int(lines)) or {
+			eprintln('vinix-session: ${err}')
+			exit(1)
+		}
+		print(log)
+		unsafe { log.free() }
+		return
+	}
 	if os.args.len >= 2 && os.args[1] == '--desktop-health' {
 		if os.args.len != 2 {
 			eprintln('usage: vinix-session --desktop-health')

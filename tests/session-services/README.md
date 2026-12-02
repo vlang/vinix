@@ -38,6 +38,13 @@ state, comparing the response to the expected challenge and current kernel
 boot UUID. The fixture verifies read-only runtime-directory lookup when
 no broker exists.
 
+The service log check launches `vinix-admin services logs` as UID 1000,
+using the real broker and service runner. It reads the tail written by the
+test service, checks terminal escape rendering and rejects permissive
+file modes or a removed service. The unset broker case checks that a
+read leaves the runtime path absent. Host tests exercise the byte cap,
+symbolic and hard links, selector checks and retained allocations.
+
 ```sh
 VINIX_SESSION_GUEST_BIN_DIR=/path/to/built/services \
     v -path '@vlib|@vmodules|tests/hardware-platform' run tests/session-services/run.v \

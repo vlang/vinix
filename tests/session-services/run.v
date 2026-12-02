@@ -14,7 +14,8 @@ fn main() {
 		name:         'session-services'
 		guest:        'tests/session-services/guest.v'
 		guest_flags:  ['-enable-globals']
-		module_paths: ['.']
+		module_paths: ['.', 'tools/accounts']
+		programs:     [hwhost.Program{source: 'tools/accounts/admin.v', path: 'usr/bin/vinix-admin'}]
 		binaries:     binaries
 		scenarios:    [hwhost.Scenario{
 			name:     'session-services'
@@ -23,6 +24,7 @@ fn main() {
 			required: ['HWTEST START session-services', 'SERVICE CHECK: three failed spawns',
 				'SERVICE CHECK: desktop health starting, responsive, stalled, recovered and unavailable PASS',
 				'SERVICE CHECK: boot-bound desktop health receipts PASS',
+				'SERVICE CHECK: ordinary private service log tail and refusal PASS',
 				'HWTEST PASS session-services']
 			ending:   .running
 			timeout:  90

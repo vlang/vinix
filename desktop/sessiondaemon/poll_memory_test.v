@@ -4,6 +4,8 @@ module sessiondaemon
 import desktop.sessionipc
 import desktop.sessioncore
 import desktop.serviceprocess
+import os
+import rand
 
 #include "@VMODROOT/tools/tests/heap_tracker.h"
 
@@ -108,6 +110,29 @@ fn test_rejected_runner_starts_do_not_retain_service_copies() {
 	for _ in 0 .. 100 {
 		process := serviceprocess.start(unsafe { &service }, '/dev/null')
 		assert process.pid == -1 && process.lease == -1
+	}
+	assert C.vinix_heap_end() == 0
+}
+
+fn test_service_log_tail_requests_keep_no_allocations() ! {
+	home := os.join_path(os.temp_dir(), 'vinix-log-poll-' + rand.uuid_v4())
+	os.mkdir(home, mode: 0o700)!
+	defer { os.rmdir_all(home) or {} }
+	directory := os.join_path(home, '.vinix-service-logs')
+	os.mkdir(directory, mode: 0o700)!
+	path := os.join_path(directory, 'test.service.log')
+	os.write_file(path, 'first\nsecond\x1b[2J\nthird\n')!
+	os.chmod(path, 0o600)!
+	mut daemon := &SessionDaemon{home: home}
+	defer { unsafe { free(daemon) } }
+	daemon.supervisor.count = 1
+	daemon.supervisor.services[0].name.set('test.service')!
+	peer := sessionipc.SessionCredentials{pid: C.getpid(), uid: C.getuid()}
+	C.vinix_heap_begin()
+	for _ in 0 .. 100 {
+		reply := daemon.handle(peer, 'service.logs\t746573742e73657276696365\t32', false)!
+		assert reply.ends_with('second\\x1b[2J\nthird\n')
+		unsafe { reply.free() }
 	}
 	assert C.vinix_heap_end() == 0
 }

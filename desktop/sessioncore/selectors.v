@@ -41,6 +41,7 @@ pub enum SessionOperation {
 	service_status
 	service_authorized
 	desktop_health
+	service_logs
 	shutdown
 }
 
@@ -114,6 +115,7 @@ const session_rules = {
 	'service.status':     &SessionRule{.service_status, 'service.status', 'application/services/status', .application, 1, 1}
 	'service.authorized': &SessionRule{.service_authorized, 'service.authorized', 'auth-service/services/manage', .auth_service, 3, 3}
 	'desktop.health':     &SessionRule{.desktop_health, 'desktop.health', 'application/desktop/health', .application, 1, 1}
+	'service.logs':       &SessionRule{.service_logs, 'service.logs', 'application/services/logs', .application, 3, 3}
 	'shutdown':           &SessionRule{.shutdown, 'shutdown', 'compositor/session/shutdown', .compositor, 1, 1}
 }
 

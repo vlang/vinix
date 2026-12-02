@@ -38,7 +38,7 @@ fn test_application_selectors_keep_existing_protocol_and_reject_wrong_arity() {
 	policy := Policy{}
 	for command in ['ping', 'clipboard.offer', 'clipboard.read', 'clipboard.request', 'exchange.take',
 		'policy', 'time.offset', 'settings.status', 'dialog.open', 'dialog.take', 'services', 'service.status', 'notify',
-		'alarm', 'alarm.cancel', 'action', 'desktop.health'] {
+		'alarm', 'alarm.cancel', 'action', 'desktop.health', 'service.logs'] {
 		mut found := false
 		for _, rule in session_rules {
 			if rule.command != command { continue }
