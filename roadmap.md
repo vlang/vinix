@@ -3053,6 +3053,9 @@ records the native workflows and the remaining acceptance gates.
   Hardware delivery requires nested VT-x or a physical Intel host.
 - [ ] Provide a maintained QEMU/backend integration or compatible host API,
   guest tools, snapshots, networking, shared folders and VM lifecycle management.
+  [Offline snapshot recovery](tools/development/virtual-machines.md#offline-snapshot-flush-qualification)
+  flushes the journal, disk and firmware in transaction order. Installed
+  ARM64 Vinix passed create, restore, cold readback and delete as UID/GID 1000.
   The [VM manager's installer workflow](tools/development/virtual-machines.md#install-from-an-iso)
   booted Alpine installers on both architectures in host QEMU and installed
   and rebooted the AArch64 guest from its provisioned disk. An ordinary account
