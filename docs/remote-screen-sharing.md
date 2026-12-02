@@ -498,7 +498,7 @@ The verified sibling `.inventory.json` has SHA-256
 ### Clipboard outcome journal qualification
 
 Revision `d2e77e91e` passed all 18 native RFB transport cases, 15
-heap-tracked journal cases, the legacy event compatibility case and seven
+heap-tracked journal cases, the legacy event compatibility case and ten
 headless compositor cases. A fresh diagnostics build recognized both result
 events. The transport tests forced a stalled partial write, then completed it
 once while the viewer disconnected. Expiry, cancellation and a closed viewer
@@ -519,3 +519,6 @@ logs and complete guest workspaces are in
 `~/.local/state/vinix/section18-clipboard-outcomes.xBCcQP`. The verified sibling
 `.inventory.json` has SHA-256
 `d9ac87ca79d5b967b9d0de1bc56a4ec87f27303929f2b68cfe32de8ed15cd5d5`.
+The sibling `.compositor-regressions.log` also contains the remote input and
+journal lifecycle cases. Its SHA-256 is
+`b5d7f71fe998bedd5aa83dcea502bb632aabb47cb76b0b29b23098544a0900cd`.
