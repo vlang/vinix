@@ -72,6 +72,13 @@ fn load_fleet_receipt(directory string) !(FleetReceipt, string) {
 	return parse_fleet_receipt(text)!, sha256.hexhash(text)
 }
 
+fn load_approved_fleet_receipt(directory string, approved string) !FleetReceipt {
+	if !pkgcore.digest_valid(approved) { return error('supply an approved receipt SHA-256') }
+	receipt, digest := load_fleet_receipt(directory)!
+	if approved != digest { return error('the fleet directory receipt differs from the approved SHA-256') }
+	return receipt
+}
+
 fn review_fleet(args []string) ! {
 	inventory, target, authority := args[0], args[1], args[2]
 	if !accountcore.valid_ssh_authority_fingerprint(authority) { return error('invalid SSH authority pin') }
@@ -113,11 +120,10 @@ fn inspect_fleet(directory string) ! {
 
 fn select_fleet_review(args []string) ! {
 	inventory, directory, approved, alias, account := args[0], args[1], args[2], args[3], args[4]
-	if !pkgcore.digest_valid(approved) || !accountcore.valid_name(account) {
-		return error('supply the approved receipt SHA-256 and one Vinix account name')
+	if !accountcore.valid_name(account) {
+		return error('supply one Vinix account name')
 	}
-	receipt, digest := load_fleet_receipt(directory)!
-	if approved != digest { return error('the fleet directory receipt differs from the approved SHA-256') }
+	receipt := load_approved_fleet_receipt(directory, approved)!
 	host := fleetcore.select_hosts(receipt.entries.map(it.host), [alias])![0]
 	current := fleetcore.select_hosts(fleetcore.read_inventory(inventory)!, [alias])![0]
 	if current != host { return error('${alias} differs from the reviewed inventory entry') }
