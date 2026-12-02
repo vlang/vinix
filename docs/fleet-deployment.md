@@ -1,10 +1,11 @@
 # Review and deploy packages across Vinix hosts
 
 Run `vinix-fleet` on a macOS or Linux administration workstation. It collects
-separate Vinix package proposals for explicitly named hosts and applies a
-reviewed proposal on one host per command. It uses the package service's
-additions mode, which preserves unrelated installed application roots. Use
-the existing single-host deployment commands to review removals.
+separate Vinix package proposals for explicitly named hosts and applies
+reviewed proposals individually or across one approved receipt. It uses the
+package service's additions mode, which preserves unrelated installed
+application roots. Use the existing single-host deployment commands to review
+removals.
 [Package policy and deployment](application-distribution.md#offline-and-organization-deployment)
 
 Build the host tool from the Vinix checkout.
@@ -73,6 +74,27 @@ result, audit that host before deciding whether another operation is needed.
 The same receipt can be used for another reviewed host while its proposal
 remains current.
 
+### Apply the full reviewed set
+
+Use `apply-all` to apply the proposals for every host in one approved receipt.
+The command verifies the receipt digest and every reviewed inventory entry
+before opening an SSH connection. It visits up to eight reviewed hosts in
+ascending alias order. Each connection uses that host's pinned SSH key and
+asks for its own Vinix administrator approval in the terminal.
+
+```sh
+/tmp/vinix-fleet apply-all inventory.tsv nightly-review "$approved_receipt_sha256"
+```
+
+The rollout stops when a host's apply result cannot be confirmed. The summary
+lists every reviewed alias as `confirmed`, `unconfirmed`, or `skipped`.
+Exit status 0 means every host confirmed. Exit status 1 indicates a failed
+preflight check or an unconfirmed apply. Confirmed hosts keep their additions
+if a later host fails. Audit the attempted hosts after an interruption and
+review the current state before issuing another rollout.
+
+### Check coverage
+
 ```sh
 /tmp/vinix-fleet audit inventory.tsv nightly-review "$approved_receipt_sha256" lab-one lab-two
 ```
@@ -140,7 +162,9 @@ invalid inventory entries, atomic publication after all reviews, changed pins,
 receipt mismatch, apply refusal outside a terminal, lost completion, and
 per-host audit results. The saved audit checks also cover omitted dependencies,
 wrong expected versions, tampered records, and refusal to publish after a later
-host fails.
+host fails. Rollout checks cover alias ordering, terminal approval, receipt and
+inventory preflight, an unreviewed inventory entry and stop on the first
+unconfirmed host.
 
 ```sh
 v -cc cc -path '@vlib|@vmodules|.' -o /tmp/fleet-fixture tests/fleet/run.c.v
@@ -180,7 +204,7 @@ baseline package on both guests. It creates a format-2 lock with `vinix-package`
 on the first guest and uses SFTP to stage the exact bytes on both. It checks that
 a substituted SSH pin, a wrong administrator password and changed staged lock
 bytes each fail. It compares individual audit results before and after applying
-each review through a host PTY. Each guest verifies the installed payloads, the
+the reviews through a host PTY. Each guest verifies the installed payloads, the
 preserved baseline package, and the privileged action's audit attribution.
 
 Revision `32cf2c956` passed with two AArch64 HVF guests and two x86-64 TCG

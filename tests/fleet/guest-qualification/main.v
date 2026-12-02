@@ -68,30 +68,31 @@ fn (fixture &Fixture) command(label string, arguments []string) !sourcecommand.O
 	return result
 }
 
-fn (fixture &Fixture) apply(argv []string, password string) !sourcecommand.Output {
+fn (fixture &Fixture) apply(argv []string, passwords []string) !sourcecommand.Output {
 	mut child := sourcecommand.spawn_pty([fixture.fleet, ...argv], fixture.environment, fixture.work)!
 	defer { child.close() or {} }
 	mut output := ''
-	mut sent := false
+	mut sent := 0
 	mut buffer := []u8{len: 512}
 	deadline := time.sys_mono_now() + 45 * time.second
 	for time.sys_mono_now() < deadline && !hwhost.interrupted() {
 		count := child.read(mut buffer, 100)!
 		if count == 0 {
-			if !child.settle(2)! || !sent {
+			if !child.settle(2)! || sent != passwords.len {
 				return error('package apply did not finish its PTY prompt: ${output}')
 			}
 			result := sourcecommand.Output{ status: child.poll()!.return_code, stdout: output }
-			fixture.record('apply ${argv.last()}', result)!
+			fixture.record('${argv[0]} ${argv.last()}', result)!
 			return result
 		}
 		if count > 0 { output += buffer[..count].bytestr() }
 		if output.len > 64 * 1024 { return error('package apply produced excessive output') }
-		if !sent && output.contains('Your administrator password: ') {
-			child.write((password + '\n').bytes())!
-			sent = true
+		if output.count('Your administrator password: ') > sent {
+			if sent >= passwords.len { return error('package apply prompted for an unexpected password') }
+			child.write((passwords[sent] + '\n').bytes())!
+			sent++
 		}
-		if output.contains(password) { return error('package apply exposed the fixture password') }
+		if passwords.any(output.contains(it)) { return error('package apply exposed the fixture password') }
 	}
 	return error('package apply timed out: ${output}')
 }
@@ -190,9 +191,11 @@ fn (fixture &Fixture) deploy(first &Target, second &Target) ! {
 	audit := ['audit', inventory, receipt, digest, first.name, second.name]
 	saved_audit := [inventory, receipt, digest, deployment_path, first.name, second.name]
 	apply_first := ['apply', inventory, receipt, digest, first.name]
+	rollout := ['apply-all', inventory, receipt, digest]
 	fixture.audit(audit, lock_digest, [false, false])!
 	fixture.saved_audit(saved_audit, 'before', lock_digest, [false, false])!
-	require_status(fixture.apply(apply_first, wrong_password)!, 1, ['password was rejected'])!
+	require_status(fixture.apply(rollout, [wrong_password])!, 1, ['password was rejected',
+		'first unconfirmed', 'second skipped'])!
 	fixture.audit(audit, lock_digest, [false, false])!
 	changed := work + '/changed-lock.json'
 	os.write_file(changed, bytes + ' ')!
@@ -203,14 +206,21 @@ fn (fixture &Fixture) deploy(first &Target, second &Target) ! {
 	if os.exists(partial) { return error('second host failure published a partial audit') }
 	second.stage_lock(work, env, deployment_path)!
 	first.stage_lock(work, env, changed)!
-	require_status(fixture.apply(apply_first, test_password)!, 1, ['SHA-256 differs'])!
+	require_status(fixture.apply(apply_first, [test_password])!, 1, ['SHA-256 differs'])!
 	first.stage_lock(work, env, deployment_path)!
 	fixture.audit(audit, lock_digest, [false, false])!
-	require_status(fixture.apply(apply_first, test_password)!, 0, ['first apply confirmed'])!
+	second.stage_lock(work, env, changed)!
+	require_status(fixture.apply(rollout, [test_password, test_password])!, 1, ['first confirmed',
+		'second unconfirmed', 'SHA-256 differs'])!
+	second.stage_lock(work, env, deployment_path)!
 	fixture.audit(audit, lock_digest, [true, false])!
 	fixture.saved_audit(saved_audit, 'first', lock_digest, [true, false])!
-	require_status(fixture.apply(['apply', inventory, receipt, digest, second.name], test_password)!, 0,
-		['second apply confirmed'])!
+	retry := work + '/retry-receipt'
+	require_status(fixture.command('review after interrupted rollout', ['review', inventory,
+		deployment_path, retry, second.name, first.name])!, 0, ['Captured 2 host reviews.'])!
+	retry_digest := sha256.hexhash(os.read_file(retry + '/review.tsv')!)
+	require_status(fixture.apply(['apply-all', inventory, retry, retry_digest],
+		[test_password, test_password])!, 0, ['first confirmed', 'second confirmed'])!
 	fixture.audit(audit, lock_digest, [true, true])!
 	fixture.saved_audit(saved_audit, 'after', lock_digest, [true, true])!
 }
@@ -260,7 +270,7 @@ fn run() ! {
 	}
 	first.wait_serial('HWTEST PASS fleet-packaged-ssh', 20)!
 	second.wait_serial('HWTEST PASS fleet-packaged-ssh', 20)!
-	println('FLEET QEMU PASS two pinned OpenSSH hosts, SFTP, reviewed PTY apply, individual audit and package integrity')
+	println('FLEET QEMU PASS two pinned OpenSSH hosts, SFTP, reviewed PTY rollout, stop on failure, audit and package integrity')
 }
 
 fn main() {

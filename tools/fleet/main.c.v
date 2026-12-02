@@ -16,7 +16,7 @@ fn C.isatty(int) int
 const remote_tool = '/usr/bin/vinix-package'
 const ssh_report_limit = 512 * 1024
 const receipt_limit = 8 * 1024 * 1024
-const usage = 'Usage\n  vinix-fleet review INVENTORY LOCK NEW_RECEIPT_DIR HOST [HOST ...]\n  vinix-fleet inspect RECEIPT_DIR\n  vinix-fleet audit INVENTORY RECEIPT_DIR SHA256 HOST [HOST ...]\n  vinix-fleet audit-save INVENTORY RECEIPT_DIR SHA256 LOCK NEW_AUDIT_DIR HOST [HOST ...]\n  vinix-fleet inspect-audit AUDIT_DIR LOCK [AUDIT_SHA256]\n  vinix-fleet compare-audit PREVIOUS_AUDIT_DIR PREVIOUS_SHA256 CURRENT_AUDIT_DIR CURRENT_SHA256 LOCK\n  vinix-fleet apply INVENTORY RECEIPT_DIR SHA256 HOST\n'
+const usage = 'Usage\n  vinix-fleet review INVENTORY LOCK NEW_RECEIPT_DIR HOST [HOST ...]\n  vinix-fleet inspect RECEIPT_DIR\n  vinix-fleet audit INVENTORY RECEIPT_DIR SHA256 HOST [HOST ...]\n  vinix-fleet audit-save INVENTORY RECEIPT_DIR SHA256 LOCK NEW_AUDIT_DIR HOST [HOST ...]\n  vinix-fleet inspect-audit AUDIT_DIR LOCK [AUDIT_SHA256]\n  vinix-fleet compare-audit PREVIOUS_AUDIT_DIR PREVIOUS_SHA256 CURRENT_AUDIT_DIR CURRENT_SHA256 LOCK\n  vinix-fleet apply INVENTORY RECEIPT_DIR SHA256 HOST\n  vinix-fleet apply-all INVENTORY RECEIPT_DIR SHA256\n'
 
 fn read_ssh(args []string) !sourcecommand.Output {
 	return sourcecommand.capture(args, os.environ(), 120, ssh_report_limit, unsafe { nil })
@@ -122,12 +122,16 @@ fn apply_host(ssh string, pins string, receipt Receipt, host fleetcore.Host) ! {
 	println('${host.name} apply confirmed')
 }
 
-fn approved_hosts(inventory string, directory string, approved string, names []string) !(Receipt, []fleetcore.Host) {
+fn load_approved_receipt(directory string, approved string) !Receipt {
 	if !pkgcore.digest_valid(approved) {
 		return error('supply the complete receipt SHA-256 from inspect')
 	}
 	receipt, digest := load_receipt(directory)!
 	if digest != approved { return error('the receipt differs from the approved SHA-256') }
+	return receipt
+}
+
+fn checked_inventory(inventory string, receipt Receipt, names []string) ![]fleetcore.Host {
 	hosts := fleetcore.select_hosts(receipt.entries.map(it.host), names)!
 	current := fleetcore.select_hosts(fleetcore.read_inventory(inventory)!, names)!
 	for index, host in hosts {
@@ -135,19 +139,54 @@ fn approved_hosts(inventory string, directory string, approved string, names []s
 			return error('${host.name} differs from the reviewed inventory entry')
 		}
 	}
-	return receipt, hosts
+	return hosts
+}
+
+fn approved_hosts(inventory string, directory string, approved string, names []string) !(Receipt, []fleetcore.Host) {
+	receipt := load_approved_receipt(directory, approved)!
+	return receipt, checked_inventory(inventory, receipt, names)!
+}
+
+fn apply_summary(hosts []fleetcore.Host, confirmed int) {
+	println('Fleet apply summary')
+	for index, host in hosts {
+		status := if index < confirmed { 'confirmed' } else if index == confirmed { 'unconfirmed' } else { 'skipped' }
+		println('${host.name} ${status}')
+	}
+}
+
+fn apply_all(ssh string, pins string, receipt Receipt, hosts []fleetcore.Host, approved string) int {
+	println('Applying approved fleet receipt SHA-256 ${approved}')
+	for index, host in hosts {
+		apply_host(ssh, pins, receipt, host) or {
+			eprintln('vinix-fleet: ${err}')
+			apply_summary(hosts, index)
+			return 1
+		}
+	}
+	apply_summary(hosts, hosts.len)
+	return 0
 }
 
 fn read_operation(operation string, args []string) !int {
-	receipt, hosts := approved_hosts(args[0], args[1], args[2], args[3..])!
-	if operation == 'apply' && (C.isatty(0) != 1 || C.isatty(1) != 1) {
-		return error('apply requires an interactive terminal for Vinix administrator approval')
+	receipt := load_approved_receipt(args[1], args[2])!
+	names := if operation == 'apply-all' {
+		mut aliases := receipt.entries.map(it.host.name)
+		aliases.sort()
+		aliases
+	} else {
+		args[3..]
+	}
+	hosts := checked_inventory(args[0], receipt, names)!
+	if operation != 'audit' && (C.isatty(0) != 1 || C.isatty(1) != 1) {
+		return error('${operation} requires an interactive terminal for Vinix administrator approval')
 	}
 	ssh := os.find_abs_path_of_executable('ssh')!
 	work := sourcecommand.temporary('vinix-fleet')!
 	defer { os.rmdir_all(work) or {} }
 	pins := fleetcore.ssh_pins(work, hosts)!
 	if operation == 'audit' { return audit_fleet(ssh, pins, receipt, hosts) }
+	if operation == 'apply-all' { return apply_all(ssh, pins, receipt, hosts, args[2]) }
 	apply_host(ssh, pins, receipt, hosts[0])!
 	return 0
 }
@@ -176,6 +215,10 @@ fn run(args []string) !int {
 		}
 		'audit', 'apply' {
 			if args.len < 5 || (args[0] == 'apply' && args.len != 5) { return error(usage) }
+			return read_operation(args[0], args[1..])
+		}
+		'apply-all' {
+			if args.len != 4 { return error(usage) }
 			return read_operation(args[0], args[1..])
 		}
 		'audit-save' {

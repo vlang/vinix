@@ -127,7 +127,7 @@ fn fake_ssh(args []string) !int {
 		digest] {
 		check(options.contains('-t') && !options.contains('-n') && C.isatty(0) == 1 && C.isatty(1) == 1,
 			'administrator action did not inherit its terminal')!
-		return if mode == 'failed-apply' { 255 } else { 0 }
+		return if mode == 'failed-apply' || mode == 'failed-${name}' { 255 } else { 0 }
 	}
 	return error('unexpected package command')
 }
@@ -318,6 +318,53 @@ fn qualify_saved_audit(fleet string, work string, approved string, log string, m
 	os.write_file(path, text)!
 }
 
+fn qualify_apply_all(fleet string, work string, inventory string, log string, mut env map[string]string) ! {
+	config := work + '/inventory.tsv'
+	receipt := work + '/rollout'
+	read := ['review', config, work + '/lock.json', receipt, 'second', 'first']
+	check(capture(fleet, read, env)!.status == 0, 'could not review both rollout targets')!
+	approved := sha256.hexhash(os.read_file(receipt + '/review.tsv')!)
+	args := ['apply-all', config, receipt, approved]
+	initial := calls(log)!
+	check(capture(fleet, args, env)!.stderr.contains('requires an interactive terminal'),
+		'rollout allowed execution without a terminal')!
+	check(capture_terminal(fleet, ['apply-all', config, receipt, '0'.repeat(64)], env, work)!.stdout.contains('differs from the approved SHA-256'),
+		'rollout accepted an incorrect review digest')!
+	check(capture_terminal(fleet, [...args, 'first'], env, work)!.stdout.contains('Usage'),
+		'rollout allowed a host override')!
+	for changed in [inventory.replace(public_key(`b`), public_key(`c`)),
+		inventory.split_into_lines()[0] + '\n'] {
+		os.write_file(config, changed)!
+		check(capture_terminal(fleet, args, env, work)!.status == 1,
+			'rollout accepted a changed or absent later host')!
+	}
+	check(calls(log)! == initial, 'invalid rollout reached SSH')!
+	lines := inventory.split_into_lines()
+	os.write_file(config, lines[1] + '\n' + lines[0] + '\n' +
+		'unreviewed\t127.0.0.3\t2203\talex\t${public_key(`c`)}\t${lock_location}\n')!
+	for index, mode in ['failed-first', 'failed-second', 'success'] {
+		env['VINIX_FLEET_FIXTURE_MODE'] = mode
+		start := calls(log)!
+		result := capture_terminal(fleet, args, env, work)!
+		os.write_file(work + '/rollout-${mode}.log', 'exit ${result.status}\n${result.stdout}')!
+		report := result.stdout.replace('\r', '').all_after('Fleet apply summary\n').trim_space()
+		expected := ['first unconfirmed\nsecond skipped', 'first confirmed\nsecond unconfirmed',
+			'first confirmed\nsecond confirmed'][index]
+		status := if mode == 'success' { 0 } else { 1 }
+		check(result.status == status && report == expected
+			&& result.stdout.contains('Applying approved fleet receipt SHA-256 ${approved}'),
+			'rollout lost a host outcome: ${result.stdout}')!
+		attempted := os.read_lines(log)![start..]
+		check(attempted.len == if index == 0 { 1 } else { 2 }, 'rollout retried, skipped or added a target')!
+		for i, call in attempted {
+			alias := ['first', 'second'][i]
+			check(call.contains('HostKeyAlias=vinix-fleet-${alias}'), 'rollout applied outside alias order')!
+		}
+	}
+	os.write_file(config, inventory)!
+	env['VINIX_FLEET_FIXTURE_MODE'] = ''
+}
+
 fn qualify(fleet string, work string) ! {
 	os.mkdir(work, mode: 0o700)!
 	bin := work + '/bin'
@@ -407,7 +454,8 @@ fn qualify(fleet string, work string) ! {
 		'audit accepted a different lock digest')!
 	qualify_saved_audit(fleet, work, digest, log, mut env)!
 	qualify_audit_comparison(fleet, work, digest, log, env)!
-	println('FLEET PASS review, inspect, terminal apply, route pinning, retry audit, saved coverage and pinned offline comparison')
+	qualify_apply_all(fleet, work, inventory, log, mut env)!
+	println('FLEET PASS review, inspect, terminal apply, route pinning, retry audit, saved coverage, pinned offline comparison and ordered rollout')
 }
 
 fn main() {
