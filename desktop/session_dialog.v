@@ -175,6 +175,7 @@ fn (mut d Desktop) handle_shell_dialog(action string) bool {
 						d.dirty = true
 						return true
 					}
+					d.report_screen_share_transfer(.screen_share_file_receive_saved)
 					d.finish_shell_dialog('')
 					d.open_tray_flyout(.share, action_screen_share)
 					return true

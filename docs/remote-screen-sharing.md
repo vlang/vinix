@@ -56,9 +56,11 @@ compositor, including session lock and viewer disconnect.
 The compositor records successful local transfer approvals as separate event
 types. Each approval authorizes one send or one incoming transfer.
 The panel records an explicit cancellation once when it revokes a pending
-transfer.
+transfer. A send gets a completion record after the server writes the full
+response to the authenticated file-transfer socket. Saving an incoming file
+records success at the destination chosen in the local picker.
 
-| Event | Local action |
+| Event | When recorded |
 | --- | --- |
 | `screen_share_clipboard_send_approved` | Send clipboard text |
 | `screen_share_clipboard_receive_approved` | Allow incoming clipboard text |
@@ -69,6 +71,8 @@ transfer.
 | `screen_share_file_send_cancelled` | Cancel a file offer or an in-progress download |
 | `screen_share_file_receive_cancelled` | Cancel a pending upload or discard an unsaved incoming file from the sharing panel |
 | `screen_share_audio_receive_cancelled` | Cancel a pending or playing audio clip |
+| `screen_share_file_send_completed` | Finish writing the response to the file-transfer socket |
+| `screen_share_file_receive_saved` | Publish an incoming file at the locally chosen destination |
 
 Each record uses the fixed component, event type, timestamps, boot identity
 and schema version, with both the PID and numeric detail fields set to zero.

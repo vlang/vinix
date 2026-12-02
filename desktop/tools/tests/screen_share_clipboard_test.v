@@ -342,6 +342,34 @@ fn test_file_offer_requires_local_selection_and_stops_with_the_share() ! {
 	desktop.handle_tray_action(action_screen_share_cancel_file)
 	assert desktop.screen_share.file_phase() == .idle
 	assert desktop.screen_share.phase() == .sharing && !os.exists(endpoint)
+
+	assert desktop.screen_share.offer_file(outgoing, monotonic_millis())
+	mut refused := windowfb.connect(endpoint)!
+	defer { refused.close() }
+	invalid_request := 'GET /missing HTTP/1.0\r\n\r\n'
+	assert desktop_write_all(refused.fd, invalid_request.str, u64(invalid_request.len))
+	desktop.tick_screen_share(false)
+	assert desktop.screen_share.file_phase() == .failed
+	require_screen_share_records(desktop.home, .screen_share_file_send_completed, 0, [])!
+
+	assert desktop.screen_share.offer_file(outgoing, monotonic_millis())
+	mut receiver := windowfb.connect(endpoint)!
+	defer { receiver.close() }
+	assert desktop_write_all(receiver.fd, request.str, u64(request.len))
+	desktop.tick_screen_share(false)
+	assert desktop.screen_share.file_phase() == .sending
+	require_screen_share_records(desktop.home, .screen_share_file_send_completed, 0, [])!
+	desktop.tick_screen_share(false)
+	assert desktop.screen_share.file_phase() == .complete
+	expected := 'HTTP/1.0 200 OK\r\nConnection: close\r\nContent-Type: application/octet-stream\r\nCache-Control: no-store\r\nContent-Length: 13\r\n\r\nselected file'
+	mut response := []u8{len: expected.len}
+	sessionipc.session_read_exact(receiver.fd, response.data, response.len, 100)!
+	assert response.bytestr() == expected
+	mut byte := u8(0)
+	assert desktop_read(receiver.fd, &byte, 1) == 0
+	desktop.tick_screen_share(false)
+	desktop.handle_tray_action(action_screen_share_cancel_file)
+
 	assert desktop.screen_share.offer_file(outgoing, monotonic_millis())
 	desktop.idle.display_off = true
 	desktop.tick_screen_share(false)
@@ -350,6 +378,7 @@ fn test_file_offer_requires_local_selection_and_stops_with_the_share() ! {
 	private_values := [outgoing, 'outgoing.bin', 'selected file']
 	require_screen_share_records(desktop.home, .screen_share_file_send_approved, 1, private_values)!
 	require_screen_share_records(desktop.home, .screen_share_file_send_cancelled, 1, private_values)!
+	require_screen_share_records(desktop.home, .screen_share_file_send_completed, 1, private_values)!
 }
 
 fn test_file_offer_labels_are_translated_and_renderable() {
@@ -417,7 +446,8 @@ fn test_incoming_file_needs_local_receive_and_save_actions() ! {
 	assert desktop.screen_share.upload_phase() == .waiting
 	desktop.handle_tray_action(action_screen_share_receive_file)
 	mut upload := windowfb.connect(endpoint)!
-	packet := 'POST /file HTTP/1.0\r\nContent-Disposition: attachment; filename=remote.bin\r\nContent-Length: 4\r\n\r\nx\x00yz'
+	payload := 'x\x00private-upload-content'
+	packet := 'POST /file HTTP/1.0\r\nContent-Disposition: attachment; filename=remote.bin\r\nContent-Length: ${payload.len}\r\n\r\n${payload}'
 	assert desktop_write_all(upload.fd, packet.str, u64(packet.len))
 	desktop.tick_screen_share(false)
 	desktop.tick_screen_share(false)
@@ -437,11 +467,14 @@ fn test_incoming_file_needs_local_receive_and_save_actions() ! {
 	assert os.read_file(base + '/local.bin')! == 'existing file'
 	assert desktop.hub.dialog.transfer == .receive
 	assert desktop.screen_share.upload_phase() == .ready
+	require_screen_share_records(desktop.home, .screen_share_file_receive_saved, 0, [])!
 	desktop.hub.dialog.filename.set('saved.bin')!
 	assert desktop.shell_dialog_keys('\n')
-	assert os.read_file(base + '/saved.bin')! == 'x\x00yz'
+	assert os.read_file(base + '/saved.bin')! == payload
 	assert desktop.screen_share.upload_phase() == .saved
 	assert desktop.hub.dialog.transfer == .none_
+	desktop.tick_screen_share(false)
+	assert desktop.handle_shell_dialog('dialog.accept')
 	desktop.handle_tray_action(action_screen_share_cancel_upload)
 	require_screen_share_records(desktop.home, .screen_share_file_receive_cancelled, 0, [])!
 
@@ -471,9 +504,10 @@ fn test_incoming_file_needs_local_receive_and_save_actions() ! {
 	assert desktop.hub.dialog.transfer == .none_
 	assert desktop.screen_share.phase() == .off
 	assert desktop.screen_share.upload_phase() == .idle
-	private_values := ['remote.bin', 'local.bin', 'saved.bin', 'existing file']
+	private_values := ['remote.bin', 'local.bin', 'saved.bin', 'existing file', 'private-upload-content']
 	require_screen_share_records(desktop.home, .screen_share_file_receive_approved, 3, private_values)!
 	require_screen_share_records(desktop.home, .screen_share_file_receive_cancelled, 1, private_values)!
+	require_screen_share_records(desktop.home, .screen_share_file_receive_saved, 1, private_values)!
 }
 
 fn test_incoming_file_labels_are_translated_and_renderable() {

@@ -114,6 +114,10 @@ fn (mut d Desktop) tick_screen_share(presented bool) {
 	}
 	if d.tray.flyout != .share { d.screen_share.cancel_audio() }
 	d.screen_share.tick(d.screen_share_frame(), presented, monotonic_millis())
+	file_after := d.screen_share.file_phase()
+	if file_before != .complete && file_after == .complete {
+		d.report_screen_share_transfer(.screen_share_file_send_completed)
+	}
 	if d.hub.dialog.transfer == .receive && d.screen_share.upload_phase() != .ready {
 		d.finish_shell_dialog('')
 	}
@@ -134,7 +138,7 @@ fn (mut d Desktop) tick_screen_share(presented bool) {
 		if d.tray.flyout == .share && (clipboard_before != d.screen_share.clipboard_phase()
 			|| clipboard_available_before != d.screen_share.clipboard_available()
 			|| clipboard_send_before != d.screen_share.clipboard_send_pending()
-			|| file_before != d.screen_share.file_phase() || upload_before != d.screen_share.upload_phase()
+			|| file_before != file_after || upload_before != d.screen_share.upload_phase()
 			|| audio_before != d.screen_share.audio_phase()) {
 			d.dirty = true
 		}
