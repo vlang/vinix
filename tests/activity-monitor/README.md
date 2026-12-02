@@ -340,6 +340,28 @@ published application are retained in
 sibling `.inventory.json` has SHA-256
 `6101347352b0265016eeb2ed9cf28495f020b8ff7da86709be10a4615ec0b6a3`.
 
+### Group memory limit and event qualification
+
+Revision `297b85870` passed on AArch64 HVF and x86-64 TCG with the pinned
+`ad2b8822b` kernels. The guest ran a worker across `memory.high`, then
+verified the kernel killed it after a cut to `memory.max`. It checked the
+finite and unlimited settings, the separate counters and preservation of
+events after restoring unlimited settings. The leaf's hard-limit event
+left the ancestor's counter at its previous value. UID 1000 read the
+controls at a real cgroup namespace root, and the reader refused a
+same-device bind over the shared pressure file.
+
+The native suite passed 81 integration and 16 lifetime and heap checks,
+including all six desktop languages, malformed and substituted control
+data, and zero retained bytes over 24 Groups refreshes. The standard
+hook published the static AArch64 Activity Monitor binary with SHA-256
+`5c5b85cd0dc21235100eb1de760b7e47ad20516b921574030b6c986cb583d2f5`.
+
+The source patch, kernel and binary pins, guest evidence and native logs
+are in `~/.local/state/vinix/section18-group-mem.iZeVyO`. The verified
+sibling inventory has SHA-256
+`04df5d7a871c5923506f4f1d53f6003d6a1b166a2af96cb1718b58e7d0110d85`.
+
 ### Group task and limit qualification
 
 Revision `d1e72787d` passed with the retained cgroup kernels from
