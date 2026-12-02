@@ -175,6 +175,25 @@ broker remains available and reports the elapsed polling deadline. The
 supervisor requires an observed stall and verifies recovery on the original
 slot using the same QEMU process, firmware copy, and disk overlay.
 
+### Promote a live-verified fixture slot
+
+Use the same signed evidence as the live desktop trial and a build of
+`vinix-uefi-boot-once` with the promotion commands.
+
+```sh
+/tmp/vinix-slot-test --boot-promote-live /tmp/vinix-uefi-boot-once \
+    "$system_update" "$live_signed_evidence" "$ovmf_vars" "$new_state_dir" 85
+```
+
+After the live trial passes, the fixture stops QEMU, reviews the consumed
+one-shot VARS, and stages a new persistent boot order. It boots the candidate
+twice from that order, applies a reviewed reversal to another new file, and
+boots the original both from the reversal and from a retained original copy.
+Each cold boot must supply a fresh signed-inventory measurement and boot UUID.
+The fixture keeps the firmware review and `promotion-result.json` with the
+boot transcripts. With `--stall-candidate-desktop`, it follows the supervised
+fallback path and leaves the existing boot order in effect.
+
 ## Qualification
 
 On December 2, 2026, the x86-64 QEMU TCG fixture passed all seven boots

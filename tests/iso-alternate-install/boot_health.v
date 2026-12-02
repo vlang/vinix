@@ -42,6 +42,7 @@ enum HealthMode {
 	installed
 	first_frame
 	live
+	promotion
 }
 
 fn (t BootOnceTrial) health_probe(name string, release string, base string, esp string, reference string) !HealthProbe {
@@ -270,6 +271,7 @@ fn boot_health(args []string, condition HealthMode) ! {
 		.installed { '--boot-health', '--withhold-candidate-probe' }
 		.first_frame { '--boot-health-ready', '--withhold-candidate-ready' }
 		.live { '--boot-health-live', '--stall-candidate-desktop' }
+		.promotion { '--boot-promote-live', '--stall-candidate-desktop' }
 	}
 	if args.len !in [6, 7] || (args.len == 7 && args[6] != test_flag) {
 		return error('usage: run ${mode} BOOT_ONCE SYSTEM_UPDATE SIGNED_QEMU_EVIDENCE_DIR OVMF_VARS NEW_STATE_DIR DEADLINE_SECONDS [${test_flag}]')
@@ -280,6 +282,7 @@ fn boot_health(args []string, condition HealthMode) ! {
 	}
 	hwhost.watch_interrupts()
 	require_ready := condition != .installed
+	live := condition in [.live, .promotion]
 	t := prepare_boot_once(args[..5], require_ready)!
 	candidate := t.health_probe('health-candidate', candidate_tag, original_tag, next_guid,
 		'boot-alternate')!
@@ -292,11 +295,10 @@ fn boot_health(args []string, condition HealthMode) ! {
 		previous_boot: if require_ready { t.verify_ready_baseline(original)! } else { '' }
 		withhold_challenge: withhold && condition == .installed
 		withhold_ready: withhold && condition == .first_frame
-		live: condition == .live
-		stall: withhold && condition == .live
+		live: live
+		stall: withhold && live
 	}
 	result := t.supervise_trial(candidate, original, timeout, control)!
-	t.check_firmware()!
 	witness := if require_ready { 'candidate-ready-withheld.txt' } else { 'candidate-probe-withheld.txt' }
 	if control.stall {
 		samples := json2.decode[[]TimedLiveSample](os.read_file(os.join_path(t.state, 'health-candidate.live.json'))!)!
@@ -310,6 +312,10 @@ fn boot_health(args []string, condition HealthMode) ! {
 		|| !os.is_file(os.join_path(t.state, witness))) {
 		return error('withheld evidence did not exercise deadline-triggered fallback')
 	}
+	if condition == .promotion && result.outcome == 'candidate-verified' {
+		t.qualify_promotion(candidate, original)!
+	}
+	t.check_firmware()!
 	record := json2.encode(result)
 	os.write_file(os.join_path(t.state, 'health-result.json'), record + '\n')!
 	println(record)

@@ -120,7 +120,34 @@ first frame. It exercises a live polling stall followed by automatic
 rollback and renewed desktop health on the original slot.
 [Supervised live desktop trial](../tests/iso-alternate-install/README.md#supervised-live-desktop-trial)
 
-This procedure is qualified for the 528 KiB x86-64 QEMU/OVMF layout with an
-idle firmware write queue. It edits a new offline VM image file. Automatic
-supervision of normal desktop guests, physical firmware, permanent promotion,
-and AArch64 firmware layouts need separate support. [One-shot boot test](../tests/iso-alternate-install/README.md#one-shot-boot)
+## Promote a verified slot for future x86-64 QEMU boots
+
+After verifying the candidate's installed receipt and checking that the desktop
+responds, shut down the VM and retain the VARS file from the one-shot trial.
+Use that file after OVMF has consumed `BootNext`. Keep the original VARS file
+with the prior boot order. [Verify an installed UEFI slot](system-update-review.md#verify-an-installed-uefi-slot)
+
+```sh
+/tmp/vinix-uefi-boot-once review-promote "$trial_vars" "$current_esp" "$candidate_esp"
+/tmp/vinix-uefi-boot-once stage-promote "$promotion_fingerprint" "$trial_vars" \
+    "$current_esp" "$candidate_esp" "$promoted_vars"
+```
+
+Set `promotion_fingerprint` to the fingerprint printed by `review-promote`
+after checking both UUIDs and the proposed `BootOrder`. Each slot must have
+an enabled boot entry, and the candidate entry must appear in the existing
+boot order. The new order starts with the candidate, followed by the former
+default and the remaining entries in their previous relative order. Staging
+publishes a private new VARS file in the same way as the one-shot command.
+Attach that copy as the VM's writable pflash drive for future boots.
+
+To recover the exact previous order, shut down the VM and attach a working
+copy of the retained original VARS file. To keep firmware changes recorded
+since promotion, review and stage another promotion from the current VARS
+with the ESP arguments exchanged. The second method moves the original
+slot to the front of the current order.
+
+These commands support offline 528 KiB x86-64 QEMU/OVMF images with an idle
+firmware write queue. Normal desktop supervision, physical firmware, and
+AArch64 firmware layouts require separate qualification.
+[Signed promotion fixture](../tests/iso-alternate-install/README.md#promote-a-live-verified-fixture-slot)
