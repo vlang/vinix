@@ -63,6 +63,13 @@ approved 12,000 stereo frames. Locking revoked a second grant and closed
 RFB while SSH stayed connected.
 [AArch64 SSH audio](../tests/remote-screen-sharing/ssh/README.md#one-shot-viewer-audio) · [x86-64 SSH audio](../tests/remote-screen-sharing/ssh/README.md#x86-64-graphical-audio-qualification)
 
+Both graphical guests also stopped a clip that was already playing when the
+desktop locked. The capture contained the clip's prefix and zero frames from
+its final tone. The upload and RFB connections closed while SSH stayed
+connected. Separate guest runs verified playback stops on sender disconnect
+and a fresh local grant can play a full clip.
+[In-flight audio qualification](../tests/remote-screen-sharing/ssh/README.md#in-flight-audio-revocation-qualification)
+
 The diagnostics and process-inspection guest scenarios passed on both
 architectures. They checked an authorized pipe-blocked process and thread,
 a stopped process, and refusal for an exited, foreign-owned or non-dumpable
@@ -91,6 +98,13 @@ process and thread. The sampled frames matched the pinned procfs reader,
 and permission revocation after the first sample suppressed the entire
 report. The ordinary observation still omits frames.
 [Stack observation qualification](system-diagnostics.md#stack-observation-qualification)
+
+Production session brokers on both guest architectures reported two
+scheduled backoffs and an exhausted restart budget after three actual
+spawn failures. Native tests also verified budget exhaustion after long
+machine uptime and recovery after a minute of service runtime. The export
+kept only aggregate counts.
+[Service restart qualification](../tests/session-services/README.md#restart-budget-qualification)
 
 The AArch64 and x86-64 diagnostics guests also ran the explicit user-stack
 command for a blocked process and thread. The reports matched the kernel's

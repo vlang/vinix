@@ -37,3 +37,24 @@ VINIX_SESSION_GUEST_BIN_DIR=/path/to/built/services \
 
 The macOS desktop capture at `docs/screenshots/vinix-desktop-recreated.png`
 uses the split executables and shows the real process list.
+
+## Restart budget qualification
+
+The scoped `9d3390b2c` change on `169976c93` passed the native session
+policy and journal suites, plus the standalone broker integration and heap
+checks. The policy test simulated a first spawn failure after two minutes of
+uptime. Three failed attempts exhausted a two-retry budget. A separate case
+confirmed that a service which runs for a minute recovers its budget.
+
+Production static services passed on AArch64 and x86-64 QEMU with the
+retained `e4fb8cbfc` kernels. The broker hit the actual launcher's failure
+path, logged backoffs of 100 and 200 ms and exhausted the budget on the third
+attempt. The obstruction stayed intact, and aggregate export omitted the
+service name. The normal clock service shutdown and crash cleanup also passed.
+
+The scoped patch, guest build and console logs, kernels and staged binaries
+are in `~/.local/state/vinix/section18-service-restarts/service-restarts.tar.zst`.
+The guest runner used `--failures-only` for generated media retention.
+The decoded archive matched the original bytes, paths, modes, types and links.
+Its SHA-256 is
+`289d2217790d74afa6095a39223659147d2e55d85d9a02e09b24cf9d1662af5d`.
