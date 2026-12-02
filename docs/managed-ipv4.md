@@ -153,3 +153,29 @@ The source patch, kernels, build logs and guest workspaces are at
 Its SHA-256 is `a528fd47351758e9759db71801985fe6c01b24b8cf96f96aba946ce35ede5309`.
 The decoded archive matched every path, type, mode, file and link target in
 the retained workspace.
+
+### Live static profile qualification
+
+The scoped `e4fb8cbfc` change on `015db9b2e` passed the authenticated
+`managed-ipv4-profile` scenario on AArch64 HVF and x86-64 TCG. The guests
+changed `10.0.2.6/28,10.0.2.3` to `10.0.2.22/29,10.0.2.18` and restored
+the original settings through a fresh review. A UDP socket bound to each
+assigned address completed a TFTP transfer. The tests checked kernel
+refusal of a malformed mask, stale and cross-command snapshots, ordinary
+and isolated callers, and audit attribution through the account daemon.
+IPv6 link-local addresses and the static resolver file were preserved.
+
+The independent static boot cases used rtnetlink to verify the new and
+restored address, connected route and default gateway. DHCP and malformed
+boot profiles refused live updates. The gateway and administrative guest
+regressions and all six native test files passed. Physical networking
+qualification remains open.
+
+The source patch, production kernels, build logs and guest workspaces
+are in
+`~/.local/state/vinix/section18-live-ipv4-profile.JQ04oq/live-ipv4-profile.tar.zst`.
+The boot-profile cases retained serial logs with `--failures-only`.
+Archive SHA-256
+`88bf10290297193ae254e4a04b2b40f77b4590e6c35aa2fb220328bfddf07a60`.
+The decoded archive matched the retained paths, bytes, modes, types and
+link targets.
