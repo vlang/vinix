@@ -33,7 +33,32 @@ fn run(command string, args []string) os.Result {
 	return os.Result{ exit_code: child.code, output: output }
 }
 
-fn ordinary(name string) !string {
+fn verify_routes(name string, interfaces networkinterfaces.Inventory) !string {
+	result := run('/usr/bin/vinix-admin', ['network', 'routes'])
+	if result.exit_code != 0 { return error('route inventory failed. ${result.output}') }
+	inventory := json2.decode[networkinterfaces.RouteInventory](result.output)!
+	if inventory.version != 1 || inventory.interfaces.len != interfaces.interfaces.len {
+		return error('unexpected interface route inventory. ${result.output}')
+	}
+	for i, link in inventory.interfaces {
+		if link.index != interfaces.interfaces[i].index || link.name != interfaces.interfaces[i].name {
+			return error('route inventory changed the interface identity. ${result.output}')
+		}
+		if name == 'configured' && link.name == 'eth0' {
+			connected := networkinterfaces.Route{'ipv4', '10.0.2.0', 28, '', '10.0.2.6', 254, 2,
+				253, 0}
+			default := networkinterfaces.Route{'ipv4', '0.0.0.0', 0, '10.0.2.3', '', 254, 4, 0, 0}
+			if link.routes.len != 2 || connected !in link.routes || default !in link.routes {
+				return error('missing static connected or default route. ${result.output}')
+			}
+		} else if link.routes.len != 0 {
+			return error('interface without published routes reports one. ${result.output}')
+		}
+	}
+	return result.output.trim_space()
+}
+
+fn ordinary(name string) !(string, string) {
 	if C.setgid(1000) != 0 || C.setuid(1000) != 0 || C.geteuid() != 1000 {
 		return error('could not switch to the ordinary caller')
 	}
@@ -69,20 +94,24 @@ fn ordinary(name string) !string {
 			return error('unconfigured Ethernet reports an IPv4 address. ${result.output}')
 		}
 	}
-	invalid := run('/usr/bin/vinix-admin', ['network', 'interfaces', 'unexpected'])
-	if invalid.exit_code == 0 || !invalid.output.contains('vinix-admin network interfaces') {
-		return error('vinix-admin accepted an extra argument. ${invalid.output}')
+	routes := verify_routes(name, inventory)!
+	for verb in ['interfaces', 'routes'] {
+		invalid := run('/usr/bin/vinix-admin', ['network', verb, 'unexpected'])
+		if invalid.exit_code == 0 || !invalid.output.contains('vinix-admin network ${verb}') {
+			return error('vinix-admin accepted an extra argument. ${invalid.output}')
+		}
 	}
-	return result.output.trim_space()
+	return result.output.trim_space(), routes
 }
 
 fn main() {
 	if os.args.len == 3 && os.args[1] == '--ordinary' {
-		output := ordinary(os.args[2]) or {
+		links, routes := ordinary(os.args[2]) or {
 			eprintln(err)
 			exit(1)
 		}
-		println(output)
+		println(links)
+		println(routes)
 		return
 	}
 	fd := C.open(console, C.O_WRONLY | C.O_CLOEXEC, 0)
@@ -90,10 +119,12 @@ fn main() {
 	name := (os.read_file('/etc/hwtest-scenario') or { '' }).trim_space()
 	report(serial, 'HWTEST START ${name}')
 	result := run('/sbin/init', ['--ordinary', name])
-	if result.exit_code != 0 {
+	lines := result.output.trim_space().split_into_lines()
+	if result.exit_code != 0 || lines.len != 2 {
 		report(serial, 'HWTEST FAIL ${name}. ${result.output}')
 	} else {
-		report(serial, 'HWTEST NETWORK uid=1000 ${result.output.trim_space()}')
+		report(serial, 'HWTEST NETWORK uid=1000 ${lines[0]}')
+		report(serial, 'HWTEST ROUTES uid=1000 ${lines[1]}')
 		report(serial, 'HWTEST PASS ${name}')
 	}
 	C.reboot(0x4321fedc)

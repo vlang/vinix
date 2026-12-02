@@ -62,3 +62,10 @@ pub fn read() !Inventory {
 	addresses := read_dump(rtm_newaddr, 24)!
 	return decode_inventory(links, addresses)
 }
+
+pub fn read_routes() !RouteInventory {
+	before := read_dump(rtm_newlink, 32)!
+	routes := read_dump(rtm_newroute, 28)!
+	after := read_dump(rtm_newlink, 32)!
+	return decode_routes(before, routes, after)
+}

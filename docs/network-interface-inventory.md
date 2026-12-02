@@ -25,12 +25,39 @@ Vinix currently exposes `lo` and, with a supported attached network driver,
 `eth0`. The [static IPv4 workflow](managed-ipv4.md) covers configuration on
 static `eth0`. Use `vinix-admin network status` for packet and byte counters.
 
+## Routes by interface
+
+Run `vinix-admin network routes` for a version 1 JSON object with an
+`interfaces` array. Each entry includes its `index`, `name` and `routes`
+array. Links with no published routes have an empty array.
+
+Each route reports `family`, numeric `destination`, `prefix`, `gateway`,
+`preferred_source`, `table`, `protocol`, `scope` and `metric`. A default
+destination has prefix zero. Missing gateways and preferred sources use
+empty strings. The metric defaults to zero when the kernel omits it.
+The numbers for table, protocol and scope follow the rtnetlink ABI.
+
+The inventory covers IPv4 and IPv6 unicast destination routes with one output
+interface. Source-specific routes, multipath and next-hop objects have
+separate routing semantics and are omitted. The current Vinix kernel
+publishes connected IPv4 routes and optional default gateways on
+configured Ethernet. Use `vinix-admin network interfaces` to see both
+IPv4 and IPv6 addresses.
+
+The command compares link identities before and after reading the route
+dump. If a link changes identity or a route references an unknown link,
+rerun the command. Treat successful output as an observation of the
+kernel's published routes.
+
 ## Verification
 
 The production CLI fixture exercises both loopback addresses, an attached
 interface with IPv6 and no IPv4, and an attached interface with a static IPv4
-address. Every scenario invokes the installed `vinix-admin` and `vinix-system`
-entry points as UID 1000.
+address. It checks empty route arrays for loopback and unconfigured links,
+and validates the default and connected routes on configured Ethernet.
+Every scenario invokes the installed `vinix-admin` and `vinix-system` entry
+points as UID 1000. Native fixtures also check IPv6 route decoding and
+refusal of malformed attributes and mismatched link identities.
 
 ```sh
 v -cc clang test tools/accounts/networkinterfaces

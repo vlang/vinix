@@ -19,6 +19,7 @@ fn test_only_a_discoverable_command_with_the_right_arity_is_admitted() ! {
 		['diagnostics', 'watch-boot'], ['diagnostics', 'inspect'], ['diagnostics', 'inspect', '1', '2'],
 		['diagnostics', 'follow'], ['diagnostics', 'follow', '1', '--system'],
 		['diagnostics', 'desktop-health', '1000'], ['network', 'interfaces', 'eth0'],
+		['network', 'routes', 'eth0'],
 		['diagnostics', 'desktop-health-receipt'], ['diagnostics', 'desktop-health-receipt', 'challenge', '1000'],
 		['diagnostics', 'observe', '1'], ['diagnostics', 'observe', '1', '2', '3'],
 		['diagnostics', 'stack'], ['diagnostics', 'stack', '1', '--thread', '2'],
@@ -64,10 +65,12 @@ fn test_desktop_health_runs_in_the_callers_session() ! {
 	assert receipt.argv([challenge], false) == ['--desktop-health-receipt', challenge]
 }
 
-fn test_network_interface_inventory_runs_with_the_callers_credentials() ! {
-	command := find(['network', 'interfaces'])!
-	assert command.program == '/usr/sbin/vinix-system'
-	assert command.argv([], false) == ['interfaces']
+fn test_network_inventory_runs_with_the_callers_credentials() ! {
+	for verb in ['interfaces', 'routes'] {
+		command := find(['network', verb])!
+		assert command.program == '/usr/sbin/vinix-system'
+		assert command.argv([], false) == [verb]
+	}
 }
 
 fn test_service_lifecycle_uses_named_own_account_authentication_actions() ! {

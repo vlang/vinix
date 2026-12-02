@@ -150,15 +150,19 @@ fn decode_address(body []u8) !(u32, Address) {
 	}
 	return index, Address{
 		family:  if ipv4 { 'ipv4' } else { 'ipv6' }
-		address: if ipv4 {
-			local.map(it.str()).join('.')
-		} else {
-			net.canonical_ipv6_from_bytes(local)!
-		}
+		address: numeric_address(local, ipv4)!
 		prefix:  prefix
 		scope:   body[3]
 		flags:   if flags.len == 4 { binary.little_endian_u32(flags) } else { u32(body[2]) }
 	}
+}
+
+fn numeric_address(data []u8, ipv4 bool) !string {
+	if ipv4 {
+		if data.len != 4 { return error('invalid IPv4 address') }
+		return data.map(it.str()).join('.')
+	}
+	return net.canonical_ipv6_from_bytes(data)
 }
 
 fn decode_inventory(links [][]u8, addresses [][]u8) !Inventory {
