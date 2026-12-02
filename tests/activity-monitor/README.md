@@ -354,6 +354,27 @@ published binary are retained in
 The verified sibling `.inventory.json` has SHA-256
 `36f599148659202d741c1e6ea3be81348f3a906385494db1ac8b983175fe2787`.
 
+### Group task peak and denial qualification
+
+Revision `06b39eb3b` passed on AArch64 HVF and x86-64 TCG with the
+pinned `ad2b8822b` kernels. A blocked descendant admission raised the
+limiting ancestor's counter. The descendant's counter stayed at zero.
+Both guests verified a retained peak after migration and exit, rejected
+same-device binds over all four task controls, and read their namespace
+root as UID 1000. Two consecutive 1,000-read batches left all slab classes
+unchanged on each architecture.
+
+The 81 native integration and 16 lifetime and heap checks passed,
+including all six desktop languages and zero retained bytes across
+24 Groups refreshes. The commit hook published the static AArch64 app
+with SHA-256
+`68be0e384ff26d52ce5f8a8fecdf9fd26ca2f71b38dbf4a25e6e8c3ce30217a6`.
+
+The source patch, kernel and test binary pins, published app, and logs
+are in `~/.local/state/vinix/section18-group-denials.QuPOl4`.
+The verified sibling `.inventory.json` has SHA-256
+`247f3d45b18236666995c930110a8532247079ea98850a1cc45b97ce1685e86e`.
+
 ### Activity heap fixtures
 
 Revision `844c97f4b` gives the Startup Apps and preference heap fixtures
