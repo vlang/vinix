@@ -96,6 +96,54 @@ arrays. The tool accepts a report of up to 32 KiB with 2 to 31 ordered samples
 of the same task, each with a stack of up to 16 addresses. Add
 `--source-lines` to resolve source locations across the observation.
 
+## Profile the captured stacks
+
+Use `--profile` with the same observation, maps and ELF pins to count repeated
+stacks and see where a task was blocked.
+
+```sh
+/tmp/vinix-stack-symbolize --profile observation.json "$OBSERVATION_SHA256" \
+  maps "$MAPS_SHA256" /opt/work/application application.elf "$ELF_SHA256" \
+  > stack-profile.json
+```
+
+The report records the task identity and both evidence digests. It counts
+`sampled`, `running` and `unavailable` observations separately. Each stack
+keeps the original leaf-first order and has a count. For each location,
+`leaf` counts samples whose saved instruction belongs there and
+`inclusive` counts samples with that location anywhere in the stack.
+Repeated frames, including recursion, contribute once per sample to
+`inclusive`. Stacks and locations appear in first-observed order.
+
+Locations resolved to a function are grouped by the ELF digest and the
+function's starting object address. A pinned object with no covering
+function uses the instruction's object address. A frame without a pinned
+object keeps its recorded runtime address and resolution status.
+`--profile --source-lines` further distinguishes source file, line and
+column when present.
+
+Each capture carries equal weight. This measures how often a blocked stack
+was observed during the capture. CPU execution time, runnable code and
+hardware events are outside this profile. Keep the output private alongside
+the observation.
+
+### Blocked-stack profile qualification
+
+On 2 December 2026, QEMU 11.1.3 captured two samples of the same pipe-blocked
+PIE task on AArch64 HVF and x86-64 TCG. Each report grouped them into one stack
+with count two and attributed both samples to `stack_fixture_block` as the leaf.
+The controller verified the task identity, evidence pins and source location.
+An additional x86-64 invocation grouped by function, and a changed
+observation digest returned an error. All three V test files passed under
+AddressSanitizer and UndefinedBehaviorSanitizer.
+
+The guest collector was built from committed revision `72327e343` in an
+isolated checkout. The two initial compilation attempts against the shared
+checkout are retained alongside the passing runs. All 73 checksums in
+`~/.local/state/vinix/section17-stack-profile-20261202/SHA256SUMS` verified.
+The manifest SHA-256 is
+`929a685ac8fd0d17534e93a28ed1967690acfe15378ebb64a3a97161532a32a4`.
+
 ## Resolve source lines
 
 Compile with debug information and retain the original ELF. Add

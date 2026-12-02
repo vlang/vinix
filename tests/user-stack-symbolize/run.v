@@ -41,6 +41,31 @@ struct ObservationResolution {
 	samples            []ResolvedSample
 }
 
+struct ProfileGroup {
+	count  int
+	frames []ResolvedFrame
+}
+
+struct ProfileLocationCount {
+	location  ResolvedFrame
+	inclusive int
+	leaf      int
+}
+
+struct ProfileResolution {
+	version            int
+	pid                int
+	tid                int
+	observation_sha256 string
+	maps_sha256        string
+	total_samples      int
+	sampled            int
+	running            int
+	unavailable        int
+	stacks             []ProfileGroup
+	locations          []ProfileLocationCount
+}
+
 fn command(executable string, args []string, log string) !os.Result {
 	mut child := os.new_process(executable)
 	defer { child.close() }
@@ -169,6 +194,23 @@ fn run() ! {
 			return error('observed stack disagrees with the standalone stack')
 		}
 	}
+	profile_inputs := ['--profile', ...observed_inputs[1..]]
+	profile := command(symbolizer, profile_inputs, state + '/stack-profile.json')!
+	grouped := json2.decode[ProfileResolution](profile.output) or { ProfileResolution{} }
+	if profile.exit_code != 0 || grouped.version != 1 || grouped.pid != resolved.pid
+		|| grouped.tid != resolved.tid || grouped.observation_sha256 != observation_pin || grouped.maps_sha256 != maps_pin
+		|| grouped.total_samples != 2 || grouped.sampled != 2 || grouped.running != 0 || grouped.unavailable != 0
+		|| grouped.stacks.len != 1 || grouped.stacks[0].count != 2
+		|| grouped.stacks[0].frames.len != with_source.frames.len || grouped.locations.len == 0 {
+		return error('unexpected stack profile. See ${state}/stack-profile.json')
+	}
+	leaf := grouped.stacks[0].frames[0]
+	leaf_source := leaf.source or { return error('stack profile lost the observed source location') }
+	if leaf.function != 'stack_fixture_block' || leaf_source != location
+		|| grouped.locations[0].location != leaf || grouped.locations[0].leaf != 2
+		|| grouped.locations[0].inclusive != 2 {
+		return error('stack profile did not preserve the observed leaf')
+	}
 	observed_inputs[3] = '0'.repeat(64)
 	bad_observation := command(symbolizer, observed_inputs, state + '/rejected-observation.log')!
 	if bad_observation.exit_code != 1 || !bad_observation.output.contains('observation evidence does not match its SHA-256')
@@ -188,7 +230,7 @@ fn run() ! {
 			return error('accepted a mismatched ${label} evidence digest')
 		}
 	}
-	println('PASS native ${arch} PIE stack and repeated observation, maps, symbol lookup, DWARF ${dwarf_version} source and all digest mismatches')
+	println('PASS native ${arch} PIE stack, repeated observation and profile, DWARF ${dwarf_version} source and all digest mismatches')
 }
 
 fn main() {
