@@ -55,6 +55,23 @@ fn read_ssh_health(output sourcecommand.Output, ready trialboot.InstalledReadyRe
 
 fn observe_installed_health(request Request, fingerprint string, challenge string, expected_esp string,
 	previous_boot string, ready_path string, inventory string, host_name string) !InstalledHealthObservation {
+	return observe_installed_health_before(request, fingerprint, challenge, expected_esp, previous_boot,
+		ready_path, inventory, host_name, 0)
+}
+
+fn health_window_timeout(deadline u64, reserved time.Duration) !f64 {
+	if deadline == 0 { return health_ssh_timeout }
+	now := time.sys_mono_now()
+	if now >= deadline || deadline - now <= u64(reserved) {
+		return error('managed VM trial has insufficient time for desktop health observation')
+	}
+	available := f64(deadline - now - u64(reserved)) / f64(time.second)
+	return if available < health_ssh_timeout { available } else { health_ssh_timeout }
+}
+
+fn observe_installed_health_before(request Request, fingerprint string, challenge string, expected_esp string,
+	previous_boot string, ready_path string, inventory string, host_name string, deadline u64) !InstalledHealthObservation {
+	health_window_timeout(deadline, (health_sample_count - 1) * health_sample_spacing)!
 	selected := fleetcore.select_hosts(fleetcore.read_inventory(inventory)!, [host_name])!
 	host := selected[0]
 	checked := check_installed_ready(request, fingerprint, challenge, expected_esp,
@@ -67,7 +84,11 @@ fn observe_installed_health(request Request, fingerprint string, challenge strin
 	mut samples := []InstalledHealthSample{cap: health_sample_count}
 	start := time.sys_mono_now()
 	for index in 0 .. health_sample_count {
-		if index > 0 { time.sleep(health_sample_spacing) }
+		reserved := (health_sample_count - 1 - index) * health_sample_spacing
+		if index > 0 {
+			health_window_timeout(deadline, reserved + health_sample_spacing)!
+			time.sleep(health_sample_spacing)
+		}
 		if update_stage_stopped() { return error('desktop health observation interrupted') }
 		sample_challenge := new_boot_challenge()!
 		if sample_challenge == challenge || samples.any(it.receipt.challenge == sample_challenge) {
@@ -76,7 +97,8 @@ fn observe_installed_health(request Request, fingerprint string, challenge strin
 		argv := fleetcore.ssh_arguments(ssh, pins, host, .disabled, ['/usr/bin/vinix-admin',
 			'diagnostics', 'desktop-health-receipt', sample_challenge])
 		requested := time.sys_mono_now()
-		output := sourcecommand.capture(argv, environment, health_ssh_timeout, boot_receipt_limit,
+		timeout := health_window_timeout(deadline, reserved)!
+		output := sourcecommand.capture(argv, environment, timeout, boot_receipt_limit,
 			update_stage_stopped) or {
 			return error('${host.name} sample ${index + 1}: ${err.msg()}')
 		}

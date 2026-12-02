@@ -309,6 +309,33 @@ an approved promotion or select it for the next launch in the same
 invocation that collects these samples.
 [SSH observation qualification](../tests/installed-health-ssh/README.md), [health-gated promotion](iso-partition-install.md#stage-a-promotion-after-checking-live-health), [verified template selection](iso-partition-install.md#verify-health-and-select-the-next-template)
 
+### Confirm a managed VM trial
+
+Start the one-shot trial with `vinix-vm trial-slot`. On the same workstation,
+read the challenge from `$vm_state/slot-trial.json` and collect a fresh
+first-frame receipt through an authenticated channel to the guest. Use that
+receipt and the pinned SSH inventory for the trial desktop owner.
+[Managed QEMU virtual machines](../tools/development/virtual-machines.md)
+
+```sh
+/tmp/vinix-system-update confirm-managed-trial "$approved_fingerprint" \
+    "$new_cache_dir" "$allowed_signers" \
+    x86_64 "$review_base_tag" "$expected_tag" "$expected_commit" \
+    "$vm_state" ready.json fleet.tsv desktop-host
+```
+
+The command takes the challenge, candidate EFI partition and previous boot
+UUID from the active ticket. It checks the signed image and then collects
+three responsive SSH samples from the verified boot. The sample requests
+reserve time for the three-second spacing within the controller's deadline.
+Confirmation requires that the private state directory and the ticket still
+identify the same trial when sampling finishes.
+
+The JSON result includes the ticket and all three observations. Confirmation
+keeps the current trial guest running. To make the candidate the default for
+future boots, review and select a persistent template separately.
+[Verify health and select the next template](iso-partition-install.md#verify-health-and-select-the-next-template)
+
 ## Qualification
 
 The focused test requires `ssh-keygen` and `xorriso`. It signs disposable ISO
