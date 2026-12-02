@@ -364,6 +364,13 @@ outstanding trial was superseded. The authorization audit identified
 the initiating and confirming administrator.
 [IPv4 trial and recovery qualification](managed-ipv4.md#live-static-ipv4-trial-qualification)
 
+On both architectures, a host OpenSSH client confirmed a trial over a
+fresh pinned connection at the candidate address. In a separate
+unconfirmed trial, it reconnected to the prior address after expiry.
+The guests checked the destination address, ordinary login UID and audit
+attribution. Both guests and the client ran on the same physical host.
+[OpenSSH reconnect qualification](../tests/network/ipv4-trial-ssh/README.md#qualification)
+
 Reviewed logical volume creation passed on AArch64 and x86-64. The fixture
 issued read-only and writable mapping requests through the installed admin
 command, denied an ordinary account, refused a changed review and occupied
@@ -412,6 +419,13 @@ The x86-64 fixture ran the normal boot helper through a controlled
 console graphics transition on the candidate and restored original.
 It rejected an earlier journal record, an ordinary caller and a repeated
 boot UUID. [Installed readiness qualification](../tests/iso-alternate-install/README.md#desktop-first-frame-receipt-qualification)
+
+The signed x86-64 supervisor can now require first-frame evidence in
+addition to the installed receipt. A healthy candidate passed both checks.
+With its first-frame message withheld, the supervisor verified the
+candidate's installed files, reset the guest at its deadline, and verified
+the restored original's fresh first-frame receipt.
+[Supervised first-frame qualification](../tests/iso-alternate-install/README.md#supervised-first-frame-qualification)
 
 A native admin build at `b23c79eac` listed the IPv4 trial, confirmation and
 installed-readiness commands together. All four dispatch, network profile
