@@ -388,11 +388,13 @@ fn (mut d Desktop) update_tray_at(now i64, force bool) {
 // set_owned_text stores a formatted string, or a literal, which V's free
 // leaves alone, and releases the one it replaces. Text from tr() belongs to
 // the translation table, so it is cloned before it is stored here.
-fn set_owned_text(slot string, text string) string {
-	if slot.len > 0 {
-		unsafe { slot.free() }
+fn set_owned_text(slot &string, text string) {
+	unsafe {
+		if slot.len > 0 {
+			slot.free()
+		}
+		*slot = text
 	}
-	return text
 }
 
 // apply_tray_sample reformats the retained strings only when what the icons
@@ -413,26 +415,26 @@ fn (mut d Desktop) format_tray_text() {
 	sample := d.tray.sample
 	d.tray.language = desktop_language
 	address := if sample.ethernet == .connected { ipv4_text(sample.address) } else { '' }
-	d.tray.ethernet_line = set_owned_text(d.tray.ethernet_line, match sample.ethernet {
+	set_owned_text(unsafe { &d.tray.ethernet_line }, match sample.ethernet {
 		.connected { tr('tray.ethernet.connected').clone() }
 		.disconnected { tr('tray.ethernet.disconnected').clone() }
 		.pending { tr('tray.ethernet.acquiring').clone() }
 		.absent { tr('tray.ethernet.no_adapter').clone() }
 		.unknown { tr('tray.ethernet.checking').clone() }
 	})
-	d.tray.wifi_line = set_owned_text(d.tray.wifi_line, if !sample.wifi_present {
+	set_owned_text(unsafe { &d.tray.wifi_line }, if !sample.wifi_present {
 		tr('tray.wifi.no_adapter').clone()
 	} else if !sample.wifi_radio {
 		tr('tray.wifi.off').clone()
 	} else {
 		tr_count('tray.wifi.networks_nearby', sample.wifi_networks)
 	})
-	d.tray.address_line = set_owned_text(d.tray.address_line, if address.len > 0 {
+	set_owned_text(unsafe { &d.tray.address_line }, if address.len > 0 {
 		tr_fill('tray.network.ipv4_address', address)
 	} else {
 		''
 	})
-	d.tray.network_tip = set_owned_text(d.tray.network_tip, if sample.ethernet == .connected {
+	set_owned_text(unsafe { &d.tray.network_tip }, if sample.ethernet == .connected {
 		tr_fill('tray.network.ethernet_address', address)
 	} else if sample.ethernet == .pending {
 		tr('tray.ethernet.acquiring').clone()
@@ -445,7 +447,7 @@ fn (mut d Desktop) format_tray_text() {
 		unsafe { address.free() }
 	}
 	percent := battery_percentage_text(sample.battery)
-	d.tray.battery_tip = set_owned_text(d.tray.battery_tip, if sample.charging {
+	set_owned_text(unsafe { &d.tray.battery_tip }, if sample.charging {
 		tr_fill('tray.battery.tip_charging', percent)
 	} else if sample.power == .full {
 		tr_fill('tray.battery.tip_full', percent)
@@ -454,14 +456,14 @@ fn (mut d Desktop) format_tray_text() {
 	} else {
 		tr_fill('tray.battery.tip_remaining', percent)
 	})
-	d.tray.battery_line = set_owned_text(d.tray.battery_line, battery_outlook_line(sample.outlook))
+	set_owned_text(unsafe { &d.tray.battery_line }, battery_outlook_line(sample.outlook))
 	brightness := if sample.backlight_present { sample.backlight_percent.str() } else { '' }
-	d.tray.display_tip = set_owned_text(d.tray.display_tip, if sample.backlight_present {
+	set_owned_text(unsafe { &d.tray.display_tip }, if sample.backlight_present {
 		tr_fill('tray.display.tip_brightness', brightness)
 	} else {
 		tr('tray.display.heading').clone()
 	})
-	d.tray.display_line = set_owned_text(d.tray.display_line, if sample.backlight_present {
+	set_owned_text(unsafe { &d.tray.display_line }, if sample.backlight_present {
 		tr_fill('tray.display.brightness', brightness)
 	} else {
 		tr('tray.display.no_backlight').clone()
