@@ -132,6 +132,26 @@ hosts if one is unavailable. Exit status 0 means all selected hosts match,
 unavailable. Audit checks installed metadata. Use the package service's health
 command to verify payload integrity.
 
+### Check every reviewed host as JSON
+
+```sh
+/tmp/vinix-fleet audit-all inventory.tsv nightly-review "$approved_receipt_sha256" editor-lock.json
+```
+
+`audit-all` checks the approved review digest, the local deployment lock and
+every reviewed inventory row before it connects. It visits only the reviewed
+hosts in alias order. Each reply must cover the complete locked package set,
+including dependencies. The command keeps checking after a failed request
+or incomplete reply.
+
+Standard output is one format-1 JSON object with `architecture`,
+`review_sha256`, `lock_sha256` and a `hosts` array. Each entry contains a
+`host` alias and its `status`, which is `match`, `drift` or `unavailable`.
+The command reports individual request errors on standard error. Exit status
+0 means every host matched, 3 means all reports were verified and at least
+one host differed, and 1 means a report was unavailable or input validation
+failed. An input validation error stops the command before it emits JSON.
+
 ### Save package coverage for later inspection
 
 Keep the exact deployment lock used for review. `audit-save` verifies the

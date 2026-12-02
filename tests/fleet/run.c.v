@@ -509,6 +509,58 @@ fn qualify_audit_save_all(fleet string, work string, inventory string, log strin
 	env['VINIX_FLEET_FIXTURE_MODE'] = ''
 }
 
+fn qualify_audit_all(fleet string, work string, inventory string, log string, mut env map[string]string) ! {
+	config := work + '/inventory.tsv'
+	receipt := work + '/all-audit-review'
+	approved := sha256.hexhash(os.read_file(receipt + '/review.tsv')!)
+	deployment := work + '/lock.json'
+	args := ['audit-all', config, receipt, approved, deployment]
+	initial := calls(log)!
+	help := capture(fleet, ['--help'], env)!
+	check(help.status == 0 && help.stdout.contains('vinix-fleet audit-all INVENTORY RECEIPT_DIR SHA256 LOCK'),
+		'full audit was missing from help')!
+	check(capture(fleet, [...args, 'first'], env)!.status == 1, 'full audit accepted an alias override')!
+	wrong_pin := capture(fleet, ['audit-all', config, receipt, '0'.repeat(64), deployment], env)!
+	check(wrong_pin.status == 1 && wrong_pin.stdout == '' && wrong_pin.stderr.contains('approved SHA-256'),
+		'full audit ignored the approved review digest')!
+	os.write_file(deployment, fixture_lock + ' ')!
+	wrong_lock := capture(fleet, args, env)!
+	os.write_file(deployment, fixture_lock)!
+	check(wrong_lock.status == 1 && wrong_lock.stdout == '' && wrong_lock.stderr.contains('local deployment lock differs'),
+		'full audit accepted a different deployment lock')!
+	lines := inventory.split_into_lines()
+	for changed in [inventory.replace(public_key(`b`), public_key(`c`)), lines[0] + '\n'] {
+		os.write_file(config, changed)!
+		refused := capture(fleet, args, env)!
+		check(refused.status == 1 && refused.stdout == '' && refused.stderr.contains('second'),
+			'full audit accepted a changed or missing reviewed inventory row')!
+	}
+	check(calls(log)! == initial, 'invalid full audit reached SSH')!
+	os.write_file(config, lines[1] + '\n' + lines[0] + '\n' +
+		'unreviewed\t127.0.0.3\t2203\talex\t${public_key(`c`)}\t${lock_location}\n')!
+	for mode, expected in {
+		'all-match': ['match', 'match']
+		'': ['match', 'drift']
+		'failed-audit': ['unavailable', 'drift']
+		'failed-save': ['match', 'unavailable']
+		'missing-dependency': ['match', 'unavailable']
+		'wrong-dependency': ['match', 'unavailable']
+	} {
+		env['VINIX_FLEET_FIXTURE_MODE'] = mode
+		start := calls(log)!
+		result := capture(fleet, args, env)!
+		attempted := os.read_lines(log)![start..]
+		check(attempted.len == 2 && attempted[0].contains('HostKeyAlias=vinix-fleet-first')
+			&& attempted[1].contains('HostKeyAlias=vinix-fleet-second'), 'full audit used a different host set or order')!
+		status := if 'unavailable' in expected { 1 } else if 'drift' in expected { 3 } else { 0 }
+		report := '{"format":1,"architecture":"aarch64","review_sha256":"${approved}","lock_sha256":"${sha256.hexhash(fixture_lock)}","hosts":[{"host":"first","status":"${expected[0]}"},{"host":"second","status":"${expected[1]}"}]}\n'
+		check(result.status == status && result.stdout == report && (result.stderr != '') == (status == 1),
+			'full audit returned the wrong report for ${mode}: ${result.status} ${result.stdout}${result.stderr}')!
+	}
+	os.write_file(config, inventory)!
+	env['VINIX_FLEET_FIXTURE_MODE'] = ''
+}
+
 fn qualify_apply_all(fleet string, work string, inventory string, log string, mut env map[string]string) ! {
 	config := work + '/inventory.tsv'
 	receipt := work + '/rollout'
@@ -646,9 +698,10 @@ fn qualify(fleet string, work string) ! {
 	qualify_saved_audit(fleet, work, digest, log, mut env)!
 	qualify_audit_comparison(fleet, work, digest, log, env)!
 	qualify_audit_save_all(fleet, work, inventory, log, mut env)!
+	qualify_audit_all(fleet, work, inventory, log, mut env)!
 	qualify_apply_all(fleet, work, inventory, log, mut env)!
 	qualify_review_comparison(fleet, work, log, env)!
-	println('FLEET PASS review, inspect, terminal apply, route pinning, retry audit, saved coverage, full reviewed coverage, pinned offline comparison, ordered rollout and proposal comparison')
+	println('FLEET PASS review, inspect, terminal apply, route pinning, retry audit, saved coverage, full reviewed coverage, JSON audit, pinned offline comparison, ordered rollout and proposal comparison')
 }
 
 fn main() {

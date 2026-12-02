@@ -52,6 +52,58 @@ fn covers_lock(report pkgprotocol.DeploymentAudit, versions map[string]string) b
 		&& it.expected_version == versions[it.id])
 }
 
+fn request_complete_audit(ssh string, pins string, receipt Receipt, host fleetcore.Host,
+	versions map[string]string) !pkgprotocol.DeploymentAudit {
+	mut report := request_audit(ssh, pins, receipt, host)!
+	if !covers_lock(report, versions) {
+		report.close()
+		return error('${host.name} audit differs from the complete locked package set')
+	}
+	return report
+}
+
+struct AuditHostStatus {
+	host   string
+	status string
+}
+
+struct FleetAuditStatus {
+	format        int = 1
+	architecture  string
+	review_sha256 string
+	lock_sha256   string
+	hosts         []AuditHostStatus
+}
+
+fn audit_all(args []string) !int {
+	receipt, hosts := approved_hosts(args[0], args[1], args[2], [])!
+	versions := locked_versions(args[3], receipt.lock_sha256, receipt.architecture, receipt.names)!
+	ssh := os.find_abs_path_of_executable('ssh')!
+	work := sourcecommand.temporary('vinix-fleet')!
+	defer { os.rmdir_all(work) or {} }
+	pins := fleetcore.ssh_pins(work, hosts)!
+	mut statuses := []AuditHostStatus{cap: hosts.len}
+	mut code := 0
+	for host in hosts {
+		mut report := request_complete_audit(ssh, pins, receipt, host, versions) or {
+			eprintln('vinix-fleet: ${err}')
+			statuses << AuditHostStatus{host.name, 'unavailable'}
+			code = 1
+			continue
+		}
+		statuses << AuditHostStatus{host.name, if report.matches { 'match' } else { 'drift' }}
+		if !report.matches && code == 0 { code = 3 }
+		report.close()
+	}
+	println(json2.encode(FleetAuditStatus{
+		architecture: receipt.architecture
+		review_sha256: args[2]
+		lock_sha256: receipt.lock_sha256
+		hosts: statuses
+	}))
+	return code
+}
+
 fn save_audit(args []string) !int {
 	receipt, hosts := approved_hosts(args[0], args[1], args[2], args[5..])!
 	versions := locked_versions(args[3], receipt.lock_sha256, receipt.architecture, receipt.names)!
@@ -63,11 +115,8 @@ fn save_audit(args []string) !int {
 	mut entries := []Entry{cap: hosts.len}
 	mut matches := true
 	for host in hosts {
-		mut report := request_audit(ssh, pins, receipt, host)!
+		mut report := request_complete_audit(ssh, pins, receipt, host, versions)!
 		defer { report.close() }
-		if !covers_lock(report, versions) {
-			return error('${host.name} audit differs from the complete locked package set')
-		}
 		encoded := json2.encode(report)
 		if encoded.len > ssh_report_limit { return error('${host.name} audit exceeds the fleet report limit') }
 		matches = matches && report.matches

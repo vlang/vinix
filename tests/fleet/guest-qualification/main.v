@@ -143,6 +143,15 @@ fn (fixture &Fixture) saved_audit(arguments []string, label string, lock_digest 
 	check_audit_rows(inspected, lines, lock_digest, matches)!
 }
 
+fn (fixture &Fixture) audit_all(arguments []string, architecture string, lock_digest string, expected []string) ! {
+	result := fixture.command('audit-all ${expected.join(" ")}', ['audit-all', ...arguments])!
+	status := if 'unavailable' in expected { 1 } else if 'drift' in expected { 3 } else { 0 }
+	report := '{"format":1,"architecture":"${architecture}","review_sha256":"${arguments[2]}","lock_sha256":"${lock_digest}","hosts":[{"host":"first","status":"${expected[0]}"},{"host":"second","status":"${expected[1]}"}]}\n'
+	if result.status != status || result.stdout != report || (result.stderr != '') != (status == 1) {
+		return error('incorrect full audit status: ${result.status} ${result.stdout}${result.stderr}')
+	}
+}
+
 fn (fixture &Fixture) deploy(first &Target, second &Target) ! {
 	work := fixture.work
 	env := fixture.environment
@@ -193,6 +202,7 @@ fn (fixture &Fixture) deploy(first &Target, second &Target) ! {
 	apply_first := ['apply', inventory, receipt, digest, first.name]
 	rollout := ['apply-all', inventory, receipt, digest]
 	fixture.audit(audit, lock_digest, [false, false])!
+	fixture.audit_all(saved_audit, document.architecture, lock_digest, ['drift', 'drift'])!
 	fixture.saved_audit(saved_audit, 'before', lock_digest, [false, false])!
 	require_status(fixture.apply(rollout, [wrong_password])!, 1, ['password was rejected',
 		'first unconfirmed', 'second skipped'])!
@@ -200,6 +210,7 @@ fn (fixture &Fixture) deploy(first &Target, second &Target) ! {
 	changed := work + '/changed-lock.json'
 	os.write_file(changed, bytes + ' ')!
 	second.stage_lock(work, env, changed)!
+	fixture.audit_all(saved_audit, document.architecture, lock_digest, ['drift', 'unavailable'])!
 	partial := work + '/audit-partial'
 	require_status(fixture.command('refuse partial coverage', ['audit-save-all', ...saved_audit, partial])!,
 		1, ['second returned status', 'SHA-256 differs'])!
@@ -214,6 +225,7 @@ fn (fixture &Fixture) deploy(first &Target, second &Target) ! {
 		'second unconfirmed', 'SHA-256 differs'])!
 	second.stage_lock(work, env, deployment_path)!
 	fixture.audit(audit, lock_digest, [true, false])!
+	fixture.audit_all(saved_audit, document.architecture, lock_digest, ['match', 'drift'])!
 	fixture.saved_audit(saved_audit, 'first', lock_digest, [true, false])!
 	retry := work + '/retry-receipt'
 	require_status(fixture.command('review after interrupted rollout', ['review', inventory,
@@ -222,6 +234,7 @@ fn (fixture &Fixture) deploy(first &Target, second &Target) ! {
 	require_status(fixture.apply(['apply-all', inventory, retry, retry_digest],
 		[test_password, test_password])!, 0, ['first confirmed', 'second confirmed'])!
 	fixture.audit(audit, lock_digest, [true, true])!
+	fixture.audit_all(saved_audit, document.architecture, lock_digest, ['match', 'match'])!
 	fixture.saved_audit(saved_audit, 'after', lock_digest, [true, true])!
 }
 
