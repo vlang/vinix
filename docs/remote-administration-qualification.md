@@ -332,6 +332,13 @@ malformed control data, and all six desktop languages. The standard hook
 published the AArch64 app.
 [Activity Monitor group CPU quota and period](../tests/activity-monitor/README.md#group-cpu-quota-and-period-qualification)
 
+The Groups view reports the number of CPU accounting periods elapsed from
+the verified `cpu.stat`. Both guest architectures checked measured zero,
+growth under finite and unlimited quotas, and retention after the workload
+exited and the quota was reconfigured. The AArch64 desktop guest verified
+the exact published build after installing it in graphics mode.
+[Activity Monitor CPU periods elapsed qualification](../tests/activity-monitor/README.md#group-cpu-periods-elapsed-qualification)
+
 The Groups view reads hierarchical swap usage and the configured swap limit
 from the verified cgroup. It displays zero and unlimited limits separately
 from unavailable values. Both guest architectures charged anonymous pageout
@@ -820,6 +827,12 @@ changed lock on the second target prevented publication. Both full guest
 archives restored from durable storage to their original typed inventories.
 [Full reviewed coverage qualification](fleet-deployment.md#full-reviewed-coverage-qualification)
 
+`vinix-fleet audit-all` reports `match`, `drift` or `unavailable` in JSON for
+every reviewed host in alias order. The command checks complete dependency
+coverage. Both packaged OpenSSH guest pairs returned the other host's
+verified status when the second host's lock changed.
+[Full fleet JSON audit qualification](fleet-deployment.md#full-fleet-json-audit-qualification)
+
 `vinix-fleet compare-audit` verifies both audit digests and the common
 deployment lock before comparing package coverage on the same pinned hosts.
 The offline replays of both architecture captures report introduced,
@@ -983,6 +996,12 @@ Both production V layers recorded the four Alpine TinyCC APKs and their
 declared licenses. The unbooted ISO fixtures matched the original package
 files and recorded the patched header separately in the file inventory.
 [TinyCC verification](alpine-userland-provenance.md#tinycc-verification)
+
+The production AArch64 Hyprland stage recorded source hashes and declared
+licenses for 147 Alpine runtime APKs. The unbooted ISO fixture matched
+Hyprland and foot to their APKs and recorded the rebuilt Aquamarine backend
+with its own image digest.
+[Hyprland verification](alpine-userland-provenance.md#hyprland-verification)
 
 The system update reviewer passed for both signed fixture architectures.
 It checked the exact release tag and source commit, matched the whole ISO and

@@ -383,3 +383,21 @@ values match the original RAM copies. Restoring each retained archive matched
 all 274 typed entries, including permissions and symbolic-link targets.
 The verified sibling `.inventory.json` has SHA-256
 `9bd36efd049fe4bfcb3a032e0eaed876f6d0efe84a8ea244ffecebde527b1e2e`.
+
+### Full fleet JSON audit qualification
+
+Revision `6051e92ef` passed the native fleet and deployment-audit protocol
+fixtures. The fleet fixture checked the exact JSON, alias order, refusal of
+changed local inputs before SSH, and exclusion of an unreviewed alias. It
+also checked that invalid dependency coverage and failed requests yield
+`unavailable` while the command continues checking the other hosts.
+
+The packaged OpenSSH guest pairs passed on AArch64 HVF and x86-64 TCG. Each
+run observed drift on both hosts, kept one host's drift when the other host's
+lock changed, and verified a mixed result and a complete match after the
+reviewed rollout. Both Linux workstation binaries linked statically.
+
+The source patch, pinned inputs, guest workspaces, binaries and logs are in
+`~/.local/state/vinix/section18-fleet-audit-all.mVRd6w`. The verified sibling
+`.inventory.json` has SHA-256
+`510f0008af361d3a7cb7cd0488c5121752514c6acecb6c13b98e36f228a363ed`.
