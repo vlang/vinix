@@ -21,6 +21,12 @@ import sched
 import term
 import time
 
+struct FaultFrame {
+	pc u64
+	sp u64
+	fp u64
+}
+
 // exit(2): terminate the calling thread only. The process goes away with its
 // last thread.
 @[noreturn]
@@ -62,7 +68,7 @@ fn thread_exit_status(outcome int, group bool) {
 	// and namespace-dependent tid release, then detach before giving it back.
 	proc.pin_process(current_process)
 	if group {
-		exit_process(mut current_process, mut current_thread, outcome, false)
+		exit_process(mut current_process, mut current_thread, outcome, false, FaultFrame{})
 	}
 
 	// Hand back whatever this thread still owns while its address space is
@@ -85,7 +91,7 @@ fn thread_exit_status(outcome int, group bool) {
 		sched.dequeue_and_die()
 	}
 
-	exit_process(mut current_process, mut current_thread, outcome, true)
+	exit_process(mut current_process, mut current_thread, outcome, true, FaultFrame{})
 }
 
 // OpenBSD kills a process that breaks a pledge(2) promise with SIGABRT,
@@ -101,6 +107,18 @@ pub fn exit_on_pledge_violation() {
 // a death by signal rather than an exit code, and the kernel keeps running.
 @[noreturn]
 pub fn exit_with_fatal_signal(signal u8) {
+	exit_signal(signal, FaultFrame{})
+}
+
+// These registers are the actual userspace exception frame. Asynchronous
+// signals and syscall-policy deaths have no fault frame to retain.
+@[noreturn]
+pub fn exit_with_user_fault(signal u8, pc u64, sp u64, fp u64) {
+	exit_signal(signal, FaultFrame{pc, sp, fp})
+}
+
+@[noreturn]
+fn exit_signal(signal u8, fault FaultFrame) {
 	mut current_thread := proc.current_thread()
 	mut current_process := current_thread.process
 
@@ -109,7 +127,7 @@ pub fn exit_with_fatal_signal(signal u8) {
 	}
 	proc.pin_process(current_process)
 
-	exit_process(mut current_process, mut current_thread, encode_fatal_signal(signal), false)
+	exit_process(mut current_process, mut current_thread, encode_fatal_signal(signal), false, fault)
 }
 
 // Drop the calling thread from its process, reporting whether it was the last
@@ -164,7 +182,8 @@ fn abort_exec(mut process proc.Process, mut old_thread proc.Thread) {
 }
 
 @[noreturn]
-fn exit_process(mut current_process proc.Process, mut current_thread proc.Thread, status int, thread_released bool) {
+fn exit_process(mut current_process proc.Process, mut current_thread proc.Thread, status int, thread_released bool,
+	fault FaultFrame) {
 	// Both entry paths transfer their Process pin here. Every terminal branch
 	// detaches the Thread's pointer before releasing that pin.
 	// The descriptor belongs to this owned Thread frame across teardown. A
@@ -192,6 +211,15 @@ fn exit_process(mut current_process proc.Process, mut current_thread proc.Thread
 
 	// Get every other thread off the CPUs before the address space goes away.
 	kill_sibling_threads(mut current_process, current_thread)
+	// The teardown owner still owns the original map. Store only validated
+	// executable addresses and never fault a stack page in for this report.
+	crash_stack := if fault.pc != 0 && proc.dumpability(current_process) == 1
+		&& current_process.pagemap != unsafe { nil } {
+		frames, count := mmap.sample_user_stack(current_process.pagemap, fault.sp, fault.fp, fault.pc)
+		proc.CrashStack{count: u32(count), frames: frames}
+	} else {
+		proc.CrashStack{}
+	}
 	// clear_child_tid can be musl's shared thread-list lock. Claim the process
 	// and retire siblings before releasing it: a creator killed at clone return
 	// has not yet linked its new child, which must never unlink itself in libc.
@@ -329,7 +357,7 @@ fn exit_process(mut current_process proc.Process, mut current_thread proc.Thread
 	// Publishing exit state permits an unrelated waiting CPU to reap us.
 	// Retain the Process until its final event and parent notification finish.
 	publish_ref := proc.pin_process_at(current_process.pid)
-	proc.record_activity_exit(current_process, status)
+	proc.record_activity_exit(current_process, status, unsafe { &crash_stack })
 	katomic.store(mut &current_process.status, status)
 	current_process.job_lock.acquire()
 	current_process.wait_exit_ready = true

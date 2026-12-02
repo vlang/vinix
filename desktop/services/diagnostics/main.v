@@ -12,7 +12,7 @@ import time
 
 fn C.ioctl(int, u64, ...voidptr) int
 
-const help = 'Usage\n  vinix-diagnostics show [--system|--session]\n  vinix-diagnostics export [--system|--session]\n  vinix-diagnostics inspect PID [--thread TID]\n  vinix-diagnostics stack PID [--thread TID]\n  vinix-diagnostics failures\n\nshow prints private JSON Lines records. export prints aggregate event counts.\nRoot reads the system journal by default. Other users read their session journal.\ninspect prints a read-only snapshot of an accessible task.\nstack prints a bounded private sample of user instruction addresses.\nfailures lists accessible recent signal deaths and nonzero exits.'
+const help = 'Usage\n  vinix-diagnostics show [--system|--session]\n  vinix-diagnostics export [--system|--session]\n  vinix-diagnostics inspect PID [--thread TID]\n  vinix-diagnostics stack PID [--thread TID]\n  vinix-diagnostics failures\n  vinix-diagnostics crashes\n\nshow prints private JSON Lines records. export prints aggregate event counts.\nRoot reads the system journal by default. Other users read their session journal.\ninspect prints a read-only snapshot of an accessible task.\nstack prints a bounded private sample of user instruction addresses.\nfailures lists accessible recent signal deaths and nonzero exits.\ncrashes prints accessible recent synchronous user crash stacks.'
 
 // The desktop switches the console to KD_GRAPHICS on its first frame. The
 // existing ARM watchdog still sends its deeper thread dump to the console.
@@ -90,11 +90,18 @@ fn run(args []string) ! {
 		println(json2.encode(recent_failures()!))
 		return
 	}
+	if args[0] == 'crashes' {
+		if args.len != 1 { return error('usage: vinix-diagnostics crashes') }
+		line := crash_report()!
+		defer { release_task_bytes(line.str, uint(line.len)) }
+		println(line)
+		return
+	}
 	if args.len > 2 || args[0] !in ['show', 'export'] || (args.len == 2 && args[1] !in [
 		'--system',
 		'--session',
 	]) {
-		return error('expected show, export, inspect, stack or failures. Run vinix-diagnostics --help.')
+		return error('unknown diagnostics command. Run vinix-diagnostics --help.')
 	}
 	journal := if (args.len == 2 && args[1] == '--system') || (args.len == 1 && C.getuid() == 0) {
 		diagnosticlog.system()!

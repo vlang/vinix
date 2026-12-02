@@ -207,7 +207,7 @@ fn inspect_own_thread() ! {
 	require_stack_report(program, pid, tid, ['stack', pid.str(), '--thread', tid.str()])!
 }
 
-fn ordinary_process_inspection(foreign int) ! {
+fn ordinary_process_inspection(foreign int, foreign_crash int) !int {
 	if C.setgid(1000) != 0 || C.setuid(1000) != 0 || C.getuid() != 1000
 		|| C.prctl(C.PR_SET_DUMPABLE, 1, 0, 0, 0) != 0 {
 		return error('could not prepare an ordinary inspection account')
@@ -226,28 +226,49 @@ fn ordinary_process_inspection(foreign int) ! {
 	inspect_own_process()!
 	inspect_own_thread()!
 	inspect_failures(foreign)!
+	frames := inspect_crashes(foreign_crash)!
 	invalid := run(program, ['inspect', '1/../2'])
 	if invalid.exit_code != 1 || !invalid.output.contains('positive 32-bit integers') {
 		return error('invalid PID was not rejected')
 	}
 	after := run(program, ['export'])
 	if before != after { return error('task stack collection changed the aggregate journal') }
+	return frames
 }
 
 fn test_process_guest() ! {
 	os.chown(private_home, 1000, 1000)!
 	foreign := reaped_exit(29, true)!
+	foreign_crash := reaped_crash(true, true)!
+	private_crash := reaped_crash(false, true)!
+	system := run(program, ['crashes'])
+	crashes := json2.decode[ObservedCrashes](system.output)!
+	if system.exit_code != 0 || crashes.crashes.len != 1 || crashes.crashes[0].pid != foreign_crash
+		|| crashes.crashes[0].pid == private_crash {
+		return error('retained crash eligibility differs for privileged reader')
+	}
+	mut summary := [2]i32{}
+	if C.pipe(&summary[0]) != 0 { return error('could not open inspection summary pipe') }
 	pid := C.fork()
 	if pid == 0 {
-		ordinary_process_inspection(foreign) or {
+		C.close(summary[0])
+		frames := ordinary_process_inspection(foreign, foreign_crash) or {
 			report(err.msg())
 			C._exit(1)
-			return
+			return err
 		}
-		C._exit(0)
+		wrote := C.write(summary[1], &frames, sizeof(frames)) == sizeof(frames)
+		C._exit(if wrote { 0 } else { 1 })
 	}
+	C.close(summary[1])
+	defer { C.close(summary[0]) }
 	mut status := 0
 	if pid < 0 || C.waitpid(pid, &status, 0) != pid || status != 0 {
 		return error('ordinary task inspection checks failed')
 	}
+	mut frames := 0
+	if C.read(summary[0], &frames, sizeof(frames)) != sizeof(frames) || frames !in 1 .. 17 {
+		return error('ordinary inspection worker did not return its crash count')
+	}
+	report('HWTEST CRASH STACK PASS frames=${frames} signal=${crash_signal()}')
 }

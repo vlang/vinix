@@ -88,6 +88,13 @@ struct ProcessExitTable {
 	reserved    u32
 }
 
+enum ProcessView {
+	live
+	extended
+	exits
+	crashes
+}
+
 struct Processes {
 pub mut:
 	stat     stat.Stat
@@ -96,14 +103,14 @@ pub mut:
 	event    eventstruct.Event
 	status   int
 	can_mmap bool
-	extended bool
-	exits    bool
+	view     ProcessView
 }
 
 __global (
 	processes_res = &Processes(unsafe { nil })
 	processes_v2_res = &Processes(unsafe { nil })
 	process_exits_res = &Processes(unsafe { nil })
+	process_crashes_res = &Processes(unsafe { nil })
 )
 
 fn (mut this Processes) mmap(_handle voidptr, _page u64, _flags int) voidptr {
@@ -126,21 +133,24 @@ fn copy_name(mut sample ProcessSample, name string) {
 }
 
 fn (mut this Processes) read(_handle voidptr, buf voidptr, _loc u64, count u64) ?i64 {
-	if this.exits { return read_process_exits(buf, count) }
+	if this.view == .exits || this.view == .crashes {
+		return read_process_exits(buf, count, this.view == .crashes)
+	}
 	if count < u64(sizeof(ProcessTable)) {
 		errno.set(errno.einval)
 		return none
 	}
 
 	// How many records the caller's buffer has room for after the header.
-	record_size := if this.extended { sizeof(ProcessSampleV2) } else { sizeof(ProcessSample) }
+	has_extended_records := this.view == .extended
+	record_size := if has_extended_records { sizeof(ProcessSampleV2) } else { sizeof(ProcessSample) }
 	mut capacity := (count - u64(sizeof(ProcessTable))) / u64(record_size)
 	if capacity > max_records {
 		capacity = max_records
 	}
 
 	mut header := ProcessTable{
-		version: if this.extended { extended_table_version } else { table_version }
+		version: if has_extended_records { extended_table_version } else { table_version }
 		record_size: u32(record_size)
 		total_memory: memory.total_bytes()
 		free_memory: memory.free_bytes()
@@ -153,7 +163,7 @@ fn (mut this Processes) read(_handle voidptr, buf voidptr, _loc u64, count u64) 
 	// read them afterwards would be reading memory an exit had already freed.
 	proc.lock_table()
 	header.sample_ns = time.monotonic_ns()
-	gpu_available := this.extended && proc.has_gpu_accounting()
+	gpu_available := has_extended_records && proc.has_gpu_accounting()
 	for pid := 1; pid < proc.max_pid; pid++ {
 		process := proc.process_at(pid)
 		if unsafe { process == nil } {
@@ -172,7 +182,7 @@ fn (mut this Processes) read(_handle voidptr, buf voidptr, _loc u64, count u64) 
 	sample.memory_bytes = process.pagemap.resident_size()
 		sample.cpu_time_ns = process.cpu_time_ns
 		copy_name(mut sample, process.name)
-		if this.extended {
+		if has_extended_records {
 			mut extended := unsafe { &ProcessSampleV2(address) }
 			extended.accounting_id = process.accounting_id
 			extended.gpu_time_ns = if gpu_available { process.gpu_time_ns } else { max_u64 }
@@ -188,9 +198,9 @@ fn (mut this Processes) read(_handle voidptr, buf voidptr, _loc u64, count u64) 
 	return i64(u64(sizeof(ProcessTable)) + u64(header.count) * record_size)
 }
 
-fn read_process_exits(buf voidptr, count u64) ?i64 {
+fn read_process_exits(buf voidptr, count u64, crashes bool) ?i64 {
 	header_size := u64(sizeof(ProcessExitTable))
-	record_size := u64(sizeof(proc.ActivityExit))
+	record_size := u64(if crashes { sizeof(proc.ActivityCrash) } else { sizeof(proc.ActivityExit) })
 	if count < header_size {
 		errno.set(errno.einval)
 		return none
@@ -198,7 +208,7 @@ fn read_process_exits(buf voidptr, count u64) ?i64 {
 	available := (count - header_size) / record_size
 	capacity := if available > proc.activity_exit_capacity { proc.activity_exit_capacity } else { int(available) }
 	records := unsafe { &u8(buf) + header_size }
-	written := proc.copy_activity_exits(records, capacity)
+	written := proc.copy_activity_exits(records, capacity, crashes)
 	header := ProcessExitTable{
 		version: exit_table_version
 		record_size: u32(record_size)
@@ -236,17 +246,18 @@ fn (mut this Processes) grow(_handle voidptr, _new_size u64) ? {
 // initialise publishes /dev/processes. A snapshot is built on demand, so there
 // is no sampling thread behind this and nothing to start.
 pub fn initialise() {
-	processes_res = register_process_table('processes', false, false, sizeof(ProcessSample))
-	processes_v2_res = register_process_table('processes-v2', true, false, sizeof(ProcessSampleV2))
-	process_exits_res = register_process_table('process-exits', false, true, sizeof(proc.ActivityExit))
+	processes_res = register_process_table('processes', .live, sizeof(ProcessSample))
+	processes_v2_res = register_process_table('processes-v2', .extended, sizeof(ProcessSampleV2))
+	process_exits_res = register_process_table('process-exits', .exits, sizeof(proc.ActivityExit))
+	process_crashes_res = register_process_table('process-crashes', .crashes, sizeof(proc.ActivityCrash))
 }
 
-fn register_process_table(name string, extended bool, exits bool, record_size u64) &Processes {
-	mut res := &Processes{extended: extended, exits: exits}
+fn register_process_table(name string, view ProcessView, record_size u64) &Processes {
+	mut res := &Processes{view: view}
 
 	// A whole table's worth, which is what a reader should size its buffer at
 	// to be sure of getting every process in one read.
-	res.stat.size = if exits {
+	res.stat.size = if view == .exits || view == .crashes {
 		u64(sizeof(ProcessExitTable)) + u64(proc.activity_exit_capacity) * record_size
 	} else {
 		u64(sizeof(ProcessTable)) + u64(max_records) * record_size

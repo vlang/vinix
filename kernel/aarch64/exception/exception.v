@@ -541,7 +541,7 @@ fn terminate_faulting_process(ec u64, esr u64, far u64, gpr_state &cpulocal.GPRS
 	// reported, not a kernel bug being debugged.
 	C.printf(c'\n\e[31mfault\e[m: %s[%d] killed by signal %d (ec=0x%llx esr=0x%llx far=0x%llx pc=0x%llx)\n',
 		name, pid, int(signal), ec, esr, far, gpr_state.pc)
-	userland.exit_with_fatal_signal(signal)
+	userland.exit_with_user_fault(signal, gpr_state.pc, gpr_state.sp, gpr_state.x29)
 }
 
 fn dump_reg(name &u8, val u64) {

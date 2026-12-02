@@ -154,6 +154,28 @@ current boot and filters the snapshot using the caller's process-inspection
 permissions. A signal can reflect an intentional stop by another process.
 Only the local command's output contains this report.
 
+### Read retained user crash stacks
+
+```sh
+vinix-diagnostics crashes
+```
+
+When an unhandled userspace CPU exception ends a dumpable process, the
+kernel takes a bounded sample before releasing its address space. This also
+works for programs launched outside desktop supervision. The first address
+is the saved userspace instruction pointer. If resident, the readable
+frame chain contributes up to 15 more validated executable addresses.
+Catchable faults that were handled, asynchronous signals, and non-dumpable
+processes are outside this collection.
+
+The read-only command returns version 1 JSON. Each record contains the
+PID, signal, boot-local `accounting_id`, uptime in milliseconds, and the
+addresses. Use the accounting ID to match a record to the exit summary.
+The same process-inspection coverage applies on every read, including UID,
+PID namespace and mandatory-domain checks. Records share the kernel's
+256-entry boot-local exit ring. The address lists appear only in this local
+report. The best-effort frame walk can return just the initial address.
+
 ## Verification
 
 Run the journal's native tests and the desktop service integration suite.

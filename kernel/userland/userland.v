@@ -74,7 +74,7 @@ fn resume_sigreturn(context cpulocal.GPRState, old_mask u64) {
 	// rt_sigreturn goes back through the syscall exit: one that had waited
 	// for the handler to finish was otherwise left for the next syscall.
 	mut resumed := context
-	dispatch_signal(&resumed, 0, 0, 0)
+	dispatch_a_signal(&resumed)
 
 	sched.resume_saved_context()
 
@@ -162,7 +162,7 @@ fn bad_segment_entry() {
 	mut t := proc.current_thread()
 	mut context := t.async_context
 	sendsig(t, u8(sigsegv))
-	dispatch_a_signal_info(&context, sigsegv, 128, 0) // SI_KERNEL
+	dispatch_signal(&context, sigsegv, 128, 0, false) // SI_KERNEL
 	exit_with_fatal_signal(u8(sigsegv))
 }
 
@@ -177,14 +177,15 @@ fn async_signal_entry() {
 	// stack before that frame can return to userspace again.
 	sched.park_for_cgroup()
 	exit_if_told_to()
-	dispatch_signal(&context, 0, 0, 0)
+	dispatch_a_signal(&context)
 	// Nothing was delivered after all: go back where the thread was.
 	t.gpr_state = context
 	sched.resume_saved_context()
 	for {}
 }
 
-fn dispatch_signal(context &cpulocal.GPRState, info_signum int, info_code int, info_addr u64) {
+fn dispatch_signal(context &cpulocal.GPRState, info_signum int, info_code int, info_addr u64,
+	hardware_fault bool) {
 	job_boundary()
 	mut t := unsafe { proc.current_thread() }
 	restarting := t.restarting_syscall
@@ -195,19 +196,19 @@ fn dispatch_signal(context &cpulocal.GPRState, info_signum int, info_code int, i
 		return
 	}
 
-	dispatch_linux_signal(context, which, info_signum, info_code, info_addr, restarting, shared)
+	dispatch_linux_signal(context, which, info_signum, info_code, info_addr, restarting, shared, hardware_fault)
 }
 
 // Dispatch a signal to _self_, this is called from the scheduler or at the
 // end of syscalls.
 pub fn dispatch_a_signal(context &cpulocal.GPRState) {
-	dispatch_signal(context, 0, 0, 0)
+	dispatch_signal(context, 0, 0, 0, false)
 }
 
 // Synchronous CPU faults carry information that Wine's exception dispatcher
 // reads from siginfo and ucontext.
-pub fn dispatch_a_signal_info(context &cpulocal.GPRState, signal int, code int, addr u64) {
-	dispatch_signal(context, signal, code, addr)
+pub fn dispatch_hardware_fault(context &cpulocal.GPRState, signal int, code int, addr u64) {
+	dispatch_signal(context, signal, code, addr, true)
 }
 
 pub fn syscall_execve(_ voidptr, _path charptr, _argv &charptr, _envp &charptr) (u64, u64) {

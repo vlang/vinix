@@ -364,7 +364,7 @@ fn async_signal_entry() {
 }
 
 pub fn dispatch_a_signal(context &cpulocal.GPRState) {
-	dispatch_a_signal_with_fault(context, false, 0, 0, 0)
+	dispatch_a_signal_with_fault(context, 0, 0, 0, 0)
 }
 
 // Native signal frames lack SIMD state, so the asynchronous trampoline only
@@ -430,8 +430,9 @@ pub fn prepare_syscall_restart(context &cpulocal.GPRState) {
 // Linux SA_SIGINFO handlers need the fault address and a usable ucontext. QEMU
 // user mode depends on both: translated memory accesses deliberately fault in
 // the host and its SIGSEGV handler turns that host context into a guest fault.
-fn dispatch_a_signal_with_fault(context &cpulocal.GPRState, synchronous bool,
+fn dispatch_a_signal_with_fault(context &cpulocal.GPRState, fault_signal u8,
 	fault_address u64, fault_esr u64, fault_code i32) {
+	synchronous := fault_signal != 0
 	job_boundary()
 	mut t := unsafe { proc.current_thread() }
 	restarting := t.restarting_syscall
@@ -455,6 +456,9 @@ fn dispatch_a_signal_with_fault(context &cpulocal.GPRState, synchronous bool,
 	if handler == sig_ign { return }
 	if handler == sig_dfl {
 		if !has_default_ignore_action(which) && which != sigcont {
+			if which == int(fault_signal) {
+				exit_with_user_fault(u8(which), context.pc, context.sp, context.x29)
+			}
 			exit_with_fatal_signal(u8(which))
 		}
 		return
@@ -690,7 +694,7 @@ pub fn dispatch_sync_signal(context &cpulocal.GPRState, signal u8) bool {
 	}
 	original_pc := context.pc
 	katomic.bts(mut &current_thread.pending_signals, signal - 1)
-	dispatch_a_signal_with_fault(context, true, context.pc, 0, 0)
+	dispatch_a_signal_with_fault(context, signal, context.pc, 0, 0)
 	return context.pc != original_pc
 }
 
@@ -704,7 +708,7 @@ pub fn dispatch_sync_fault(context &cpulocal.GPRState, fault_address u64, fault_
 	}
 	original_pc := context.pc
 	katomic.bts(mut &current_thread.pending_signals, signal - 1)
-	dispatch_a_signal_with_fault(context, true, fault_address, fault_esr, fault_code)
+	dispatch_a_signal_with_fault(context, signal, fault_address, fault_esr, fault_code)
 	return context.pc != original_pc
 }
 

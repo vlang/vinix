@@ -3,6 +3,7 @@
 module proc
 
 import katomic
+import memory.mmap
 import time
 
 pub const activity_exit_capacity = 256
@@ -21,8 +22,26 @@ pub mut:
 	wakeups        u64
 }
 
+pub struct CrashStack {
+pub:
+	count  u32
+	frames [mmap.user_stack_max_frames]u64
+}
+
+pub struct ActivityCrash {
+pub mut:
+	pid           i32
+	signal        i32
+	accounting_id u64
+	at_ns         u64
+	frame_count   u32
+	reserved      u32
+	frames        [mmap.user_stack_max_frames]u64
+}
+
 struct RetainedActivityExit {
 	record    ActivityExit
+	stack     CrashStack
 	identity  InspectionIdentity
 	pid_ns    u64
 	local_pid i32
@@ -36,10 +55,11 @@ __global (
 
 // The caller has joined sibling threads and charged their final CPU time.
 // The ring and every record copy are protected by the process table lock.
-pub fn record_activity_exit(target &Process, status int) {
+pub fn record_activity_exit(target &Process, status int, stack &CrashStack) {
 	lock_table()
 	defer { unlock_table() }
 	namespaced := numbers_own(target.numbered_in)
+	identity := inspection_identity(target)
 	activity_exits[activity_exit_next] = RetainedActivityExit{
 		record:    ActivityExit{
 			pid:            i32(target.pid)
@@ -53,7 +73,8 @@ pub fn record_activity_exit(target &Process, status int) {
 			sent_bytes:     katomic.load(&target.net_send_bytes)
 			wakeups:        katomic.load(&target.event_wakeups)
 		}
-		identity:  inspection_identity(target)
+		stack:     if identity.dumpable == 1 { *stack } else { CrashStack{} }
+		identity:  identity
 		pid_ns:    if namespaced { target.numbered_in.id } else { u64(0) }
 		local_pid: i32(target.ns_pid)
 	}
@@ -61,7 +82,7 @@ pub fn record_activity_exit(target &Process, status int) {
 	if activity_exit_count < activity_exit_capacity { activity_exit_count++ }
 }
 
-pub fn copy_activity_exits(records voidptr, capacity int) int {
+pub fn copy_activity_exits(records voidptr, capacity int, crashes bool) int {
 	lock_table()
 	defer { unlock_table() }
 	caller := current_thread().process
@@ -72,11 +93,27 @@ pub fn copy_activity_exits(records voidptr, capacity int) int {
 		if count == capacity { break }
 		index := (activity_exit_next + activity_exit_capacity - 1 - position) % activity_exit_capacity
 		record := &activity_exits[index]
+		if crashes && record.stack.count == 0 { continue }
 		if namespaced && record.pid_ns != viewer.id { continue }
 		if !inspection_exit_allowed(caller, record.identity) { continue }
-		mut dest := unsafe { &ActivityExit(&u8(records) + count * int(sizeof(ActivityExit))) }
-		unsafe { *dest = record.record }
-		if namespaced { dest.pid = record.local_pid }
+		pid := if namespaced { record.local_pid } else { record.record.pid }
+		if crashes {
+			mut dest := unsafe { &ActivityCrash(&u8(records) + count * int(sizeof(ActivityCrash))) }
+			unsafe {
+				*dest = ActivityCrash{
+					pid: pid
+					signal: record.record.status & 0x7f
+					accounting_id: record.record.accounting_id
+					at_ns: record.record.at_ns
+					frame_count: record.stack.count
+					frames: record.stack.frames
+				}
+			}
+		} else {
+			mut dest := unsafe { &ActivityExit(&u8(records) + count * int(sizeof(ActivityExit))) }
+			unsafe { *dest = record.record }
+			dest.pid = pid
+		}
 		count++
 	}
 	return count
