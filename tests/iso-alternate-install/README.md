@@ -432,3 +432,31 @@ It retains the exact tools, source revisions, firmware copies, reviews,
 boot receipts, QMP traces, and overlay backing chains. The verified sibling
 `.inventory.json` has SHA-256
 `a0cf0c1bfa24e9a91b5e66c3dbd25a0d6e694a9b5c76a9c68f6b0a9d032b198e`.
+
+### Signed installed SSH qualification
+
+Fixture revision `c7d408370` and workstation tools at `ac155bf61` passed
+on x86-64 QEMU 11.1.3 TCG with OVMF. The signed builder completed all seven
+installation and boot cases. It used the same retained kernel for both slots
+and different signed release markers. The installed trial verified a fresh
+candidate receipt and first-frame record on its owned serial connection.
+
+Packaged PAM OpenSSH authenticated as UID 1000 and reported the same boot
+UUID as the verified receipt. The observer accepted three responsive
+samples over 8.414 seconds. The selector accepted three new samples over
+8.502 seconds and selected the candidate ESP in its private template bank.
+The selected and prepared VARS bytes matched the independent offline
+promotion. Pausing the inherited compositor polls caused the next SSH
+observation to refuse sample 1 as stalled. Both QEMU boots used the same
+virtual network hardware. The one-shot VARS consumed `BootNext` and kept
+the complete `BootOrder`. The reviewed original VARS and backing disk
+retained their SHA-256 digests. The native live-health test passed.
+
+The signed media and installed disk are retained in `signed` and the
+serial, SSH, firmware and packet evidence in `qualified-pinned` under
+`~/.local/state/vinix/section18-signed-ext2-ssh.Jlirlh`. Both adjacent
+inventories passed complete read-back. The SHA-256 of
+`signed.inventory.json` is
+`e309bea4dec710fcffae242e4f3bdb3161b93f6bf139022792cf38f2c56528b3`.
+The SHA-256 of `qualified-pinned.inventory.json` is
+`c9cfe4f88d7f6251b09840365652d11a979d31e9592c8f7f5c5a45bc788637f9`.
