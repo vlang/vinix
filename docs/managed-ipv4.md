@@ -100,3 +100,25 @@ The archive SHA-256 is
 `bea6242e1f35a9d661fbde25c3ad5e7bac297e419ff36c3fb2b0cac0e13be9fd`.
 Its sibling `managed-ipv4.inventory.json` has SHA-256
 `c42d7cd6a670f1d4fc5c43d2722cc1a5a4bc1b72e9527c59c06115bbdbb94c0e`.
+
+### Live gateway qualification
+
+Revision `456ac5bed` passed `managed-gateway` on AArch64 HVF and x86-64 TCG
+using production kernels built from the frozen `71ecfec47` source and the
+feature patch. The guests applied and restored a gateway through the account
+daemon. An off-link TFTP transfer failed through the unresponsive replacement
+gateway and recovered after restore. The checks covered stale snapshots, replay,
+invalid addresses, ordinary account and isolated network namespace denial,
+audit attribution, static DNS, and loopback and link-local IPv6 addresses.
+
+Both architectures passed the `admin` regression and the static, DHCP, and
+duplicate-option boot cases. The boot tests checked that live gateway control
+requires a static profile. Six native test files passed for the parser, command
+dispatch, reviews and authentication. The native macOS system tool also built
+and reported that live gateway control requires Vinix.
+
+The source patch, kernels, build logs and guest workspaces are at
+`~/.local/state/vinix/section18-live-ipv4-gateway/live-ipv4-gateway.tar.zst`.
+Its SHA-256 is `a528fd47351758e9759db71801985fe6c01b24b8cf96f96aba946ce35ede5309`.
+The decoded archive matched every path, type, mode, file and link target in
+the retained workspace.
