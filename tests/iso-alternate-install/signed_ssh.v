@@ -169,21 +169,30 @@ fn check_ssh_guest(ssh string, pins string, host fleetcore.Host, env map[string]
 		'/bin/busybox id -u': '1000'
 		'/bin/busybox cat /proc/sys/kernel/random/boot_id': boot_id
 	} {
-		mut log := os.create(os.join_path(state, 'ssh-' + command.fields()[1] + '.log'))!
-		defer { log.close() }
-		deadline := hwhost.now_ms() + 35_000
-		for {
-			result := sourcecommand.capture(fleetcore.ssh_arguments(ssh, pins, host, .disabled,
-				command.split(' ')), env, 15, 4096, hwhost.interrupted)!
-			log.writeln('exit ${result.status}\n${result.stdout}${result.stderr}')!
-			if result.status == 0 && result.stdout.trim_space() == expected { break }
-			if hwhost.now_ms() >= deadline || result.status != 255
-				|| !['Connection refused', 'Connection reset', 'Connection closed', 'timed out'].any(result.stderr.contains(it)) {
-				return error('pinned SSH ${command} did not report ${expected}: ${result.stdout}${result.stderr}')
-			}
-			time.sleep(100 * time.millisecond)
+		result := wait_ssh_fixture(ssh, pins, host, env, command.split(' '),
+			os.join_path(state, 'ssh-' + command.fields()[1] + '.log'))!
+		if result.status != 0 || result.stdout.trim_space() != expected {
+			return error('pinned SSH ${command} did not report ${expected}: ${result.stdout}${result.stderr}')
 		}
 	}
+}
+
+fn wait_ssh_fixture(ssh string, pins string, host fleetcore.Host, env map[string]string,
+	command []string, log_path string) !sourcecommand.Output {
+	mut log := os.create(log_path)!
+	defer { log.close() }
+	deadline := hwhost.now_ms() + 35_000
+	for {
+		result := sourcecommand.capture(fleetcore.ssh_arguments(ssh, pins, host, .disabled, command),
+			env, 15, 4096, hwhost.interrupted)!
+		log.writeln('exit ${result.status}\n${result.stdout}${result.stderr}')!
+		if hwhost.now_ms() >= deadline || result.status != 255
+			|| !['Connection refused', 'Connection reset', 'Connection closed', 'timed out'].any(result.stderr.contains(it)) {
+			return result
+		}
+		time.sleep(100 * time.millisecond)
+	}
+	return error('fixture SSH startup wait ended')
 }
 
 fn (t BootOnceTrial) observe_signed_ssh(probe HealthProbe, previous string, client_public string,

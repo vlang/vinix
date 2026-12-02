@@ -90,6 +90,7 @@ fn build_iso(host hwhost.Host, state string, guest string, admin string, diagnos
 	if admin != '' {
 		bin := os.join_path(stage, 'extras', 'usr', 'bin')
 		os.mkdir_all(bin)!
+		os.mkdir_all(os.join_path(stage, 'extras', 'run'))!
 		path := os.join_path(bin, 'vinix-admin')
 		os.cp(admin, path)!
 		os.chmod(path, 0o755)!
@@ -103,6 +104,9 @@ fn build_iso(host hwhost.Host, state string, guest string, admin string, diagnos
 		boot_probe := os.join_path(helper, 'vinix-diagnostics-boot')
 		os.cp(diagnostics, boot_probe)!
 		os.chmod(boot_probe, 0o755)!
+		command := os.join_path(bin, 'vinix-diagnostics')
+		os.cp(diagnostics, command)!
+		os.chmod(command, 0o755)!
 	}
 	if ssh_payload != '' { checked(['cp', '-Rp', ssh_payload + '/.', os.dir(extras)])! }
 	archive := hwhost.build_initramfs(guest, 'alternate-install', stage,
@@ -225,7 +229,10 @@ fn run() ! {
 		return boot_managed_template(os.args[2..])
 	}
 	if os.args.len > 1 && os.args[1] == '--managed-slot-trial' {
-		return boot_managed_slot_trial(os.args[2..])
+		return boot_managed_slot_trial(os.args[2..], false)
+	}
+	if os.args.len > 1 && os.args[1] == '--managed-slot-trial-ssh' {
+		return boot_managed_slot_trial(os.args[2..], true)
 	}
 	signed_ssh := os.args.len == 10 && os.args[5] == '--signed-ssh'
 	signed := signed_ssh || (os.args.len == 9 && os.args[5] in ['--signed', '--signed-live'])
@@ -321,6 +328,13 @@ fn run() ! {
 }
 
 fn main() {
+	if os.file_name(os.args[0]) == 'ssh' && os.getenv(fixture_ssh_executable_env) != '' {
+		status := run_trial_fixture_ssh() or {
+			eprintln(err)
+			1
+		}
+		exit(status)
+	}
 	run() or {
 		eprintln(err)
 		exit(1)

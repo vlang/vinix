@@ -83,10 +83,11 @@ vinix-vm trial-slot "$vm_state" "$firmware_fingerprint" "$original_esp" \
 The manager retains the VM lease while running the candidate with `BootNext`
 in a private VARS copy. It writes `slot-trial.json` with the challenge and
 deadline and keeps the candidate logs in `serial-slot-trial.log` and
-`qemu-slot-trial.log`. Collect a first-frame receipt from a trusted guest root
-console using `vinix-admin updates installed-ready CHALLENGE`. Confirm the
-trial using the receipt, signed release approval and the desktop account's
-pinned SSH endpoint. [Confirm a managed VM trial](../../docs/system-update-review.md#confirm-a-managed-vm-trial)
+`qemu-slot-trial.log`. `vinix-system-update confirm-managed-trial-ssh` collects
+the first-frame receipt and health samples from the desktop account's pinned
+SSH endpoint when the installed guest includes the readiness command. The
+workstation also accepts a receipt collected through a trusted guest root
+console. [Confirm a managed VM trial](../../docs/system-update-review.md#confirm-a-managed-vm-trial)
 
 The manager uses its own QMP connection for trial shutdown. The ordinary
 monitor remains available for status and operator control.

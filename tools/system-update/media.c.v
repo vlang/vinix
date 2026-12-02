@@ -139,20 +139,17 @@ fn open_media_bank(request Request, fingerprint string, image_name string, lock_
 	return parent, bank, previous
 }
 
-fn review_media_generation(parent int, bank string, request Request, fingerprint string,
-	image_name string) !ReviewedMedia {
+fn review_media_generation(parent int, bank string, request Request, fingerprint string) !ReviewedMedia {
 	generation := media_generation_prefix + fingerprint
 	directory := C.openat(parent, generation.str, directory_flags)
 	if directory < 0 {
 		return error('cannot open staged trial media generation: ${os.last_error()}')
 	}
-	return review_staged_cache(directory, os.join_path(bank, generation), request, fingerprint,
-		image_name)
+	return review_staged_cache(directory, os.join_path(bank, generation), request, fingerprint)
 }
 
 // Take ownership of the opened directory and return it with the verified ISO.
-fn review_staged_cache(directory int, cache string, request Request, fingerprint string,
-	image_name string) !ReviewedMedia {
+fn review_staged_cache(directory int, cache string, request Request, fingerprint string) !ReviewedMedia {
 	mut ready := false
 	defer { if !ready { C.close(directory) } }
 	if !media_private_directory(directory) {
@@ -167,8 +164,15 @@ fn review_staged_cache(directory int, cache string, request Request, fingerprint
 	image := open_stage_input(directory, StageAsset{asset.name, asset.bytes, true})!
 	defer { if !ready { C.close(image.fd) } }
 	stamp := media_iso_stamp(directory, image) or { return error('staged system image ISO must be private') }
-	if !pkgcore.verified_file(os.join_path(cache, image_name), pkgcore.Payload{ bytes: asset.bytes, sha256: asset.sha256 }) {
+	digest := pkgcore.hash_captured_payload(image.fd, image.bytes, image.name) or {
+		return error('staged ISO must match the signed image inventory: ${err.msg()}')
+	}
+	if digest != asset.sha256 {
 		return error('staged ISO must match the signed image inventory')
+	}
+	current := media_iso_stamp(directory, image) or { return error('staged system image changed while hashing') }
+	if current != stamp || !cache_name_matches(directory, C.AT_FDCWD, cache) {
+		return error('staged system image changed while hashing')
 	}
 	ready = true
 	return ReviewedMedia{directory, image, stamp, result, inventory}
@@ -179,7 +183,7 @@ fn select_media(request Request, fingerprint string, cancel fn () bool) !MediaSe
 	image_name := 'vinix-${suffix}.iso'
 	parent, bank, previous := open_media_bank(request, fingerprint, image_name, C.LOCK_EX, cancel)!
 	defer { C.close(parent) }
-	media := review_media_generation(parent, bank, request, fingerprint, image_name)!
+	media := review_media_generation(parent, bank, request, fingerprint)!
 	defer { media.close() }
 	generation := media_generation_prefix + fingerprint
 	target := generation + '/' + image_name

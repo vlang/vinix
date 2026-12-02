@@ -13,6 +13,7 @@ import trialboot
 const health_sample_count = 3
 const health_sample_spacing = 3 * time.second
 const health_ssh_timeout = 10.0
+const health_sample_window = (health_sample_count - 1) * health_sample_spacing
 
 struct HealthSource {
 	name    string
@@ -34,6 +35,25 @@ struct InstalledHealthObservation {
 	receipt trialboot.InstalledReadyReceipt
 	source  HealthSource
 	samples []InstalledHealthSample
+}
+
+struct HealthEndpoint {
+	host fleetcore.Host
+	ssh string
+	pins string
+	environment map[string]string
+}
+
+fn open_health_endpoint(work string, host fleetcore.Host) !HealthEndpoint {
+	mut environment := os.environ()
+	environment['LC_ALL'] = 'C'
+	return HealthEndpoint{host, os.find_abs_path_of_executable('ssh')!, fleetcore.ssh_pins(work, [host])!,
+		environment}
+}
+
+fn (endpoint HealthEndpoint) capture(command []string, timeout f64) !sourcecommand.Output {
+	argv := fleetcore.ssh_arguments(endpoint.ssh, endpoint.pins, endpoint.host, .disabled, command)
+	return sourcecommand.capture(argv, endpoint.environment, timeout, boot_receipt_limit, update_stage_stopped)
 }
 
 fn read_ssh_health(output sourcecommand.Output, ready trialboot.InstalledReadyReceipt,
@@ -72,16 +92,20 @@ fn health_window_timeout(deadline u64, reserved time.Duration) !f64 {
 
 fn observe_installed_health_before(request Request, fingerprint string, challenge string, expected_esp string,
 	previous_boot string, ready_path string, inventory string, host_name string, deadline u64) !InstalledHealthObservation {
-	health_window_timeout(deadline, (health_sample_count - 1) * health_sample_spacing)!
+	health_window_timeout(deadline, health_sample_window)!
 	selected := fleetcore.select_hosts(fleetcore.read_inventory(inventory)!, [host_name])!
 	host := selected[0]
 	checked := check_installed_ready(request, fingerprint, challenge, expected_esp,
 		previous_boot, ready_path)!
-	ssh := os.find_abs_path_of_executable('ssh')!
 	work := sourcecommand.temporary('vinix-installed-health')!
 	defer { os.rmdir_all(work) or {} }
-	pins := fleetcore.ssh_pins(work, [host])!
-	environment := os.environ()
+	endpoint := open_health_endpoint(work, host)!
+	return observe_health_samples(checked, endpoint, deadline)
+}
+
+fn observe_health_samples(checked InstalledReadyCheck, endpoint HealthEndpoint, deadline u64) !InstalledHealthObservation {
+	host := endpoint.host
+	challenge := checked.receipt.installed.measurement.challenge
 	mut samples := []InstalledHealthSample{cap: health_sample_count}
 	start := time.sys_mono_now()
 	for index in 0 .. health_sample_count {
@@ -95,12 +119,10 @@ fn observe_installed_health_before(request Request, fingerprint string, challeng
 		if sample_challenge == challenge || samples.any(it.receipt.challenge == sample_challenge) {
 			return error('could not generate a distinct desktop health challenge')
 		}
-		argv := fleetcore.ssh_arguments(ssh, pins, host, .disabled, ['/usr/bin/vinix-admin',
-			'diagnostics', 'desktop-health-receipt', sample_challenge])
 		requested := time.sys_mono_now()
 		timeout := health_window_timeout(deadline, reserved)!
-		output := sourcecommand.capture(argv, environment, timeout, boot_receipt_limit,
-			update_stage_stopped) or {
+		output := endpoint.capture(['/usr/bin/vinix-admin', 'diagnostics', 'desktop-health-receipt',
+			sample_challenge], timeout) or {
 			return error('${host.name} sample ${index + 1}: ${err.msg()}')
 		}
 		received := time.sys_mono_now()

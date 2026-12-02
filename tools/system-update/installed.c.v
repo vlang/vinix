@@ -48,23 +48,36 @@ fn check_installed_measurement(request Request, fingerprint string, challenge st
 	if !pkgcore.digest_valid(challenge) { return error('invalid expected installed boot challenge') }
 	esp := expected_esp.to_lower()
 	if !trialboot.valid_guid(esp) { return error('expected the EFI partition GPT UUID') }
-	suffix := target_suffix(request.architecture)!
+	media := open_installed_media(request, fingerprint)!
+	defer { media.close() }
+	return verify_installed_measurement(request, media, challenge, esp, receipt)
+}
+
+fn open_installed_media(request Request, fingerprint string) !ReviewedMedia {
+	target_suffix(request.architecture)!
 	if request.directory == '' || request.directory.contains('\x00') {
 		return error('installed verification requires a private staged cache')
 	}
 	directory := C.open(request.directory.str, directory_flags)
 	if directory < 0 { return error('cannot open installed image cache: ${os.last_error()}') }
-	media := review_staged_cache(directory, request.directory, request, fingerprint, 'vinix-${suffix}.iso')!
-	defer { media.close() }
+	return review_staged_cache(directory, request.directory, request, fingerprint)
+}
+
+fn verify_installed_measurement(request Request, media ReviewedMedia, challenge string, esp string,
+	receipt trialboot.InstalledReceipt) !InstalledCheck {
 	verify_installed_receipt(receipt, challenge, esp, request.architecture, request.expected_tag,
 		media.inventory)!
+	check_installed_media_stamp(media, request.directory)!
+	return InstalledCheck{review: media.review, receipt: receipt}
+}
+
+fn check_installed_media_stamp(media ReviewedMedia, cache string) ! {
 	stamp := media_iso_stamp(media.directory, media.image) or {
 		return error('staged ISO changed during installed boot verification')
 	}
-	if stamp != media.stamp || !cache_name_matches(media.directory, C.AT_FDCWD, request.directory) {
+	if stamp != media.stamp || !cache_name_matches(media.directory, C.AT_FDCWD, cache) {
 		return error('staged cache changed during installed boot verification')
 	}
-	return InstalledCheck{review: media.review, receipt: receipt}
 }
 
 fn check_installed(request Request, fingerprint string, challenge string, expected_esp string,

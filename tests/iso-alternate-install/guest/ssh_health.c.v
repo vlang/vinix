@@ -99,7 +99,7 @@ fn serve_ssh_desktop(ready int) ! {
 	return error('installed broker did not answer the desktop poll')
 }
 
-fn serve_ssh_health(serial int) ! {
+fn serve_ssh_health(serial int, wait_for_frame bool) ! {
 	key := prepare_ssh_fixture(serial)!
 	args := ['-4', '-p', '22222', '-o', 'ListenAddress=0.0.0.0', '-o',
 		'HostKeyAlgorithms=ssh-ed25519', '-o', 'PerSourcePenalties=no', '-h', key]
@@ -149,6 +149,11 @@ fn serve_ssh_health(serial int) ! {
 	}
 	write_serial(serial, 'INSTALLED SSH READY ' + public[1])!
 	mut control := [2]u8{}
+	if wait_for_frame {
+		read_serial(serial, unsafe { &control[0] }, control.len)!
+		if control != [u8(`F`), `\n`]! { return error('invalid fixture first-frame request') }
+		probe_first_frame()!
+	}
 	read_serial(serial, unsafe { &control[0] }, control.len)!
 	if control != [u8(`P`), `\n`]! || C.kill(pid, C.SIGSTOP) != 0 {
 		return error('cannot pause the trial desktop worker')

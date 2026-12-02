@@ -104,7 +104,7 @@ fn check_boot(request Request, fingerprint string, challenge string, path string
 	if current.target != generation + '/' + image_name {
 		return error('boot.iso does not select the approved generation')
 	}
-	media := review_media_generation(parent, bank, request, fingerprint, image_name)!
+	media := review_media_generation(parent, bank, request, fingerprint)!
 	defer { media.close() }
 	verify_boot_receipt(receipt, challenge, request.architecture, request.expected_tag, media.inventory)!
 	stamp := media_iso_stamp(media.directory, media.image) or { return error('staged trial media ISO changed during boot validation') }

@@ -91,6 +91,7 @@ fn capture_receipt() ! {
 	mut nonce := [65]u8{}
 	read_serial(serial, unsafe { &nonce[0] }, 1)!
 	mode := nonce[0]
+	if mode == `A` { return serve_ssh_health(serial, true) }
 	live := mode in [`+`, `!`]
 	ssh := mode == `S`
 	start := if live || ssh { 0 } else { 1 }
@@ -113,7 +114,7 @@ fn capture_receipt() ! {
 		capture_ready(unsafe { tos(&nonce[0], 64) })!
 	}
 	if live { serve_live_health(serial, mode == `!`)! }
-	if ssh { serve_ssh_health(serial)! }
+	if ssh { serve_ssh_health(serial, false)! }
 }
 
 fn capture(command string, args []string) (int, string, string) {
@@ -140,17 +141,7 @@ fn capture_ready(challenge string) ! {
 		if log.contains('"desktop_ready"') { report('INSTALLED READY REFUSED PREVIOUS BOOT RECORD') }
 	}
 
-	console := C.open(c'/dev/console', C.O_RDONLY | C.O_CLOEXEC, 0)
-	if console < 0 { return error('cannot open the guest console for the first-frame control') }
-	defer {
-		C.ioctl(console, 0x4b3a, 0)
-		C.close(console)
-	}
-	// Exercise the production helper on the same console transition the
-	// compositor uses when it presents its first frame.
-	if C.ioctl(console, 0x4b3a, 1) != 0 { return error('could not switch the guest console') }
-	watched, _, watch_error := capture(boot_probe, [])
-	if watched != 0 || watch_error != '' { return error('desktop probe failed: ${watch_error}') }
+	probe_first_frame()!
 
 	pid := C.fork()
 	if pid < 0 { return os.error_posix() }
@@ -173,6 +164,19 @@ fn capture_ready(challenge string) ! {
 		return error('could not obtain the installed readiness receipt: ${ready_error}')
 	}
 	report('INSTALLED READY RECEIPT ' + receipt.trim_space())
+}
+
+fn probe_first_frame() ! {
+	console := C.open(c'/dev/console', C.O_RDONLY | C.O_CLOEXEC, 0)
+	if console < 0 { return error('cannot open the guest console for the first-frame control') }
+	defer {
+		C.ioctl(console, 0x4b3a, 0)
+		C.close(console)
+	}
+	// Exercise the production helper on the console transition used by the desktop.
+	if C.ioctl(console, 0x4b3a, 1) != 0 { return error('could not switch the guest console') }
+	watched, _, watch_error := capture(boot_probe, [])
+	if watched != 0 || watch_error != '' { return error('desktop probe failed: ${watch_error}') }
 }
 
 fn main() {

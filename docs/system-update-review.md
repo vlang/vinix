@@ -311,11 +311,28 @@ invocation that collects these samples.
 
 ### Confirm a managed VM trial
 
-Start the one-shot trial with `vinix-vm trial-slot`. On the same workstation,
-read the challenge from `$vm_state/slot-trial.json` and collect a fresh
-first-frame receipt through an authenticated channel to the guest. Use that
-receipt and the pinned SSH inventory for the trial desktop owner.
+Start the one-shot trial with `vinix-vm trial-slot`. When the installed guest
+includes `vinix-diagnostics installed-ready`, the workstation can collect
+readiness and health over the desktop account's pinned SSH connection.
 [Managed QEMU virtual machines](../tools/development/virtual-machines.md)
+
+```sh
+/tmp/vinix-system-update confirm-managed-trial-ssh "$approved_fingerprint" \
+    "$new_cache_dir" "$allowed_signers" \
+    x86_64 "$review_base_tag" "$expected_tag" "$expected_commit" \
+    "$vm_state" fleet.tsv desktop-host
+```
+
+The workstation checks the signed cache first. It retries a missing first-frame
+stamp or an SSH connection still starting, within the trial's remaining time.
+The root boot helper publishes the boot UUID when the desktop reaches its first
+frame. The SSH command uses this stamp to return a receipt with the active
+ticket's challenge. Readiness and all three health samples use the same pinned
+endpoint. The result includes the receipt and readiness attempt count.
+
+An operator who collects the receipt through a trusted guest root console can
+submit it explicitly. Read the challenge from `$vm_state/slot-trial.json` and
+run `vinix-admin updates installed-ready CHALLENGE` in the guest.
 
 ```sh
 /tmp/vinix-system-update confirm-managed-trial "$approved_fingerprint" \

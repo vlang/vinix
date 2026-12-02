@@ -167,6 +167,20 @@ fn hash_checkpoint_error(phase string, path string) ! {
 	if phase == os.file_name(path) { return error('injected hash read failure') }
 }
 
+fn test_hash_captured_payload_uses_the_admitted_descriptor() ! {
+	work := hash_work()!
+	defer { os.rmdir_all(work) or {} }
+	path := work + '/image'
+	os.write_file(path, 'captured')!
+	fd := C.open(path.str, C.O_RDONLY | C.O_CLOEXEC)
+	assert fd >= 0
+	defer { C.close(fd) }
+	os.rename(path, path + '.saved')!
+	os.write_file(path, 'replaced')!
+	assert hash_captured_payload(fd, 8, 'image')! == sha256.hexhash('captured')
+	assert hash_file(path)! == sha256.hexhash('replaced')
+}
+
 fn test_verification_admits_the_captured_signed_length_before_reading_payload_bytes() {
 	work := hash_work()!
 	defer { os.rmdir_all(work) or {} }

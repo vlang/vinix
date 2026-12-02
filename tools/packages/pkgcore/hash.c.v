@@ -18,6 +18,12 @@ pub fn verified_file(path string, payload Payload) bool {
 	return verified_file_with(path, payload, HashReadOptions{})
 }
 
+// The caller owns the captured regular file at offset zero and checks its
+// pathname identity before using the authenticated bytes.
+pub fn hash_captured_payload(fd int, bytes u64, label string) !string {
+	return hash_opened(fd, bytes, label, HashReadOptions{})
+}
+
 fn verified_file_with(path string, payload Payload, options HashReadOptions) bool {
 	digest := hash_file_with(path, HashReadOptions{ ...options, exact: true, bytes: payload.bytes }) or {
 		message := err.msg()
