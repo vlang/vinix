@@ -385,6 +385,7 @@ fn test_scenario(name string) ! {
 	match name {
 		'diagnostics' { test_guest()! }
 		'process-diagnostics' { test_process_guest()! }
+		'syscall-policy-crash' { test_syscall_policy_crash()! }
 		else { return error('unknown diagnostics scenario') }
 	}
 }

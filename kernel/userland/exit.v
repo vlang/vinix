@@ -110,8 +110,8 @@ pub fn exit_with_fatal_signal(signal u8) {
 	exit_signal(signal, FaultFrame{})
 }
 
-// These registers are the actual userspace exception frame. Asynchronous
-// signals and syscall-policy deaths have no fault frame to retain.
+// The registers identify the originating userspace instruction and stack,
+// either from an exception or from seccomp rejecting a system call fatally.
 @[noreturn]
 pub fn exit_with_user_fault(signal u8, pc u64, sp u64, fp u64) {
 	exit_signal(signal, FaultFrame{pc, sp, fp})

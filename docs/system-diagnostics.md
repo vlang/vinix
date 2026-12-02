@@ -259,13 +259,15 @@ vinix-diagnostics crashes
 vinix-admin diagnostics crashes
 ```
 
-When an unhandled userspace CPU exception ends a dumpable process, the
-kernel takes a bounded sample before releasing its address space. This also
-works for programs launched outside desktop supervision. The first address
-is the saved userspace instruction pointer. If resident, the readable
-frame chain contributes up to 15 more validated executable addresses.
-Catchable faults that were handled, asynchronous signals, and non-dumpable
-processes are outside this collection.
+The kernel samples a dumpable process before releasing its address space
+when an unhandled userspace CPU exception or a process-killing seccomp
+filter verdict ends it. This also works for programs launched outside
+desktop supervision. For a seccomp process kill the report gives signal
+31 (`SIGSYS`) and starts at the rejected syscall instruction. For a CPU
+exception the first address comes from the saved userspace instruction
+pointer. The readable frame chain can contribute up to 15 more validated
+executable addresses from resident pages. The kernel applies the dumpability
+requirement to every record, including those read by root.
 
 The read-only command returns version 1 JSON. Each record contains the
 PID, signal, boot-local `accounting_id`, uptime in milliseconds, and the
@@ -308,6 +310,13 @@ export unchanged. The syscall summary omits registers and arguments. The guest
 also verifies that the retained failure report gives the ordinary account its
 reaped signal and nonzero exit, excludes normal, foreign-owned and non-dumpable
 exits, and keeps the aggregate journal private.
+
+Use `--scenario syscall-policy-crash` with a matching kernel and diagnostics
+utility to test the seccomp stack. The ordinary account's fatal process-kill
+report starts at the actual syscall instruction and shares the exit report's
+accounting ID. The fixture checks an ineligible foreign process, a
+non-dumpable process, a thread-only filter kill and a user-sent `SIGSYS`, and
+compares aggregate export before and after.
 
 Before stack sampling was added, `process-diagnostics` and `diagnostics`
 passed on AArch64 HVF and x86-64 TCG on December 1, 2026. The userspace

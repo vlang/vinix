@@ -46,6 +46,14 @@ fn main() {
 			'HWTEST CRASH STACK PASS', 'HWTEST PASS process-diagnostics']
 			ending:   .poweroff
 			timeout:  60
+		}, hwhost.Scenario{
+			name:     'syscall-policy-crash'
+			about:    'retained syscall-site stack for a seccomp process kill, limited to the eligible account'
+			arches:   ['aarch64', 'x86_64']
+			required: ['HWTEST START syscall-policy-crash', 'HWTEST SYSCALL POLICY CRASH PASS',
+				'HWTEST PASS syscall-policy-crash']
+			ending:   .poweroff
+			timeout:  30
 		}]
 	}
 	exit(hwhost.run_suite(suite, os.args[1..], @FILE))

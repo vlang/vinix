@@ -128,7 +128,8 @@ fn seccomp_entry(mut t proc.Thread, gpr &cpulocal.GPRState, nr u64) u64 {
 			return seccomp_verdict_nr
 		}
 		else {
-			userland.exit_with_fatal_signal(u8(31))
+			// The saved PC is after SVC. Retain the rejected instruction site.
+			userland.exit_with_user_fault(u8(31), gpr.pc - 4, gpr.sp, gpr.x29)
 			return seccomp_verdict_nr
 		}
 	}

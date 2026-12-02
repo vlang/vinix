@@ -124,8 +124,8 @@ fn seccomp_entry(mut t proc.Thread, frame &cpulocal.GPRState, nr u64) u64 {
 			userland.exit_thread_with_fatal_signal(u8(31))
 		}
 		else {
-			// SIGSYS kills the process.
-			userland.exit_with_fatal_signal(u8(31))
+			// The saved PC is after SYSCALL. Retain the rejected instruction site.
+			userland.exit_with_user_fault(u8(31), frame.rip - 2, frame.rsp, frame.rbp)
 		}
 	}
 	return seccomp_verdict_nr
