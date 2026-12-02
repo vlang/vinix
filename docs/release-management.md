@@ -343,3 +343,23 @@ The input archives, staged files, ISO fixtures, manifests and logs are in
 `~/.local/state/vinix/section18-musl-provenance.REBsqX/`. The verified workspace
 inventory beside it has SHA-256
 `3326e4646b5db3c7cc0cf0e8e862483aa1eee90750fd53734722b2b21fbd91b1`.
+
+### Release status qualification
+
+Revision `418d68de8` passed all three native administrative routing, release
+tag and JSON test files and the three signed system update test files.
+The `update-status` guest scenario checked exact JSON and existing text
+output, numeric same-day ordering, channel separation and the treatment of
+missing, invalid, oversized and private files as unavailable to the caller.
+
+AArch64 HVF and x86-64 TCG both passed the scenario with freshly linked
+account tools and again with the exact production-staged executables. The
+staging receipts bind the shared release parser by SHA-256. Commit
+`177691f9e` replaced deprecated count types that stopped the production
+stager at compilation. The native staging failure tests passed.
+
+The source patches, compiler and kernel pins, generated executables,
+staging receipts and logs are in
+`~/.local/state/vinix/section18-release-status.RM850D`. The verified
+sibling `.inventory.json` has SHA-256
+`0743cf56f76039a93aab66a24283cdeb707c177157abcf9d7b7539ccf6c4e3a3`.

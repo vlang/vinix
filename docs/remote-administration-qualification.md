@@ -57,6 +57,13 @@ text or files, and to receive an audio clip. Native compositor tests checked
 the approval counts, fixed fields and owner-only journal mode.
 [Transfer approval journal qualification](remote-screen-sharing.md#transfer-approval-journal-qualification)
 
+The private journal records explicit cancellations from the sharing panel
+for queued clipboard sends, outgoing and incoming files, and viewer audio.
+Headless compositor tests verified one fixed-field record per local
+cancellation and count-only export. Automatic cleanup preserved the
+counts. The transport regression passed on both guest architectures.
+[Transfer cancellation journal qualification](remote-screen-sharing.md#transfer-cancellation-journal-qualification)
+
 The outbound file offer also passed through packaged OpenSSH on AArch64
 and x86-64. The ordinary account that owned the share downloaded the exact
 binary once with curl. OpenSSH reported filesystem permission denial for the
@@ -350,6 +357,13 @@ after worker exit. They also checked ordinary namespace-root reads and
 mounted substitute refusal. The standard hook published the AArch64 app
 and its live checksum matched the archived build.
 [Activity Monitor disk operation counts](../tests/activity-monitor/README.md#group-disk-operation-count-qualification)
+
+The Groups view counts devices with finite local I/O limits from verified
+`io.max`. Both guest architectures checked multiple limits on a device,
+separate ancestor limits, a real ordinary namespace root and refusal of a
+mounted substitute. The host package store served the verified AArch64
+build.
+[Activity Monitor disk limit coverage](../tests/activity-monitor/README.md#group-disk-limit-device-qualification)
 
 The Groups view also reports the verified controller's memory pressure and
 cumulative CPU and disk throttle events. Both guests observed pressure rise
@@ -799,6 +813,13 @@ digest and scope refusals, and the existing single-account selection flow.
 [Fleet directory comparison](fleet-directory-comparison.md#verification)
 
 ## Release verification
+
+`vinix-admin updates status-json` reports the installed and cached release
+tags, their channels and their comparison under the caller's read
+permissions. Both guests checked exact output, same-day numbering,
+channel separation and unavailable input. Signed update review uses the
+same parser.
+[Release status qualification](release-management.md#release-status-qualification)
 
 Both ISO builders produced matching SHA-256 digests from two assemblies
 with identical kernel, initramfs and pinned Limine bytes. The fixture varied
