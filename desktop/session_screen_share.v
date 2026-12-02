@@ -25,6 +25,9 @@ const action_screen_share_save_upload = 'tray.share.upload.save'
 const action_screen_share_allow_audio = 'tray.share.audio.allow'
 const action_screen_share_cancel_audio = 'tray.share.audio.cancel'
 const screen_share_badge_width = 100
+const cancellable_file_phases = [remoteshare.FilePhase.offered, .sending]!
+const cancellable_upload_phases = [remoteshare.UploadPhase.waiting, .receiving, .acknowledging, .ready]!
+const cancellable_audio_phases = [remoteshare.AudioPhase.waiting, .playing]!
 
 enum ScreenShareLogState {
 	inactive
@@ -60,7 +63,7 @@ fn (mut d Desktop) report_screen_share_change() {
 	}
 }
 
-fn (d &Desktop) report_screen_share_approval(kind diagnosticlog.Kind) {
+fn (d &Desktop) report_screen_share_transfer(kind diagnosticlog.Kind) {
 	journal := diagnosticlog.session(d.home) or {
 		unsafe { err.free() }
 		return
@@ -187,16 +190,24 @@ fn (mut d Desktop) handle_screen_share_action(action string) {
 		}
 		action_screen_share_stop { d.stop_screen_share() }
 		action_screen_share_offer_file { d.open_screen_share_file_dialog(.offer) }
-		action_screen_share_cancel_file { d.screen_share.cancel_file() }
+		action_screen_share_cancel_file {
+			pending := d.screen_share_file_allowed() && d.screen_share.file_phase() in cancellable_file_phases
+			d.screen_share.cancel_file()
+			if pending { d.report_screen_share_transfer(.screen_share_file_send_cancelled) }
+		}
 		action_screen_share_receive_file, action_screen_share_cancel_upload, action_screen_share_save_upload {
 			d.screen_share_upload_action(action, monotonic_millis())
 		}
 		action_screen_share_allow_audio {
 			if d.screen_share_file_allowed() && d.screen_share.arm_audio(monotonic_millis()) {
-				d.report_screen_share_approval(.screen_share_audio_receive_approved)
+				d.report_screen_share_transfer(.screen_share_audio_receive_approved)
 			}
 		}
-		action_screen_share_cancel_audio { d.screen_share.cancel_audio() }
+		action_screen_share_cancel_audio {
+			pending := d.screen_share_file_allowed() && d.screen_share.audio_phase() in cancellable_audio_phases
+			d.screen_share.cancel_audio()
+			if pending { d.report_screen_share_transfer(.screen_share_audio_receive_cancelled) }
+		}
 		action_screen_share_send_text, action_screen_share_cancel_send, action_screen_share_receive_text,
 			action_screen_share_copy_text, action_screen_share_discard_text {
 			d.screen_share_failed = !d.screen_share_clipboard_action(action, monotonic_millis())
@@ -216,10 +227,14 @@ fn (mut d Desktop) screen_share_upload_action(action string, now i64) {
 	match action {
 		action_screen_share_receive_file {
 			if d.screen_share.arm_upload(now) {
-				d.report_screen_share_approval(.screen_share_file_receive_approved)
+				d.report_screen_share_transfer(.screen_share_file_receive_approved)
 			}
 		}
-		action_screen_share_cancel_upload { d.screen_share.cancel_upload() }
+		action_screen_share_cancel_upload {
+			pending := d.screen_share.upload_phase() in cancellable_upload_phases
+			d.screen_share.cancel_upload()
+			if pending { d.report_screen_share_transfer(.screen_share_file_receive_cancelled) }
+		}
 		action_screen_share_save_upload { d.open_screen_share_file_dialog(.receive) }
 		else { return }
 	}
@@ -262,12 +277,16 @@ fn (mut d Desktop) screen_share_clipboard_action(action string, now i64) bool {
 		action_screen_share_send_text {
 			if !d.screen_share_has_sendable_text() { return false }
 			if !d.screen_share.send_clipboard(d.hub.clipboard.current.data(), now) { return false }
-			d.report_screen_share_approval(.screen_share_clipboard_send_approved)
+			d.report_screen_share_transfer(.screen_share_clipboard_send_approved)
 		}
-		action_screen_share_cancel_send { d.screen_share.cancel_clipboard_send() }
+		action_screen_share_cancel_send {
+			pending := d.screen_share.clipboard_send_pending()
+			d.screen_share.cancel_clipboard_send()
+			if pending { d.report_screen_share_transfer(.screen_share_clipboard_send_cancelled) }
+		}
 		action_screen_share_receive_text {
 			if !d.screen_share.arm_clipboard(now) { return false }
-			d.report_screen_share_approval(.screen_share_clipboard_receive_approved)
+			d.report_screen_share_transfer(.screen_share_clipboard_receive_approved)
 		}
 		action_screen_share_discard_text { d.screen_share.discard_received_clipboard() }
 		action_screen_share_copy_text {
@@ -378,7 +397,7 @@ fn (d &Desktop) screen_share_clipboard_controls(mut children []ui2.Element, pad 
 
 fn (d &Desktop) screen_share_file_controls(mut children []ui2.Element, pad int, width int, y int) int {
 	phase := d.screen_share.file_phase()
-	if phase in [.offered, .sending]! {
+	if phase in cancellable_file_phases {
 		children << d.tray_flyout_button(action_screen_share_cancel_file, tr('tray.share.file.cancel'), pad, y, width)
 	} else {
 		children << d.tray_flyout_button(action_screen_share_offer_file, tr('tray.share.file.offer'), pad, y, width)
@@ -401,7 +420,7 @@ fn (d &Desktop) screen_share_upload_controls(mut children []ui2.Element, pad int
 		children << d.tray_flyout_button(action_screen_share_save_upload, tr('tray.share.upload.save'), pad, y, width)
 	}
 	mut next := if phase == .ready { y + 36 } else { y }
-	if phase in [.waiting, .receiving, .acknowledging, .ready]! {
+	if phase in cancellable_upload_phases {
 		children << d.tray_flyout_button(action_screen_share_cancel_upload, tr('tray.share.upload.cancel'), pad, next, width)
 	} else {
 		children << d.tray_flyout_button(action_screen_share_receive_file, tr('tray.share.upload.receive'), pad, next, width)
@@ -420,7 +439,7 @@ fn (d &Desktop) screen_share_upload_controls(mut children []ui2.Element, pad int
 }
 
 fn (d &Desktop) screen_share_audio_controls(mut children []ui2.Element, pad int, width int, y int) int {
-	if d.screen_share.audio_phase() in [.waiting, .playing]! {
+	if d.screen_share.audio_phase() in cancellable_audio_phases {
 		children << d.tray_flyout_button(action_screen_share_cancel_audio,
 			tr(action_screen_share_cancel_audio), pad, y, width)
 	} else {

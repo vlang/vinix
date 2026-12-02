@@ -8,6 +8,7 @@ import desktop.sessioncore
 import desktop.sessionipc
 import desktop.windowfb
 import encoding.binary
+import json2
 import os
 import ui2
 
@@ -15,14 +16,14 @@ fn screen_share_test_root() string {
 	return os.getenv_opt('VINIX_SCREEN_SHARE_TEST_ROOT') or { os.temp_dir() }
 }
 
-fn require_screen_share_approvals(home string, kind diagnosticlog.Kind, count int, private_values []string) ! {
+fn require_screen_share_records(home string, kind diagnosticlog.Kind, count int, private_values []string) ! {
 	journal := diagnosticlog.session(home)!
-	counts := journal.summary(kind: kind)!.events
+	summary := journal.summary(kind: kind)!
 	if count == 0 {
-		assert counts.len == 0
+		assert summary.events.len == 0
 		return
 	}
-	assert counts == [diagnosticlog.Count{kind, count}]
+	assert summary.events == [diagnosticlog.Count{kind, count}]
 	journal.scan(fn (event diagnosticlog.Event) {
 		assert event.component == 'screen-share'
 		assert event.pid == 0 && event.value == 0
@@ -30,7 +31,13 @@ fn require_screen_share_approvals(home string, kind diagnosticlog.Kind, count in
 	path := home + '/.vinix-diagnostics/events.jsonl'
 	assert os.lstat(path)!.mode & 0o777 == 0o600
 	log := os.read_file(path)!
-	for value in private_values { assert !log.contains(value) }
+	exported := json2.encode(summary)
+	for value in private_values {
+		assert !log.contains(value) && !exported.contains(value)
+	}
+	for key in ['component', 'time_unix', 'uptime_ms', 'pid', 'value', 'boot_id']! {
+		assert !exported.contains('"'+ key + '"')
+	}
 }
 
 fn share_clipboard_test_peer(mut desktop Desktop, now i64) !&windowfb.Connection {
@@ -115,7 +122,7 @@ fn test_screen_share_clipboard_changes_only_on_local_panel_actions() ! {
 	desktop.tick_screen_share(false)
 	assert desktop.screen_share.clipboard_phase() == .idle
 	assert desktop.hub.clipboard.current.data() == 'original'
-	require_screen_share_approvals(desktop.home, .screen_share_clipboard_receive_approved, 0, [])!
+	require_screen_share_records(desktop.home, .screen_share_clipboard_receive_approved, 0, [])!
 	assert desktop.screen_share_clipboard_action(action_screen_share_receive_text, now)
 	assert !desktop.screen_share_clipboard_action(action_screen_share_receive_text, now)
 	assert desktop_write_all(peer.fd, &offer[0], u64(offer.len))
@@ -164,8 +171,9 @@ fn test_screen_share_clipboard_changes_only_on_local_panel_actions() ! {
 	assert desktop.tray.flyout == .none_
 	mut byte := u8(0)
 	assert desktop_read(peer.fd, &byte, 1) == 0
-	require_screen_share_approvals(desktop.home, .screen_share_clipboard_receive_approved, 3, ['original', 'local', 'é'])!
-	require_screen_share_approvals(desktop.home, .screen_share_clipboard_send_approved, 2, ['original', 'local', 'é'])!
+	require_screen_share_records(desktop.home, .screen_share_clipboard_receive_approved, 3, ['original', 'local', 'é'])!
+	require_screen_share_records(desktop.home, .screen_share_clipboard_send_approved, 2, ['original', 'local', 'é'])!
+	require_screen_share_records(desktop.home, .screen_share_clipboard_send_cancelled, 0, [])!
 }
 
 fn test_screen_share_extended_text_uses_local_sensitive_paste() ! {
@@ -173,8 +181,12 @@ fn test_screen_share_extended_text_uses_local_sensitive_paste() ! {
 	desktop_managed_session = true
 	defer { desktop_managed_session = was_managed }
 	pixels := [u32(0), 0, 0, 0]!
+	base := os.join_path(screen_share_test_root(), 'vix-extclip-${os.getpid()}')
+	os.mkdir(base, mode: 0o700)!
+	defer { os.rmdir_all(base) or { panic(err) } }
 	mut desktop := Desktop{
 		running: true
+		home: os.real_path(base)
 		canvas: Canvas{ width: 2, height: 2, physical_width: 2, physical_height: 2, stride: 2,
 			pixels: unsafe { &pixels[0] } }
 	}
@@ -212,7 +224,9 @@ fn test_screen_share_extended_text_uses_local_sensitive_paste() ! {
 	desktop.screen_share_pointer(remoteshare.InputEvent{ kind: .pointer, buttons: 1 })
 	desktop.screen_share_pointer(remoteshare.InputEvent{ kind: .pointer })
 	assert desktop.screen_share.clipboard_send_pending()
+	require_screen_share_records(desktop.home, .screen_share_clipboard_send_cancelled, 0, [])!
 	assert desktop.screen_share_clipboard_action(action_screen_share_receive_text, now)
+	desktop.handle_tray_action(action_screen_share_cancel_send)
 	desktop.handle_tray_action(action_screen_share_cancel_send)
 	assert !desktop.screen_share.clipboard_send_pending()
 	assert desktop.screen_share.clipboard_phase() == .waiting
@@ -258,9 +272,13 @@ fn test_screen_share_extended_text_uses_local_sensitive_paste() ! {
 	peer.close()
 	assert !desktop.screen_share_clipboard_action(action_screen_share_copy_text, now)
 	assert desktop.screen_share.phase() == .off
+	require_screen_share_records(desktop.home, .screen_share_clipboard_send_cancelled, 1, ['original', text])!
 }
 
 fn test_file_offer_requires_local_selection_and_stops_with_the_share() ! {
+	was_managed := desktop_managed_session
+	desktop_managed_session = true
+	defer { desktop_managed_session = was_managed }
 	pixels := [u32(0), 0, 0, 0]!
 	base := os.join_path(screen_share_test_root(), 'vinix-offer-${os.getpid()}')
 	os.mkdir(base, mode: 0o700)!
@@ -308,17 +326,30 @@ fn test_file_offer_requires_local_selection_and_stops_with_the_share() ! {
 	}
 	assert desktop.hub.dialog.selected >= 0
 	assert !os.exists(endpoint)
-	require_screen_share_approvals(desktop.home, .screen_share_file_send_approved, 0, [])!
+	require_screen_share_records(desktop.home, .screen_share_file_send_approved, 0, [])!
 	assert desktop.handle_shell_dialog('dialog.accept')
 	assert desktop.hub.dialog.transfer == .none_
 	assert desktop.windows.len == 0
 	assert desktop.screen_share.file_phase() == .offered
 	assert os.exists(endpoint)
+	mut download := windowfb.connect(endpoint)!
+	defer { download.close() }
+	request := 'GET /file HTTP/1.0\r\n\r\n'
+	assert desktop_write_all(download.fd, request.str, u64(request.len))
+	desktop.tick_screen_share(false)
+	assert desktop.screen_share.file_phase() == .sending
+	desktop.handle_tray_action(action_screen_share_cancel_file)
+	desktop.handle_tray_action(action_screen_share_cancel_file)
+	assert desktop.screen_share.file_phase() == .idle
+	assert desktop.screen_share.phase() == .sharing && !os.exists(endpoint)
+	assert desktop.screen_share.offer_file(outgoing, monotonic_millis())
 	desktop.idle.display_off = true
 	desktop.tick_screen_share(false)
 	assert desktop.screen_share.phase() == .off
 	assert !os.exists(endpoint)
-	require_screen_share_approvals(desktop.home, .screen_share_file_send_approved, 1, [outgoing, 'outgoing.bin', 'selected file'])!
+	private_values := [outgoing, 'outgoing.bin', 'selected file']
+	require_screen_share_records(desktop.home, .screen_share_file_send_approved, 1, private_values)!
+	require_screen_share_records(desktop.home, .screen_share_file_send_cancelled, 1, private_values)!
 }
 
 fn test_file_offer_labels_are_translated_and_renderable() {
@@ -380,7 +411,7 @@ fn test_incoming_file_needs_local_receive_and_save_actions() ! {
 	desktop.screen_share_pointer(remoteshare.InputEvent{ kind: .pointer, buttons: 1 })
 	desktop.screen_share_pointer(remoteshare.InputEvent{ kind: .pointer })
 	assert desktop.screen_share.upload_phase() == .idle
-	require_screen_share_approvals(desktop.home, .screen_share_file_receive_approved, 0, [])!
+	require_screen_share_records(desktop.home, .screen_share_file_receive_approved, 0, [])!
 
 	desktop.handle_tray_action(action_screen_share_receive_file)
 	assert desktop.screen_share.upload_phase() == .waiting
@@ -411,6 +442,8 @@ fn test_incoming_file_needs_local_receive_and_save_actions() ! {
 	assert os.read_file(base + '/saved.bin')! == 'x\x00yz'
 	assert desktop.screen_share.upload_phase() == .saved
 	assert desktop.hub.dialog.transfer == .none_
+	desktop.handle_tray_action(action_screen_share_cancel_upload)
+	require_screen_share_records(desktop.home, .screen_share_file_receive_cancelled, 0, [])!
 
 	desktop.screen_share_upload_action(action_screen_share_receive_file, monotonic_millis())
 	mut second := windowfb.connect(endpoint)!
@@ -419,6 +452,18 @@ fn test_incoming_file_needs_local_receive_and_save_actions() ! {
 	desktop.tick_screen_share(false)
 	second.close()
 	assert desktop.screen_share.upload_phase() == .ready
+	desktop.handle_tray_action(action_screen_share_cancel_upload)
+	desktop.handle_tray_action(action_screen_share_cancel_upload)
+	assert desktop.screen_share.upload_phase() == .idle
+	assert desktop.screen_share.phase() == .sharing && !os.exists(base + '/remote.bin')
+
+	desktop.screen_share_upload_action(action_screen_share_receive_file, monotonic_millis())
+	mut third := windowfb.connect(endpoint)!
+	assert desktop_write_all(third.fd, packet.str, u64(packet.len))
+	desktop.tick_screen_share(false)
+	desktop.tick_screen_share(false)
+	third.close()
+	assert desktop.screen_share.upload_phase() == .ready
 	desktop.screen_share_upload_action(action_screen_share_save_upload, monotonic_millis())
 	assert desktop.hub.dialog.transfer == .receive
 	desktop.idle.display_off = true
@@ -426,8 +471,9 @@ fn test_incoming_file_needs_local_receive_and_save_actions() ! {
 	assert desktop.hub.dialog.transfer == .none_
 	assert desktop.screen_share.phase() == .off
 	assert desktop.screen_share.upload_phase() == .idle
-	require_screen_share_approvals(desktop.home, .screen_share_file_receive_approved, 2,
-		['remote.bin', 'local.bin', 'saved.bin', 'existing file'])!
+	private_values := ['remote.bin', 'local.bin', 'saved.bin', 'existing file']
+	require_screen_share_records(desktop.home, .screen_share_file_receive_approved, 3, private_values)!
+	require_screen_share_records(desktop.home, .screen_share_file_receive_cancelled, 1, private_values)!
 }
 
 fn test_incoming_file_labels_are_translated_and_renderable() {
@@ -494,11 +540,12 @@ fn test_audio_clip_needs_local_panel_action_and_revokes_on_close() ! {
 	desktop.screen_share_pointer(remoteshare.InputEvent{ kind: .pointer, buttons: 1 })
 	desktop.screen_share_pointer(remoteshare.InputEvent{ kind: .pointer })
 	assert desktop.screen_share.audio_phase() == .idle
-	require_screen_share_approvals(desktop.home, .screen_share_audio_receive_approved, 0, [])!
+	require_screen_share_records(desktop.home, .screen_share_audio_receive_approved, 0, [])!
 	desktop.handle_tray_action(action_screen_share_allow_audio)
 	assert desktop.screen_share.audio_phase() == .waiting
 	desktop.handle_tray_action(action_screen_share_allow_audio)
 	assert os.exists(endpoint)
+	desktop.handle_tray_action(action_screen_share_cancel_audio)
 	desktop.handle_tray_action(action_screen_share_cancel_audio)
 	assert desktop.screen_share.audio_phase() == .idle
 	assert !os.exists(endpoint)
@@ -513,5 +560,6 @@ fn test_audio_clip_needs_local_panel_action_and_revokes_on_close() ! {
 	assert desktop.screen_share.phase() == .off
 	assert desktop.screen_share.audio_phase() == .idle
 	assert !os.exists(endpoint)
-	require_screen_share_approvals(desktop.home, .screen_share_audio_receive_approved, 3, ['screen-share-audio'])!
+	require_screen_share_records(desktop.home, .screen_share_audio_receive_approved, 3, ['screen-share-audio'])!
+	require_screen_share_records(desktop.home, .screen_share_audio_receive_cancelled, 1, ['screen-share-audio'])!
 }

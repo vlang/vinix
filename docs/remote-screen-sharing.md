@@ -43,7 +43,7 @@ Read the session journal from the graphical account to review sharing activity.
 
 ```sh
 vinix-diagnostics show --session --current-boot --component screen-share
-vinix-diagnostics export --session --current-boot --kind screen_share_file_send_approved
+vinix-diagnostics export --session --current-boot --kind screen_share_file_send_cancelled
 ```
 
 `screen_share_started` marks local approval, before the viewer completes the
@@ -55,6 +55,8 @@ compositor, including session lock and viewer disconnect.
 
 The compositor records successful local transfer approvals as separate event
 types. Each approval authorizes one send or one incoming transfer.
+The panel records an explicit cancellation once when it revokes a pending
+transfer.
 
 | Event | Local action |
 | --- | --- |
@@ -63,6 +65,10 @@ types. Each approval authorizes one send or one incoming transfer.
 | `screen_share_file_send_approved` | Confirm the file picker to offer a file |
 | `screen_share_file_receive_approved` | Allow one incoming file |
 | `screen_share_audio_receive_approved` | Allow one incoming audio clip |
+| `screen_share_clipboard_send_cancelled` | Cancel a pending clipboard send |
+| `screen_share_file_send_cancelled` | Cancel a file offer or an in-progress download |
+| `screen_share_file_receive_cancelled` | Cancel a pending upload or discard an unsaved incoming file from the sharing panel |
+| `screen_share_audio_receive_cancelled` | Cancel a pending or playing audio clip |
 
 Each record uses the fixed component, event type, timestamps, boot identity
 and schema version, with both the PID and numeric detail fields set to zero.
