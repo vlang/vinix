@@ -210,7 +210,7 @@ fn (mut a FilesContextApp) poll() bool {
 	if a.job_path.len == 0 || !a.operation_open { return index_changed || preview_changed || thumbnails_changed }
 	if a.trash_job { return a.poll_trash_empty() || index_changed || preview_changed || thumbnails_changed }
 	if a.worker_pid > 0 {
-		mut status := 0
+		mut status := i32(0)
 		if C.waitpid(a.worker_pid, unsafe { &status }, C.WNOHANG) == a.worker_pid { a.worker_pid = 0 }
 	}
 	bytes := workflowcore.read_regular(a.job_path + '.report', 65536) or {

@@ -1140,7 +1140,7 @@ fn (mut a FilesContextApp) key_input(input string) {
 }
 
 fn (mut a FilesContextApp) close_app() {
-	if a.thumbnail_worker > 0 { C.kill(a.thumbnail_worker, C.SIGTERM); mut status := 0; C.waitpid(a.thumbnail_worker, &status, C.WNOHANG); a.thumbnail_worker = 0 }
+	if a.thumbnail_worker > 0 { C.kill(a.thumbnail_worker, C.SIGTERM); mut status := i32(0); C.waitpid(a.thumbnail_worker, &status, C.WNOHANG); a.thumbnail_worker = 0 }
 	unsafe { a.thumbnail_directory.free() }
 	a.thumbnail_directory = ''
 	unsafe { a.document_request.free() }

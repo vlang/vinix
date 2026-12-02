@@ -27,7 +27,7 @@ $if linux {
 	fn C.vinix_pcm_install_handler(int, &C.vinix_pcm_clip_sigaction, voidptr) int
 }
 
-fn interrupt_clip(_signal int) {}
+fn interrupt_clip(_signal i32) {}
 
 // This is called in a forked child of the graphical session. Closing the
 // guard cancels playback. SIGUSR1 wakes an interruptible driver operation so

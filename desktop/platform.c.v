@@ -542,7 +542,7 @@ fn desktop_run_external(path string) ExternalProgramResult {
 		C._exit(127)
 	}
 
-	mut status := 0
+	mut status := i32(0)
 	for {
 		waited := C.waitpid(pid, &status, 0)
 		if waited == pid {
@@ -1174,7 +1174,7 @@ fn desktop_wait_child(pid int) int {
 	if pid <= 0 {
 		return -1
 	}
-	mut status := 0
+	mut status := i32(0)
 	for {
 		waited := C.waitpid(pid, &status, 0)
 		if waited == pid {
@@ -1197,7 +1197,7 @@ struct AppChildStatus {
 fn desktop_poll_app_child(pid int, timeout_ms u64) AppChildStatus {
 	if pid <= 0 { return AppChildStatus{} }
 	start := desktop_monotonic_ms()
-	mut status := 0
+	mut status := i32(0)
 	for {
 		waited := C.waitpid(pid, &status, C.WNOHANG)
 		if waited == pid { return AppChildStatus{status: status} }
@@ -1527,7 +1527,7 @@ fn desktop_terminate_child(pid int) int {
 	if pid <= 0 {
 		return -1
 	}
-	mut status := 0
+	mut status := i32(0)
 	if C.waitpid(pid, &status, C.WNOHANG) == pid {
 		return status
 	}
@@ -1537,7 +1537,7 @@ fn desktop_terminate_child(pid int) int {
 
 // True once the child has exited, so the terminal can say so.
 fn desktop_child_exited(pid int) bool {
-	mut status := 0
+	mut status := i32(0)
 	return C.waitpid(pid, &status, C.WNOHANG) == pid
 }
 

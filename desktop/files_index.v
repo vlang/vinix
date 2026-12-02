@@ -89,7 +89,7 @@ fn (mut a FilesContextApp) sync_index_tags(path string) {
 
 fn (mut a FilesContextApp) poll_index_search() bool {
 	if a.index_search.worker <= 0 { return false }
-	mut status := 0
+	mut status := i32(0)
 	if C.waitpid(a.index_search.worker, unsafe { &status }, C.WNOHANG) != a.index_search.worker { return false }
 	a.index_search.worker = 0
 	unsafe { a.index_search.status.free() }
@@ -176,7 +176,7 @@ fn (a &FilesContextApp) index_panel(size ui2.Rect) ui2.Element {
 }
 
 fn (mut search FilesIndexedSearch) close() {
-	if search.worker > 0 { C.kill(search.worker, C.SIGTERM); mut status := 0; C.waitpid(search.worker, unsafe { &status }, C.WNOHANG) }
+	if search.worker > 0 { C.kill(search.worker, C.SIGTERM); mut status := i32(0); C.waitpid(search.worker, unsafe { &status }, C.WNOHANG) }
 	search.index.close()
 	unsafe { search.query.free(); search.results.free(); search.status.free() }
 	search = FilesIndexedSearch{}
