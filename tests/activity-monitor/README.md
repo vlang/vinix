@@ -233,6 +233,28 @@ The archive SHA-256 is
 The decoded archive matched every path, byte, type, mode and link target in
 the evidence directory.
 
+### Group memory charge qualification
+
+Revision `53fc96e6c` passed on AArch64 HVF and x86-64 TCG with the retained
+kernels from the live count qualification. In each guest a descendant
+committed 4 MiB of anonymous memory, and its charge and its ancestor's charge
+grew and fell after exit. UID 1000 could read the snapshot at its real
+cgroup namespace root. The reader refused a same-device bind substitute and
+reused closed subscription slots across 129 sequential reads.
+
+The native suite passed 81 integration and 16 lifetime cases, including
+malformed snapshots, zero charges, both display labels and zero retained
+bytes across 24 live Groups refreshes. The standard app hook published the
+static AArch64 executable with SHA-256
+`353678fb0205a3d0f6da0548d933911df83bc70242a2eaa366fc380979dfb074`.
+
+The source patch, kernel digests, complete guest workspaces, host checks
+and published app are in
+`~/.local/state/vinix/section18-activity-group-memory/activity-group-memory.tar.zst`.
+Its SHA-256 is `cbbbaf1ece98233bbde1dfee78bc60830cbbc6b39a18fce1cc860ec899e5c11e`.
+The decoded archive matched the original bytes, paths, modes, types and
+link targets.
+
 ### Activity heap fixtures
 
 Revision `844c97f4b` gives the Startup Apps and preference heap fixtures
