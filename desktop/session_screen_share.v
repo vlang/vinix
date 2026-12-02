@@ -60,6 +60,14 @@ fn (mut d Desktop) report_screen_share_change() {
 	}
 }
 
+fn (d &Desktop) report_screen_share_approval(kind diagnosticlog.Kind) {
+	journal := diagnosticlog.session(d.home) or {
+		unsafe { err.free() }
+		return
+	}
+	journal.report(diagnosticlog.event(kind, 'screen-share', 0, 0))
+}
+
 fn screen_share_available() bool {
 	return desktop_managed_session && desktop_identity.uid != 0
 }
@@ -184,7 +192,9 @@ fn (mut d Desktop) handle_screen_share_action(action string) {
 			d.screen_share_upload_action(action, monotonic_millis())
 		}
 		action_screen_share_allow_audio {
-			if d.screen_share_file_allowed() { _ = d.screen_share.arm_audio(monotonic_millis()) }
+			if d.screen_share_file_allowed() && d.screen_share.arm_audio(monotonic_millis()) {
+				d.report_screen_share_approval(.screen_share_audio_receive_approved)
+			}
 		}
 		action_screen_share_cancel_audio { d.screen_share.cancel_audio() }
 		action_screen_share_send_text, action_screen_share_cancel_send, action_screen_share_receive_text,
@@ -204,7 +214,11 @@ fn (d &Desktop) screen_share_file_allowed() bool {
 fn (mut d Desktop) screen_share_upload_action(action string, now i64) {
 	if d.tray.flyout != .share || !d.screen_share_file_allowed() { return }
 	match action {
-		action_screen_share_receive_file { _ = d.screen_share.arm_upload(now) }
+		action_screen_share_receive_file {
+			if d.screen_share.arm_upload(now) {
+				d.report_screen_share_approval(.screen_share_file_receive_approved)
+			}
+		}
 		action_screen_share_cancel_upload { d.screen_share.cancel_upload() }
 		action_screen_share_save_upload { d.open_screen_share_file_dialog(.receive) }
 		else { return }
@@ -247,10 +261,14 @@ fn (mut d Desktop) screen_share_clipboard_action(action string, now i64) bool {
 	match action {
 		action_screen_share_send_text {
 			if !d.screen_share_has_sendable_text() { return false }
-			return d.screen_share.send_clipboard(d.hub.clipboard.current.data(), now)
+			if !d.screen_share.send_clipboard(d.hub.clipboard.current.data(), now) { return false }
+			d.report_screen_share_approval(.screen_share_clipboard_send_approved)
 		}
 		action_screen_share_cancel_send { d.screen_share.cancel_clipboard_send() }
-		action_screen_share_receive_text { return d.screen_share.arm_clipboard(now) }
+		action_screen_share_receive_text {
+			if !d.screen_share.arm_clipboard(now) { return false }
+			d.report_screen_share_approval(.screen_share_clipboard_receive_approved)
+		}
 		action_screen_share_discard_text { d.screen_share.discard_received_clipboard() }
 		action_screen_share_copy_text {
 			text := d.screen_share.take_clipboard(now) or { return false }

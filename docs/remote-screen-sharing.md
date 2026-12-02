@@ -43,7 +43,7 @@ Read the session journal from the graphical account to review sharing activity.
 
 ```sh
 vinix-diagnostics show --session --current-boot --component screen-share
-vinix-diagnostics export --session --current-boot --component screen-share
+vinix-diagnostics export --session --current-boot --kind screen_share_file_send_approved
 ```
 
 `screen_share_started` marks local approval, before the viewer completes the
@@ -53,10 +53,20 @@ view-only access or the end of an approved share that still had control.
 `screen_share_stopped` marks the end of an approved share observed by the
 compositor, including session lock and viewer disconnect.
 
-Each record uses a fixed component and event type with the journal's timing
-fields and boot identity. Both the PID and numeric detail are zero. Pending
-invitations and unapproved viewer requests leave the journal empty of sharing
-records. Export contains counts by event type. Recording is best effort, so
+The compositor records successful local transfer approvals as separate event
+types. Each approval authorizes one send or one incoming transfer.
+
+| Event | Local action |
+| --- | --- |
+| `screen_share_clipboard_send_approved` | Send clipboard text |
+| `screen_share_clipboard_receive_approved` | Allow incoming clipboard text |
+| `screen_share_file_send_approved` | Confirm the file picker to offer a file |
+| `screen_share_file_receive_approved` | Allow one incoming file |
+| `screen_share_audio_receive_approved` | Allow one incoming audio clip |
+
+Each record uses the fixed component, event type, timestamps, boot identity
+and schema version, with both the PID and numeric detail fields set to zero.
+Export contains counts by event type. Recording is best effort, so
 the compositor can still revoke access when the session journal is unavailable.
 [Session journals](system-diagnostics.md)
 
