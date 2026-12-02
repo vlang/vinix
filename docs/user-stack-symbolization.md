@@ -217,11 +217,11 @@ v -path '@vlib|@vmodules|tests/hardware-platform' run \
 
 Use `x86_64` with the matching kernel for the x86-64 fixture. The guest runner
 requires a kernel with user-stack sampling and retained crash stacks, plus the
-hardware test cross toolchain for the selected target. It builds a PIE with frame pointers,
-captures stable maps around a real pipe-blocked stack and a two-sample
-observation, then releases the same process to execute a known faulting
-instruction. The host checks function names, source lines, crash identity and
-changed digest refusals.
+hardware test cross toolchain for the selected target. It builds a PIE with
+frame pointers, captures stable maps around a real pipe-blocked stack and a
+two-sample observation, then releases the same process to execute a known
+faulting instruction. The host checks function names, source lines, crash
+identity and changed digest refusals.
 [Hardware test setup](../tests/hardware-platform/README.md)
 
 Revision `0274e296a` passed on AArch64 HVF and x86-64 TCG. Each guest
@@ -282,3 +282,20 @@ input pins and check logs are retained in
 `~/.local/state/vinix/section18-stack-observation-20261202`. The verified
 sibling `.inventory.json` has SHA-256
 `b50aa7468872544152fb49f495a718bfe7f70b10b0cbe936c25a1b916faf8ba7`.
+
+### Retained crash qualification
+
+Revision `474c5fd7b` passed on QEMU 11.1.3 with AArch64 HVF and x86-64 TCG
+using the kernels from the [retained syscall-policy crash qualification](system-diagnostics.md#verification).
+The controller matched the live accounting ID and PID to the retained crash,
+then resolved the first frame to `stack_fixture_crash` at `guest.c.v:88:3`
+on AArch64 and `guest.c.v:90:3` on x86-64. LLVM independently matched both
+locations and the following resolved frames. The host refused changed
+crash-report digests from both guests. The earlier blocked-stack, observation
+and profile checks passed on both, and all four host test files passed under
+AddressSanitizer and UndefinedBehaviorSanitizer.
+
+The complete evidence is retained in
+`~/.local/state/vinix/section17-crash-symbolization.jTp2i0`. The verified
+sibling `.inventory.json` has SHA-256
+`f1d8ff47aff5397c64c2f32ade7d6e406a94d89e83fdad0889e7b6027930fb0b`.
