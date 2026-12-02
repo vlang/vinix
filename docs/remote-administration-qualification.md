@@ -570,6 +570,14 @@ confirmed a second candidate, which remained online past its 42-second
 deadline. Both paths preserved the normal working firmware during the trial.
 [Managed slot trial and rollback qualification](../tests/iso-alternate-install/README.md#managed-slot-trial-and-rollback-qualification)
 
+The managed x86-64 trial can collect first-frame readiness and desktop health
+through the same pinned SSH endpoint. The desktop account can read
+the current boot's root-published first-frame evidence without access to the
+private boot journal. The signed ext2 fixture exercises pending readiness,
+host key refusal, three health samples from the verified boot, and rollback
+after an unconfirmed deadline.
+[Automatic SSH readiness qualification](../tests/iso-alternate-install/README.md#automatic-ssh-readiness-qualification)
+
 The signed x86-64 slot fixture verified three live health samples across
 six seconds after the candidate's first frame. A second run paused the
 fixture's compositor polling after the first responsive sample. The broker
@@ -609,6 +617,12 @@ selected pinned host. Two-host AArch64 and x86-64 QEMU runs checked missing,
 mixed and complete coverage and refused publication when the second host's
 lock bytes changed. Saved coverage can be inspected offline.
 [Saved fleet coverage verification](fleet-deployment.md#saved-fleet-coverage-verification)
+
+`vinix-fleet compare-audit` verifies both audit digests and the common
+deployment lock before comparing package coverage on the same pinned hosts.
+The offline replays of both architecture captures report introduced,
+resolved and changed drift.
+[Offline audit comparison verification](fleet-deployment.md#offline-audit-comparison-verification)
 
 Each guest architecture also exercised directory review across two pinned
 packaged OpenSSH guests and a TLS-verified OpenLDAP endpoint. The hosts
@@ -725,6 +739,11 @@ declared licenses. The ISO fixture matched the executable, license notice,
 Writer library and GTK plugin to their source packages and excluded a replaced
 interpreter.
 [LibreOffice runtime verification](alpine-userland-provenance.md#libreoffice-runtime-verification)
+
+The AArch64 nested QEMU stage recorded 56 source APKs. The ISO fixture
+matched both QEMU executables, omitted a deliberately replaced X11 library
+from the APK matches, and recorded the copied host firmware separately.
+[Nested QEMU system verification](alpine-userland-provenance.md#nested-qemu-system-verification)
 
 The system update reviewer passed for both signed fixture architectures.
 It checked the exact release tag and source commit, matched the whole ISO and

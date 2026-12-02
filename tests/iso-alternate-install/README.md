@@ -523,3 +523,56 @@ The signed guest logs, builds, receipts and firmware state are retained in
 The separate `regression` directory retains the template restart replay.
 The verified `regression.inventory.json` has SHA-256
 `13f21b3996d6bb0bd2ca1e30ce4023848c0ad894dbd3dae64245d252155af440`.
+
+### Automatic SSH readiness qualification
+
+Rebuild both signed slots with `--signed-ssh` so they contain the new
+diagnostics boot helper and its `installed-ready` command. Run
+`--boot-health-ssh` to obtain the pinned disk and original VARS inputs. The
+automatic managed trial uses these inputs with the same test runner.
+
+```sh
+slot-runner --managed-slot-trial-ssh "$system_update" "$ovmf_tool" "$vinix_vm" \
+  "$signed_state" "$ssh_trial_state" "$fresh_managed_state"
+```
+
+The candidate starts the packaged SSH server before the fixture drives the
+first-frame console transition. The host independently checks that the
+ordinary SSH account sees a pending result and runs the workstation command
+with an incorrect host key. With the approved key, a test wrapper runs the
+real SSH client and records the workstation's first pending response before
+the runner sends the first-frame trigger. The workstation then obtains the
+receipt through SSH and checks three health samples from that boot. The
+host console carries fixture setup and the trigger. The trial confirmation
+takes its readiness proof from pinned SSH. A separate unconfirmed candidate
+exercises rollback.
+
+The December 2, 2026 x86-64 TCG run built the signed ext2 fixtures from
+`a78c4cf7e`, the workstation tool from `910b4f972` and the synchronized
+runner from `475574eff`. The matching source landed in `c175a61b6`.
+Both the independent SSH check and the workstation's first attempt returned
+status 75 as UID 1000 before the first frame. The workstation refused the wrong
+host key, then verified the candidate on its second readiness attempt and
+collected three responsive samples over six seconds from the same boot. The
+candidate stayed up past its 62-second deadline. The unconfirmed trial
+returned to the original slot after its 15-second deadline, and the manual
+confirmation replay passed with the same signed inputs. The original disk
+and VARS hashes matched, and `qemu-img check` passed for both managed disks.
+
+A concurrent run timed out waiting for QEMU to confirm guest shutdown
+on the rollback leg. The manager preserved the running candidate until the
+fixture retired it. The separate replay above completed both trial paths.
+The 12 focused native V test files passed, including system update, managed
+trial state, boot measurements, diagnostics and the alternate slot runner.
+The specific descriptor-hashing regression and the rebuilt runner also passed.
+[Guest readiness publication and boot ordering](../../docs/system-diagnostics.md#installed-readiness-qualification)
+
+The complete bundles and verified typed inventories are retained in
+`~/.local/state/vinix/section18-auto-ready.IWKCV1`.
+
+| Bundle and matching `.inventory.json` stem | Inventory SHA-256 |
+| --- | --- |
+| `signed` | `854000d2c4c2fb8d71c83d57cb806a60b433d31823c09ce08094818461799e10` |
+| `ssh-trial` | `09c4affbfd40dec13ba359352ad2e8809f81cf8a4353638c7f005d7601c76117` |
+| `managed-replay` | `6d619f6132ef4be1906574d8ba9a3d60a68ce1ebcc192947ca7695bb36730035` |
+| `managed-manual` | `fd4a8a482bdc2d16fc562e3ad0f66dfc0c62dc6604c2113843a38f07f5ec8042` |
