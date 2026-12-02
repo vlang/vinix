@@ -2053,6 +2053,9 @@ Charge de la batterie : {0}
 activity.energy.current
 Intensité : {0} A
 -----
+activity.energy.package_power
+Puissance du boîtier du processeur (RAPL) : {0}
+-----
 activity.energy.power
 Puissance de la batterie : {0} W
 -----

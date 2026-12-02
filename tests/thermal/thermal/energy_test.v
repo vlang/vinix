@@ -48,10 +48,12 @@ fn test_a_register_that_was_reset_starts_the_count_again() {
 	mut counter := EnergyCounter{}.advanced(1000000, mask_32, 1000)
 	counter = counter.advanced(1000500, mask_32, 1000)
 	assert counter.microjoules == 1000500
+	assert counter.reset_count == 0
 	// Back to nearly nothing: not a wrap, which would have been 4 294 kJ in
 	// a second. Nothing is added, and counting goes on from there.
 	counter = counter.advanced(10, mask_32, 1000)
 	assert counter.microjoules == 1000500 && counter.last_raw == 10
+	assert counter.reset_count == 1
 	counter = counter.advanced(30, mask_32, 1000)
 	assert counter.microjoules == 1000520
 	// Half the register in one step is the most that is still a step.
@@ -60,6 +62,7 @@ fn test_a_register_that_was_reset_starts_the_count_again() {
 	assert counter.microjoules == 1000520 + half
 	counter = counter.advanced(30 + half + 0x80000000, mask_32, 1000)
 	assert counter.microjoules == 1000520 + half
+	assert counter.reset_count == 2
 }
 
 fn test_bits_above_the_register_are_ignored() {
@@ -122,4 +125,17 @@ fn test_average_power_needs_two_samples_and_time_between_them() {
 	assert milliwatts(sample(5, 5), sample(9, 5)) == -1
 	assert milliwatts(sample(5, 9), sample(9, 5)) == -1
 	assert milliwatts(sample(9, 5), sample(5, 9)) == -1
+}
+
+fn test_recent_power_excludes_stale_intervals_and_resets() {
+	before := sample(1000000, 5000000000)
+	after := sample(16000000, 6000000000)
+	limit := u64(5000000000)
+	assert (recent_average_milliwatts(before, after, 7000000000, limit) or { 0 }) == 15000
+	assert recent_average_milliwatts(before, after, 11000000001, limit) == none
+	assert recent_average_milliwatts(before, after, 5900000000, limit) == none
+	assert recent_average_milliwatts(before, sample(16000000, 11000000000), 11000000000, limit) == none
+	mut reset := after
+	reset.reset_count++
+	assert recent_average_milliwatts(before, reset, 7000000000, limit) == none
 }

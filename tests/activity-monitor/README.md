@@ -68,9 +68,6 @@ An older kernel, a denied record or an evicted record leaves the inspector's
 last samples visible. GPU work retired after the process exits falls outside
 the final snapshot.
 
-The Energy tab shows system-wide battery measurements. Per-process energy
-instrumentation remains open.
-
 ### Idle dispatch qualification
 
 ```sh
@@ -100,6 +97,21 @@ Its SHA-256 is
 The post-commit hook built the AArch64 app. Live publication used that
 linked ELF after retrying the staging copy. Its SHA-256 is
 `64db0c54c0d2a968900fde345970c03bfa80dcaa1eada3a6bf99001ecb91f3ad`.
+
+## Energy
+
+Activity Monitor shows signed battery power, voltage, current and charge
+history. **CPU package power (RAPL)** shows the boot CPU package's average
+power in watts on supported x86-64 systems. The kernel publishes this
+read-only value in
+`/sys/class/powercap/intel-rapl:0/vinix_package_power_mw` from consecutive
+thermal polling samples. Reads of this file use the cached samples.
+
+The reading is unavailable until two valid polls have completed. Failed
+reads, counter resets, samples more than five seconds apart, and a sample
+more than five seconds old suppress the value. Older kernels and machines
+without RAPL use the same unavailable state. The package reading is separate
+from battery power and per-process energy instrumentation remains open.
 
 ## Groups
 

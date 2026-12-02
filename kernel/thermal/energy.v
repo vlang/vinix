@@ -22,6 +22,8 @@ pub mut:
 	microjoules u64
 	// Nanojoules not yet a whole microjoule.
 	remainder u64
+	// A reset starts a new measurement interval while preserving the total.
+	reset_count u64
 }
 
 // The counter after the register read `raw`. `mask` is the register's width
@@ -38,6 +40,7 @@ pub fn (counter EnergyCounter) advanced(raw u64, mask u64, unit u64) EnergyCount
 	reading := raw & mask
 	if counter.primed && (reading - counter.last_raw) & mask > mask / 2 {
 		next.last_raw = reading
+		next.reset_count++
 		return next
 	}
 	delta := if counter.primed { (reading - counter.last_raw) & mask } else { reading }
@@ -62,13 +65,14 @@ pub mut:
 	valid       bool
 	microjoules u64
 	nanoseconds u64
+	reset_count u64
 }
 
 // The average power between two samples, in milliwatts; none unless both are
 // samples and time has passed between them.
 pub fn average_milliwatts(before EnergySample, after EnergySample) ?u64 {
 	if !before.valid || !after.valid || after.nanoseconds <= before.nanoseconds
-		|| after.microjoules < before.microjoules {
+		|| after.microjoules < before.microjoules || before.reset_count != after.reset_count {
 		return none
 	}
 	energy := after.microjoules - before.microjoules
@@ -79,4 +83,12 @@ pub fn average_milliwatts(before EnergySample, after EnergySample) ?u64 {
 		return none
 	}
 	return energy * 1000000 / elapsed
+}
+
+fn recent_average_milliwatts(before EnergySample, after EnergySample, now u64, limit u64) ?u64 {
+	if now < after.nanoseconds || now - after.nanoseconds > limit
+		|| after.nanoseconds < before.nanoseconds || after.nanoseconds - before.nanoseconds > limit {
+		return none
+	}
+	return average_milliwatts(before, after)
 }

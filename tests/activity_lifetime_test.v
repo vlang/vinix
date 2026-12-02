@@ -138,3 +138,17 @@ fn test_activity_group_sampling_and_scrolled_frames_release_their_buffers() ! {
 	}
 	assert live == 0, 'Activity Groups sampling and drawing retained ${live} bytes'
 }
+
+fn test_activity_energy_releases_package_power_labels() {
+	mut energy := ActivityEnergy{ package_mw: i64(11925) }
+	begin_frame_elements()
+	free_tree(energy.build(480, activity_energy_min_height))
+	C.vinix_heap_begin()
+	for index in 0 .. 24 {
+		energy.package_mw = none
+		if index % 2 == 0 { energy.package_mw = i64(11925) }
+		begin_frame_elements()
+		free_tree(energy.build(480, activity_energy_min_height))
+	}
+	assert C.vinix_heap_end() == 0
+}

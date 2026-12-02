@@ -46,7 +46,7 @@ fn (mut a ActivityApp) build_view_body(mut children []ui2.Element, width int, he
 		match a.view {
 			.resources { if a.resources.storage.failed { 274 } else { 254 } }
 			.gpu { 220 }
-			.energy { 210 }
+			.energy { activity_energy_min_height }
 			.startup { 150 }
 			.groups { a.groups.content_height() }
 			else { 1 }

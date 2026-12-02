@@ -2053,6 +2053,9 @@ activity.energy.battery
 activity.energy.current
 電流: {0} A
 -----
+activity.energy.package_power
+CPU パッケージの消費電力 (RAPL): {0}
+-----
 activity.energy.power
 バッテリー電力: {0} W
 -----

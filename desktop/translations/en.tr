@@ -2054,6 +2054,9 @@ Battery charge: {0}
 activity.energy.current
 Current: {0} A
 -----
+activity.energy.package_power
+CPU package power (RAPL): {0}
+-----
 activity.energy.power
 Battery power: {0} W
 -----

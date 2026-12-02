@@ -2054,6 +2054,9 @@ Carga de batería: {0}
 activity.energy.current
 Corriente: {0} A
 -----
+activity.energy.package_power
+Potencia del paquete de CPU (RAPL): {0}
+-----
 activity.energy.power
 Potencia de batería: {0} W
 -----

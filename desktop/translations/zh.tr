@@ -2053,6 +2053,9 @@ activity.energy.battery
 activity.energy.current
 电流：{0} A
 -----
+activity.energy.package_power
+CPU 封装功率 (RAPL)：{0}
+-----
 activity.energy.power
 电池功率：{0} W
 -----

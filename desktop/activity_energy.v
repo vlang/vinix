@@ -3,6 +3,9 @@ module main
 
 import ui2
 
+const activity_energy_min_height = 236
+const activity_package_power_path = '/sys/class/powercap/intel-rapl:0/vinix_package_power_mw'
+
 struct ActivityEnergyStats {
 mut:
 	voltage_mv u64
@@ -16,6 +19,7 @@ mut:
 struct ActivityEnergy {
 mut:
 	stats ActivityEnergyStats
+	package_mw ?i64
 	power_history ActivityResourceHistory
 	battery_history BatteryHistory
 	battery_percent int = battery_unavailable
@@ -65,19 +69,34 @@ fn activity_energy_parse(data string) ActivityEnergyStats {
 	return stats
 }
 
+fn activity_energy_package_mw(data string) ?i64 {
+	if data.len < 2 || data[0] < `0` || data[0] > `9` { return none }
+	value, end := activity_resource_number(data, 0)?
+	if end != data.len - 1 || data[end] != `\n` || value > u64(0x7fff_ffff_ffff_ffff) {
+		return none
+	}
+	return i64(value)
+}
+
+fn (mut energy ActivityEnergy) read(path string) ?string {
+	fd := desktop_open_ro_nonblock(path)
+	if fd < 0 { return none }
+	got := desktop_read(fd, &energy.buffer[0], u64(energy.buffer.len))
+	desktop_close(fd)
+	if got <= 0 || got >= energy.buffer.len { return none }
+	return unsafe { tos(&energy.buffer[0], int(got)) }
+}
+
 fn (mut energy ActivityEnergy) sample(m &ActivityMonitor) {
 	now_ms := m.sampled_ns / 1_000_000
 	if now_ms == 0 || now_ms == energy.last_ms { return }
 	if energy.last_ms > now_ms { energy.power_history = ActivityResourceHistory{} }
-	energy.stats = ActivityEnergyStats{}
-	fd := desktop_open_ro_nonblock('/dev/battery-power')
-	if fd >= 0 {
-		got := desktop_read(fd, &energy.buffer[0], u64(energy.buffer.len))
-		desktop_close(fd)
-		if got > 0 && got < energy.buffer.len {
-			energy.stats = activity_energy_parse(unsafe { tos(&energy.buffer[0], int(got)) })
-		}
-	}
+	energy.stats = if data := energy.read('/dev/battery-power') {
+		activity_energy_parse(data)
+	} else { ActivityEnergyStats{} }
+	energy.package_mw = if data := energy.read(activity_package_power_path) {
+		activity_energy_package_mw(data)
+	} else { none }
 	energy.power_history.append(f64(energy.stats.power_mw) / 1000.0, now_ms, energy.stats.has_power)
 	energy.battery_percent = battery_get(false)
 	energy.battery_history = battery_history_snapshot()
@@ -101,6 +120,18 @@ fn activity_energy_milli_text(value i64) string {
 fn activity_energy_stat_line(key string, value i64, available bool, x int, y int, width int) ui2.Element {
 	text := if available { activity_energy_milli_text(value) } else { tr('activity.resources.unavailable').clone() }
 	line := tr_fill(key, text)
+	unsafe { text.free() }
+	return activity_resource_label(line, x, y, width)
+}
+
+fn activity_energy_package_line(value ?i64, x int, y int, width int) ui2.Element {
+	text := if readings := value {
+		decimal := activity_energy_milli_text(readings)
+		watts := '${decimal} W'
+		unsafe { decimal.free() }
+		watts
+	} else { tr('activity.resources.unavailable').clone() }
+	line := tr_fill('activity.energy.package_power', text)
 	unsafe { text.free() }
 	return activity_resource_label(line, x, y, width)
 }
@@ -143,8 +174,8 @@ fn (mut energy ActivityEnergy) build(width int, height int) ui2.Element {
 	mut children := frame_elements(12)
 	pad := 12
 	inner := if width > 48 { width - 2 * pad } else { 24 }
-	// Reserve both notes, both value rows and the gap between the graphs.
-	graph_space := (height - 173) / 2
+	// Keep room for the notes, value rows and the gap between the graphs.
+	graph_space := (height - 199) / 2
 	graph_height := if graph_space > 80 { 80 } else if graph_space > 0 { graph_space } else { 1 }
 	children << activity_energy_stat_line('activity.energy.voltage', i64(energy.stats.voltage_mv), energy.stats.has_voltage, pad, 8, inner / 2)
 	children << activity_energy_stat_line('activity.energy.current', energy.stats.current_ma, energy.stats.has_current, pad + inner / 2, 8, inner / 2)
@@ -157,6 +188,7 @@ fn (mut energy ActivityEnergy) build(width int, height int) ui2.Element {
 	charge := battery_percentage_text(energy.battery_percent)
 	children << activity_resource_label(tr_fill('activity.energy.battery', charge), pad, 103 + graph_height, inner)
 	children << battery_graph(&energy.battery_history, pad, 129 + graph_height, inner, graph_height)
+	children << activity_energy_package_line(energy.package_mw, pad, 134 + 2 * graph_height, inner)
 	children << ui2.Element{
 		...ui2.label('', tr('activity.energy.application_note'), ui2.rect(f64(pad), f64(height - 36), f64(inner), 32), ui2.TextStyle{color: body_muted, size: 11})
 		tooltip: tr('activity.energy.application_note')

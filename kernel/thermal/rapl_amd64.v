@@ -11,6 +11,7 @@
 //	    name                  package-0
 //	    energy_uj             microjoules, read now
 //	    max_energy_range_uj   where energy_uj wraps
+//	    vinix_package_power_mw  average over the last two thermal polls
 //	    intel-rapl:0:N/       the same three for core, uncore and dram
 //	/sys/class/powercap/intel-rapl:0:N -> intel-rapl:0/intel-rapl:0:N
 //
@@ -117,6 +118,8 @@ fn rapl_start() {
 
 	base := 'class/powercap/intel-rapl:0'
 	rapl_publish(base, unsafe { &thermal_rapl_domains[rapl_package] })
+	attribute(numbered(base, -1, '/vinix_package_power_mw', -1, ''), 0o444, show_rapl_power,
+		unsafe { nil }, unsafe { nil })
 	mut sub := 0
 	for slot in 1 .. rapl_domains {
 		domain := unsafe { &thermal_rapl_domains[slot] }
@@ -154,16 +157,31 @@ fn rapl_publish(directory string, domain &RaplDomain) {
 // read. False when the register could not be read. Whoever finds another
 // reader at it leaves the adding to that one: what the two would read is the
 // same to within the time it takes to say so.
-fn rapl_advance(mut domain RaplDomain) bool {
+fn rapl_advance(mut domain RaplDomain, sample_package bool) bool {
 	if !katomic.cas(mut &domain.updating, u32(0), u32(1)) {
 		return true
 	}
 	mut good := false
 	if raw := read_package_msr(domain.index) {
+		now := if sample_package { devcore.now_ns() } else { u64(0) }
 		thermal_rapl_lock.acquire()
 		domain.counter = domain.counter.advanced(raw, rapl_energy_mask, domain.unit)
+		if sample_package {
+			thermal_rapl_before = thermal_rapl_after
+			thermal_rapl_after = EnergySample{
+				valid:       true
+				microjoules: domain.counter.microjoules
+				nanoseconds: now
+				reset_count: domain.counter.reset_count
+			}
+		}
 		thermal_rapl_lock.release()
 		good = true
+	} else if sample_package {
+		thermal_rapl_lock.acquire()
+		thermal_rapl_before = EnergySample{}
+		thermal_rapl_after = EnergySample{}
+		thermal_rapl_lock.release()
 	}
 	katomic.store(mut &domain.updating, u32(0))
 	return good
@@ -177,18 +195,7 @@ fn rapl_poll() {
 		if !domain.present {
 			continue
 		}
-		good := rapl_advance(mut domain)
-		if slot == rapl_package && good {
-			now := devcore.now_ns()
-			thermal_rapl_lock.acquire()
-			thermal_rapl_before = thermal_rapl_after
-			thermal_rapl_after = EnergySample{
-				valid:       true
-				microjoules: domain.counter.microjoules
-				nanoseconds: now
-			}
-			thermal_rapl_lock.release()
-		}
+		rapl_advance(mut domain, slot == rapl_package)
 	}
 }
 
@@ -203,11 +210,7 @@ pub fn package_power_mw() ?u64 {
 	before := thermal_rapl_before
 	after := thermal_rapl_after
 	thermal_rapl_lock.release()
-	if !after.valid || devcore.now_ns() - after.nanoseconds > rapl_stale_ns {
-		return none
-	}
-	power := average_milliwatts(before, after) or { return none }
-	return power
+	return recent_average_milliwatts(before, after, devcore.now_ns(), rapl_stale_ns)
 }
 
 fn show_rapl_name(context voidptr, mut text lib.Text) {
@@ -219,7 +222,7 @@ fn show_rapl_name(context voidptr, mut text lib.Text) {
 fn show_rapl_energy(context voidptr, mut text lib.Text) {
 	mut domain := unsafe { &RaplDomain(context) }
 	// A file that cannot say what the energy is now says nothing.
-	if !rapl_advance(mut domain) {
+	if !rapl_advance(mut domain, false) {
 		return
 	}
 	thermal_rapl_lock.acquire()
@@ -231,5 +234,11 @@ fn show_rapl_energy(context voidptr, mut text lib.Text) {
 
 fn show_rapl_range(_ voidptr, mut text lib.Text) {
 	text.add_unsigned(rapl_shown_mask)
+	text.add_byte(`\n`)
+}
+
+fn show_rapl_power(_ voidptr, mut text lib.Text) {
+	power := package_power_mw() or { return }
+	text.add_unsigned(power)
 	text.add_byte(`\n`)
 }

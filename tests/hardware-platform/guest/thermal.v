@@ -61,6 +61,8 @@ fn scenario_thermal(mut t Test) {
 	before := thermal_number('poll_count')
 	sleep_ms(1500)
 	t.check(thermal_number('poll_count') == before, 'the polling thread runs with nothing to poll')
+	t.check(!os.exists('/sys/class/powercap/intel-rapl:0/vinix_package_power_mw'),
+		'a machine without an energy counter advertised package power')
 	$if amd64 {
 		probe := read_text(thermal_class + 'x86_probe') or {
 			t.check(false, 'x86_probe: ${err.msg()}')

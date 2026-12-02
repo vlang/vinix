@@ -30,3 +30,35 @@ fn test_activity_energy_formats_milliunits_without_losing_small_negative_reading
 		unsafe { text.free() }
 	}
 }
+
+fn test_activity_energy_requires_one_complete_package_power_value() {
+	assert (activity_energy_package_mw('0\n') or { -1 }) == 0
+	assert (activity_energy_package_mw('11925\n') or { -1 }) == 11925
+	for data in ['', '\n', '-1\n', ' 11925\n', '11925', '11925 \n', '11925\n0\n',
+		'9223372036854775808\n', '18446744073709551616\n'] {
+		assert activity_energy_package_mw(data) == none
+	}
+}
+
+fn test_activity_energy_displays_package_power_separately_from_battery_power() {
+	mut energy := ActivityEnergy{
+		stats: activity_energy_parse('power_mw: -10920\n')
+		package_mw: i64(11925)
+	}
+	package := tr_fill('activity.energy.package_power', '11.925 W')
+	battery := tr_fill('activity.energy.power', '-10.920')
+	missing := tr_fill('activity.energy.package_power', tr('activity.resources.unavailable'))
+	defer { unsafe { package.free(); battery.free(); missing.free() } }
+	begin_frame_elements()
+	tree := energy.build(480, activity_energy_min_height)
+	assert tree.children.any(it.text == package)
+	assert tree.children.any(it.text == battery)
+	free_tree(tree)
+
+	energy.package_mw = none
+	begin_frame_elements()
+	fallback := energy.build(480, activity_energy_min_height)
+	assert fallback.children.any(it.text == missing)
+	assert fallback.children.any(it.text == battery)
+	free_tree(fallback)
+}
