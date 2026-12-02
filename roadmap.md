@@ -3002,6 +3002,9 @@ records the native workflows and the remaining acceptance gates.
   from pinned PIE fixtures on both architectures.
   [Blocked-stack profiles](docs/user-stack-symbolization.md#profile-the-captured-stacks)
   count repeated stacks and leaf and inclusive locations from those captures.
+  [Software task-clock counters](tests/perf-task-clock/README.md) measure
+  the calling thread's CPU time on both architectures, with enable, disable,
+  reset and a retained count across exec and exit.
 - [ ] Finish namespaces, resource groups, overlay storage and security semantics
   needed by OCI containers; qualify a mainstream runtime and rootless workflows.
   Both native architectures passed
