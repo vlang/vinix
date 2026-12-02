@@ -771,6 +771,34 @@ guest workspaces and published executable. It is
 `~/.local/state/vinix/section18-group-topology-limits.zJRAxU.tar.gz` with
 SHA-256 `a24d6d06518373638677cede5da53d8989bf3f40503bb5663c13c3b698dcf8e2`.
 
+### Group local freeze qualification
+
+Revision `1a26a7711` passed the complete `process-counts` fixture with
+the retained peak-memory kernels on AArch64 HVF and x86-64 TCG. The guests
+read the local setting through freeze and thaw, including a descendant
+that read off while its ancestor froze it. Both refused a same-device
+bind over `cgroup.freeze`, verified UID 1000 read access at its cgroup
+namespace root, and included the control in two consecutive 1,000-read
+batches with flat slab counts.
+
+All 16 native reader, 81 integration and 16 lifetime and heap checks
+passed. The Groups tests covered on, off, unavailable, malformed values
+and symlink refusal. They also checked all six desktop languages at the
+narrow width and measured zero retained bytes across repeated Groups
+sampling and drawing.
+
+The standard hook published version `880802796 18449280` with SHA-256
+`f124aa03843311181c0a31532ccfb3c4609570eea0dad1707c2abfb3b03a5b74`.
+The [live install fixture](live-sync/README.md) verified that an AArch64
+graphics guest installed the exact executable and version with the expected
+ownership and mode. The packaged desktop kept its checksum, and QMP recorded
+guest-initiated shutdown.
+
+The verified archive contains the source patch, input pins, native logs,
+guest workspaces and published executable. It is
+`~/.local/state/vinix/section18-group-freeze.pmUStB.tar.gz` with SHA-256
+`8c9300de520285c6e8ee23fc84c025acc0b763c2a37afe2c6049eb531c6e3565`.
+
 ### Group task and limit qualification
 
 Revision `d1e72787d` passed with the retained cgroup kernels from
