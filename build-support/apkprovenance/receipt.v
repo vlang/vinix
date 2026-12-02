@@ -19,8 +19,10 @@ pub const java_receipt_path = '/usr/share/vinix/provenance/alpine-java.json'
 pub const firefox_receipt_path = '/usr/share/vinix/provenance/alpine-firefox.json'
 pub const python_receipt_path = '/usr/share/vinix/provenance/alpine-python.json'
 pub const chromium_receipt_path = '/usr/share/vinix/provenance/alpine-chromium.json'
+pub const libreoffice_receipt_path = '/usr/share/vinix/provenance/alpine-libreoffice.json'
 pub const max_receipt_bytes = 2 * 1024 * 1024
-const max_packages = 256
+// LibreOffice and its dependencies exceed 256 packages on AArch64.
+const max_packages = 384
 const max_payload_files = 16 * 1024
 const max_pkginfo = 64 * 1024
 

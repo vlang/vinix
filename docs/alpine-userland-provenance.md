@@ -259,6 +259,33 @@ APK receipt, then applies the desktop interpreter rewrite in a test ISO.
 The manifest inventories the patched executable and matches the resource
 pack to its APK.
 
+## LibreOffice runtime
+
+The AArch64 LibreOffice staging script records the selected Writer, Calc,
+GTK plugin, fonts and dependency APKs in
+`/usr/share/vinix/provenance/alpine-libreoffice.json`. The `packages`
+selection and downloaded APKs can reproduce the receipt. The optional
+`alpine_libreoffice` field in the ISO manifest records package hashes,
+declared licenses and installed files that match the original paths and
+bytes. The desktop merges LibreOffice before the shared X11 and Firefox layers,
+so a later package can replace a shared dependency. The manifest inventories
+the final file and omits the old package's match for that path.
+
+Rebuild the runtime with `./scripts/build-libreoffice-aarch64.sh` and pass
+`--with-libreoffice` to the AArch64 desktop builder to include the receipt.
+
+```sh
+v -cc clang -path '@vlib|@vmodules|.|build-support|tools/accounts' \
+  -o /tmp/vinix-image-manifest build-support/isoboot/imagemanifest/main.v
+v -cc clang -path '@vlib|@vmodules|build-support' \
+  run tests/iso-libreoffice-provenance /tmp/vinix-image-manifest \
+  build-aarch64-libreoffice/staging /path/to/new-state
+```
+
+The fixture verifies the AArch64 main executable, license notice, a Writer
+library and the GTK 3 plugin against the staged receipt. It assembles a small
+ISO and checks those APK matches again after replacing a shared dependency.
+
 ## Verification
 
 Both userland build scripts completed with development tools enabled. The

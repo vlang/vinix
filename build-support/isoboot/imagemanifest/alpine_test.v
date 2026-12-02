@@ -56,6 +56,7 @@ fn test_image_receipts_match_payload_independently() ! {
 		apkprovenance.java_receipt_path:           matching
 		apkprovenance.firefox_receipt_path:        overwritten
 		apkprovenance.python_receipt_path:         matching
+		apkprovenance.libreoffice_receipt_path:     overwritten
 	}, '')!
 	image := capture_archive(path, Artifact{}, 'x86_64', none)!
 	network := image.alpine_network or { return error('missing Alpine network provenance') }
@@ -68,6 +69,7 @@ fn test_image_receipts_match_payload_independently() ! {
 	java := image.alpine_java or { return error('missing Alpine OpenJDK provenance') }
 	firefox := image.alpine_firefox or { return error('missing Alpine Firefox provenance') }
 	python := image.alpine_python or { return error('missing Alpine Python provenance') }
+	libreoffice := image.alpine_libreoffice or { return error('missing Alpine LibreOffice provenance') }
 	assert network.receipt_sha256 == sha256.hexhash(matching)
 	assert network.packages[0].matching_files == ['/usr/bin/example']
 	assert toolchain.receipt_sha256 == sha256.hexhash(overwritten)
@@ -87,6 +89,8 @@ fn test_image_receipts_match_payload_independently() ! {
 	assert firefox.packages[0].matching_files.len == 0
 	assert python.receipt_sha256 == sha256.hexhash(matching)
 	assert python.packages[0].matching_files == ['/usr/bin/example']
+	assert libreoffice.receipt_sha256 == sha256.hexhash(overwritten)
+	assert libreoffice.packages[0].matching_files.len == 0
 }
 
 fn test_image_rejects_invalid_alpine_receipts() ! {
@@ -124,6 +128,7 @@ fn test_image_preserves_legacy_manifests() ! {
 	assert !legacy_text.contains('alpine_java')
 	assert !legacy_text.contains('alpine_firefox')
 	assert !legacy_text.contains('alpine_python')
+	assert !legacy_text.contains('alpine_libreoffice')
 	provenance_archive(path, {
 		apkprovenance.network_receipt_path: provenance_receipt(sha256.hexhash('network binary'))
 	}, '')!

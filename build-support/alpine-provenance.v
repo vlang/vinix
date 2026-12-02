@@ -25,7 +25,7 @@ fn run(args []string) ! {
 		return
 	}
 	if args.len != 7 || args[0] != 'stage' {
-		return error_with_code('Usage: alpine-provenance ARCH MIRROR PACKAGE_SELECTION DOWNLOAD_DIRECTORY\n       alpine-provenance stage toolchain|utilities|x11|x11-legacy-glx|ruby|go|java|firefox|python|chromium STAGING ARCH MIRROR PACKAGE_SELECTION DOWNLOAD_DIRECTORY\n       alpine-provenance stage-minirootfs STAGING ARCH MIRROR ARCHIVE SHA256', 2)
+		return error_with_code('Usage: alpine-provenance ARCH MIRROR PACKAGE_SELECTION DOWNLOAD_DIRECTORY\n       alpine-provenance stage toolchain|utilities|x11|x11-legacy-glx|ruby|go|java|firefox|python|chromium|libreoffice STAGING ARCH MIRROR PACKAGE_SELECTION DOWNLOAD_DIRECTORY\n       alpine-provenance stage-minirootfs STAGING ARCH MIRROR ARCHIVE SHA256', 2)
 	}
 	member := match args[1] {
 		'toolchain' { apkprovenance.toolchain_receipt_path }
@@ -38,7 +38,8 @@ fn run(args []string) ! {
 		'firefox' { apkprovenance.firefox_receipt_path }
 		'python' { apkprovenance.python_receipt_path }
 		'chromium' { apkprovenance.chromium_receipt_path }
-		else { return error_with_code('expected toolchain, utilities, x11, x11-legacy-glx, ruby, go, java, firefox, python or chromium', 2) }
+		'libreoffice' { apkprovenance.libreoffice_receipt_path }
+		else { return error_with_code('expected toolchain, utilities, x11, x11-legacy-glx, ruby, go, java, firefox, python, chromium or libreoffice', 2) }
 	}
 	stage(args[2], member, apkprovenance.record(args[3], args[4], args[5], args[6])!)!
 }

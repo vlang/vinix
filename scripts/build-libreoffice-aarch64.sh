@@ -42,11 +42,15 @@ CACHE_ARGS=(
     --source "$SCRIPT_DIR/build-support/alpine-resolve.v"
     --source "$SCRIPT_DIR/build-support/alpinecore/main.v"
     --source "$SCRIPT_DIR/build-support/alpinecore/parse.v"
+    --source "$SCRIPT_DIR/build-support/alpine-provenance.v"
+    --source "$SCRIPT_DIR/build-support/apkprovenance"
+    --source "$SCRIPT_DIR/build-support/tarstream"
     --source "$SCRIPT_DIR/build-support/libreoffice"
     --executable usr/lib/libreoffice/program/soffice.bin
     --executable usr/bin/run-libreoffice
     --required usr/lib/libreoffice/program/libvclplug_gtk3lo.so
     --required usr/lib/libreoffice/program/libswlo.so
+    --required usr/share/vinix/provenance/alpine-libreoffice.json
 )
 if "$SCRIPT_DIR/build-support/staging-cache" check "${CACHE_ARGS[@]}"; then
     echo "==> Reusing cached LibreOffice staging"
@@ -84,17 +88,18 @@ ROOT_PACKAGES=(
 
 echo "=== resolving LibreOffice for Vinix/$ALPINE_ARCH ($ALPINE_BRANCH) ==="
 "$SCRIPT_DIR/build-support/alpine-resolve" \
-    --index main "$DOWNLOADS/main_APKINDEX" \
-    --index community "$DOWNLOADS/community_APKINDEX" \
+    --index main "$DOWNLOADS/${BRANCH_KEY}_main_APKINDEX" \
+    --index community "$DOWNLOADS/${BRANCH_KEY}_community_APKINDEX" \
     "${ROOT_PACKAGES[@]}" > "$BUILD_DIR/packages"
 
 while IFS=$'\t' read -r repository filename; do
     [ -n "$filename" ] || continue
     archive="$DOWNLOADS/$filename"
-    if [ ! -f "$archive" ]; then
+    if [ ! -s "$archive" ]; then
         echo "  downloading $filename"
-        curl -fL --retry 3 -o "$archive" \
+        curl -fL --retry 3 -o "$archive.partial" \
             "$ALPINE_MIRROR/$repository/$ALPINE_ARCH/$filename"
+        mv "$archive.partial" "$archive"
     fi
     echo "  extracting $filename"
     # APK signature, metadata and payload are concatenated tar streams. The
@@ -147,6 +152,9 @@ if [ ! -e "$STAGING/usr/lib/libreoffice/program/libswlo.so" ]; then
     echo "ERROR: the staged packages have no Writer" >&2
     exit 1
 fi
+
+"$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/alpine-provenance.v" \
+    stage libreoffice "$STAGING" "$ALPINE_ARCH" "$ALPINE_MIRROR" "$BUILD_DIR/packages" "$DOWNLOADS"
 
 echo
 echo "staged packages: $(wc -l < "$BUILD_DIR/packages" | tr -d ' ')"
