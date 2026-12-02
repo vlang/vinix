@@ -521,6 +521,15 @@ and isolated each user's broker. The boot media for this transport test
 was an initramfs, with signed ext2 readiness checked separately.
 [Pinned SSH health receipts from Vinix guests](../tests/installed-health-ssh/vinix-guest/README.md#qualification)
 
+The signed x86-64 alternate-slot fixture also exercised OpenSSH from the
+installed ext2 candidate itself. The workstation verified its first-frame
+receipt over owned serial, then collected three responsive samples from the
+same boot through pinned SSH. It selected the reviewed VARS template and
+prepared a matching working copy, then rejected a deliberate broker stall
+on the running candidate. The firmware boot order and original backing
+bytes passed the preservation checks.
+[Signed installed SSH qualification](../tests/iso-alternate-install/README.md#signed-installed-ssh-qualification)
+
 The health-gated promotion command rechecks the firmware approval after
 sampling. A loopback OpenSSH fixture exercised the stall and changed
 firmware checks. The healthy path emitted the same firmware bytes as the
