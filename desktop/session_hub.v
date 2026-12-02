@@ -98,13 +98,17 @@ fn (mut d Desktop) initialize_shell_hub() {
 	d.load_associations()
 }
 
-fn (mut d Desktop) record_session_copy(text string, pid int, sensitive bool) {
+fn (mut d Desktop) record_session_copy(text string, pid int, sensitive bool) bool {
 	d.initialize_shell_hub()
-	if !d.hub.policy.clipboard_apps { return }
+	if !d.hub.policy.clipboard_apps { return false }
 	d.hub.clipboard.history_enabled = d.hub.policy.clipboard_history
-	d.hub.clipboard.copy(C.getuid(), pid, .text, text, sensitive) or { return }
+	d.hub.clipboard.copy(C.getuid(), pid, .text, text, sensitive) or {
+		unsafe { err.free() }
+		return false
+	}
 	_ = session_offer_data(.text, text, sensitive)
 	d.dirty = true
+	return true
 }
 
 fn (mut d Desktop) open_session_hub(tab int) {

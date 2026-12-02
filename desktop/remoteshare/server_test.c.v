@@ -259,11 +259,14 @@ fn test_clipboard_requires_one_local_send_or_receive_per_transfer() ! {
 	assert server.send_clipboard('Café\r\n\t', 290)
 	assert !server.send_clipboard('second send', 290)
 	assert no_bytes_available(peer.fd)
+	assert !server.take_clipboard_send_completed()
 	server.tick(frame, false, 290)
 	assert read_bytes(peer.fd, 14)! == [u8(3), 0, 0, 0, 0, 0, 0, 6, `C`, `a`, `f`, 0xe9, `\n`, `\t`]
 	server.tick(frame, false, 291)
 	assert no_bytes_available(peer.fd)
 	assert server.output[..14] == []u8{len: 14}
+	assert server.take_clipboard_send_completed()
+	assert !server.take_clipboard_send_completed()
 }
 
 fn test_clipboard_enforces_bounds_and_expires_or_revokes_transfers() ! {
@@ -296,6 +299,7 @@ fn test_clipboard_enforces_bounds_and_expires_or_revokes_transfers() ! {
 	server.tick(frame, false, 320)
 	wire[0] = 3
 	assert read_bytes(peer.fd, wire.len)! == wire
+	assert server.take_clipboard_send_completed()
 	unsafe { text.free() }
 	assert !server.send_clipboard('a'.repeat(max_clipboard + 1), 320)
 	assert no_bytes_available(peer.fd)
@@ -326,6 +330,7 @@ fn test_clipboard_enforces_bounds_and_expires_or_revokes_transfers() ! {
 	server.tick(frame, false, 80_001 + clipboard_consent_ms)
 	assert server.clipboard_phase() == .idle
 	assert no_bytes_available(peer.fd)
+	assert !server.take_clipboard_send_completed()
 
 	assert server.arm_clipboard(120_000)
 	send_bytes(peer.fd, [u8(6), 0, 0, 0, 0, 0, 0, 1, `c`])
@@ -336,10 +341,12 @@ fn test_clipboard_enforces_bounds_and_expires_or_revokes_transfers() ! {
 	server.tick(frame, false, 120_002)
 	assert no_bytes_available(peer.fd)
 	assert server.phase() == .sharing
+	assert !server.take_clipboard_send_completed()
 
 	assert server.send_clipboard('stop', 120_003)
 	server.stop()
 	assert server.clipboard_phase() == .idle
+	assert !server.take_clipboard_send_completed()
 	mut byte := u8(0)
 	assert C.recv(peer.fd, &byte, 1, 0) == 0
 }
@@ -361,9 +368,58 @@ fn test_cancel_clipboard_send_closes_a_partially_written_transport_message() ! {
 	server.cancel_clipboard_send()
 	assert server.phase() == .off
 	assert !server.clipboard_send_pending()
+	assert !server.take_clipboard_send_completed()
 	assert read_bytes(peer.fd, cut_text_header)! == [u8(3), 0, 0, 0, 0, 0, 0, 7]
 	mut byte := u8(0)
 	assert C.recv(peer.fd, &byte, 1, 0) == 0
+}
+
+fn test_clipboard_write_completes_once_after_a_partial_write() ! {
+	mut server := Server{}
+	defer { server.stop() }
+	mut peer := connect_test_peer(mut server, 100)!
+	defer { peer.close() }
+	pixels := [u32(0)]!
+	frame := Frame{ pixels: unsafe { &pixels[0] }, width: 1, height: 1, stride: 1 }
+	finish_handshake(mut server, peer.fd, frame, 200, .view_only)!
+	assert server.send_clipboard('pending', 300)
+	server.queue_clipboard(300)
+	send_bytes(server.peer_fd, server.output[..cut_text_header])
+	server.sent = cut_text_header
+	// Artificially exhaust the socket's capacity after the first write.
+	padding := [4096]u8{}
+	mut buffered := 0
+	for count := C.write(server.peer_fd, &padding[0], u32(padding.len)); count > 0;
+		count = C.write(server.peer_fd, &padding[0], u32(padding.len)) {
+		buffered += count
+	}
+	for C.write(server.peer_fd, &padding[0], 1) > 0 { buffered++ }
+	assert C.errno in [C.EAGAIN, C.EWOULDBLOCK]!
+	server.tick(frame, false, 301)
+	assert server.sent == cut_text_header && !server.take_clipboard_send_completed()
+	assert read_bytes(peer.fd, cut_text_header + buffered)![..cut_text_header] == [u8(3), 0, 0, 0, 0, 0, 0, 7]
+	// A bad message closes the share in the same tick as the final write.
+	send_bytes(peer.fd, [u8(0xff)])
+	server.tick(frame, false, 302)
+	assert server.phase() == .off
+	assert read_bytes(peer.fd, 7)!.bytestr() == 'pending'
+	assert server.take_clipboard_send_completed()
+	assert !server.take_clipboard_send_completed()
+}
+
+fn test_closed_viewer_does_not_complete_clipboard_send() ! {
+	mut server := Server{}
+	defer { server.stop() }
+	mut peer := connect_test_peer(mut server, 100)!
+	defer { peer.close() }
+	pixels := [u32(0)]!
+	frame := Frame{ pixels: unsafe { &pixels[0] }, width: 1, height: 1, stride: 1 }
+	finish_handshake(mut server, peer.fd, frame, 200, .view_only)!
+	assert server.send_clipboard('pending', 300)
+	peer.close()
+	server.tick(frame, false, 300)
+	assert server.phase() == .off
+	assert !server.take_clipboard_send_completed()
 }
 
 fn viewer_extended(flags u32, body []u8) []u8 {
@@ -427,6 +483,7 @@ fn test_extended_clipboard_unicode_round_trip_is_single_use() ! {
 	assert server.arm_clipboard(260)
 	server.tick(frame, false, 260)
 	assert read_extended_packet(peer.fd, clipboard_request | clipboard_utf8)!.len == 0
+	assert !server.take_clipboard_send_completed()
 	send_bytes(peer.fd, wire[..cut_text_header + 5])
 	server.tick(frame, false, 261)
 	assert server.take_clipboard(261) == none
@@ -444,6 +501,8 @@ fn test_extended_clipboard_unicode_round_trip_is_single_use() ! {
 	assert get_u32(plaintext.data, 0) == u32(wire_text.len + 1)
 	assert plaintext[4..plaintext.len - 1].bytestr() == wire_text
 	assert plaintext.last() == 0
+	assert server.take_clipboard_send_completed()
+	assert !server.take_clipboard_send_completed()
 
 	// A viewer that advertises zero asks for an announcement first.
 	send_bytes(peer.fd, viewer_extended(clipboard_caps | clipboard_default_flags, [u8(0), 0, 0, 0]))
@@ -451,13 +510,16 @@ fn test_extended_clipboard_unicode_round_trip_is_single_use() ! {
 	assert server.send_clipboard(text, 281)
 	server.tick(frame, false, 281)
 	assert read_extended_packet(peer.fd, clipboard_notify | clipboard_utf8)!.len == 0
+	assert !server.take_clipboard_send_completed()
 	server.tick(frame, false, 282)
 	assert no_bytes_available(peer.fd)
 	send_bytes(peer.fd, request)
 	send_bytes(peer.fd, request)
 	server.tick(frame, false, 283)
 	assert zlib.decompress(read_extended_packet(peer.fd, clipboard_provide | clipboard_utf8)!)! == plaintext
+	assert server.take_clipboard_send_completed()
 	server.tick(frame, false, 284)
+	assert !server.take_clipboard_send_completed()
 	assert no_bytes_available(peer.fd)
 }
 

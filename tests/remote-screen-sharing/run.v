@@ -19,6 +19,7 @@ fn main() {
 			qemu_x86_64: ['-device', 'intel-hda', '-device', 'hda-output,audiodev=shareaudio,mixer=off']
 			sounds: [hwhost.Sound{ file: 'viewer.wav', levels: [7000], frames: 4000 }]
 			required: ['HWTEST START screen-sharing', 'HWTEST STEP screen-sharing clipboard send canceled',
+				'HWTEST STEP screen-sharing clipboard writes completed once',
 				'HWTEST STEP screen-sharing audio played and revoked',
 				'HWTEST PASS screen-sharing']
 			ending:   .poweroff

@@ -153,7 +153,11 @@ pub fn (mut s Server) stop() {
 	s.reap_canceled_audio()
 	s.clear_clipboard_packet()
 	if s.output.cap > 0 { unsafe { s.output.free() } }
-	s = Server{ audio: AudioPlayback{ worker: s.audio.worker } }
+	// A read can detect a disconnected viewer after the final write in this tick.
+	s = Server{
+		clipboard: ClipboardTransfer{ send_completed: s.clipboard.send_completed }
+		audio: AudioPlayback{ worker: s.audio.worker }
+	}
 }
 
 fn accept_owner(listener int) int {
@@ -230,6 +234,9 @@ fn (mut s Server) flush(now i64) bool {
 	if n <= 0 { return false }
 	s.sent += n
 	s.last_write = now
+	if s.sent == s.length && s.clipboard.packet == .text {
+		s.clipboard.send_completed = true
+	}
 	return true
 }
 

@@ -118,6 +118,9 @@ fn (mut d Desktop) tick_screen_share(presented bool) {
 	if file_before != .complete && file_after == .complete {
 		d.report_screen_share_transfer(.screen_share_file_send_completed)
 	}
+	if d.screen_share.take_clipboard_send_completed() {
+		d.report_screen_share_transfer(.screen_share_clipboard_send_completed)
+	}
 	if d.screen_share.take_audio_playback_completed() {
 		d.report_screen_share_transfer(.screen_share_audio_playback_completed)
 	}
@@ -303,7 +306,8 @@ fn (mut d Desktop) screen_share_clipboard_action(action string, now i64) bool {
 			if !d.clipboard.set_local_text(text) { return false }
 			// Install the explicitly accepted text for local paste. Its sensitive
 			// classification keeps it out of history and out of later sends.
-			d.record_session_copy(text, C.getpid(), true)
+			if !d.record_session_copy(text, C.getpid(), true) { return false }
+			d.report_screen_share_transfer(.screen_share_clipboard_receive_copied)
 		}
 		else { return false }
 	}

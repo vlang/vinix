@@ -87,14 +87,20 @@ fn clipboard_test(mut server remoteshare.Server, viewer_fd int, frame remoteshar
 		return error('clipboard decoding or one-shot receive failed')
 	}
 	if !server.send_clipboard('ü', 270) { return error('local clipboard send was refused') }
+	if server.take_clipboard_send_completed() { return error('queued clipboard was reported complete') }
 	server.tick(frame, false, 270)
 	if read_bytes(viewer_fd, 9)! != [u8(3), 0, 0, 0, 0, 0, 0, 1, 0xfc] {
 		return error('server sent incorrect clipboard text')
 	}
+	if !server.take_clipboard_send_completed() || server.take_clipboard_send_completed() {
+		return error('legacy clipboard write did not complete exactly once')
+	}
 	if !server.send_clipboard('pending', 280) { return error('second local send was refused') }
 	server.revoke_clipboard()
 	server.tick(frame, false, 290)
-	if readable(viewer_fd, 0) { return error('clipboard data was sent after revocation') }
+	if readable(viewer_fd, 0) || server.take_clipboard_send_completed() {
+		return error('clipboard data was sent or reported complete after revocation')
+	}
 }
 
 fn extended_packet(kind u8, flags u32, body []u8) []u8 {
@@ -130,6 +136,7 @@ fn unicode_clipboard_test(mut server remoteshare.Server, viewer_fd int, frame re
 	if read_bytes(viewer_fd, request.len)! != request {
 		return error('extended clipboard did not request the announced text')
 	}
+	if server.take_clipboard_send_completed() { return error('request was reported as sent text') }
 	send_bytes(viewer_fd, provide)!
 	server.tick(frame, false, 330)
 	copy := server.take_clipboard(330) or { return error('extended clipboard did not receive text') }
@@ -148,6 +155,9 @@ fn unicode_clipboard_test(mut server remoteshare.Server, viewer_fd int, frame re
 	if binary.big_endian_u32_at(message, 0) != u32(0x10000001)
 		|| zlib.decompress(message[4..])! != plain || readable(viewer_fd, 0) {
 		return error('outgoing extended clipboard text disagrees with the expected wire form')
+	}
+	if !server.take_clipboard_send_completed() || server.take_clipboard_send_completed() {
+		return error('extended clipboard write did not complete exactly once')
 	}
 	if !server.send_clipboard('discard π', 350) { return error('could not stage Unicode revocation') }
 	server.revoke_control()
@@ -171,7 +181,7 @@ fn unicode_clipboard_test(mut server remoteshare.Server, viewer_fd int, frame re
 	send_bytes(viewer_fd, provide)!
 	send_bytes(viewer_fd, [u8(3), 0, 0, 0, 0, 0, 0, 1, 0, 1])!
 	server.tick(frame, false, 420)
-	if server.clipboard_send_pending() || server.phase() != .sharing
+	if server.clipboard_send_pending() || server.take_clipboard_send_completed() || server.phase() != .sharing
 		|| read_bytes(viewer_fd, 20)![16..] != [u8(0x56), 0x34, 0x12, 0] || readable(viewer_fd, 0) {
 		return error('canceling clipboard send leaked text or ended the picture')
 	}
@@ -363,6 +373,7 @@ fn guest() ! {
 		return error('ordinary-account sharing test failed')
 	}
 	report('HWTEST STEP screen-sharing clipboard send canceled')
+	report('HWTEST STEP screen-sharing clipboard writes completed once')
 	report('HWTEST STEP screen-sharing audio played and revoked')
 }
 

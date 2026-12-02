@@ -31,6 +31,7 @@ mut:
 	output_len      int
 	output_deadline i64
 	packet          ClipboardPacket
+	send_completed  bool
 	extended        ExtendedClipboard
 }
 
@@ -109,6 +110,13 @@ pub fn (s &Server) clipboard_phase() ClipboardPhase { return s.clipboard.phase }
 
 pub fn (s &Server) clipboard_send_pending() bool {
 	return s.clipboard.output_len != 0 || s.clipboard.packet == .text
+}
+
+// Consume the result of a successful full clipboard write to the viewer socket.
+pub fn (mut s Server) take_clipboard_send_completed() bool {
+	completed := s.clipboard.send_completed
+	s.clipboard.send_completed = false
+	return completed
 }
 
 pub fn (mut s Server) arm_clipboard(now i64) bool {

@@ -130,6 +130,7 @@ fn test_screen_share_clipboard_changes_only_on_local_panel_actions() ! {
 	assert desktop.screen_share.clipboard_phase() == .received
 	assert desktop.hub.clipboard.current.data() == 'original'
 	assert desktop.hub.clipboard.count == 1
+	require_screen_share_records(desktop.home, .screen_share_clipboard_receive_copied, 0, [])!
 
 	desktop.close_tray_flyout()
 	assert desktop.screen_share.clipboard_phase() == .idle
@@ -140,6 +141,7 @@ fn test_screen_share_clipboard_changes_only_on_local_panel_actions() ! {
 	assert desktop_write_all(peer.fd, &offer[0], u64(offer.len))
 	desktop.tick_screen_share(false)
 	assert desktop.screen_share_clipboard_action(action_screen_share_copy_text, now)
+	assert !desktop.screen_share_clipboard_action(action_screen_share_copy_text, now)
 	assert desktop.hub.clipboard.current.data() == 'é'
 	assert desktop.hub.clipboard.current.sensitive
 	assert desktop.clipboard.local_available && desktop.clipboard.local_length == 2
@@ -150,6 +152,7 @@ fn test_screen_share_clipboard_changes_only_on_local_panel_actions() ! {
 	desktop.record_session_copy('local', C.getpid(), false)
 	assert desktop.screen_share_clipboard_action(action_screen_share_send_text, now)
 	assert !desktop.screen_share_clipboard_action(action_screen_share_send_text, now)
+	require_screen_share_records(desktop.home, .screen_share_clipboard_send_completed, 0, [])!
 	desktop.tick_screen_share(false)
 	mut wire := [13]u8{}
 	sessionipc.session_read_exact(peer.fd, &wire[0], 13, 100)!
@@ -174,6 +177,8 @@ fn test_screen_share_clipboard_changes_only_on_local_panel_actions() ! {
 	require_screen_share_records(desktop.home, .screen_share_clipboard_receive_approved, 3, ['original', 'local', 'é'])!
 	require_screen_share_records(desktop.home, .screen_share_clipboard_send_approved, 2, ['original', 'local', 'é'])!
 	require_screen_share_records(desktop.home, .screen_share_clipboard_send_cancelled, 0, [])!
+	require_screen_share_records(desktop.home, .screen_share_clipboard_send_completed, 1, ['original', 'local', 'é'])!
+	require_screen_share_records(desktop.home, .screen_share_clipboard_receive_copied, 1, ['original', 'local', 'é'])!
 }
 
 fn test_screen_share_extended_text_uses_local_sensitive_paste() ! {
@@ -215,6 +220,7 @@ fn test_screen_share_extended_text_uses_local_sensitive_paste() ! {
 	sessionipc.session_read_exact(peer.fd, &announced[0], announced.len, 100)!
 	assert announced == [u8(3), 0, 0, 0, 0xff, 0xff, 0xff, 0xfc, 0x08, 0, 0, 1]!
 	assert desktop.screen_share.clipboard_send_pending()
+	require_screen_share_records(desktop.home, .screen_share_clipboard_send_completed, 0, [])!
 	mut controls := []ui2.Element{}
 	_ = desktop.screen_share_clipboard_controls(mut controls, 12, 240)
 	assert controls.any(it.id == action_screen_share_cancel_send)
@@ -242,6 +248,27 @@ fn test_screen_share_extended_text_uses_local_sensitive_paste() ! {
 	mut picture := [32]u8{}
 	sessionipc.session_read_exact(peer.fd, &picture[0], picture.len, 100)!
 	assert picture[0] == 0 && picture[3] == 1
+	require_screen_share_records(desktop.home, .screen_share_clipboard_send_completed, 0, [])!
+
+	assert desktop.screen_share_clipboard_action(action_screen_share_send_text, now)
+	desktop.tick_screen_share(false)
+	mut second_announcement := [12]u8{}
+	sessionipc.session_read_exact(peer.fd, &second_announcement[0], second_announcement.len, 100)!
+	assert second_announcement == announced
+	require_screen_share_records(desktop.home, .screen_share_clipboard_send_completed, 0, [])!
+	assert desktop_write_all(peer.fd, &request[0], u64(request.len))
+	assert desktop_write_all(peer.fd, &request[0], u64(request.len))
+	desktop.tick_screen_share(false)
+	mut header := []u8{len: 8}
+	sessionipc.session_read_exact(peer.fd, header.data, header.len, 100)!
+	length := -int(i32(binary.big_endian_u32_at(header, 4)))
+	assert header[0] == 3 && length > 4 && length <= 10 * 1024
+	mut message := []u8{len: length}
+	sessionipc.session_read_exact(peer.fd, message.data, message.len, 100)!
+	assert binary.big_endian_u32_at(message, 0) == u32(0x10000001)
+	assert zlib.decompress(message[4..])! == [u8(0), 0, 0, 9, `o`, `r`, `i`, `g`, `i`, `n`, `a`, `l`, 0]
+	desktop.tick_screen_share(false)
+	require_screen_share_records(desktop.home, .screen_share_clipboard_send_completed, 1, ['original'])!
 
 	text := '世界 مرحبا 🌍'
 	mut plain := []u8{len: 5 + text.len}
@@ -257,6 +284,7 @@ fn test_screen_share_extended_text_uses_local_sensitive_paste() ! {
 	desktop.tick_screen_share(false)
 	assert desktop.hub.clipboard.current.data() == 'original'
 	assert desktop.screen_share.clipboard_phase() == .received
+	require_screen_share_records(desktop.home, .screen_share_clipboard_receive_copied, 0, [])!
 	assert desktop.screen_share_clipboard_action(action_screen_share_copy_text, now)
 	assert desktop.hub.clipboard.current.data() == text
 	assert desktop.hub.clipboard.current.sensitive
@@ -273,6 +301,8 @@ fn test_screen_share_extended_text_uses_local_sensitive_paste() ! {
 	assert !desktop.screen_share_clipboard_action(action_screen_share_copy_text, now)
 	assert desktop.screen_share.phase() == .off
 	require_screen_share_records(desktop.home, .screen_share_clipboard_send_cancelled, 1, ['original', text])!
+	require_screen_share_records(desktop.home, .screen_share_clipboard_send_completed, 1, ['original', text])!
+	require_screen_share_records(desktop.home, .screen_share_clipboard_receive_copied, 1, ['original', text])!
 }
 
 fn test_file_offer_requires_local_selection_and_stops_with_the_share() ! {
