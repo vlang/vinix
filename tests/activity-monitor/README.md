@@ -296,6 +296,29 @@ with SHA-256 `44e1fc48a044d7e4403b709fd584c465702849580719dfe87d248e3cb3958600`.
 The decoded archive matched the original bytes, paths, modes, types and
 link targets.
 
+### Group pressure qualification
+
+Revision `e8c865f6e` passed on AArch64 HVF and x86-64 TCG with the retained
+cgroup kernels from `ad2b8822b`. In both guests, crossing and clearing
+`memory.high` changed the memory state from normal to warning and back.
+CPU throttle events increased from zero to seven on AArch64 and zero to
+nine on x86-64. Disk throttle events increased from zero to one on both.
+Both guests refused a same-device bind over the pressure file and let UID
+1000 read a verified snapshot at its cgroup namespace root.
+
+All 81 native integration cases and 16 lifetime cases passed. They covered
+unavailable and malformed summaries, a measured zero, the critical label,
+all six desktop languages and 24 Groups refreshes with no retained heap
+allocations. The post-commit hook built and published the static AArch64 app
+from the feature revision. Its SHA-256 is
+`63283f3d04659daf08c3aedc4cda9abbbf02d039ddf0b2213cb9ae32d733f3d9`.
+
+The guest and native logs, tested kernels and binaries, source patch and
+published application are retained in
+`~/.local/state/vinix/section18-activity-group-pressure.hAq32a`. The verified
+sibling `.inventory.json` has SHA-256
+`6101347352b0265016eeb2ed9cf28495f020b8ff7da86709be10a4615ec0b6a3`.
+
 ### Activity heap fixtures
 
 Revision `844c97f4b` gives the Startup Apps and preference heap fixtures
