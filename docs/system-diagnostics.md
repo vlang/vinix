@@ -13,6 +13,9 @@ vinix-diagnostics show --system --current-boot
 vinix-diagnostics export --current-boot
 vinix-diagnostics follow 15 --system --current-boot
 vinix-admin diagnostics follow 15
+vinix-diagnostics kinds
+vinix-diagnostics follow 15 --current-boot --component sshd --kind service_reload_failed
+vinix-diagnostics export --current-boot --kind service_restart_exhausted
 ```
 
 `show` displays schema version 1 JSON Lines records, in journal order. Each
@@ -118,6 +121,13 @@ The `vinix-admin` form follows the caller's default scope. Use
 kernel UUID. Use unfiltered commands for older or untagged records. A kernel
 without a boot UUID can still write and read untagged records. The filter
 requires a readable boot UUID.
+
+`--kind KIND` selects one event type in `show`, `follow` or `export`.
+Use `kinds` to list the accepted names. `show` and `follow` also accept
+`--component NAME` to select an exact component identifier. Each selected
+record must match every supplied filter. Journal permissions apply before
+records are read. A filter with no matches yields no private records or an
+aggregate report with an empty events array.
 
 `export` emits only a schema version and aggregate counts by event type for
 the selected scope. The output contains no times, identifiers, paths, exit

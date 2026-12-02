@@ -15,7 +15,7 @@ fn (f File) matches(other File) bool {
 	return f.fd >= 0 && other.fd >= 0 && f.dev == other.dev && f.ino == other.ino
 }
 
-fn (j Journal) follow_sample(mut cursor FollowCursor, initial bool, boot_id string, visit fn (Event)) ! {
+fn (j Journal) follow_sample(mut cursor FollowCursor, initial bool, visit fn (Event), options ScanOptions) ! {
 	mut files := j.files()!
 	defer {
 		files[0].close()
@@ -36,7 +36,7 @@ fn (j Journal) follow_sample(mut cursor FollowCursor, initial bool, boot_id stri
 		}
 		offset = cursor.offset
 		for index in first .. latest + 1 {
-			offset = read_file(files[index], offset, boot_id, visit)!
+			offset = read_file(files[index], offset, options, visit)!
 			if index < latest {
 				offset = 0
 			}
@@ -58,7 +58,7 @@ pub fn (j Journal) follow(seconds int, visit fn (Event), options ScanOptions) ! 
 	options.validate()!
 	mut cursor := FollowCursor{}
 	defer { cursor.file.close() }
-	j.follow_sample(mut cursor, true, options.boot_id, visit)!
+	j.follow_sample(mut cursor, true, visit, options)!
 	deadline := time.sys_mono_now() + i64(seconds) * time.second
 	for {
 		remaining := deadline - time.sys_mono_now()
@@ -69,7 +69,7 @@ pub fn (j Journal) follow(seconds int, visit fn (Event), options ScanOptions) ! 
 				follow_poll_interval
 			}))
 		}
-		j.follow_sample(mut cursor, false, options.boot_id, visit) or {
+		j.follow_sample(mut cursor, false, visit, options) or {
 			if err.code() == journal_busy_code && time.sys_mono_now() < deadline {
 				unsafe { err.free() }
 				continue

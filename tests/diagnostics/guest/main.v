@@ -66,6 +66,10 @@ fn check_live_follow(journal diagnosticlog.Journal, boot_id string, marker strin
 	child.set_redirect_stdio()
 	child.run()
 	wait_for_diagnostics_sleep(mut child)!
+	if args.contains('--kind') {
+		journal.append(diagnosticlog.event(.service_start_failed, marker, 0, 0))!
+		journal.append(diagnosticlog.event(.service_started, 'other-live-component', 1124, 0))!
+	}
 	journal.append(diagnosticlog.event(.service_started, marker, 1123, 0))!
 	mut streamed := ''
 	for _ in 0 .. 250 {
@@ -100,11 +104,16 @@ fn ordinary(boot_id string) bool {
 	if follow_denial.exit_code != 1 || !follow_denial.output.contains('require root') {
 		return false
 	}
+	filtered_denial := run(program, ['show', '--system', '--kind', 'process_crash', '--component', 'private-service'])
+	if filtered_denial.exit_code != 1 || !filtered_denial.output.contains('require root')
+		|| filtered_denial.output.contains('private-service') {
+		return false
+	}
 	os.setenv('HOME', private_home, true)
 	journal := diagnosticlog.session(private_home) or { return false }
 	journal.append(diagnosticlog.event(.service_started, 'private-unit', 1122, 0)) or { return false }
-	show := run(program, ['show', '--current-boot'])
-	exported := run(program, ['export', '--current-boot'])
+	show := run(program, ['show', '--current-boot', '--kind', 'service_started', '--component', 'private-unit'])
+	exported := run(program, ['export', '--current-boot', '--kind', 'service_started'])
 	if show.exit_code != 0 || !show.output.contains('private-unit') || exported.exit_code != 0
 		|| !show.output.contains(boot_id) || !exported.output.contains('service_started')
 		|| exported.output.contains('private-unit') || exported.output.contains(boot_id) {
@@ -211,8 +220,31 @@ fn test_guest() ! {
 		|| exported.output.contains('process_failed') || exported.output.contains('desktop_timeout') {
 		return error('incorrect aggregate export: ${exported.output}')
 	}
+	kinds := run(program, ['kinds'])
+	if kinds.exit_code != 0 || 'service_restart_exhausted' !in kinds.output.split_into_lines()
+		|| kinds.output.contains('private-service') {
+		return error('diagnostics kinds did not list the declared schema')
+	}
+	older := run(program, ['show', '--kind', 'process_failed', '--component', 'private-previous'])
+	current := run(program, ['show', '--kind', 'process_failed', '--component', 'private-previous', '--current-boot'])
+	if older.exit_code != 0 || !older.output.contains(other_boot) || older.output.split_into_lines().len != 1
+		|| current.exit_code != 0 || current.output != '' {
+		return error('kind and component filters did not compose with boot scope')
+	}
+	only_crash := run(program, ['export', '--kind', 'process_crash', '--current-boot'])
+	if only_crash.exit_code != 0 || only_crash.output.trim_space() != '{"version":1,"events":[{"kind":"process_crash","count":1}]}' {
+		return error('event filter did not produce the expected redacted export: ${only_crash.output}')
+	}
+	for args in [['show', '--kind'], ['export', '--component', 'private-service'],
+		['show', '--kind', '999'], ['show', '--kind', 'process_crash', '--kind', 'desktop_ready'],
+		['show', '--component', '../x'], ['show', '--component', ''], ['kinds', 'extra']] {
+		refused := run(program, args)
+		if refused.exit_code != 1 || refused.output.contains('"kind":') {
+			return error('invalid diagnostic filter emitted a record or succeeded')
+		}
+	}
 	check_live_follow(journal, boot_id, 'private-system-live', program,
-		['follow', '2', '--current-boot'])!
+		['follow', '2', '--current-boot', '--kind', 'service_started', '--component', 'private-system-live'])!
 	for value in ['0', '31', '999999999999999999999', '1.5', '-2'] {
 		invalid := run(program, ['follow', value])
 		if invalid.exit_code != 1 || !invalid.output.contains('duration must be 1 to 30 seconds') {
@@ -229,6 +261,7 @@ fn test_guest() ! {
 		return error('ordinary-user diagnostics scope failed')
 	}
 	report('HWTEST DIAGNOSTICS FOLLOW PASS system-and-session live JSON with boot filter and root-only system scope')
+	report('HWTEST DIAGNOSTICS FILTER PASS exact kind and component selection, unchanged export and permissions')
 	if os.exists(app_fixture) {
 		report('HWTEST APP DIAGNOSTICS PASS')
 	}

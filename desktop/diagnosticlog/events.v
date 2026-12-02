@@ -31,6 +31,15 @@ pub enum Kind {
 
 const kind_count = int(Kind.service_restart_exhausted) + 1
 
+pub fn kind_named(name string) ?Kind {
+	$for kind in Kind.values {
+		if name == kind.name {
+			return kind.value
+		}
+	}
+	return none
+}
+
 pub struct Event {
 pub:
 	version   int    @[required]
@@ -67,22 +76,25 @@ pub fn event(kind Kind, component string, pid int, value int) Event {
 	}
 }
 
-// Names are identifiers. Payloads, arguments, environment, and user content
-// have no representation in this schema.
-fn (e Event) valid() bool {
-	if e.version != 1 || int(e.kind) < 0 || int(e.kind) >= kind_count
-		|| e.component.len == 0 || e.component.len > 128 || e.pid < 0
-		|| e.value < 0 || e.value > 86400 || e.uptime_ms < 0
-		|| (e.boot_id != '' && !valid_boot_id(e.boot_id)) {
+pub fn valid_component_name(name string) bool {
+	if name.len == 0 || name.len > 128 {
 		return false
 	}
-	for b in e.component {
+	for b in name {
 		if !(b >= `a` && b <= `z`) && !(b >= `A` && b <= `Z`) && !(b >= `0` && b <= `9`)
 			&& b != `-` && b != `_` && b != `.` {
 			return false
 		}
 	}
 	return true
+}
+
+// The schema accepts component identifiers and excludes arbitrary payloads.
+fn (e Event) valid() bool {
+	return e.version == 1 && int(e.kind) >= 0 && int(e.kind) < kind_count
+		&& valid_component_name(e.component) && e.pid >= 0
+		&& e.value >= 0 && e.value <= 86400 && e.uptime_ms >= 0
+		&& (e.boot_id == '' || valid_boot_id(e.boot_id))
 }
 
 pub fn json_line(e Event) string {

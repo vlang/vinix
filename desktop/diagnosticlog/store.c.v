@@ -232,11 +232,7 @@ fn stored_kind(raw string) ?Kind {
 			return none
 		}
 		defer { unsafe { name.free() } }
-		$for kind in Kind.values {
-			if name == kind.name {
-				return kind.value
-			}
-		}
+		return kind_named(name)
 	} else if raw.len > 0 && (raw[0] == `-` || (raw[0] >= `0` && raw[0] <= `9`)) {
 		value := json2.decode_standard[int](raw) or {
 			unsafe { err.free() }
@@ -249,7 +245,7 @@ fn stored_kind(raw string) ?Kind {
 	return none
 }
 
-fn visit_record(line string, boot_id string, visit fn (Event)) {
+fn visit_record(line string, options ScanOptions, visit fn (Event)) {
 	record := json2.decode_standard[StoredEvent](line) or {
 		unsafe { err.free() }
 		return
@@ -261,10 +257,14 @@ fn visit_record(line string, boot_id string, visit fn (Event)) {
 			record.boot_id.free()
 		}
 	}
-	if boot_id != '' && record.boot_id != boot_id {
+	if (options.boot_id != '' && record.boot_id != options.boot_id)
+		|| (options.component != '' && record.component != options.component) {
 		return
 	}
 	kind := stored_kind(record.kind) or { return }
+	if wanted := options.kind {
+		if kind != wanted { return }
+	}
 	e := Event{record.version, record.time_unix, record.uptime_ms, kind, record.component,
 		record.pid, record.value, record.boot_id}
 	if e.valid() {
@@ -272,7 +272,7 @@ fn visit_record(line string, boot_id string, visit fn (Event)) {
 	}
 }
 
-fn read_file(file File, beginning i64, boot_id string, visit fn (Event)) !i64 {
+fn read_file(file File, beginning i64, options ScanOptions, visit fn (Event)) !i64 {
 	if beginning > file.size { return error('diagnostics journal was truncated during follow') }
 	if file.size == beginning { return beginning }
 	mut buffer := []u8{len: int(file.size - beginning)}
@@ -295,7 +295,7 @@ fn read_file(file File, beginning i64, boot_id string, visit fn (Event)) !i64 {
 		}
 		length := i - start
 		if length > 0 && length < record_limit && buffer[i - 1] == `}` {
-			visit_record(unsafe { tos(&buffer[start], length) }, boot_id, visit)
+			visit_record(unsafe { tos(&buffer[start], length) }, options, visit)
 		}
 		start = i + 1
 	}
@@ -319,12 +319,22 @@ fn (j Journal) snapshot(dir int) ![2]File {
 @[params]
 pub struct ScanOptions {
 pub:
-	boot_id string
+	boot_id   string
+	kind      ?Kind
+	component string
 }
 
 fn (options ScanOptions) validate() ! {
 	if options.boot_id != '' && !valid_boot_id(options.boot_id) {
 		return error('invalid diagnostics boot filter')
+	}
+	if options.component != '' && !valid_component_name(options.component) {
+		return error('invalid diagnostics component filter')
+	}
+	if kind := options.kind {
+		if int(kind) < 0 || int(kind) >= kind_count {
+			return error('invalid diagnostics event kind')
+		}
 	}
 }
 
@@ -345,7 +355,7 @@ pub fn (j Journal) scan(visit fn (Event), options ScanOptions) ! {
 		files[1].close()
 	}
 	for file in files {
-		read_file(file, 0, options.boot_id, visit)!
+		read_file(file, 0, options, visit)!
 	}
 }
 
