@@ -431,6 +431,31 @@ are in `~/.local/state/vinix/section18-group-mem.iZeVyO`. The verified
 sibling inventory has SHA-256
 `04df5d7a871c5923506f4f1d53f6003d6a1b166a2af96cb1718b58e7d0110d85`.
 
+### Group swap qualification
+
+Revision `c8e262fc1` passed the `process-counts` fixture on AArch64 HVF
+and x86-64 TCG with the retained `ad2b8822b` kernels. A 256 KiB pageout
+charged the leaf and its ancestor. Unmapping released both charges.
+The fixtures verified zero, finite and unlimited local limits, refused
+separate same-device binds over both files, skipped the global root scan
+and allowed UID 1000 to read the real group at its namespace root.
+
+All 81 native integration and 16 lifetime and heap cases passed, including
+the six desktop languages and zero retained bytes across 24 Groups
+refreshes. After the host linker ran out of disk space, the last two heap
+suites passed with the same build flags on private RAM-backed scratch.
+
+The post-commit hook built the static AArch64 app. The guest-sync store
+ran out of disk space during the copy and again on retry. The previous
+live executable and version remain in place. The verified compressed
+candidate was staged on RAM at
+`/Volumes/V18GroupSwap/vinix-activity.aarch64.zst`.
+
+The tested source, guest fixture binaries and logs are retained in
+`~/.local/state/vinix/section18-activity-group-swap.YOP7hA`. The verified
+sibling `.inventory.json` has SHA-256
+`c141ef67c865b7ea5b2d37d68a76e8cfae8bdb93295a9c96e09e91a165c72c08`.
+
 ### Group task and limit qualification
 
 Revision `d1e72787d` passed with the retained cgroup kernels from
