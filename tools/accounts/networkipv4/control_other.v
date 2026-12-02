@@ -3,6 +3,6 @@ module networkipv4
 
 $if !linux {
 	pub fn run(_ []string) ! {
-		return error('live IPv4 gateway management is available on Vinix')
+		return error('live IPv4 management is available on Vinix')
 	}
 }

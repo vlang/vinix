@@ -162,7 +162,7 @@ pub fn is_interface_ioctl(request u64) bool {
 	return match request {
 		siocgifname, siocgifconf, siocgifflags, siocgifaddr, siocgifbrdaddr, siocgifnetmask,
 		siocgifmetric, siocgifmtu, siocgifhwaddr, siocgifindex, siocgiftxqlen, siocgifmap,
-		siocgipv4gateway, siocsipv4gateway {
+		siocgipv4gateway, siocsipv4gateway, siocsipv4profile {
 			true
 		}
 		else {
@@ -245,7 +245,7 @@ fn interface_list_ioctl(argp voidptr) ?int {
 // The SIOCGIF* queries ifconfig, `ip` and the C library's if_nametoindex ask
 // about one interface, named in the ifreq (or, for SIOCGIFNAME, numbered).
 pub fn interface_ioctl(request u64, argp voidptr) ?int {
-	if request == siocgipv4gateway || request == siocsipv4gateway {
+	if request in [siocgipv4gateway, siocsipv4gateway, siocsipv4profile]! {
 		return ipv4_gateway_ioctl(request, argp)
 	}
 	if request == siocgifconf {

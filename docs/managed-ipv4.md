@@ -1,4 +1,4 @@
-# Managed IPv4 boot profiles and live gateway
+# Managed IPv4 boot profiles and live changes
 
 Vinix uses DHCP for the active external interface by default. A boot entry can
 instead set one static address, its connected subnet, and one on-link default
@@ -69,6 +69,36 @@ managed separately. The saved boot profile is used again after a reboot or
 when the driver attaches another adapter. DHCP connections use the gateway
 from their lease.
 
+## Change the live static profile
+
+Review the address, prefix, and gateway together when changing the subnet
+or address of the attached static `eth0` interface. Use the local console
+or out-of-band management. Changing the active address can close
+existing connections, including SSH. Confirm the new address is reserved
+and keep the current profile from the review for recovery.
+
+```sh
+vinix-admin network ipv4-profile
+vinix-admin network ipv4-profile-review 192.0.2.43/25,192.0.2.1
+vinix-admin network ipv4-profile-apply FINGERPRINT 192.0.2.43/25,192.0.2.1
+```
+
+Status and review are available to local accounts in the initial network
+namespace. Apply uses the authenticated administrator action and records
+the caller and outcome. The kernel independently requires root in the
+initial user and network namespaces with `CAP_NET_ADMIN`. The review
+binds the complete proposed profile to the current boot, adapter, and
+live revision. Both live commands advance the same revision, so a gateway
+change also invalidates an outstanding profile review.
+
+The kernel validates the complete address, contiguous mask and on-link
+gateway before changing them together under the network lock. It clears
+queued IPv4 neighbor traffic from the earlier configuration when the
+address or mask changes. The saved boot configuration, IPv6 and DNS stay
+independent. If the new profile is unreachable, recover from the console
+by reviewing and applying the known working profile or rebooting. A reboot
+or replacement attachment uses the saved boot profile.
+
 ## Qualification
 
 ```sh
@@ -77,6 +107,7 @@ v -path '@vlib|@vmodules|tests/hardware-platform' run tests/ipv4-profile/run.v \
     --arch aarch64 --kernel /path/to/vinix --state-dir /path/to/empty-state
 v -path '@vlib|@vmodules|.|tests/hardware-platform' run tests/accounts/run.v \
     --arch aarch64 --kernel /path/to/vinix --scenario managed-gateway \
+    --scenario managed-ipv4-profile \
     --state-dir /path/to/new-state
 ```
 

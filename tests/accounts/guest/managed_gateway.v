@@ -38,7 +38,11 @@ fn gateway_ioctl_denial(mode string) int {
 }
 
 fn gateway_transfer() ! {
-	mut connection := net.listen_udp('0.0.0.0:0')!
+	gateway_transfer_from('0.0.0.0')!
+}
+
+fn gateway_transfer_from(source string) ! {
+	mut connection := net.listen_udp('${source}:0')!
 	defer { connection.close() or {} }
 	connection.set_read_timeout(time.second)
 	peers := net.resolve_addrs('10.0.2.18:69', .ip, .udp)!

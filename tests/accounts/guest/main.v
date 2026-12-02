@@ -19,6 +19,8 @@ fn main() {
 	if os.args.len == 3 && os.args[1] == 'managed-dns-lookup' { exit(managed_dns_lookup(os.args[2])) }
 	if os.args.len == 3 && os.args[1] == 'gateway-ioctl-denial' { exit(gateway_ioctl_denial(os.args[2])) }
 	if os.args.len == 3 && os.args[1] == 'gateway-wire-denial' { exit(gateway_wire_denial(os.args[2])) }
+	if os.args.len == 3 && os.args[1] == 'profile-ioctl-denial' { exit(profile_ioctl_denial(os.args[2] == 'namespace')) }
+	if os.args.len == 3 && os.args[1] == 'profile-wire-denial' { exit(profile_wire_denial(os.args[2])) }
 	if os.args.len == 2 && os.args[1] == 'service-admin-worker' {
 		service_admin_worker()
 		return
@@ -83,6 +85,7 @@ fn main() {
 		'managed-hosts' { scenario_managed_hosts(mut t) }
 		'managed-dns' { scenario_managed_dns(mut t) }
 		'managed-gateway' { scenario_managed_gateway(mut t) }
+		'managed-ipv4-profile' { scenario_managed_ipv4_profile(mut t) }
 		'packages' { scenario_packages(mut t) }
 		'packages-enforced' { scenario_packages_enforced(mut t) }
 		'packages-linux' { scenario_packages_linux(mut t) }

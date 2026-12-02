@@ -555,6 +555,7 @@ fn C.dhcp_release_and_stop(netif &C.netif)
 fn C.dhcp_start(netif &C.netif) Err_t
 fn C.dhcp_supplied_address(netif &C.netif) U8_t
 fn C.dns_getserver(numdns U8_t) &C.ip_addr
+fn C.etharp_cleanup_netif(netif &C.netif)
 fn C.etharp_output(netif &C.netif, q &C.pbuf, ipaddr &C.ip4_addr) Err_t
 fn C.ethip6_output(netif &C.netif, q &C.pbuf, ip6addr &C.ip6_addr) Err_t
 fn C.igmp_init()
@@ -585,6 +586,7 @@ fn C.netif_input(p &C.pbuf, inp &C.netif) Err_t
 fn C.netif_loop_output(netif &C.netif, p &C.pbuf) Err_t
 fn C.netif_poll_all()
 fn C.netif_remove(netif &C.netif)
+fn C.netif_set_addr(netif &C.netif, ipaddr &C.ip4_addr, netmask &C.ip4_addr, gw &C.ip4_addr)
 fn C.netif_set_default(netif &C.netif)
 fn C.netif_set_down(netif &C.netif)
 fn C.netif_set_gw(netif &C.netif, gw &C.ip4_addr)
@@ -1384,6 +1386,17 @@ pub fn configure_boot_ipv4(dhcp bool, address u32, mask u32, gateway u32) {
 pub fn set_live_ipv4_gateway(gateway u32) {
 	address := C.ip4_addr{addr: gateway}
 	C.netif_set_gw(&net_physical_netif, &address)
+}
+
+// Apply all three fields under the caller's net_lock. Drop queued packets
+// and cached neighbors from the old IPv4 configuration before releasing
+// the lock. Only attachment uses the saved boot profile.
+pub fn set_live_ipv4_profile(address u32, mask u32, gateway u32) {
+	ip := C.ip4_addr{addr: address}
+	netmask := C.ip4_addr{addr: mask}
+	next_hop := C.ip4_addr{addr: gateway}
+	C.netif_set_addr(&net_physical_netif, &ip, &netmask, &next_hop)
+	C.etharp_cleanup_netif(&net_physical_netif)
 }
 
 @[export: 'vinix_net_attach']

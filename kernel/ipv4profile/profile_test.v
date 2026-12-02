@@ -37,3 +37,12 @@ fn test_boot_option_requires_one_exact_token() {
 		assert boot_profile(value).mode == .invalid, value
 	}
 }
+
+fn test_live_netmask_requires_a_contiguous_static_prefix() {
+	for prefix in 1 .. 31 {
+		assert valid_static_mask(~u32(0) << (32 - prefix))
+	}
+	for malformed in [u32(0), 0xfffffffe, 0xffffffff, 0xff00ffff, 0x7fffffff, 0x00ffffff] {
+		assert !valid_static_mask(malformed), malformed.hex()
+	}
+}

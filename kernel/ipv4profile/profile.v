@@ -63,6 +63,11 @@ pub fn valid_gateway(ip u32, mask u32, gateway u32) bool {
 		&& gateway & mask == network && u32(0x7f000000) & mask != network
 }
 
+pub fn valid_static_mask(mask u32) bool {
+	host_bits := ~mask
+	return mask >= 0x80000000 && mask <= 0xfffffffc && host_bits & (host_bits + 1) == 0
+}
+
 // Require a usable IPv4 address and a different on-link default gateway.
 // The selected stack supports a single broadcast subnet and gateway.
 pub fn parse(value string) ?Profile {

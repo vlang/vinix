@@ -1,0 +1,7 @@
+description = Change the reviewed live static IPv4 profile
+auth = admin
+exec = /usr/sbin/vinix-system
+arg = ipv4
+arg = profile-apply
+param = text
+param = text

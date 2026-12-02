@@ -10,6 +10,8 @@ const static_option = 'vinix.ipv4=10.0.2.6/28,10.0.2.3'
 fn scenario(name string, options string, marker string) hwhost.Scenario {
 	// Restricted slirp intentionally omits the DHCP router option.
 	backend := if name == 'default-dhcp' { network } else { network + ',restrict=on' }
+	mut required := ['HWTEST START ${name}', 'HWTEST LOG ${marker}', 'HWTEST PASS ${name}']
+	if name == 'static' { required << 'HWTEST RTNETLINK LIVE PROFILE PASS' }
 	return hwhost.Scenario{
 		name:         name
 		about:        'boot and exercise the ${name} IPv4 profile in a QEMU user network'
@@ -18,7 +20,7 @@ fn scenario(name string, options string, marker string) hwhost.Scenario {
 		qemu_aarch64: ['-netdev', backend + ',id=ipv4', '-device', 'virtio-net-device,netdev=ipv4']
 		qemu_x86_64:  ['-nic', backend + ',model=e1000']
 		files:        [hwhost.StateFile{ path: 'tftp/ipv4-probe', text: 'ipv4-profile-okay' }]
-		required:     ['HWTEST START ${name}', 'HWTEST LOG ${marker}', 'HWTEST PASS ${name}']
+		required:     required
 		forbidden:    if name == 'default-dhcp' { []string{} } else { ['DHCP requested'] }
 		ending:       .poweroff
 		timeout:      60

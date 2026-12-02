@@ -97,6 +97,16 @@ fn scenario(name string, about string) hwhost.Scenario {
 	}
 }
 
+fn static_ipv4_scenario(name string, about string) hwhost.Scenario {
+	return hwhost.Scenario{
+		...scenario(name, about)
+		cmdline: 'vinix.ipv4=10.0.2.6/28,10.0.2.3'
+		qemu_aarch64: ['-netdev', gateway_network + ',id=gatewaynet', '-device', 'virtio-net-device,netdev=gatewaynet']
+		qemu_x86_64: ['-nic', gateway_network + ',model=e1000']
+		files: [hwhost.StateFile{path: 'tftp/gateway-probe', text: 'vinix-live-gateway'}]
+	}
+}
+
 fn main() {
 	checkout := os.dir(os.dir(os.dir(@FILE)))
 	actions := os.join_path(checkout, 'tools', 'accounts', 'actions')
@@ -157,13 +167,8 @@ scrypt_ln = 10
 				qemu_aarch64: ['-netdev', 'user,id=dnsnet', '-device', 'virtio-net-device,netdev=dnsnet']
 				qemu_x86_64: ['-nic', 'user,model=e1000']
 			},
-			hwhost.Scenario{
-				...scenario('managed-gateway', 'change and restore the live static gateway through authenticated review')
-				cmdline: 'vinix.ipv4=10.0.2.6/28,10.0.2.3'
-				qemu_aarch64: ['-netdev', gateway_network + ',id=gatewaynet', '-device', 'virtio-net-device,netdev=gatewaynet']
-				qemu_x86_64: ['-nic', gateway_network + ',model=e1000']
-				files: [hwhost.StateFile{path: 'tftp/gateway-probe', text: 'vinix-live-gateway'}]
-			},
+			static_ipv4_scenario('managed-gateway', 'change and restore the live static gateway through authenticated review'),
+			static_ipv4_scenario('managed-ipv4-profile', 'change and restore the live static IPv4 address, netmask and gateway'),
 			scenario('packages', 'signed application installation and an isolated account handoff from the root package frontend'),
 			scenario('elevation', 'the authentication service: passwords, throttling, actions and who may run them'),
 			scenario('sudo', 'administrator command execution, stream handoff and denial'),

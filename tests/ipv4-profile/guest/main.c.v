@@ -127,6 +127,11 @@ fn check_profile(expected []u8, prefix u8, gateway []u8, protocol u8) ! {
 	}
 	mut defaults := 0
 	mut connected := 0
+	mut network := []u8{len: 4}
+	if expected.len == 4 {
+		mask := ~u32(0) << (32 - prefix)
+		binary.big_endian_put_u32_at(mut network, binary.big_endian_u32_at(expected, 0) & mask, 0)
+	}
 	for route in netlink(u16(C.RTM_GETROUTE), u8(C.AF_INET))! {
 		if route.len < 12 || route[0] != u8(C.AF_INET) || route[4] != 254
 			|| attribute(route, 12, u16(C.RTA_OIF)) != [u8(2), 0, 0, 0] {
@@ -135,7 +140,7 @@ fn check_profile(expected []u8, prefix u8, gateway []u8, protocol u8) ! {
 		if route[1] == 0 && route[5] == protocol && attribute(route, 12, u16(C.RTA_GATEWAY)) == gateway {
 			defaults++
 		} else if route[1] == prefix && route[5] == 2
-			&& attribute(route, 12, u16(C.RTA_DST)) == [u8(10), 0, 2, 0]
+			&& attribute(route, 12, u16(C.RTA_DST)) == network
 			&& attribute(route, 12, u16(C.RTA_PREFSRC)) == expected {
 			connected++
 		} else {
@@ -146,6 +151,15 @@ fn check_profile(expected []u8, prefix u8, gateway []u8, protocol u8) ! {
 	if defaults != count || connected != count {
 		return error('unexpected route count (default ${defaults}, connected ${connected})')
 	}
+}
+
+fn change_live_profile(fd int, address u32, mask u32, gateway u32) ! {
+	mut wire := []u8{len: 72}
+	if C.ioctl(fd, u64(0x89f0), wire.data) != 0 { return error('cannot snapshot the live profile') }
+	binary.little_endian_put_u32_at(mut wire, address, 56)
+	binary.little_endian_put_u32_at(mut wire, mask, 60)
+	binary.little_endian_put_u32_at(mut wire, gateway, 64)
+	if C.ioctl(fd, u64(0x89f2), wire.data) != 0 { return error('cannot apply the live profile') }
 }
 
 fn qualify(name string) ! {
@@ -187,6 +201,20 @@ fn qualify(name string) ! {
 	available := C.ioctl(fd, u64(0x89f0), &gateway[0])
 	if (name == 'static' && available != 0) || (name != 'static' && (available == 0 || C.errno != C.EOPNOTSUPP)) {
 		return error('live gateway control did not enforce the static profile boundary')
+	}
+	if name == 'static' {
+		change_live_profile(fd, 0x1602000a, 0xf8ffffff, 0x1202000a)!
+		check_profile([u8(10), 0, 2, 22], 29, [u8(10), 0, 2, 18], 4)!
+		tftp()!
+		change_live_profile(fd, 0x0602000a, 0xf0ffffff, 0x0302000a)!
+		check_profile([u8(10), 0, 2, 6], 28, [u8(10), 0, 2, 3], 4)!
+		tftp()!
+		serial('HWTEST RTNETLINK LIVE PROFILE PASS')
+	} else {
+		mut request := [72]u8{}
+		if C.ioctl(fd, u64(0x89f2), &request[0]) == 0 || C.errno != C.EOPNOTSUPP {
+			return error('live profile update did not enforce the static profile boundary')
+		}
 	}
 	if os.read_file('/etc/resolv.conf')! != resolver { return error('static resolver was changed') }
 	check_boot_log(name)!
