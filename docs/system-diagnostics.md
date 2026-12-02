@@ -901,3 +901,24 @@ The source patch, companion journal event schema, kernel pins, guest
 workspaces and logs are in `~/.local/state/vinix/section18-component-export.fV3iM1`.
 The verified sibling `.inventory.json` has SHA-256
 `38e16b92e2801254df08b0c49473b2757bce293f595cde0644bedd830c0c2e89`.
+
+### Recent journal export qualification
+
+Revision `9c09071a6` passed the six native diagnostics and administrator
+test files and 15 manual-free journal checks. The heap-tracked fixture
+compared 100 bounded exports with 100 tail reads over the same records and
+found no additional retained allocations. The functional checks passed with
+address and undefined-behavior sanitizers, and the native CLI tail regression
+passed.
+
+The diagnostics scenario passed on AArch64 HVF and x86-64 TCG with kernels
+from `14021c7db`. Root's export counted across both retained files and applied
+filters before its count cap. UID 1000 could export its session and was
+refused system scope. The fixture checked exact version 1 count-only output,
+discoverability of `export-last N`, and refusal of invalid counts and scope
+overrides.
+
+The archive matched the retained workspace, including the source patch,
+native test binaries, kernel pins and both guest workspaces. It is
+`~/.local/state/vinix/section18-diagnostics-export-last.bksvfP.tar.gz` with
+SHA-256 `49a5e9707745e160142bb00527237c003dadbd694a7eb9f858d7e36b9af36dd7`.

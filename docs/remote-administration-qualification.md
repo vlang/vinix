@@ -180,6 +180,12 @@ verified exact matching across retained files, combined filters and the
 ordinary account's journal permissions.
 [Component-filtered export qualification](system-diagnostics.md#component-filtered-export-qualification)
 
+`vinix-diagnostics export --last N` counts up to 256 recent matching records
+across both retained files. `vinix-admin diagnostics export-last N` uses the
+caller's default journal. Both guest architectures checked filtering, exact
+count-only output and the system-journal permission boundary.
+[Recent journal export qualification](system-diagnostics.md#recent-journal-export-qualification)
+
 Both guest architectures also observed a blocked process and thread over
 time. They rejected a foreign-owned process and returned no partial report
 when the target disabled dumpability after the first sample. Journal export
@@ -325,6 +331,13 @@ namespace. The verified reader refused mounted substitutes independently.
 The AArch64 graphics guest installed the exact build published by the
 standard sync hook.
 [Activity Monitor topology limits qualification](../tests/activity-monitor/README.md#group-topology-limits-qualification)
+
+Activity Monitor displays each group's verified local freeze setting. The
+guest fixtures on both architectures distinguished an enabled setting, a
+cleared setting and a descendant frozen through its ancestor while its own
+setting stayed off. The AArch64 graphics guest installed the exact build
+published by the standard sync hook.
+[Activity Monitor local freeze qualification](../tests/activity-monitor/README.md#group-local-freeze-qualification)
 
 Both guests verified hierarchical CPU time through the kernel cgroup
 controller, including CPU use retained after a descendant exited. The
@@ -1042,6 +1055,12 @@ The AArch64 nested QEMU stage recorded 56 source APKs. The ISO fixture
 matched both QEMU executables, omitted a deliberately replaced X11 library
 from the APK matches, and recorded the copied host firmware separately.
 [Nested QEMU system verification](alpine-userland-provenance.md#nested-qemu-system-verification)
+
+The AArch64 QEMU user-mode translator layer records the Alpine packages
+for `qemu-x86_64` and `qemu-i386`. An ISO fixture matched both executables
+to their APKs. A separate overlay case kept the substituted executable in
+the image inventory while omitting its APK byte match.
+[QEMU user-mode translator verification](alpine-userland-provenance.md#qemu-user-translator-verification)
 
 The AArch64 nested desktop disk records the pinned Alpine minirootfs in its
 initramfs. Readback matched all 88 regular files in the 15-package receipt,
