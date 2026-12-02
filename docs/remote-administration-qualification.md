@@ -328,6 +328,13 @@ mounted substitute. The standard publisher built the AArch64 app and
 the host sync server returned its exact bytes and version marker.
 [Activity Monitor group memory OOM qualification](../tests/activity-monitor/README.md#group-memory-oom-qualification)
 
+The Groups view also shows the verified `memory.oom.group` policy. Both
+guest architectures checked switching between process and whole-group
+selection, an invalid value that preserved the policy, and a namespace
+root read by UID 1000. The host package store served the exact AArch64
+build with the new labels.
+[Activity Monitor group OOM policy qualification](../tests/activity-monitor/README.md#group-oom-policy-qualification)
+
 The Groups disk counters matched completed 4 KiB reads and writes on
 separate emulated disks on each architecture, and ancestor and leaf totals
 survived worker exit. The reader accepted a verified ordinary namespace
@@ -426,6 +433,13 @@ ordinary account's denied stop, startup refusals, and the listener's port
 closing after stop. The organization test checked certificate validation,
 live login, account locking and revocation with disposable keys.
 [Managed listener fixture](../tests/network/managed-ssh/README.md) · [Organization fixture](remote-organization.md#qualification)
+
+The managed OpenSSH supervisor waits for an authenticated readiness
+notification from the listener before reporting startup. The delayed-port
+fixture reproduced false success on the earlier build. Both updated
+guests refused the same occupied port and accepted working IPv4 and
+IPv6 listeners.
+[Managed SSH startup readiness qualification](../tests/network/managed-ssh/README.md#startup-readiness-qualification)
 
 Both architectures used packaged OpenSSH to validate a listener reload.
 Invalid settings left the old port serving, and valid settings moved the
@@ -558,6 +572,13 @@ unconfirmed trial, it reconnected to the prior address after expiry.
 The guests checked the destination address, ordinary login UID and audit
 attribution. Both guests and the client ran on the same physical host.
 [OpenSSH reconnect qualification](../tests/network/ipv4-trial-ssh/README.md#qualification)
+
+`vinix-admin network ipv4-profile-trial-status` reports an active trial's
+remaining seconds and fingerprint through the administrator action. Both
+guests recovered the fingerprint across a pinned OpenSSH reconnect and
+used it to confirm the trial. The authorization and cancellation checks also
+verified inactive and superseded states.
+[IPv4 trial status qualification](managed-ipv4.md#ipv4-trial-status-qualification)
 
 Reviewed logical volume creation passed on AArch64 and x86-64. The fixture
 issued read-only and writable mapping requests through the installed admin

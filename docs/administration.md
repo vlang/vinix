@@ -59,7 +59,9 @@ vinix-diagnostics tail 20 --system --component sshd --kind service_check_failed
 
 Use `vinix-admin services ssh-start` to start the managed listener on the addresses
 and ports in `/etc/ssh/sshd_config`. Start checks the configuration and host keys
-before launching. `ssh-status` reports whether the managed process is running.
+before launching and reports success after OpenSSH opens its listener sockets
+and signals readiness. `ssh-status` reports whether the managed process is
+running.
 `ssh-stop` stops that listener, so new connections cannot use it. OpenSSH's
 per-connection processes handle established sessions. After editing the OpenSSH
 configuration, run `vinix-admin services ssh-reload`. The supervisor checks the
