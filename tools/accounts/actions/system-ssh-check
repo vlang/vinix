@@ -1,0 +1,5 @@
+description = Validate the OpenSSH configuration and host keys
+auth = admin
+exec = /usr/sbin/vinix-system
+arg = ssh
+arg = check

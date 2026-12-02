@@ -145,8 +145,8 @@ fn request(operation u8) !bool {
 	return error('SSH service did not confirm the request')
 }
 
-fn verify_configuration() ! {
-	pid := launch_sshd(c'-t')
+fn verify_configuration(quiet bool) ! {
+	pid := launch_sshd(c'-t', quiet)
 	if pid <= 0 { return error(configuration_error) }
 	// Keep validation within the control client's deadline, including a blocked
 	// read of a root-configured Include or HostKey file.
@@ -160,7 +160,7 @@ fn verify_configuration() ! {
 	}
 	C.kill(pid, C.SIGKILL)
 	wait_daemon(pid, 0)
-	return error(configuration_error)
+	return error(if quiet { 'OpenSSH configuration validation timed out' } else { configuration_error })
 }
 
 fn null_stdio() bool {
@@ -170,7 +170,7 @@ fn null_stdio() bool {
 	return C.dup2(fd, 0) == 0 && C.dup2(fd, 1) == 1 && C.dup2(fd, 2) == 2
 }
 
-fn launch_sshd(option &char) int {
+fn launch_sshd(option &char, quiet bool) int {
 	parent := os.getpid()
 	mut argv := [&char(daemon.str), option, c'-o', c'PidFile=none', &char(unsafe { nil })]!
 	pid := C.fork()
@@ -180,6 +180,8 @@ fn launch_sshd(option &char) int {
 			|| C.getppid() != parent {
 			C._exit(126)
 		}
+		// A standalone check reports fixed diagnostics through the auth action.
+		if quiet && !null_stdio() { C._exit(126) }
 		C.execv(argv[0], &argv[0])
 		C._exit(127)
 	}
@@ -221,7 +223,7 @@ fn stop_daemon(pid int) {
 }
 
 fn reload_daemon(pid int) u8 {
-	verify_configuration() or {
+	verify_configuration(false) or {
 		unsafe { err.free() }
 		report_lifecycle(.service_reload_failed, pid, 1)
 		return invalid_configuration
@@ -237,7 +239,7 @@ fn reload_daemon(pid int) u8 {
 fn serve(listener int, ready int) {
 	// Run a foreground listener. Keep ownership of its process identity until
 	// waitpid reaps it, so signals never select a process from a stale PID file.
-	pid := launch_sshd(c'-D')
+	pid := launch_sshd(c'-D', false)
 	if pid <= 0 { return }
 	// Give immediate startup errors such as a busy port time to exit.
 	time.sleep(400 * time.millisecond)
@@ -287,7 +289,7 @@ fn start(boot bool) ! {
 	fd := lock()!
 	defer { C.close(fd) }
 	if boot && !restore_autostart()! { return }
-	verify_configuration()!
+	verify_configuration(false)!
 	listener := listen()!
 	defer { C.close(listener) }
 	mut channel := [2]i32{}
@@ -324,8 +326,13 @@ fn start(boot bool) ! {
 }
 
 pub fn run(args []string) ! {
-	if args.len != 1 || args[0] !in ['status', 'start', 'stop', 'reload', 'enable', 'disable', 'boot'] {
-		return error('usage: vinix-system ssh status|start|stop|reload|enable|disable|boot')
+	if args.len != 1 || args[0] !in ['status', 'check', 'start', 'stop', 'reload', 'enable', 'disable', 'boot'] {
+		return error('usage: vinix-system ssh status|check|start|stop|reload|enable|disable|boot')
+	}
+	if args[0] == 'check' {
+		verify_configuration(true)!
+		println('OpenSSH configuration and host keys passed validation')
+		return
 	}
 	check_directory('/run')!
 	if !os.exists(service_dir) && args[0] in ['start', 'boot'] {

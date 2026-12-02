@@ -30,7 +30,7 @@ fn run() ! {
 	os.symlink('sshd.pam', stage + '/usr/sbin/sshd')!
 	os.symlink('ld-musl-${arch}.so.1', stage + '/lib/libc.musl-${arch}.so.1')!
 	os.chmod(stage + '/etc/shadow', 0o600)!
-	for name in ['status', 'start', 'stop', 'reload', 'enable', 'disable'] {
+	for name in ['status', 'check', 'start', 'stop', 'reload', 'enable', 'disable'] {
 		action := 'system-ssh-${name}'
 		os.cp(root + '/tools/accounts/actions/' + action, stage + '/usr/share/vinix/actions/' + action)!
 	}
@@ -59,7 +59,8 @@ fn run() ! {
 		qemu_aarch64: ['-drive', 'if=none,format=raw,file={state}/ssh-state.img,id=state',
 			'-device', 'virtio-blk-device,drive=state']
 		qemu_x86_64: ['-drive', 'if=ide,format=raw,file={state}/ssh-state.img']
-		required:  ['HWTEST START managed-ssh', 'SSH reload preserved an authenticated session',
+		required:  ['HWTEST START managed-ssh', 'SSH preflight verified without changing listener or profile',
+			'SSH reload preserved an authenticated session',
 			'SSH persistence saved before reboot', 'SSH persistence kept the identity and settings after reboot',
 			'HWTEST PASS managed-ssh']
 		forbidden: ['HWTEST FAIL managed-ssh']

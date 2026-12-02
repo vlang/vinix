@@ -25,13 +25,21 @@ fn test_only_a_discoverable_command_with_the_right_arity_is_admitted() ! {
 		['diagnostics', 'stack'], ['diagnostics', 'stack', '1', '--thread', '2'],
 		['diagnostics', 'failures', '--system'], ['diagnostics', 'export-failures', '--system'],
 		['diagnostics', 'crashes', '42'],
-		['services', 'start'], ['services', 'stop', 'owner', 'name'], ['services', 'logs', 'clock-sync']] {
+		['services', 'start'], ['services', 'stop', 'owner', 'name'], ['services', 'logs', 'clock-sync'],
+		['services', 'ssh-check', '/etc/ssh/custom.conf']] {
 		find(args) or { continue }
 		assert false, 'accepted ${args}'
 	}
 	for command in commands {
 		assert find([command.group, command.verb, ...command.parameters])! == command
 	}
+}
+
+fn test_ssh_check_uses_the_fixed_administrator_action() ! {
+	command := find(['services', 'ssh-check'])!
+	assert command.program == auth
+	assert command.argv([], true) == ['run', 'system-ssh-check']
+	assert command.argv([], false) == ['run', 'system-ssh-check']
 }
 
 fn test_process_inspection_runs_with_the_callers_credentials() ! {

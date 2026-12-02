@@ -233,7 +233,7 @@ fn save_autostart() ! {
 	held := acquire_profile_lock(root)!
 	defer { C.close(held) }
 	profile := capture_profile()!
-	verify_configuration()!
+	verify_configuration(false)!
 	encoded := json2.encode(profile)
 	if encoded.len > profile_limit { return error('saved SSH configuration is too large') }
 	replace_at(root, profile_name, encoded, 0o600)!

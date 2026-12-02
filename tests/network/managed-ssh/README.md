@@ -1,7 +1,7 @@
 # Managed OpenSSH listener
 
-The guest exercises `vinix-admin services ssh-status`, `ssh-start`, `ssh-stop`,
-and `ssh-reload` through the real authentication daemon and installed action
+The guest exercises `vinix-admin services ssh-status`, `ssh-check`, `ssh-start`,
+`ssh-stop`, and `ssh-reload` through the real authentication daemon and installed action
 files. It uses the packaged OpenSSH client and PAM server on loopback, generates
 disposable host and client keys, and checks the OpenSSH protocol identification.
 It checks idempotent start and stop, missing keys, an occupied listen port,
@@ -10,6 +10,12 @@ Reload refuses a stopped listener and invalid configuration, and bounds a
 blocked host key read. The valid reload moves the listener to a new port under
 the same PID. One authenticated session exchanges data before and after that
 change.
+
+The standalone check runs with the managed listener stopped and during an
+authenticated session. The fixture verifies fixed diagnostics for a missing
+key, an invalid directive and a blocked host key, as well as the caller's
+authorization and audit outcomes. It compares the listener PID, active port,
+session state and saved profile around the validation command.
 
 The guest then saves the SSH profile on an ext2 `/root` volume and reboots
 with a fresh RAM root. It checks boot startup, the saved password setting,

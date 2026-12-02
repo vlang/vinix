@@ -9,6 +9,7 @@ session, use `ssh -t` when a command needs an interactive password prompt.
 | --- | --- | --- |
 | `services` | `list`, `status`, `logs NAME LINES`, `start NAME`, `stop NAME`, `enable NAME`, `disable NAME` | Running desktop session for the calling UID. Changes require the ordinary account's own password |
 | `services` | `ssh-status`, `ssh-start`, `ssh-stop`, `ssh-reload`, `ssh-enable`, `ssh-disable` manage the packaged OpenSSH listener and boot startup | Administrator password or root through `vinix-authd` |
+| `services` | `ssh-check` validates the packaged OpenSSH configuration and host keys | Administrator password or root through `vinix-authd` |
 | `services` | `audit-status` shows the background collector's state and progress. `audit-flush` saves the current kernel security snapshot | Administrator password or root through `vinix-authd` |
 | `users` | `list`, `check`, `add`, `remove`, `rename`, `password`, `lock`, `admin` | Administrator password or root through `vinix-authd` |
 | `storage` | `mounts`, `status DEVICE`, `health DEVICE`, and reviewed mapping creation, growth and removal | Read access follows the device permissions. Applying a reviewed change requires an administrator password or root |
@@ -46,7 +47,12 @@ printable ASCII, tabs and newlines directly, with other bytes shown as
 under the same account, including when connecting over SSH.
 
 Run `ssh-keygen -A` as root once to prepare host keys. Use
-`vinix-admin services ssh-start` to start the managed listener on the addresses
+`vinix-admin services ssh-check` to validate the current files before
+starting or reloading OpenSSH. The read-only check works with the listener
+stopped or active. It uses a five-second deadline and prints a fixed result.
+The authorization service records the caller and exit status.
+
+Use `vinix-admin services ssh-start` to start the managed listener on the addresses
 and ports in `/etc/ssh/sshd_config`. Start checks the configuration and host keys
 before launching. `ssh-status` reports whether the managed process is running.
 `ssh-stop` stops that listener, so new connections cannot use it. OpenSSH's

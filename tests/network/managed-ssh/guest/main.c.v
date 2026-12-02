@@ -33,6 +33,9 @@ const config_path = '/etc/ssh/sshd_config'
 const listener_config = 'ListenAddress 127.0.0.1\nPerSourcePenalties no\nInclude /etc/ssh/sshd_config.d/*.conf\n'
 const ssh_dropin = '/etc/ssh/sshd_config.d/90-vinix.conf'
 const host_key = '/etc/ssh/ssh_host_ed25519_key'
+const ssh_profile = '/root/.vinix-ssh.json'
+const check_ok = 'OpenSSH configuration and host keys passed validation'
+const check_refused = 'vinix-system: OpenSSH configuration or host keys failed validation'
 
 fn capture(argv []string) os.Result {
 	mut command := os.new_process(argv[0])
@@ -83,6 +86,8 @@ fn check_ordinary_denial() ! {
 		direct := capture([system, 'ssh', 'stop'])
 		reload := capture([admin, 'services', 'ssh-reload'])
 		reload_direct := capture([system, 'ssh', 'reload'])
+		check := capture([admin, 'services', 'ssh-check'])
+		check_direct := capture([system, 'ssh', 'check'])
 		enable := capture([admin, 'services', 'ssh-enable'])
 		disable := capture([system, 'ssh', 'disable'])
 		log := capture([diagnostics, 'show', '--system'])
@@ -90,6 +95,8 @@ fn check_ordinary_denial() ! {
 			&& direct.exit_code != 0 && direct.output.contains('only root')
 			&& reload.exit_code != 0 && reload.output.contains('not permitted')
 			&& reload_direct.exit_code != 0 && reload_direct.output.contains('only root')
+			&& check.exit_code != 0 && check.output.contains('not permitted')
+			&& check_direct.exit_code != 0 && check_direct.output.contains('only root')
 			&& enable.exit_code != 0 && enable.output.contains('not permitted')
 			&& disable.exit_code != 0 && disable.output.contains('only root')
 			&& log.exit_code != 0 && log.output.contains('require root') && !log.output.contains('sshd') {
@@ -168,6 +175,11 @@ fn refuse_reload(configuration string) ! {
 	require_closed(reloaded_endpoint)!
 }
 
+fn check_configuration() ! {
+	result := checked([admin, 'services', 'ssh-check'])!
+	if result.trim_space() != check_ok { return error('unexpected OpenSSH preflight output: ${result}') }
+}
+
 fn check_reload() ! {
 	pid := live_listener_pid(1)!
 	identity := '/root/managed-client-key'
@@ -187,16 +199,36 @@ fn check_reload() ! {
 		client.close()
 	}
 	wait_for_line(mut client, 'before-reload')!
-	refuse_reload('UnknownFixtureDirective yes\n')!
+	invalid_config := 'PrivateFixtureDirective private-configuration-token\n'
+	os.write_file(config_path, invalid_config)!
+	invalid := capture([admin, 'services', 'ssh-check'])
+	if invalid.exit_code != 1 || invalid.output.trim_space() != check_refused {
+		return error('standalone validation did not refuse invalid configuration with a fixed diagnostic')
+	}
+	refuse_reload(invalid_config)!
 	checked(['/bin/busybox', 'mkfifo', '/etc/ssh/blocked-host-key'])!
+	blocked_config := 'Port 22245\n' + listener_config + 'HostKey /etc/ssh/blocked-host-key\n'
+	os.write_file(config_path, blocked_config)!
 	started := time.sys_mono_now()
-	refuse_reload('Port 22245\n' + listener_config + 'HostKey /etc/ssh/blocked-host-key\n')!
-	if time.sys_mono_now() - started < 4 * time.second {
+	blocked := capture([admin, 'services', 'ssh-check'])
+	if blocked.exit_code != 1 || blocked.output.trim_space() != 'vinix-system: OpenSSH configuration validation timed out'
+		|| time.sys_mono_now() - started < 4 * time.second {
+		return error('standalone validation did not time out on a blocked host key')
+	}
+	reload_started := time.sys_mono_now()
+	refuse_reload(blocked_config)!
+	if time.sys_mono_now() - reload_started < 4 * time.second {
 		return error('the blocked key fixture returned before reaching the validation deadline')
 	}
 	os.rm('/etc/ssh/blocked-host-key')!
 
 	os.write_file(config_path, 'Port 22245\n' + listener_config)!
+	check_configuration()!
+	require_openssh(endpoint)!
+	require_closed(reloaded_endpoint)!
+	if live_listener_pid(1)! != pid || !client.is_alive() || os.exists(ssh_profile) {
+		return error('standalone validation changed the listener, connection, or saved profile')
+	}
 	state('reload', 'reload requested')!
 	for _ in 0 .. 40 {
 		require_openssh(reloaded_endpoint) or {
@@ -275,16 +307,25 @@ fn exercise() ! {
 	}
 	help := checked([admin, 'help', 'services'])!
 	if !help.contains('services ssh-start') || !help.contains('services ssh-stop')
-		|| !help.contains('services ssh-reload') {
+		|| !help.contains('services ssh-reload') || !help.contains('services ssh-check') {
 		return error('missing help')
 	}
 	os.write_file(config_path, 'Port 22244\n' + listener_config)!
 	state('status', 'stopped')!
+	missing_key := capture([admin, 'services', 'ssh-check'])
+	if missing_key.exit_code != 1 || missing_key.output.trim_space() != check_refused {
+		return error('standalone validation accepted missing host keys or exposed daemon output')
+	}
 	if capture([admin, 'services', 'ssh-start']).exit_code == 0 {
 		return error('startup accepted missing host keys')
 	}
 	checked(['/usr/bin/ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f',
 		'/etc/ssh/ssh_host_ed25519_key'])!
+	check_configuration()!
+	require_closed(endpoint)!
+	if os.exists('/run/vinix/ssh-service.sock') || os.exists(ssh_profile) {
+		return error('standalone validation created listener state or a saved profile')
+	}
 	os.write_file(config_path, 'Port 22243\n' + listener_config)!
 	mut occupied := net.listen_tcp(.ip, '127.0.0.1:22243', net.ListenOptions{})!
 	blocked := capture([admin, 'services', 'ssh-start'])
@@ -309,7 +350,7 @@ fn exercise() ! {
 	require_closed(reloaded_endpoint)!
 	check_lifecycle_records()!
 	audit := os.read_file('/var/log/vinix/auth.log')!
-	for action in ['start', 'status', 'stop', 'reload'] {
+	for action in ['start', 'status', 'stop', 'reload', 'check'] {
 		if !audit.contains('uid=0 run system-ssh-${action} as root: exit 0') {
 			return error('missing audit outcome for ${action}')
 		}
@@ -317,11 +358,20 @@ fn exercise() ! {
 	if !audit.contains('uid=0 run system-ssh-reload as root: exit 1') {
 		return error('missing refused reload audit outcome')
 	}
+	if !audit.contains('uid=0 run system-ssh-check as root: exit 1') {
+		return error('missing refused standalone validation audit outcome')
+	}
 	dropin := os.read_file(ssh_dropin)!
 	os.write_file(ssh_dropin, dropin.replace('PasswordAuthentication no', 'PasswordAuthentication yes'))!
 	checked([admin, 'services', 'ssh-enable'])!
-	profile := os.lstat('/root/.vinix-ssh.json')!
+	profile := os.lstat(ssh_profile)!
 	if profile.uid != 0 || profile.mode & 0o777 != 0o600 { return error('saved SSH profile is not private') }
+	profile_bytes := os.read_file(ssh_profile)!
+	check_configuration()!
+	if os.lstat(ssh_profile)!.inode != profile.inode || os.read_file(ssh_profile)! != profile_bytes {
+		return error('standalone validation rewrote the saved SSH profile')
+	}
+	println('SSH preflight verified without changing listener or profile')
 	os.write_file('/root/ssh-expected-host.pub', os.read_file(host_key + '.pub')!)!
 	println('SSH persistence saved before reboot')
 	flush_stdout()
