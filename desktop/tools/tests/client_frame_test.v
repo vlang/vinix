@@ -46,6 +46,39 @@ fn test_client_frame_hello_is_opt_in_and_legacy_safe() {
 	assert !app_hello_client_frame(hello)
 }
 
+fn test_hosted_window_title_is_optional_and_bounded() {
+	assert app_hello_window_title(app_hello()) == ''
+	mut hello := [u8(`V`), `E`, `X`, `T`]
+	wire_put_u32(mut hello, app_extended_client_frame | app_extended_window_title)
+	wire_put_u32(mut hello, 1)
+	wire_put_string(mut hello, 'Witty 日本語')
+	assert app_hello_client_frame(hello)
+	assert app_hello_window_title(hello) == 'Witty 日本語'
+	assert app_hello_window_title(hello[..hello.len - 1]) == ''
+	hello[5] = 0
+	assert app_hello_window_title(hello) == ''
+	hello[5] = 2
+	hello[16] = 0
+	assert app_hello_window_title(hello) == ''
+	hello[16] = 0xff
+	assert app_hello_window_title(hello) == ''
+	hello.trim(12)
+	wire_put_string(mut hello, 'a'.repeat(window_title_max_bytes + 1))
+	assert app_hello_window_title(hello) == ''
+}
+
+fn test_hosted_window_displays_client_title_and_keeps_launcher_identity() {
+	mut d := Desktop{}
+	d.spawn('Terminal', .app, 100, 80, 400, 260)
+	remote := &RemoteApp{ window_title: 'Witty' }
+	d.apps << remote
+	d.windows[0].app_index = 0
+	assert d.window_display_title(&d.windows[0]) == 'Witty'
+	assert d.windows[0].title == 'Terminal'
+	d.windows[0].recovery = true
+	assert d.window_display_title(&d.windows[0]) == app_title_text('Terminal')
+}
+
 fn test_client_frame_fills_window_under_every_theme_and_recovers_standard_controls() {
 	mut d := client_frame_test_desktop()
 	for theme in [ThemeKind.default_, .macos, .windows7, .windows_xp] {

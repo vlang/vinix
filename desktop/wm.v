@@ -697,7 +697,7 @@ fn (mut d Desktop) window_element(window_index int) ui2.Element {
 			contents.len = contents.len - 1
 		}
 	}
-	title_text := if toolbar.text.len > 0 { toolbar.text } else { app_title_text(window.title) }
+	title_text := if toolbar.text.len > 0 { toolbar.text } else { d.window_display_title(window) }
 	title_style := ui2.TextStyle{
 		color: title_text_color
 		size:  theme.title_size
@@ -2197,7 +2197,7 @@ fn (d &Desktop) taskbar_entries() []TaskbarEntry {
 			}
 			out << TaskbarEntry{
 				id:           window.id_task
-				label:        app_title_text(window.title)
+				label:        d.window_display_title(window)
 				icon:         window.icon
 				active:       window.id == d.focus && !window.minimized
 				minimized:    window.minimized
@@ -2262,7 +2262,7 @@ fn (d &Desktop) taskbar_entries() []TaskbarEntry {
 			label:        if count > 1 {
 				d.taskbar_group_label(window.title, count)
 			} else {
-				app_title_text(window.title)
+				d.window_display_title(window)
 			}
 			icon:         d.windows[newest_index].icon
 			active:       active

@@ -307,7 +307,7 @@ fn test_switcher_shows_titles_in_the_desktop_language() {
 	desktop.switcher.started -= switcher_reveal_ms
 	desktop.update_switcher()
 	assert desktop.switcher.shown
-	assert desktop.switcher_title() == 'Files'
+	assert desktop.switcher_title() == 'Файлы'
 	begin_frame_elements()
 	panel := desktop.switcher_element()
 	title := i18n_apps_element(panel, 'switcher.title') or { panic('missing title') }

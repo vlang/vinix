@@ -115,6 +115,22 @@ mut:
 	attention_seen int
 }
 
+const window_title_max_bytes = 128
+
+fn window_title_valid(title string) bool {
+	if title.len == 0 || title.len > window_title_max_bytes { return false }
+	for byte in title { if byte < 32 || byte == 127 { return false } }
+	return true
+}
+
+fn (d &Desktop) window_display_title(window &Window) string {
+	if !window.recovery && window.app_index >= 0 && window.app_index < d.apps.len {
+		app := d.apps[window.app_index]
+		if app is RemoteApp && app.window_title != '' { return app.window_title }
+	}
+	return app_title_text(window.title)
+}
+
 fn (w &Window) frame_rect() ui2.Rect {
 	return ui2.rect(f64(w.x), f64(w.y), f64(w.width), f64(w.height))
 }

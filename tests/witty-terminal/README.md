@@ -21,3 +21,19 @@ The [artifact directory](</Users/alex/.local/state/vinix/witty-terminal.kSDByl/a
 contains the test ISO, QEMU screenshot and serial log, compact archive, and
 inspection results. `SHA256SUMS` has SHA-256
 `e27d75c6c6e5d65d48216b9a20130a87e32b192a872f1be451dd01fb4c9fad54`.
+
+## Hosted UI2 window title
+
+For the title check, the ARM64 test ISO used the compositor built from Vinix
+`53fc96e6c7f25f5e9bba1910517755c3d817eb9f` with the title changes in this
+commit. Witty was rebuilt from `a5f12f2422fd1717dace27e33771b42545b42055`
+with the same hosted backend. In QEMU, the Terminal shortcut opened a window
+labelled Witty in the title bar and taskbar. The shell reported
+`/usr/bin/witty` as its parent and `TERM=xterm-witty`.
+
+The `client_frame`, `switcher`, and `i18n_apps` host suites passed. The title
+checks cover legacy replies, truncated or invalid titles, and UTF-8 titles.
+The [artifact directory](</Users/alex/.local/state/vinix/ui2-title.aFWqpM/artifacts>)
+contains the test ISO, screenshot, serial log, and host test output.
+`SHA256SUMS` has SHA-256
+`14b36bda8709e27502ba91fd2ce338ef4c4079b6448e23272183647123c410b9`.

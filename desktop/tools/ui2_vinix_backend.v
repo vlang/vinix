@@ -29,10 +29,12 @@ pub fn set_window_decorated(decorated bool) {
 	vinix_window_decorated = decorated
 }
 
-fn vinix_window_hello() []u8 {
+fn vinix_window_hello(title string) []u8 {
 	mut hello := [u8(`V`), `E`, `X`, `T`]
-	vinix_put_u32(mut hello, 4) // client-frame extension
+	has_title := title.len > 0 && title.len <= 128
+	vinix_put_u32(mut hello, 4 | if has_title { u32(512) } else { u32(0) })
 	vinix_put_u32(mut hello, if vinix_window_decorated { u32(0) } else { u32(1) })
+	if has_title { vinix_put_string(mut hello, title) }
 	return hello
 }
 
@@ -858,13 +860,6 @@ fn vinix_handle_key(input string) {
 }
 
 fn vinix_serve(request_fd int, response_fd int) {
-	initial_state := vinix_default_state()
-	hello := vinix_window_hello()
-	vinix_send_response(response_fd, true, initial_state, hello)
-	unsafe {
-		initial_state.free()
-		hello.free()
-	}
 	vinix_running = true
 	for vinix_running {
 		header := vinix_read_exact(request_fd, vinix_request_header_size) or { break }
@@ -962,8 +957,8 @@ pub fn run(build_fn BuildFn, event_fn EventFn) {
 	run_window('App', 800, 600, build_fn, event_fn)
 }
 
-pub fn run_window(_title string, width int, height int, build_fn BuildFn, event_fn EventFn) {
-	run_window_with_min_size(_title, width, height, 0, 0, build_fn, event_fn)
+pub fn run_window(title string, width int, height int, build_fn BuildFn, event_fn EventFn) {
+	run_window_with_min_size(title, width, height, 0, 0, build_fn, event_fn)
 }
 
 fn run_window_with_min_size(title string, width int, height int, _min_width int, _min_height int,
@@ -977,6 +972,13 @@ fn run_window_with_min_size(title string, width int, height int, _min_width int,
 	request_fd, response_fd := vinix_process_fds() or {
 		eprintln('ui2: this headless application must be launched by Vinix')
 		return
+	}
+	initial_state := vinix_default_state()
+	hello := vinix_window_hello(title)
+	vinix_send_response(response_fd, true, initial_state, hello)
+	unsafe {
+		initial_state.free()
+		hello.free()
 	}
 	vinix_serve(request_fd, response_fd)
 }

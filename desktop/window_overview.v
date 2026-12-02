@@ -393,7 +393,7 @@ fn (d &Desktop) window_overview_card(index int, x int, y int, width int, height 
 	selected := window.id == d.overview.selected_id
 	hovered := d.hover == window.id_preview
 	mut children := frame_elements(4)
-	children << ui2.label('', app_title_text(window.title), ui2.rect(10, 7, f64(width - 20), 21),
+	children << ui2.label('', d.window_display_title(window), ui2.rect(10, 7, f64(width - 20), 21),
 		ui2.TextStyle{ color: taskbar_preview_text, size: 13, bold: selected, lines: 1 })
 	image_y := 32
 	image_width := if width - 20 > 0 { width - 20 } else { 1 }

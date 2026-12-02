@@ -64,14 +64,8 @@ fn (mut s FramebufferServer) close() {
 	s.directory = ''
 }
 
-fn framebuffer_title_valid(title string) bool {
-	if title.len == 0 || title.len > 128 { return false }
-	for byte in title { if byte < 32 || byte == 127 { return false } }
-	return true
-}
-
 fn (mut d Desktop) attach_framebuffer(mut s FramebufferServer, mut c windowfb.Connection, request &windowfb.Message) ! {
-	if request.kind != .create || request.value < 0 || request.value & ~windowfb.client_features != 0 || !framebuffer_title_valid(request.text()) {
+	if request.kind != .create || request.value < 0 || request.value & ~windowfb.client_features != 0 || !window_title_valid(request.text()) {
 		return error('invalid window creation request')
 	}
 	if request.value & windowfb.kitty_keyboard != 0 && !s.key_events { return error('Kitty keyboard input requires physical console events') }
@@ -220,7 +214,7 @@ fn (mut d Desktop) poll_framebuffer_server(mut s FramebufferServer) {
 					app.failed = true
 					break
 				}
-				if request.kind == .set_title && request.x == 0 && request.y == 0 && request.value == 0 && framebuffer_title_valid(request.text()) {
+				if request.kind == .set_title && request.x == 0 && request.y == 0 && request.value == 0 && window_title_valid(request.text()) {
 					previous := app.title
 					app.title = request.text().clone()
 					d.windows[index].title = app.title

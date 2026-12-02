@@ -359,6 +359,9 @@ second window system or image service at runtime.
 The compositor passes standalone apps their protocol pipes as
 `VINIX_REQUEST_FD` and `VINIX_RESPONSE_FD` environment variables, leaving
 their command line free for document paths.
+The hosted UI2 backend sends the title passed to `ui2.run_window` in its
+startup reply. The compositor uses it in window chrome and previews. The
+catalog supplies the launcher identity and the fallback for older clients.
 
 The compositor keeps a content-keyed binary in the persistent
 `build-aarch64-desktop-apps/` cache, outside the disposable compositor and

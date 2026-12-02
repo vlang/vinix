@@ -15,6 +15,7 @@
 // can actually draw.
 module main
 
+import encoding.utf8
 import math.bits
 import ui2
 import os
@@ -74,7 +75,8 @@ const app_extended_wallpapers = u32(64)
 const app_extended_settings_icons = u32(128)
 // What the desktop draws with, above the pointer speed in the same field.
 const app_extended_renderer = u32(256)
-const app_extended = app_extended_luna | app_extended_taskbar_visibility | app_extended_client_frame | app_extended_toolbar_glyphs | app_extended_pointer_speed | app_extended_controls | app_extended_wallpapers | app_extended_settings_icons | app_extended_renderer
+const app_extended_window_title = u32(512)
+const app_extended = app_extended_luna | app_extended_taskbar_visibility | app_extended_client_frame | app_extended_toolbar_glyphs | app_extended_pointer_speed | app_extended_controls | app_extended_wallpapers | app_extended_settings_icons | app_extended_renderer | app_extended_window_title
 const app_extended_option = '--app-extended='
 const app_extended_mark = [u8(`V`), `E`, `X`, `T`]!
 
@@ -98,6 +100,20 @@ fn app_hello_extended(payload []u8) u32 {
 		}
 	}
 	return u32(payload[4]) | (u32(payload[5]) << 8) | (u32(payload[6]) << 16) | (u32(payload[7]) << 24)
+}
+
+// A length-prefixed UTF-8 title follows the client-frame word in the hello.
+fn app_hello_window_title(payload []u8) string {
+	if payload.len < 16 || app_hello_extended(payload) & app_extended_window_title == 0 {
+		return ''
+	}
+	mut reader := WireReader{ data: payload, index: 12 }
+	length := reader.take_u32() or { return '' }
+	if length == 0 || length > window_title_max_bytes || length > u32(payload.len - reader.index) {
+		return ''
+	}
+	title := unsafe { tos(&payload[reader.index], int(length)) }
+	return if window_title_valid(title) && utf8.validate_str(title) { title.clone() } else { '' }
 }
 
 // Header byte 7 was reserved and zero in version 10. Bit 0 now requests a
@@ -1479,6 +1495,7 @@ mut:
 	// Its app_extended, from its first response.
 	peer_extended u32
 	client_frame bool
+	window_title string
 	desktop_services bool
 	clipboard_copy bool
 	color_sample     ColorMeterReport
@@ -1595,6 +1612,7 @@ fn start_remote_app_at_with_timeout(path string, factory AppFactory, mut desktop
 	remote.peer_features = reply.features
 	remote.peer_extended = app_hello_extended(reply.payload)
 	remote.client_frame = app_hello_client_frame(reply.payload)
+	remote.window_title = app_hello_window_title(reply.payload)
 	if reply.payload.cap > 0 {
 		unsafe { reply.payload.free() }
 	}
@@ -1904,6 +1922,10 @@ fn (a &RemoteApp) report_diagnostic(event diagnosticlog.Event) {
 fn (mut a RemoteApp) finish_transport(kind ?diagnosticlog.Kind, budget_ms int, grace_ms u64) {
 	if a.closed { return }
 	a.closed = true
+	if a.window_title.len > 0 {
+		unsafe { a.window_title.free() }
+		a.window_title = ''
+	}
 	pid := a.pid
 	a.pid = -1
 	child := desktop_poll_app_child(pid, grace_ms)
