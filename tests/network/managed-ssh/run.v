@@ -14,20 +14,23 @@ fn run() ! {
 	kernel, input, state := os.abs_path(os.args[2]), os.abs_path(os.args[3]), os.abs_path(os.args[4])
 	os.mkdir(state, mode: 0o700)!
 	stage := state + '/stage'
-	for directory in ['bin', 'etc/ssh/sshd_config.d', 'home', 'lib', 'run', 'usr/bin', 'usr/lib/ssh',
-		'usr/sbin', 'usr/share/vinix/actions', 'var/empty', 'var/log'] {
+	for directory in ['bin', 'etc/pam.d', 'etc/ssh/sshd_config.d', 'home', 'lib', 'run', 'usr/bin',
+		'usr/lib/security', 'usr/lib/ssh', 'usr/sbin', 'usr/share/vinix/actions', 'var/empty', 'var/log'] {
 		os.mkdir_all(stage + '/' + directory)!
 	}
 	for path in ['bin/busybox', 'etc/passwd', 'etc/group', 'etc/shadow', 'lib/ld-musl-${arch}.so.1',
 		'usr/lib/libcrypto.so.3', 'usr/lib/libpam.so.0', 'usr/lib/libz.so.1',
-		'usr/lib/ssh/sshd-session.pam', 'usr/bin/ssh-keygen', 'usr/sbin/sshd.pam'] {
+		'usr/lib/security/pam_exec.so', 'usr/lib/security/pam_nologin.so', 'usr/lib/security/pam_permit.so',
+		'usr/lib/ssh/sshd-session.pam', 'usr/bin/ssh', 'usr/bin/ssh-keygen', 'usr/sbin/sshd.pam'] {
 		os.cp(input + '/' + path, stage + '/' + path)!
 	}
+	os.cp(root + '/build-support/sshd/vinix.conf', stage + '/etc/ssh/sshd_config.d/90-vinix.conf')!
+	os.cp(root + '/build-support/sshd/vinix-sshd.pam', stage + '/etc/pam.d/vinix-sshd')!
 	os.symlink('/bin/busybox', stage + '/bin/sh')!
 	os.symlink('sshd.pam', stage + '/usr/sbin/sshd')!
 	os.symlink('ld-musl-${arch}.so.1', stage + '/lib/libc.musl-${arch}.so.1')!
 	os.chmod(stage + '/etc/shadow', 0o600)!
-	for name in ['status', 'start', 'stop'] {
+	for name in ['status', 'start', 'stop', 'reload'] {
 		action := 'system-ssh-${name}'
 		os.cp(root + '/tools/accounts/actions/' + action, stage + '/usr/share/vinix/actions/' + action)!
 	}
@@ -45,7 +48,8 @@ fn run() ! {
 		name:      'managed-ssh'
 		about:     'Administrator-authenticated OpenSSH lifecycle and private system diagnostics'
 		arches:    [arch]
-		required:  ['HWTEST START managed-ssh', 'HWTEST PASS managed-ssh']
+		required:  ['HWTEST START managed-ssh', 'SSH reload preserved an authenticated session',
+			'HWTEST PASS managed-ssh']
 		forbidden: ['HWTEST FAIL managed-ssh']
 		ending:    .running
 	}, hwhost.Run{ kernel: kernel, guest: guest, extras: stage, state: state + '/boot', timeout: 90 })

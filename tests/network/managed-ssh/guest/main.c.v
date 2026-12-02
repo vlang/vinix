@@ -24,6 +24,9 @@ const admin = '/usr/bin/vinix-admin'
 const system = '/usr/sbin/vinix-system'
 const diagnostics = '/usr/bin/vinix-diagnostics'
 const endpoint = '127.0.0.1:22244'
+const reloaded_endpoint = '127.0.0.1:22245'
+const config_path = '/etc/ssh/sshd_config'
+const listener_config = 'ListenAddress 127.0.0.1\nPerSourcePenalties no\nInclude /etc/ssh/sshd_config.d/90-vinix.conf\n'
 
 fn capture(argv []string) os.Result {
 	mut command := os.new_process(argv[0])
@@ -48,8 +51,8 @@ fn state(verb string, expected string) ! {
 	if !result.contains('Managed OpenSSH listener ${expected}') { return error(result) }
 }
 
-fn require_openssh() ! {
-	mut client := net.dial_tcp(endpoint)!
+fn require_openssh(address string) ! {
+	mut client := net.dial_tcp(address)!
 	defer { client.close() or {} }
 	client.set_read_timeout(2 * time.second)
 	mut line := []u8{len: 80}
@@ -59,15 +62,26 @@ fn require_openssh() ! {
 	}
 }
 
+fn require_closed(address string) ! {
+	if mut client := net.dial_tcp(address) {
+		client.close() or {}
+		return error('${address} still accepts connections')
+	}
+}
+
 fn check_ordinary_denial() ! {
 	child := C.fork()
 	if child == 0 {
 		if C.setgid(1000) != 0 || C.setuid(1000) != 0 { exit(2) }
 		denied := capture([admin, 'services', 'ssh-stop'])
 		direct := capture([system, 'ssh', 'stop'])
+		reload := capture([admin, 'services', 'ssh-reload'])
+		reload_direct := capture([system, 'ssh', 'reload'])
 		log := capture([diagnostics, 'show', '--system'])
 		exit(if denied.exit_code != 0 && denied.output.contains('not permitted')
 			&& direct.exit_code != 0 && direct.output.contains('only root')
+			&& reload.exit_code != 0 && reload.output.contains('not permitted')
+			&& reload_direct.exit_code != 0 && reload_direct.output.contains('only root')
 			&& log.exit_code != 0 && log.output.contains('require root') && !log.output.contains('sshd') {
 			0
 		} else {
@@ -85,7 +99,8 @@ fn events() ![]diagnosticlog.Event {
 	mut records := []diagnosticlog.Event{}
 	for line in text.split_into_lines() {
 		record := json2.decode[diagnosticlog.Event](line)!
-		if record.kind in [.service_started, .service_start_failed, .service_exited, .service_stop_timeout] {
+		if record.kind in [.service_started, .service_start_failed, .service_exited, .service_stop_timeout,
+			.service_reload_requested, .service_reload_failed] {
 			if record.component != 'sshd' { return error('unexpected service component') }
 			records << record
 		}
@@ -120,6 +135,77 @@ fn wait_for_exit(pid int, signal int) ! {
 	return error('managed listener exit was not recorded')
 }
 
+fn wait_for_line(mut process os.Process, expected string) ! {
+	mut output := ''
+	for _ in 0 .. 100 {
+		output += process.stdout_read()
+		if output.split_into_lines().contains(expected) { return }
+		if !process.is_alive() { break }
+		time.sleep(100 * time.millisecond)
+	}
+	output += process.stdout_read()
+	if output.split_into_lines().contains(expected) { return }
+	return error('SSH session did not print ${expected}: ${output}')
+}
+
+fn refuse_reload(configuration string) ! {
+	os.write_file(config_path, configuration)!
+	invalid := capture([admin, 'services', 'ssh-reload'])
+	if invalid.exit_code != 1 || !invalid.output.contains('failed validation') {
+		return error('invalid reload had an unexpected outcome: ${invalid.output}')
+	}
+	require_openssh(endpoint)!
+	require_closed(reloaded_endpoint)!
+}
+
+fn check_reload() ! {
+	pid := live_listener_pid(1)!
+	identity := '/root/managed-client-key'
+	checked(['/usr/bin/ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', identity])!
+	os.mkdir('/root/.ssh', mode: 0o700)!
+	os.cp(identity + '.pub', '/root/.ssh/authorized_keys')!
+	mut client := os.new_process('/usr/bin/ssh')
+	client.set_args(['-F', '/dev/null', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=3',
+		'-o', 'StrictHostKeyChecking=accept-new', '-o', 'UserKnownHostsFile=/root/known_hosts',
+		'-o', 'IdentitiesOnly=yes', '-i', identity, '-p', '22244', 'root@127.0.0.1',
+		'/sbin/init ssh-reload-checkpoint'])
+	client.set_redirect_stdio_merged()
+	client.run()
+	defer {
+		if client.is_alive() { client.signal_kill() }
+		client.wait()
+		client.close()
+	}
+	wait_for_line(mut client, 'before-reload')!
+	refuse_reload('UnknownFixtureDirective yes\n')!
+	checked(['/bin/busybox', 'mkfifo', '/etc/ssh/blocked-host-key'])!
+	started := time.sys_mono_now()
+	refuse_reload('Port 22245\n' + listener_config + 'HostKey /etc/ssh/blocked-host-key\n')!
+	if time.sys_mono_now() - started < 4 * time.second {
+		return error('the blocked key fixture returned before reaching the validation deadline')
+	}
+	os.rm('/etc/ssh/blocked-host-key')!
+
+	os.write_file(config_path, 'Port 22245\n' + listener_config)!
+	state('reload', 'reload requested')!
+	for _ in 0 .. 40 {
+		require_openssh(reloaded_endpoint) or {
+			time.sleep(100 * time.millisecond)
+			continue
+		}
+		break
+	}
+	require_openssh(reloaded_endpoint)!
+	require_closed(endpoint)!
+	if live_listener_pid(1)! != pid { return error('reload changed the listener PID') }
+	if !client.is_alive() { return error('the authenticated SSH session ended during reload') }
+	client.stdin_write('after-reload\n')
+	wait_for_line(mut client, 'after-reload')!
+	client.wait()
+	if client.code != 0 { return error('SSH client failed after reload') }
+	println('SSH reload preserved an authenticated session')
+}
+
 fn check_lifecycle_records() ! {
 	state('start', 'running')!
 	abnormal := live_listener_pid(2)!
@@ -140,9 +226,15 @@ fn check_lifecycle_records() ! {
 	starts := log.filter(it.kind == .service_started)
 	exits := log.filter(it.kind == .service_exited)
 	failed := log.filter(it.kind == .service_start_failed)
+	reloads := log.filter(it.kind == .service_reload_requested)
+	refused := log.filter(it.kind == .service_reload_failed)
 	if starts.len != 3 || exits.len != 3 || failed.len != 2 || exits[0].pid != starts[0].pid
 		|| failed.any(it.pid != 0 || it.value != 0) {
 		return error('wrong managed listener lifecycle counts or identities')
+	}
+	if refused.len != 2 || reloads.len != 1 || refused.any(it.pid != starts[0].pid || it.value != 1)
+		|| reloads[0].pid != starts[0].pid || reloads[0].value != 0 {
+		return error('missing or incorrect managed reload journal outcomes')
 	}
 	exported := checked([diagnostics, 'export', '--system'])!
 	if exported.contains('sshd') || exported.contains('time_unix') || exported.contains('pid')
@@ -150,11 +242,13 @@ fn check_lifecycle_records() ! {
 		return error('aggregate export exposed private listener details')
 	}
 	summary := json2.decode[diagnosticlog.Summary](exported)!
-	if summary.version != 1 || summary.events.len != 4
+	if summary.version != 1 || summary.events.len != 6
 		|| !summary.events.any(it.kind == .service_started && it.count == 3)
 		|| !summary.events.any(it.kind == .service_exited && it.count == 3)
 		|| !summary.events.any(it.kind == .service_start_failed && it.count == 2)
-		|| !summary.events.any(it.kind == .service_stop_timeout && it.count == 1) {
+		|| !summary.events.any(it.kind == .service_stop_timeout && it.count == 1)
+		|| !summary.events.any(it.kind == .service_reload_requested && it.count == 1)
+		|| !summary.events.any(it.kind == .service_reload_failed && it.count == 2) {
 		return error('aggregate export did not count the private lifecycle outcomes')
 	}
 }
@@ -175,46 +269,59 @@ fn exercise() ! {
 		time.sleep(30 * time.millisecond)
 	}
 	help := checked([admin, 'help', 'services'])!
-	if !help.contains('services ssh-start') || !help.contains('services ssh-stop') {
+	if !help.contains('services ssh-start') || !help.contains('services ssh-stop')
+		|| !help.contains('services ssh-reload') {
 		return error('missing help')
 	}
-	os.write_file('/etc/ssh/sshd_config', 'Port 22244\nListenAddress 127.0.0.1\nPerSourcePenalties no\n')!
+	os.write_file(config_path, 'Port 22244\n' + listener_config)!
 	state('status', 'stopped')!
 	if capture([admin, 'services', 'ssh-start']).exit_code == 0 {
 		return error('startup accepted missing host keys')
 	}
 	checked(['/usr/bin/ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f',
 		'/etc/ssh/ssh_host_ed25519_key'])!
-	os.write_file('/etc/ssh/sshd_config', 'Port 22243\nListenAddress 127.0.0.1\nPerSourcePenalties no\n')!
+	os.write_file(config_path, 'Port 22243\n' + listener_config)!
 	mut occupied := net.listen_tcp(.ip, '127.0.0.1:22243', net.ListenOptions{})!
 	blocked := capture([admin, 'services', 'ssh-start'])
 	occupied.close()!
 	if blocked.exit_code == 0 { return error('startup accepted an occupied listen port') }
 	state('status', 'stopped')!
-	os.write_file('/etc/ssh/sshd_config', 'Port 22244\nListenAddress 127.0.0.1\nPerSourcePenalties no\n')!
+	stopped := capture([admin, 'services', 'ssh-reload'])
+	if stopped.exit_code == 0 || !stopped.output.contains('listener is stopped') {
+		return error('reload operated on a stopped listener: ${stopped.output}')
+	}
+	os.write_file(config_path, 'Port 22244\n' + listener_config)!
 	state('start', 'running')!
 	defer { capture([admin, 'services', 'ssh-stop']) }
 	state('start', 'running')!
 	state('status', 'running')!
 	check_ordinary_denial()!
-	require_openssh()!
+	require_openssh(endpoint)!
+	check_reload()!
 	state('stop', 'stopped')!
 	state('stop', 'stopped')!
 	state('status', 'stopped')!
-	if mut client := net.dial_tcp(endpoint) {
-		client.close() or {}
-		return error('listener port still accepts connections after stop')
-	}
+	require_closed(reloaded_endpoint)!
 	check_lifecycle_records()!
 	audit := os.read_file('/var/log/vinix/auth.log')!
-	for action in ['start', 'status', 'stop'] {
+	for action in ['start', 'status', 'stop', 'reload'] {
 		if !audit.contains('uid=0 run system-ssh-${action} as root: exit 0') {
 			return error('missing audit outcome for ${action}')
 		}
 	}
+	if !audit.contains('uid=0 run system-ssh-reload as root: exit 1') {
+		return error('missing refused reload audit outcome')
+	}
 }
 
 fn main() {
+	if os.args.len == 2 && os.args[1] == 'ssh-reload-checkpoint' {
+		println('before-reload')
+		flush_stdout()
+		if os.get_line() != 'after-reload' { exit(1) }
+		println('after-reload')
+		return
+	}
 	$if amd64 {
 		fd := C.open(c'/dev/com1', C.O_WRONLY)
 		if fd >= 0 {

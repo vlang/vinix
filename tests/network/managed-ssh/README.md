@@ -1,21 +1,26 @@
 # Managed OpenSSH listener
 
-The guest exercises `vinix-admin services ssh-status`, `ssh-start` and
-`ssh-stop` through the real authentication daemon and installed action files.
-It uses the packaged OpenSSH executable on loopback, generates a disposable
-host key, and checks the OpenSSH protocol identification. It checks idempotent
-start and stop, missing keys, an occupied listen port, refusal of an ordinary
-account through both entry points, and successful audit outcomes.
+The guest exercises `vinix-admin services ssh-status`, `ssh-start`, `ssh-stop`,
+and `ssh-reload` through the real authentication daemon and installed action
+files. It uses the packaged OpenSSH client and PAM server on loopback, generates
+disposable host and client keys, and checks the OpenSSH protocol identification.
+It checks idempotent start and stop, missing keys, an occupied listen port,
+refusal of an ordinary account through both entry points, and audit outcomes.
+Reload refuses a stopped listener and invalid configuration, and bounds a
+blocked host key read. The valid reload moves the listener to a new port under
+the same PID. One authenticated session exchanges data before and after that
+change.
 
 The fixture also stages the system diagnostics CLI. It checks exactly one
 record per listener transition, including an unexpected SIGKILL and a
-stopped listener that forces a bounded shutdown to escalate. It verifies
-raw wait status and listener PID in the system journal, ordinary-account
-denial, and redaction of identifiers in the exported counts.
+stopped listener that forces a bounded shutdown to escalate. It verifies raw
+wait status, validation refusal, and signal delivery with the listener PID in
+the system journal. It also verifies ordinary-account denial and redaction of
+identifiers in the exported counts.
 
-Run with a built Vinix kernel and a staged root containing the packaged PAM
-OpenSSH server and its runtime libraries. The mode and toolchain variables
-are shared with the hardware-platform tests.
+Run with a built Vinix kernel and a staged root containing the packaged OpenSSH
+client, PAM server and the PAM runtime modules shipped with Vinix. The mode and
+toolchain variables are shared with the hardware-platform tests.
 
 ```sh
 v -path '@vlib|@vmodules|tests/hardware-platform' run tests/network/managed-ssh/run.v \
@@ -49,3 +54,17 @@ The complete fixture workspaces and host test log are retained in
 The archive matched every file, path, type, mode, and link in the test
 workspace. Its SHA-256 is
 `ce1f21022f0c031304ceb517ca15fadab7567658708e39897d3d371f199d159c`.
+
+### Configuration reload qualification
+
+Implementation `1a612848b` passed on AArch64 HVF and x86-64 TCG with the
+packaged OpenSSH 9.9p2 client and PAM server, using the retained kernels from
+`c69c7fb04`. All five native account authorization, administrator CLI, and
+diagnostics journal test files passed.
+
+The checked archive is
+`~/.local/state/vinix/section18-ssh-reload.xWvx3l/managed-ssh-reload.tar.gz`.
+It retains both guest workspaces, the V fixture sources, the native test log,
+and the input checksums. The archive matched all bytes, paths, types, modes,
+and link targets in the retained workspace. Its SHA-256 is
+`7546450770890f960d7901af2e6e04fbf05333911d501f41ba917f24b8df1475`.
