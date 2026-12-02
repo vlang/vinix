@@ -65,5 +65,6 @@ boot images, firmware, readback and serial transcripts.
 
 The retained bundle at
 `/Users/alex/.local/state/vinix/section17-native-tls-20261202` passed all
-170 checksums. Its `SHA256SUMS` digest is
-`3cb32beb6bf4ff149743a4fda87e27ca9fafa5a351d5b2bdceec208f5690093c`.
+169 checksums in a separate verification after the inventory tool ran outside
+the bundle. Its `SHA256SUMS` digest is
+`70ddaf219a80e38a753843fdcb8a0ca5164a4499293986432603d4e912e0a12f`.
