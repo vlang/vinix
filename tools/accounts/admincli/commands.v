@@ -75,6 +75,7 @@ pub const commands = [
 	Command{'updates', 'status', [], '', [], false},
 	Command{'updates', 'trial-receipt', ['CHALLENGE'], '', [], false},
 	Command{'updates', 'installed-receipt', ['CHALLENGE'], '', [], false},
+	Command{'updates', 'installed-ready', ['CHALLENGE'], '', [], false},
 	Command{'updates', 'list', [], packages, ['--json', 'updates'], false},
 	Command{'updates', 'review-upgrade', [], packages, ['--json', 'review', 'upgrade'], false},
 	Command{'updates', 'apply-upgrade', ['FINGERPRINT'], packages, ['apply'], true},

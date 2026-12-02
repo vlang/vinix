@@ -7,7 +7,7 @@ module diagnosticlog
 
 const boot_id_length = 36
 
-fn valid_boot_id(id string) bool {
+pub fn valid_boot_id(id string) bool {
 	if id.len != boot_id_length || id[14] != `4` || id[19] !in [`8`, `9`, `a`, `b`]! {
 		return false
 	}

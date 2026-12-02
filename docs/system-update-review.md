@@ -212,6 +212,44 @@ source marker. When rolling back to a slot installed with this feature, use
 a new challenge, the older release's reviewed cache and that slot's EFI UUID.
 Firmware can also boot an older installation created before receipt support.
 
+### Verify desktop first-frame readiness
+
+Before restarting into the candidate, read the current kernel UUID through
+your trusted management connection and save it on the workstation.
+
+```sh
+cat /proc/sys/kernel/random/boot_id
+```
+
+Create a fresh challenge for the candidate boot. On the new installed
+system, run the readiness command with root credentials. Transfer its
+single JSON line as `ready.json` through the trusted connection.
+
+```sh
+vinix-admin updates installed-ready "$challenge"
+```
+
+The command succeeds when the root-private journal contains the boot
+helper's desktop first-frame event for the current kernel UUID. It includes
+the normal installed measurements and GPT slot identity. It keeps other
+journal contents private. If the probe has not recorded the first frame,
+the command exits with an error and prints no receipt. An earlier boot's
+event cannot satisfy the probe.
+
+```sh
+/tmp/vinix-system-update check-installed-ready "$approved_fingerprint" \
+    "$new_cache_dir" "$allowed_signers" \
+    x86_64 "$review_base_tag" "$expected_tag" "$expected_commit" \
+    "$challenge" "$esp_partuuid" "$previous_boot_id" ready.json
+```
+
+The verifier uses the signed cache and the installed-slot checks described
+above, then requires the expected first-frame condition and a kernel UUID
+different from the saved one. The condition represents the boot helper's
+console graphics observation. Use further checks for desktop responsiveness,
+application health or network availability. The receipt relies on trusted
+guest access and does not reset a machine or promote a slot.
+
 ## Qualification
 
 The focused test requires `ssh-keygen` and `xorriso`. It signs disposable ISO

@@ -68,6 +68,10 @@ fn execute(command admincli.Command, args []string) ! {
 		println(trialboot.collect_installed(args[0])!.encode())
 		return
 	}
+	if command.group == 'updates' && command.verb == 'installed-ready' {
+		println(trialboot.collect_installed_ready(args[0])!.encode())
+		return
+	}
 	if command.program == '' {
 		if command.arguments.len == 0 {
 			release_status()

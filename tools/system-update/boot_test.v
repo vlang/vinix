@@ -86,4 +86,21 @@ fn test_installed_boot_receipt_binds_slot_and_signed_source_marker() ! {
 		verify_installed_receipt(altered, challenge, slot.esp_guid, 'x86_64', tag, inventory) or { continue }
 		return error('accepted a mismatched installed boot measurement')
 	}
+	previous := '11111111-2222-4333-8444-555555555555'
+	current := '66666666-7777-4888-9999-aaaaaaaaaaaa'
+	ready := trialboot.InstalledReadyReceipt{
+		format:    1
+		installed: receipt
+		boot_id:   current
+		condition: trialboot.desktop_ready_condition
+	}
+	verify_ready_boot(ready, previous)!
+	for invalid in [trialboot.InstalledReadyReceipt{...ready, boot_id: previous},
+		trialboot.InstalledReadyReceipt{...ready, boot_id: current.to_upper()},
+		trialboot.InstalledReadyReceipt{...ready, format: 2},
+		trialboot.InstalledReadyReceipt{...ready, condition: 'boot-started'}] {
+		verify_ready_boot(invalid, previous) or { continue }
+		return error('accepted invalid or earlier readiness evidence')
+	}
+	if _ := verify_ready_boot(ready, '') { return error('accepted a missing baseline boot UUID') }
 }

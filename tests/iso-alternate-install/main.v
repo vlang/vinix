@@ -80,7 +80,8 @@ fn disk_layout_digest(path string) ![]string {
 		extent_digest(path, foreign_first * sector_bytes, foreign_sectors * sector_bytes)!]
 }
 
-fn build_iso(host hwhost.Host, state string, guest string, admin string, kernel string, release string, entry string) !string {
+fn build_iso(host hwhost.Host, state string, guest string, admin string, diagnostics string,
+	kernel string, release string, entry string) !string {
 	stage := os.join_path(state, release)
 	extras := os.join_path(stage, 'extras', 'etc')
 	os.mkdir_all(extras)!
@@ -91,6 +92,12 @@ fn build_iso(host hwhost.Host, state string, guest string, admin string, kernel 
 		path := os.join_path(bin, 'vinix-admin')
 		os.cp(admin, path)!
 		os.chmod(path, 0o755)!
+		helper := os.join_path(stage, 'extras', 'usr', 'libexec')
+		os.mkdir_all(helper)!
+		os.mkdir_all(os.join_path(stage, 'extras', 'var', 'log'))!
+		boot_probe := os.join_path(helper, 'vinix-diagnostics-boot')
+		os.cp(diagnostics, boot_probe)!
+		os.chmod(boot_probe, 0o755)!
 	}
 	archive := hwhost.build_initramfs(guest, 'alternate-install', stage,
 		os.dir(extras))!
@@ -211,10 +218,16 @@ fn run() ! {
 		hwhost.build_program_with_flags(host, os.join_path(root, 'tools', 'accounts', 'admin.v'),
 			os.join_path(state, 'guest'), 'vinix-admin', ['.', 'tools/accounts'], ['-manualfree'])!
 	} else { '' }
+	diagnostics := if signed {
+		hwhost.build_program_with_flags(host, os.join_path(root, 'desktop', 'services', 'diagnostics'),
+			os.join_path(state, 'guest'), 'vinix-diagnostics', ['.'], ['-manualfree'])!
+	} else { '' }
 	old := if signed { original_tag } else { 'original' }
 	next := if signed { candidate_tag } else { 'candidate' }
-	original := build_iso(host, state, guest, admin, os.real_path(os.args[1]), old, old_entry)!
-	candidate := build_iso(host, state, guest, admin, os.real_path(os.args[2]), next, next_entry)!
+	original := build_iso(host, state, guest, admin, diagnostics, os.real_path(os.args[1]), old,
+		old_entry)!
+	candidate := build_iso(host, state, guest, admin, diagnostics, os.real_path(os.args[2]), next,
+		next_entry)!
 	old_iso := if signed { signing.stage_iso(host, state, original, old, 'iso-preview-2026-11-28')! } else { StagedIso{path: original} }
 	new_iso := if signed { signing.stage_iso(host, state, candidate, next, old)! } else { StagedIso{path: candidate} }
 	disk := os.join_path(state, 'target.raw')

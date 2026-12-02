@@ -15,6 +15,7 @@ import tools.sourcecommand
 const original_tag = 'iso-preview-2026-12-01'
 const candidate_tag = 'iso-preview-2026-12-02'
 const fixture_project = 'vlang/vinix'
+const ready_prefix = 'INSTALLED READY RECEIPT '
 
 struct Signing {
 	update   string
@@ -140,6 +141,13 @@ fn receive_receipt(host hwhost.Host, root string, log string, argv []string, spe
 		return error('installed receipt boot failed. See ${log}')
 	}
 	os.write_file(os.join_path(root, spec.name + '.receipt.json'), lines[0] + '\n')!
+	ready := text.split_into_lines().filter(it.starts_with(ready_prefix))
+	if ready.len > 0 {
+		if ready.len != 1 || !text.contains('INSTALLED READY REFUSED ORDINARY USER') {
+			return error('installed readiness boot did not demonstrate the caller boundary. See ${log}')
+		}
+		os.write_file(os.join_path(root, spec.name + '.ready.json'), ready[0][ready_prefix.len..] + '\n')!
+	}
 }
 
 fn (s Signing) check_receipt(state string, name string, image StagedIso, challenge string,
@@ -193,10 +201,43 @@ fn (s Signing) verify_installation(state string, disk string, old StagedIso, nex
 	os.write_file(bad, wrong.encode() + '\n')!
 	s.check_receipt(state, 'stale-source', next, candidate_challenge, next_guid, bad,
 		'installed boot measurement differs for /.vinix-image-id')!
+	s.verify_readiness(state, old, next, candidate_challenge, rollback_challenge)!
 	check_esp_kernel(state, disk, 'original', old_esp, old)!
 	check_esp_kernel(state, disk, 'candidate', next_esp, next)!
 	if pkgcore.hash_file(old.path)! != old.digest || pkgcore.hash_file(next.path)! != next.digest {
 		return error('staged signed installation media changed')
 	}
 	println('Verified both signed disk-only boot receipts, EFI kernel bytes, stale challenges and wrong-slot refusal.')
+}
+
+fn (s Signing) verify_readiness(state string, old StagedIso, next StagedIso,
+	candidate_challenge string, rollback_challenge string) ! {
+	prior_path := os.join_path(state, 'recover-original.ready.json')
+	candidate_path := os.join_path(state, 'boot-alternate.ready.json')
+	rollback_path := os.join_path(state, 'rollback-original.ready.json')
+	prior := json2.decode[trialboot.InstalledReadyReceipt](os.read_file(prior_path)!)!
+	candidate := json2.decode[trialboot.InstalledReadyReceipt](os.read_file(candidate_path)!)!
+	rollback := json2.decode[trialboot.InstalledReadyReceipt](os.read_file(rollback_path)!)!
+	if rollback.boot_id == prior.boot_id
+		|| !os.read_file(os.join_path(state, 'rollback-original.log'))!.contains('INSTALLED READY REFUSED PREVIOUS BOOT RECORD') {
+		return error('rollback did not exercise previous-boot journal evidence')
+	}
+	for command in [
+		[s.update, 'check-installed-ready', ...next.review_args, candidate_challenge, next_guid,
+			prior.boot_id, candidate_path],
+		[s.update, 'check-installed-ready', ...old.review_args, rollback_challenge, old_guid,
+			candidate.boot_id, rollback_path],
+	] {
+		verified := checked_output(command)!
+		os.write_file(os.join_path(state, 'check-ready-${os.file_name(command.last())}.log'), verified)!
+	}
+	check_repeated := sourcecommand.capture([s.update, 'check-installed-ready', ...next.review_args,
+		candidate_challenge, next_guid, candidate.boot_id, candidate_path], os.environ(), 180,
+		pkgcore.max_metadata, unsafe { nil })!
+	if check_repeated.status == 0 || check_repeated.stdout != ''
+		|| !check_repeated.stderr.contains('reports the previous boot UUID') {
+		return error('workstation accepted a readiness receipt for the previous boot UUID')
+	}
+	os.write_file(os.join_path(state, 'check-ready-repeated-boot.log'), check_repeated.stderr)!
+	println('Verified fresh installed readiness for both slots, ordinary caller denial and previous-boot journal refusal.')
 }
