@@ -57,6 +57,8 @@ pub fn configuration(address &u32, netmask &u32, gateway &u32, dns &[3]u32) bool
 	return has_lease
 }
 
+pub fn ipv4_uses_dhcp() bool { return true }
+
 pub fn receive(frame voidptr, length u64) bool {
 	received++
 	last_length = length

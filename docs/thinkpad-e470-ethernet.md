@@ -86,3 +86,29 @@ tests/hardware-platform/run --arch x86_64 --kernel /path/to/vinix --scenario boo
 
 For `--scenario net-carrier`, build a separate test kernel with
 `VFLAGS='-exclude @vlib/builtin/float.c.v -d net_carrier_selftest'`.
+
+## Unmodified Linux driver experiment
+
+Vinix's Linux syscall ABI serves userspace. Its separate LinuxKPI layer
+provides selected Linux kernel interfaces to imported C sources. The latter
+still needs the network device, packet buffer, NAPI, MDIO and PHY services
+used by Linux's `r8169`.
+
+```sh
+build-support/run-v-tool.sh tests/linuxkpi/upstream_source.v fetch
+build-support/run-v-tool.sh tests/linuxkpi/audit_r8169.v
+```
+
+The audit tries to compile the three original `r8169` units and the separate Realtek
+PHY driver from the repository's pinned Linux 6.6.157 archive. It checks the
+source bytes, prints the retained log directory and reports the first error
+for each unit. With Clang 23.1.5, the firmware helper compiled. The MAC
+driver hit missing credentials in the LinuxKPI task type. The PHY sources
+hit missing IPC type definitions. The native V RTL8168G/GU driver is the
+current path for the E470, and its register fixture passed.
+
+The audit ran on revision `23101fb56087b17a0f2cd8013dab2c82ab308e1d` with
+the audit script added. Its compiler inputs and logs are in
+`/Users/alex/code/vinix-artifacts/network-ethernet-20261202/vinix-r8169-audit-lSqoaq`.
+The adjacent `r8169-SHA256SUMS` has SHA-256
+`8672f5342a669e22e92a1982ccca42e2c85f4fb0b8e458cb90faf5af8fc32348`.
