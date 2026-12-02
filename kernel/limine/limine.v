@@ -23,6 +23,15 @@ __global (
 	]!
 )
 
+pub fn request_records() []u8 {
+	start := u64(unsafe { &limine_requests_start_marker }) + sizeof([4]u64)
+	end := u64(unsafe { &limine_requests_end_marker })
+	if end <= start {
+		return []u8{}
+	}
+	return unsafe { (&u8(start)).vbytes(int(end - start)) }
+}
+
 pub struct LimineBaseRevision {
 pub mut:
 	id       [2]u64 = [u64(0xf9562b2d5c95a6c8), 0x6a7b384944536bdc]!

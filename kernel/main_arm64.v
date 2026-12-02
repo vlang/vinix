@@ -851,6 +851,9 @@ fn kmain() {
 	// Before anything that returns: see lib/stack_protector.v.
 	C.vinix_stack_guard_init()
 	memory.configure_page_size()
+	$if warmboot_selftest ? {
+		memory.capture_warm_registers()
+	}
 	// Read the cmdline before touching anything else. The framebuffer used to
 	// be written first, which made it impossible to tell a kernel that never
 	// ran from one that faulted on the very first pixel: both leave the black
@@ -990,6 +993,19 @@ fn kmain() {
 	memory.vmm_init()
 	exception.install_guarded_stack(0)
 	boot_stage(7)
+	$if warmboot_selftest ? {
+		if force_qemu_platform && firmware.is_qemu() && !smp.available()
+			&& early_cmdline_has_token('vinix.warmboot_selftest=1') {
+			if memory.arrived_from_warmboot() {
+				uart.puts(c'WARMBOOT PASS replacement ARM64 kernel reached its own page tables\n')
+			} else {
+				uart.puts(c'WARMBOOT START resident ARM64 kernel\n')
+				memory.warmboot_entry_selftest() or {
+					panic('ARM64 warmboot self-test could not prepare its handoff')
+				}
+			}
+		}
+	}
 
 	// Init terminal (after vmm_init so page tables are active and framebuffer is mapped)
 	if !skip_early_term {
