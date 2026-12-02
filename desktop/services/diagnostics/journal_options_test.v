@@ -26,3 +26,14 @@ fn test_explicit_boot_accepts_one_selector_in_retained_journal_commands() {
 		assert false, 'accepted invalid boot selection ${args}'
 	}
 }
+
+fn test_include_retained_is_a_single_follow_option() {
+	for args in [['show', '--include-retained'], ['export', '--include-retained'],
+		['follow', '1', '--include-retained', '--include-retained']] {
+		view_journal(args) or {
+			assert err.msg().starts_with('usage: vinix-diagnostics ')
+			continue
+		}
+		assert false, 'accepted invalid replay option ${args}'
+	}
+}

@@ -56,6 +56,10 @@ fn run(command string, args []string) os.Result {
 }
 
 fn check_live_follow(journal diagnosticlog.Journal, boot_id string, marker string, command string, args []string) ! {
+	replay := args.contains('--include-retained')
+	if replay {
+		journal.append(diagnosticlog.event(.service_started, marker, 1121, 0))!
+	}
 	mut child := os.new_process(command)
 	defer {
 		if child.is_alive() {
@@ -77,15 +81,18 @@ fn check_live_follow(journal diagnosticlog.Journal, boot_id string, marker strin
 	for _ in 0 .. 250 {
 		if !child.is_alive() { break }
 		streamed += child.stdout_read()
-		if streamed.contains('\n') { break }
+		if streamed.contains('"pid":1123') { break }
 		C.usleep(4_000)
 	}
 	stdout := streamed + child.stdout_slurp()
 	stderr := child.stderr_slurp()
 	child.wait()
-	if !streamed.contains(marker) || child.code != 0 || stderr != '' || stdout.split_into_lines().len != 1
-		|| !stdout.contains('"boot_id":"${boot_id}"') {
-		return error('did not stream exactly one current-boot event before exit: ${stdout}${stderr}')
+	lines := stdout.split_into_lines()
+	expected := if replay { 2 } else { 1 }
+	if !streamed.contains('"pid":1123') || child.code != 0 || stderr != '' || lines.len != expected
+		|| lines.any(!it.contains(marker) || !it.contains('"boot_id":"${boot_id}"'))
+		|| !lines.last().contains('"pid":1123') || (replay && !lines[0].contains('"pid":1121')) {
+		return error('did not stream the expected current-boot events in order before exit: ${stdout}${stderr}')
 	}
 }
 
@@ -113,8 +120,8 @@ fn ordinary(boot_id string, previous_boot string) bool {
 	if denial.exit_code != 1 || !denial.output.contains('require root') {
 		return false
 	}
-	follow_denial := run(program, ['follow', '1', '--system'])
-	if follow_denial.exit_code != 1 || !follow_denial.output.contains('require root') {
+	follow_denial := run(program, ['follow', '1', '--system', '--include-retained'])
+	if follow_denial.exit_code != 1 || !follow_denial.output.contains('require root') || follow_denial.output.contains('"kind":') {
 		return false
 	}
 	filtered_denial := run(program, ['show', '--system', '--kind', 'process_crash', '--component', 'private-service'])
@@ -372,7 +379,8 @@ fn test_guest() ! {
 	check_uptime_window(journal, boot_id)!
 	check_retained_boot(previous, boot_id)!
 	check_live_follow(journal, boot_id, 'private-system-live', program,
-		['follow', '2', '--current-boot', '--kind', 'service_started', '--component', 'private-system-live'])!
+		['follow', '2', '--current-boot', '--kind', 'service_started', '--component', 'private-system-live',
+			'--include-retained'])!
 	for value in ['0', '31', '999999999999999999999', '1.5', '-2'] {
 		invalid := run(program, ['follow', value])
 		if invalid.exit_code != 1 || !invalid.output.contains('duration must be 1 to 30 seconds') {
@@ -389,6 +397,7 @@ fn test_guest() ! {
 		return error('ordinary-user diagnostics scope failed')
 	}
 	report('HWTEST DIAGNOSTICS FOLLOW PASS system-and-session live JSON with boot filter and root-only system scope')
+	report('HWTEST DIAGNOSTICS REPLAY PASS retained system event preceded live event, ordinary system access denied')
 	report('HWTEST DIAGNOSTICS FILTER PASS exact kind and component selection, unchanged export and permissions')
 	report('HWTEST DIAGNOSTICS UPTIME PASS inclusive endpoints, single boot, aggregate export and permissions')
 	report('HWTEST DIAGNOSTICS RETAINED BOOT PASS exact UUID selection, uptime bounds, aggregate export and permissions')

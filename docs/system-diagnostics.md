@@ -135,9 +135,15 @@ command opens the journal. Choose a duration from 1 to 30 seconds. Each
 record is flushed to standard output as it is read, including when piped
 over SSH. The reader continues in journal order across rotation. If the
 retention limit removes its place in the stream, the command exits with an
-error on standard error. Use `show` to read previously retained records.
-The `vinix-admin` form follows the caller's default scope. Use
-`vinix-diagnostics` for explicit scope selection or boot filtering.
+error on standard error. With `--include-retained`, the command first
+streams matching records from the two retained files in journal order. It
+then follows new records for the requested duration from that same snapshot.
+The `vinix-admin` form follows the caller's default scope. Use the direct
+command for replay, explicit scope selection, or boot filtering.
+
+```sh
+vinix-diagnostics follow 15 --current-boot --include-retained
+```
 
 `--current-boot` limits `show`, `follow` and `export` to records with the current
 kernel UUID and requires that UUID to be readable. Untagged records are

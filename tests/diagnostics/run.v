@@ -8,7 +8,7 @@ fn main() {
 	mut binaries := []hwhost.RootBinary{}
 	mut files := []hwhost.RootFile{}
 	mut required := ['HWTEST START diagnostics', 'HWTEST DIAGNOSTICS FOLLOW PASS', 'HWTEST DIAGNOSTICS FILTER PASS',
-		'HWTEST DIAGNOSTICS UPTIME PASS',
+		'HWTEST DIAGNOSTICS REPLAY PASS', 'HWTEST DIAGNOSTICS UPTIME PASS',
 		'HWTEST DIAGNOSTICS RETAINED BOOT PASS',
 		'HWTEST PASS diagnostics']
 	if fixture := os.getenv_opt('VINIX_APP_DIAGNOSTICS_BINARY') {

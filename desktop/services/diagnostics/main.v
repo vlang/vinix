@@ -16,9 +16,10 @@ fn C.ioctl(int, u64, ...voidptr) int
 const journal_options = '[--system|--session] [--current-boot] [--kind KIND]'
 const retained_options = '[--system|--session] [--current-boot|--boot-id UUID] [--kind KIND]'
 const component_option = ' [--component NAME]'
+const follow_replay_option = ' [--include-retained]'
 const uptime_options = ' [--uptime-from-ms MS] [--uptime-to-ms MS]'
 const uptime_error = 'diagnostics uptime bounds must be decimal milliseconds from 0 to 9223372036854775807'
-const help = 'Usage\n  vinix-diagnostics show ${retained_options}${component_option}${uptime_options}\n  vinix-diagnostics export ${retained_options}${uptime_options}\n  vinix-diagnostics follow SECONDS ${journal_options}${component_option}\n  vinix-diagnostics kinds\n  vinix-diagnostics inspect PID [--thread TID]\n  vinix-diagnostics observe PID [--thread TID] SECONDS [--stack]\n  vinix-diagnostics stack PID [--thread TID]\n  vinix-diagnostics failures\n  vinix-diagnostics ${failure_export_usage}\n  vinix-diagnostics crashes\n  vinix-diagnostics installed-ready CHALLENGE\n\nshow prints private JSON Lines records. export prints aggregate event counts.\nfollow streams new private records for 1 to 30 seconds.\nRoot reads the system journal by default. Other users read their session journal.\n--current-boot limits journal commands to records from this boot.\n--boot-id UUID selects one retained boot for show or export.\nUptime bounds are inclusive milliseconds and require --current-boot or --boot-id.\nkinds lists names accepted by --kind.\n--component limits private output to an exact component identifier.\ninspect prints a read-only snapshot of an accessible task.\nobserve samples the same task once a second for 1 to 30 seconds. --stack adds its user stack to each sample.\nstack prints a bounded private sample of user instruction addresses.\nfailures lists accessible recent signal deaths and nonzero exits.\nexport-failures prints shareable counts for the caller from the current boot. Uptime bounds are inclusive.\ncrashes prints accessible recent synchronous user crash stacks.\ninstalled-ready prints the installed boot receipt after the current desktop first frame.'
+const help = 'Usage\n  vinix-diagnostics show ${retained_options}${component_option}${uptime_options}\n  vinix-diagnostics export ${retained_options}${uptime_options}\n  vinix-diagnostics follow SECONDS ${journal_options}${component_option}${follow_replay_option}\n  vinix-diagnostics kinds\n  vinix-diagnostics inspect PID [--thread TID]\n  vinix-diagnostics observe PID [--thread TID] SECONDS [--stack]\n  vinix-diagnostics stack PID [--thread TID]\n  vinix-diagnostics failures\n  vinix-diagnostics ${failure_export_usage}\n  vinix-diagnostics crashes\n  vinix-diagnostics installed-ready CHALLENGE\n\nshow prints private JSON Lines records. export prints aggregate event counts.\nfollow streams new private records for 1 to 30 seconds. --include-retained replays the existing snapshot first.\nRoot reads the system journal by default. Other users read their session journal.\n--current-boot limits journal commands to records from this boot.\n--boot-id UUID selects one retained boot for show or export.\nUptime bounds are inclusive milliseconds and require --current-boot or --boot-id.\nkinds lists names accepted by --kind.\n--component limits private output to an exact component identifier.\ninspect prints a read-only snapshot of an accessible task.\nobserve samples the same task once a second for 1 to 30 seconds. --stack adds its user stack to each sample.\nstack prints a bounded private sample of user instruction addresses.\nfailures lists accessible recent signal deaths and nonzero exits.\nexport-failures prints shareable counts for the caller from the current boot. Uptime bounds are inclusive.\ncrashes prints accessible recent synchronous user crash stacks.\ninstalled-ready prints the installed boot receipt after the current desktop first frame.'
 
 // The desktop switches the console to KD_GRAPHICS on its first frame. The
 // existing ARM watchdog still sends its deeper thread dump to the console.
@@ -98,12 +99,13 @@ fn view_journal(args []string) ! {
 	syntax := if command == 'follow' { 'follow SECONDS' } else { command }
 	base_options := if command == 'follow' { journal_options } else { retained_options }
 	private_options := if command != 'export' { component_option } else { '' }
-	window_options := if command != 'follow' { uptime_options } else { '' }
+	extra_options := if command == 'follow' { follow_replay_option } else { uptime_options }
+	usage := 'usage: vinix-diagnostics ${syntax} ${base_options}${private_options}${extra_options}'
 	mut seconds := 0
 	mut option_start := 1
 	if command == 'follow' {
 		if args.len < 2 {
-			return error('usage: vinix-diagnostics ${syntax} ${journal_options}${private_options}')
+			return error(usage)
 		}
 		seconds = decimal(args[1]) or {
 			return error('diagnostics follow duration must be 1 to 30 seconds')
@@ -112,6 +114,7 @@ fn view_journal(args []string) ! {
 	}
 	mut scope := ''
 	mut current := false
+	mut include_retained := false
 	mut selected_boot := ''
 	mut kind := ?diagnosticlog.Kind(none)
 	mut component := ''
@@ -121,6 +124,8 @@ fn view_journal(args []string) ! {
 		option := args[at]
 		if option == '--current-boot' && !current && selected_boot == '' {
 			current = true
+		} else if command == 'follow' && option == '--include-retained' && !include_retained {
+			include_retained = true
 		} else if command != 'follow' && option == '--boot-id' && !current && selected_boot == '' && at + 1 < args.len {
 			at++
 			if !diagnosticlog.valid_boot_id(args[at]) {
@@ -147,7 +152,7 @@ fn view_journal(args []string) ! {
 			at++
 			to_ms = uptime_bound(args[at]) or { return error(uptime_error) }
 		} else {
-			return error('usage: vinix-diagnostics ${syntax} ${base_options}${private_options}${window_options}')
+			return error(usage)
 		}
 	}
 	if !current && selected_boot == '' && (from_ms != none || to_ms != none) {
@@ -168,7 +173,11 @@ fn view_journal(args []string) ! {
 		uptime_to_ms: to_ms
 	}
 	if command == 'follow' {
-		journal.follow(seconds, show_followed_event, options)!
+		if include_retained {
+			journal.follow_retained(seconds, show_followed_event, options)!
+		} else {
+			journal.follow(seconds, show_followed_event, options)!
+		}
 	} else if command == 'export' {
 		println(json2.encode(journal.summary(options)!))
 	} else {
