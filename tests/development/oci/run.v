@@ -10,21 +10,23 @@ fn checked(argv []string, log string) ! {
 	if result.exit_code != 0 { return error('${argv[0]} failed. See ${log}') }
 }
 
+fn enabled(name string) !bool {
+	option := os.getenv(name)
+	if option !in ['', '0', '1'] { return error('${name} must be 0 or 1') }
+	return option == '1'
+}
+
 fn run() ! {
 	if os.args.len != 4 { return error('usage: run.v KERNEL CRUN_OVERLAY FRESH_STATE') }
 	arch := os.getenv_opt('VINIX_OCI_ARCH') or { 'aarch64' }
 	if arch !in ['aarch64', 'x86_64'] { return error('VINIX_OCI_ARCH must be aarch64 or x86_64') }
-	rootless_option := os.getenv('VINIX_OCI_ROOTLESS')
-	pids_option := os.getenv('VINIX_OCI_PIDS')
-	memory_option := os.getenv('VINIX_OCI_MEMORY')
-	if rootless_option !in ['', '0', '1'] { return error('VINIX_OCI_ROOTLESS must be 0 or 1') }
-	if pids_option !in ['', '0', '1'] { return error('VINIX_OCI_PIDS must be 0 or 1') }
-	if memory_option !in ['', '0', '1'] { return error('VINIX_OCI_MEMORY must be 0 or 1') }
-	rootless := rootless_option == '1'
-	pids := pids_option == '1'
-	memory := memory_option == '1'
+	rootless := enabled('VINIX_OCI_ROOTLESS')!
+	pids := enabled('VINIX_OCI_PIDS')!
+	memory := enabled('VINIX_OCI_MEMORY')!
+	cpu := enabled('VINIX_OCI_CPU')!
 	if rootless && pids { return error('VINIX_OCI_PIDS requires the rootful fixture') }
 	if memory && (rootless || pids) { return error('VINIX_OCI_MEMORY cannot be combined with VINIX_OCI_ROOTLESS or VINIX_OCI_PIDS') }
+	if cpu && (rootless || pids || memory) { return error('VINIX_OCI_CPU cannot be combined with another OCI profile') }
 	kernel := os.real_path(os.args[1])
 	overlay := os.real_path(os.args[2])
 	if !os.is_file(kernel) || !os.is_file(overlay + '/usr/bin/crun')
@@ -45,6 +47,7 @@ fn run() ! {
 	if rootless { compile << ['-d', 'oci_rootless'] }
 	if pids { compile << ['-d', 'oci_pids'] }
 	if memory { compile << ['-d', 'oci_memory'] }
+	if cpu { compile << ['-d', 'oci_cpu'] }
 	compile << ['-o', generated, source + '/guest.v']
 	checked(compile, state + '/generate.log')!
 	compiler := os.getenv_opt('OCI_${arch.to_upper()}_CC') or { '${arch}-linux-musl-gcc' }
@@ -60,13 +63,15 @@ fn run() ! {
 	for directory in [bundle + '/rootfs/proc', bundle + '/rootfs/dev', stage + '/oci/state'] {
 		os.mkdir_all(directory)!
 	}
-	if memory { os.mkdir_all(bundle + '/rootfs/sys/fs/cgroup')! }
+	if memory || cpu { os.mkdir_all(bundle + '/rootfs/sys/fs/cgroup')! }
 	config := if rootless {
 		'rootless-config.json'
 	} else if pids {
 		'pids-config.json'
 	} else if memory {
 		'memory-config.json'
+	} else if cpu {
+		'cpu-config.json'
 	} else {
 		'config.json'
 	}
@@ -76,6 +81,7 @@ fn run() ! {
 	mut required := ['HWTEST START oci-crun', 'OCI PROBE PASS', 'OCI LIFECYCLE PASS', 'HWTEST END oci-crun']
 	if pids { required << ['OCI PIDS CREATED PASS', 'OCI PIDS PASS', 'OCI PIDS CLEANUP PASS'] }
 	if memory { required << ['OCI MEMORY CREATED PASS', 'OCI MEMORY PASS', 'OCI MEMORY CLEANUP PASS'] }
+	if cpu { required << ['OCI CPU CREATED PASS', 'OCI CPU PASS', 'OCI CPU CLEANUP PASS'] }
 	if rootless {
 		etc := stage + '/etc'
 		os.mkdir_all(etc)!

@@ -192,4 +192,43 @@ verification. The manifest SHA-256 is
 `2968e29892e86f681acadfb698843275003d7e67782c23e9bf6d3cab4479d73e`.
 The previous [PID limit evidence](#cgroup-v2-pid-limit-qualification)
 retains the signed APKs, original kernels and firmware reused by the memory
-tests. CPU limits, delegation and rootless execution remain open.
+tests.
+
+## Cgroup v2 CPU quota qualification
+
+Set `VINIX_OCI_CPU=1` on the command above to use the rootful
+[CPU quota bundle](oci/cpu-config.json). The fixture enables the CPU
+controller in the root cgroup. Crun's standard manager applies the OCI
+`linux.resources.cpu` quota of 16,000 microseconds per 80,000-microsecond
+period. After `create`, the outer fixture checks both fields of `cpu.max`
+and matches the group's sole PID against `crun state`. [OCI CPU specification](https://github.com/opencontainers/runtime-spec/blob/v1.1.0/config-linux.md#cpu) · [Linux cgroup v2 CPU interface](https://docs.kernel.org/admin-guide/cgroup-v2.html#cpu-interface-files)
+
+The PID 1 payload runs a single arithmetic loop for at least 750 ms and
+reads `cpu.stat` before and after through a read-only mount. The test
+requires recorded CPU use of at most half the elapsed time, at least three
+periods and throttle events, and at least 100 ms of throttled time. It
+also verifies group removal after both explicit deletion and automatic
+retirement.
+
+On 2 December 2026 the signed Alpine `crun` 1.31 profile passed on
+Vinix AArch64 HVF and x86-64 TCG. The same AArch64 runtime, config and
+probe passed on Ubuntu Linux `6.8.0-147-generic` from ext4.
+
+| Guest | Elapsed | CPU use | Throttle events | Throttled time |
+| --- | ---: | ---: | ---: | ---: |
+| Vinix AArch64 | 796,625 µs | 172,866 µs | 10 | 613,890 µs |
+| Vinix x86-64 | 781,562 µs | 175,144 µs | 10 | 603,148 µs |
+| Ubuntu Linux AArch64 | 769,617 µs | 160,085 µs | 10 | 609,551 µs |
+
+Boot-media readback verified the known Vinix kernels and the actual
+config, init, probe and runtime in all three guests. Fresh no-limit,
+PID-limit and memory-limit profiles passed on both Vinix architectures.
+All 14 hardware harness test files passed.
+
+The evidence at
+`/Users/alex/.local/state/vinix/section17-crun-cpu-20261202` retains
+the compressed boot images, Linux disk, transcripts, readback and source
+inputs based on `4288f8ecdcefc3fe0a2853fe1a08841f87b716b7`. All 42 files
+passed checksum verification. The manifest SHA-256 is
+`3b31c82daff126b6a17acdceaec4f545e5ef8e277c25290184506c23d1a0a949`.
+CPU weights, delegation and rootless execution remain open.

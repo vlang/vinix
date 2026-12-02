@@ -36,6 +36,7 @@ struct State {
 const limit_group = '/sys/fs/cgroup/vinix-oci-limit'
 const mib = u64(1024 * 1024)
 const memory_limit = 64 * mib
+const cpu_quota = ['16000', '80000']
 
 fn wait_child(pid int) ! {
 	mut status := i32(0)
@@ -77,15 +78,15 @@ fn memory_amount(file string) !u64 {
 	return os.read_file(limit_group + '/' + file)!.trim_space().parse_uint(10, 64)
 }
 
-fn memory_events() !map[string]u64 {
-	contents := os.read_file(limit_group + '/memory.events')!
-	mut events := map[string]u64{}
+fn group_counters(file string) !map[string]u64 {
+	contents := os.read_file(limit_group + '/' + file)!
+	mut counters := map[string]u64{}
 	for line in contents.split_into_lines() {
 		fields := line.fields()
-		if fields.len != 2 { return error('invalid memory.events line: ${line}') }
-		events[fields[0]] = fields[1].parse_uint(10, 64)!
+		if fields.len != 2 { return error('invalid ${file} line: ${line}') }
+		counters[fields[0]] = fields[1].parse_uint(10, 64)!
 	}
-	return events
+	return counters
 }
 
 fn touch_anonymous(bytes u64) !voidptr {
@@ -111,7 +112,7 @@ fn verify_memory_limit() ! {
 		return error('memory charge mismatch: before=${before} touched=${touched} released=${released}')
 	}
 	println('OCI MEMORY ACCOUNTING before=${before} touched=${touched} released=${released}')
-	old_events := memory_events()!
+	old_events := group_counters('memory.events')!
 	child := C.fork()
 	if child == 0 {
 		touch_anonymous(128 * mib) or {
@@ -125,13 +126,43 @@ fn verify_memory_limit() ! {
 	if C.waitpid(child, &status, 0) != child || C.WIFSIGNALED(status) == 0 || C.WTERMSIG(status) != C.SIGKILL {
 		return error('allocation above memory.max did not kill the child: wait status=${status}')
 	}
-	events := memory_events()!
+	events := group_counters('memory.events')!
 	for name in ['max', 'oom', 'oom_kill'] {
 		if name !in old_events || name !in events || events[name] <= old_events[name] {
 			return error('memory.events ${name} did not increase: before=${old_events} after=${events}')
 		}
 	}
 	println('OCI MEMORY PASS limit=${memory_limit} child=SIGKILL max=${events['max']} oom=${events['oom']} oom_kill=${events['oom_kill']}')
+}
+
+fn verify_cpu_limit() ! {
+	if os.read_file(limit_group + '/cpu.max')!.fields() != cpu_quota {
+		return error('container cpu.max readback mismatch')
+	}
+	before := group_counters('cpu.stat')!
+	start := time.sys_mono_now()
+	mut checksum := u64(1)
+	for time.sys_mono_now() - start < u64(750 * time.millisecond) {
+		for _ in 0 .. 4096 {
+			checksum ^= checksum << 13
+			checksum ^= checksum >> 7
+			checksum ^= checksum << 17
+		}
+	}
+	wall_usec := (time.sys_mono_now() - start) / 1000
+	after := group_counters('cpu.stat')!
+	mut deltas := []u64{cap: 4}
+	for field in ['usage_usec', 'nr_periods', 'nr_throttled', 'throttled_usec'] {
+		if field !in before || field !in after || after[field] <= before[field] {
+			return error('cpu.stat ${field} did not increase: before=${before} after=${after}')
+		}
+		deltas << after[field] - before[field]
+	}
+	usage, periods, throttles, throttled_usec := deltas[0], deltas[1], deltas[2], deltas[3]
+	if usage > wall_usec / 2 || periods < 3 || throttles < 3 || throttled_usec < 100000 {
+		return error('CPU quota mismatch: wall_usec=${wall_usec} usage_usec=${usage} periods=${periods} throttles=${throttles} throttled_usec=${throttled_usec}')
+	}
+	println('OCI CPU PASS wall_usec=${wall_usec} usage_usec=${usage} periods=${periods} throttles=${throttles} throttled_usec=${throttled_usec} checksum=${checksum}')
 }
 
 fn verify_namespace() ! {
@@ -163,11 +194,12 @@ fn verify_namespace() ! {
 	}
 	$if oci_pids ? { verify_pid_limit()! }
 	$if oci_memory ? { verify_memory_limit()! }
+	$if oci_cpu ? { verify_cpu_limit()! }
 	println('OCI PROBE PASS pid=1 hostname=${name} host_file=absent root=EROFS')
 }
 
 fn crun(root string, arguments []string) !os.Result {
-	manager := $if oci_pids ? { 'cgroupfs' } $else $if oci_memory ? { 'cgroupfs' } $else { 'disabled' }
+	manager := $if oci_pids ?|| oci_memory ?|| oci_cpu ? { 'cgroupfs' } $else { 'disabled' }
 	argv := ['/usr/bin/crun', '--debug', '--root', root,
 		'--cgroup-manager=' + manager, ...arguments]
 	println('OCI COMMAND ${argv.join(' ')}')
@@ -230,6 +262,9 @@ fn launch() ! {
 	$if oci_memory ? {
 		os.write_file('/sys/fs/cgroup/cgroup.subtree_control', '+memory')!
 	}
+	$if oci_cpu ? {
+		os.write_file('/sys/fs/cgroup/cgroup.subtree_control', '+cpu')!
+	}
 	os.setenv('LD_LIBRARY_PATH', '/usr/lib:/lib', true)
 	os.write_file('/host-artifact', 'host')!
 	if C.sethostname(c'vinix-oci-host', 'vinix-oci-host'.len) != 0 {
@@ -268,6 +303,14 @@ fn launch() ! {
 		}
 		println('OCI MEMORY CREATED PASS memory.max=${memory_limit} member=container')
 	}
+	$if oci_cpu ? {
+		if os.read_file(limit_group + '/cpu.max')!.fields() != cpu_quota
+			|| created.pid <= 0
+			|| os.read_file(limit_group + '/cgroup.procs')!.fields() != [created.pid.str()] {
+			return error('runtime did not assign the created process and CPU limit')
+		}
+		println('OCI CPU CREATED PASS cpu.max=${cpu_quota.join(' ')} member=container')
+	}
 	if crun(root, ['delete', '--force', 'vinix-create'])!.exit_code != 0
 		|| os.exists(root + '/vinix-create') {
 		return error('crun delete did not retire created state')
@@ -277,6 +320,9 @@ fn launch() ! {
 	}
 	$if oci_memory ? {
 		if os.exists(limit_group) { return error('crun left its memory cgroup after delete') }
+	}
+	$if oci_cpu ? {
+		if os.exists(limit_group) { return error('crun left its CPU cgroup after delete') }
 	}
 	result := crun(root, ['run', '--bundle', '/oci/bundle', 'vinix-run'])!
 	if result.exit_code != 0 || !result.output.contains('OCI PROBE PASS') {
@@ -292,6 +338,10 @@ fn launch() ! {
 	$if oci_memory ? {
 		if os.exists(limit_group) { return error('crun left its memory cgroup after run') }
 		println('OCI MEMORY CLEANUP PASS delete=absent run=absent')
+	}
+	$if oci_cpu ? {
+		if os.exists(limit_group) { return error('crun left its CPU cgroup after run') }
+		println('OCI CPU CLEANUP PASS delete=absent run=absent')
 	}
 	println('OCI LIFECYCLE PASS create state delete run')
 }
