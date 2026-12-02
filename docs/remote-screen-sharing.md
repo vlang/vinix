@@ -224,10 +224,11 @@ events, and verifies that revocation preserves view-only access until the
 share is closed. It checks one-shot clipboard transfers and revocation
 over the same connection.
 
-The audio fixture rejects a different UID and cancels a partial upload and
-an in-progress clip. It records a subsequent approved clip through VirtIO
-sound on AArch64 or Intel HDA on x86-64. Check the WAV to confirm that the
-approved tone played and that cancellation cut the other tone short.
+The audio fixture rejects a different UID, revokes a partial upload and
+checks that an upload connection closing during playback retires the worker.
+It records a subsequent approved clip through VirtIO sound on AArch64 or
+Intel HDA on x86-64. Check the WAV to confirm that the approved tone played
+and that disconnecting cut the other tone short.
 
 ```sh
 v -path '@vlib|@vmodules|tests/hardware-platform' run tests/remote-screen-sharing/check-audio.v \

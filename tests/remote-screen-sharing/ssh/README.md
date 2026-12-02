@@ -101,10 +101,13 @@ stereo PCM through Unix-to-Unix SSH forwards to the active desktop UID’s
 audio socket. The runner checks refusal before any audio consent and denial
 for a different authenticated UID while consent is active. A local tablet
 click grants one upload. The owner receives HTTP 204 after playback, and
-another upload requires a fresh click. Super+L revokes the second grant,
-closes the picture, and returns to the greeter while SSH stays connected.
-The QEMU recording must contain the approved tone and zero frames at the
-denied tone’s level.
+another upload requires a fresh click. The second approved clip has distinct
+tones in its prefix and tail. The runner observes the prefix in QEMU's
+live recording before pressing Super+L. Lock closes the upload without a
+successful HTTP response, closes the picture, and returns to the greeter
+while SSH stays connected. The final recording must contain the first
+clip's tone, only part of the second clip's prefix, and zero frames of
+its tail or the denied tone.
 
 ### One-shot incoming file
 

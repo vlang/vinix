@@ -195,16 +195,18 @@ fn audio_test(mut server remoteshare.Server, ready_pipe int, frame remoteshare.F
 	submit_clip(mut server, frame, interrupted.fd, 48_000, 13000)!
 	if server.audio_phase() != .playing { return error('complete clip did not start a playback worker') }
 	time.sleep(20 * time.millisecond)
-	server.cancel_audio()
-	expect_eof(interrupted.fd)!
 	interrupted.close()
+	server.tick(frame, false, sessionipc.monotonic_millis())
+	if server.audio_phase() != .failed || os.exists(audio_path) {
+		return error('audio upload disconnect left an active playback grant')
+	}
 	cleanup := sessionipc.monotonic_millis() + 3000
 	for sessionipc.monotonic_millis() < cleanup && !os.exists(audio_path) {
 		server.tick(frame, false, sessionipc.monotonic_millis())
 		if server.arm_audio(sessionipc.monotonic_millis()) { break }
 		time.sleep(2 * time.millisecond)
 	}
-	if !os.exists(audio_path) { return error('audio worker did not release its device after cancellation') }
+	if !os.exists(audio_path) { return error('disconnected sender left an audio worker running') }
 	mut sender := windowfb.connect(audio_path)!
 	defer { sender.close() }
 	submit_clip(mut server, frame, sender.fd, 12_000, 7000)!

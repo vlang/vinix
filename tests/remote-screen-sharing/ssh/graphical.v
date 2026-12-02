@@ -13,8 +13,12 @@ const screen_width = 1024
 const screen_height = 768
 const guest_ssh_port = 22242
 const audio_frames = 12_000
+const lock_clip_frames = 96_000
+const lock_prefix_frames = 72_000
 const approved_level = 7_000
 const denied_level = 13_000
+const lock_prefix_level = 9_000
+const lock_tail_level = 16_000
 const login_marker = 'GRAPHICAL SSH wait for login'
 
 enum Transfer {
@@ -238,9 +242,10 @@ fn start_ssh_forward(state string, port u16, key_name string, user string, forwa
 	return error('host SSH did not establish forwarding; see ${log_path}')
 }
 
-fn write_audio_clip(path string, level int) ! {
-	mut pcm := []u8{len: audio_frames * 4}
-	for frame in 0 .. audio_frames {
+fn write_audio_clip(path string, frames int, prefix int, prefix_level int, tail_level int) ! {
+	mut pcm := []u8{len: frames * 4}
+	for frame in 0 .. frames {
+		level := if frame < prefix { prefix_level } else { tail_level }
 		sample := u16(if frame / 60 % 2 == 0 { level } else { -level })
 		for channel in 0 .. 2 {
 			offset := frame * 4 + channel * 2
@@ -251,11 +256,34 @@ fn write_audio_clip(path string, level int) ! {
 	os.write_file_array(path, pcm)!
 }
 
-fn post_transfer(socket string, endpoint string, source string, log string) ! {
-	hwhost.run_tool(['curl', '-q', '--fail', '--silent', '--http1.0', '--max-time', '5',
+fn transfer_command(socket string, endpoint string, source string) []string {
+	return ['curl', '-q', '--fail', '--silent', '--http1.0', '--max-time', '5',
 		'--noproxy', '*', '--unix-socket', socket, '--header', 'Expect:', '--data-binary',
 		'@' + source, '--output', '/dev/null', '--write-out', '%{http_code}\n',
-		'http://localhost/' + endpoint], {}, log, 7)!
+		'http://localhost/' + endpoint]
+}
+
+fn post_transfer(socket string, endpoint string, source string, log string) ! {
+	hwhost.run_tool(transfer_command(socket, endpoint, source), {}, log, 7)!
+}
+
+fn wait_audio_before_lock(mut upload hwhost.Child, state string) !int {
+	deadline := time.sys_mono_now() + 3 * time.second
+	for !upload.poll() && !hwhost.interrupted() && time.sys_mono_now() < deadline {
+		data := os.read_bytes(state + '/viewer.wav') or { return err }
+		if recording := hwhost.read_recording(data) {
+			audible := recording.frames_at(lock_prefix_level)
+			if audible >= 256 {
+				if audible > lock_prefix_frames / 2 || recording.frames_at(lock_tail_level) != 0 {
+					return error('too much of the clip played before the local lock')
+				}
+				if !upload.poll() { return audible }
+				break
+			}
+		}
+		time.sleep(10 * time.millisecond)
+	}
+	return error('did not observe the new clip playing before the upload ended')
 }
 
 fn transfer_refused(state string, name string, endpoint string, source string, socket string, remote_socket string, ssh_log string, reason string) ! {
@@ -292,8 +320,8 @@ fn external_audio(mut monitor qmpclient.Monitor, mut child os.Process, state str
 	defer { other.stop() }
 	approved_clip := '${state}/approved.pcm'
 	denied_clip := '${state}/denied.pcm'
-	write_audio_clip(approved_clip, approved_level)!
-	write_audio_clip(denied_clip, denied_level)!
+	write_audio_clip(approved_clip, audio_frames, audio_frames, approved_level, approved_level)!
+	write_audio_clip(denied_clip, audio_frames, audio_frames, denied_level, denied_level)!
 	transfer_refused(state, 'audio-before-consent', 'audio', denied_clip, owner_socket, audio_socket, owner_log, 'No such file or directory')!
 	// Open the red share badge and click the audio button above Stop sharing.
 	click(mut monitor, 792, 752)!
@@ -311,13 +339,30 @@ fn external_audio(mut monitor qmpclient.Monitor, mut child os.Process, state str
 	transfer_refused(state, 'audio-replayed', 'audio', denied_clip, owner_socket, audio_socket, owner_log, 'No such file or directory')!
 	click(mut monitor, 792, 666)!
 	wait_marker(mut child, state, 'GRAPHICAL SSH local audio consent opened again')!
+	lock_clip := '${state}/lock-canceled.pcm'
+	write_audio_clip(lock_clip, lock_clip_frames, lock_prefix_frames, lock_prefix_level, lock_tail_level)!
+	interrupted_log := '${state}/audio-interrupted.log'
+	mut interrupted := hwhost.start_child(transfer_command(owner_socket, 'audio', lock_clip),
+		{}, interrupted_log)!
+	defer { interrupted.stop() }
+	audible := wait_audio_before_lock(mut interrupted, state)!
 	key(mut monitor, ['meta_l', 'l'])!
 	wait_marker(mut child, state, 'GRAPHICAL SSH lock retired outstanding audio consent')!
+	deadline := time.sys_mono_now() + 2 * time.second
+	for !interrupted.poll() && !hwhost.interrupted() && time.sys_mono_now() < deadline {
+		time.sleep(10 * time.millisecond)
+	}
+	// Curl code 52 means EOF without a response. Its five-second deadline
+	// cannot substitute for revocation, and HTTP 204 means playback completed.
+	if !interrupted.poll() || interrupted.exit_code() != 52
+		|| os.read_file(interrupted_log)!.trim_space() != '000' {
+		return error('locking did not close the in-flight audio upload without success')
+	}
 	transfer_refused(state, 'audio-after-lock', 'audio', denied_clip, owner_socket, audio_socket, owner_log, 'No such file or directory')!
 	if owner.poll() || other.poll() {
 		return error('SSH audio forwarding disconnected during the lock check')
 	}
-	os.write_file('${state}/host-audio-check.log', 'Owner upload rejected before local consent\nWrong UID rejected while consent was active\nOwner received HTTP 204 after playback\nReplay rejected after one-shot consent\nLocal lock retired new consent while SSH stayed connected\n')!
+	os.write_file('${state}/host-audio-check.log', 'Owner upload rejected before local consent\nWrong UID rejected while consent was active\nOwner received HTTP 204 after playback\nReplay rejected after one-shot consent\nLocal lock interrupted an active clip after observing ${audible} of its frames, returned EOF without success, and kept SSH connected\n')!
 }
 
 fn shot_ready_file(mut monitor qmpclient.Monitor, state string, name string) ! {
@@ -404,11 +449,14 @@ fn check_audio_recording(state string) ! {
 	recording := hwhost.read_recording(os.read_bytes('${state}/viewer.wav')!)!
 	approved := recording.frames_at(approved_level)
 	denied := recording.frames_at(denied_level)
+	canceled_prefix := recording.frames_at(lock_prefix_level)
+	canceled_tail := recording.frames_at(lock_tail_level)
 	if recording.rate != 48_000 || recording.channels != 2 || approved < 11_500
-		|| approved > audio_frames || denied != 0 {
-		return error('recorded ${recording.rate} Hz, ${recording.channels} channels, ${approved} approved frames and ${denied} denied frames')
+		|| approved > audio_frames || denied != 0 || canceled_prefix < 256
+		|| canceled_prefix >= lock_prefix_frames || canceled_tail != 0 {
+		return error('recorded ${recording.rate} Hz, ${recording.channels} channels, ${approved} completed frames, ${denied} denied frames, ${canceled_prefix} canceled prefix frames and ${canceled_tail} canceled tail frames')
 	}
-	os.write_file('${state}/host-audio-recording.log', '${recording.rate} Hz stereo, ${approved} approved frames and ${denied} denied frames\n')!
+	os.write_file('${state}/host-audio-recording.log', '${recording.rate} Hz stereo, ${approved} completed frames, ${denied} denied frames, ${canceled_prefix} canceled prefix frames and ${canceled_tail} canceled tail frames\n')!
 }
 
 fn expect_rfb(mut viewer net.TcpConn, expected []u8) ! {
