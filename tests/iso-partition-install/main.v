@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 module main
 
+import json2
 import os
 import time
 
@@ -11,14 +12,16 @@ const boot_start = other_start + (8 << 20) / sector
 const system_start = boot_start + (64 << 20) / sector
 const wrote = 'VINIX REBOOT PERSISTENCE: WROTE MARKER, REBOOTING'
 const passed = 'VINIX REBOOT PERSISTENCE: PASS'
+const dev_marker = 'VINIX INSTALLED DEVELOPMENT:'
 
 fn main() {
-	if os.args.len !in [5, 7] || os.args[1] !in ['amd64', 'arm64'] {
-		eprintln('usage: run amd64|arm64 REBOOT_FIXTURE_ISO QMP_CLIENT NEW_STATE_DIR [BTRFS_VOLUME SHARED_BTRFS_VOLUME]')
+	development := os.args.len == 6 && os.args[5] == '--development'
+	if (os.args.len !in [5, 7] && !development) || os.args[1] !in ['amd64', 'arm64'] {
+		eprintln('usage: run amd64|arm64 FIXTURE_ISO QMP_CLIENT NEW_STATE_DIR [--development | BTRFS_VOLUME SHARED_BTRFS_VOLUME]')
 		exit(2)
 	}
 	volumes := if os.args.len == 7 { os.args[5..].map(os.real_path(it)) } else { []string{} }
-	check(os.args[1], os.real_path(os.args[2]), os.real_path(os.args[3]), os.abs_path(os.args[4]), volumes) or {
+	check(os.args[1], os.real_path(os.args[2]), os.real_path(os.args[3]), os.abs_path(os.args[4]), volumes, development) or {
 		eprintln(err)
 		exit(1)
 	}
@@ -44,7 +47,7 @@ fn write_at(path string, at i64, value string) ! {
 	file.write_string(value)!
 }
 
-fn check(arch string, iso string, qmp string, state string, volumes []string) ! {
+fn check(arch string, iso string, qmp string, state string, volumes []string, development bool) ! {
 	os.mkdir(state)!
 	disk := os.join_path(state, 'target.img')
 	use_btrfs := volumes.len != 0
@@ -64,15 +67,28 @@ fn check(arch string, iso string, qmp string, state string, volumes []string) ! 
 		occupied := system_start * sector + (128 << 20)
 		occupied_data := 'unrelated data in the proposed system partition'
 		write_at(disk, occupied, occupied_data)!
-		boot(arch, iso, qmp, state, disk, 'refused', wrote, false)!
+		boot(arch, iso, qmp, state, disk, 'refused',
+			if development { dev_marker + ' REFUSED LIVE ROOT' } else { wrote }, false)!
 		if read_at(disk, boot_start * sector, 64 << 20)!.any(it != 0)
 			|| read_at(disk, system_start * sector, 1024)!.any(it != 0)
 			|| read_at(disk, occupied, occupied_data.len)!.bytestr() != occupied_data {
 			return error('the installer wrote to an occupied target')
 		}
 		write_at(disk, occupied, '\x00'.repeat(occupied_data.len))!
-		boot(arch, iso, qmp, state, disk, 'installed', wrote, false)!
-		boot(arch, '', qmp, state, disk, 'disk-only', passed, false)!
+		boot(arch, iso, qmp, state, disk, 'installed',
+			if development { dev_marker + ' INSTALLED ROOT' } else { wrote }, false)!
+		if development {
+			boot(arch, '', qmp, state, disk, 'disk-build', dev_marker + ' BUILT', false)!
+			boot(arch, '', qmp, state, disk, 'disk-verify', dev_marker + ' PASS', false)!
+			for name in ['disk-build', 'disk-verify'] {
+				log := os.read_file(os.join_path(state, '${name}.log'))!
+				if !log.contains('sysdisk: running from the installed SSD partition') {
+					return error('no installed SSD root reported in ${name}')
+				}
+			}
+		} else {
+			boot(arch, '', qmp, state, disk, 'disk-only', passed, false)!
+		}
 	}
 	if primary != read_at(disk, 0, primary.len)!
 		|| backup != read_at(disk, disk_bytes - 33 * sector, backup.len)!
@@ -134,7 +150,9 @@ fn boot(arch string, iso string, qmp string, state string, disk string, name str
 	log := os.join_path(state, '${name}.log')
 	socket := os.join_path(state, 'qmp.sock')
 	os.rm(socket) or {}
-	mut argv := ['-m', '2048', '-smp', '2', '-display', 'none', '-serial', 'file:${log}', '-qmp',
+	development := name in ['disk-build', 'disk-verify']
+	memory := if development { '4096' } else { '2048' }
+	mut argv := ['-m', memory, '-smp', '2', '-display', 'none', '-serial', 'file:${log}', '-qmp',
 		'unix:${socket},server=on,wait=off', '-no-reboot', '-nic', 'none']
 	if arm {
 		argv << ['-machine', 'virt,gic-version=3', '-bios', firmware, '-device', 'ramfb', '-device',
@@ -155,6 +173,7 @@ fn boot(arch string, iso string, qmp string, state string, disk string, name str
 			'format=raw,file=${disk}']
 		if iso != '' { argv << ['-boot', 'order=d', '-cdrom', iso] }
 	}
+	os.write_file(os.join_path(state, '${name}.argv.json'), json2.encode([qemu, ...argv]) + '\n')!
 	mut vm := os.new_process(qemu)
 	vm.set_args(argv)
 	vm.run()
@@ -165,7 +184,7 @@ fn boot(arch string, iso string, qmp string, state string, disk string, name str
 	}
 	if iso != '' {
 		entry := if use_btrfs { 'Install Vinix in a Btrfs subvolume (UEFI)' } else { 'Install Vinix on an SSD partition (UEFI)' }
-		wait_for(mut vm, log, entry, true)!
+		wait_for(mut vm, log, entry, true, 240 * time.second)!
 		keys := if use_btrfs { ['down', 'down', 'down', 'down', 'ret'] } else { ['down', 'down', 'down', 'ret'] }
 		for key in keys {
 			run([qmp, 'qmp', socket,
@@ -173,7 +192,8 @@ fn boot(arch string, iso string, qmp string, state string, disk string, name str
 			time.sleep(250 * time.millisecond)
 		}
 	}
-	wait_for(mut vm, log, expected, false)!
+	timeout := if development { 900 * time.second } else { 240 * time.second }
+	wait_for(mut vm, log, expected, false, timeout)!
 	for _ in 0 .. 100 {
 		if !vm.is_alive() { return }
 		time.sleep(100 * time.millisecond)
@@ -181,14 +201,14 @@ fn boot(arch string, iso string, qmp string, state string, disk string, name str
 	return error('the guest did not shut down after ${expected}')
 }
 
-fn wait_for(mut vm os.Process, log string, expected string, menu bool) ! {
-	deadline := time.now().add(240 * time.second)
+fn wait_for(mut vm os.Process, log string, expected string, menu bool, timeout time.Duration) ! {
+	deadline := time.now().add(timeout)
 	for time.now() < deadline {
 		contents := os.read_file(log) or { '' }
 		observed := if menu { serial_text(contents) } else { contents }
 		if observed.contains(expected) { return }
-		if contents.contains('VINIX BTRFS: FAIL') {
-			return error('Btrfs guest checks failed in ${log}')
+		if contents.contains('VINIX BTRFS: FAIL') || contents.contains(dev_marker + ' FAIL') {
+			return error('guest checks failed in ${log}')
 		}
 		if !vm.is_alive() { break }
 		time.sleep(150 * time.millisecond)
