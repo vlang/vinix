@@ -9,11 +9,17 @@ vinix-diagnostics show
 vinix-diagnostics export > diagnostics.json
 vinix-diagnostics show --system
 vinix-diagnostics show --session
+vinix-diagnostics show --system --current-boot
+vinix-diagnostics export --current-boot
 ```
 
 `show` displays schema version 1 JSON Lines records, in journal order. Each
 record carries an event type, component identifier, Unix time, monotonic
 uptime in milliseconds, and any applicable process ID and numeric detail.
+On supported kernels new records also carry `boot_id`, the UUID in
+`/proc/sys/kernel/random/boot_id`. Security event and seccomp audit snapshots
+print the same UUID without hyphens. The UUID stays fixed when the wall clock
+changes and changes at the next kernel boot.
 For a signal death, the detail is the signal number. For an unsuccessful
 ordinary exit, it is the exit code. `service_exited` gives the wait status
 as seen by the supervisor. A `service_started` record means that its
@@ -89,6 +95,11 @@ open. Interrupted records are skipped. A read uses a bounded snapshot of
 both files. The journal survives boots when its backing filesystem does.
 If the directory, file, or lock is unavailable, the producer reports the
 failure locally and continues.
+
+`--current-boot` limits `show` and `export` to records with the current
+kernel UUID. Use unfiltered commands for older or untagged records. A kernel
+without a boot UUID can still write and read untagged records. The filter
+requires a readable boot UUID.
 
 `export` emits only a schema version and aggregate counts by event type for
 the selected scope. The output contains no times, identifiers, paths, exit

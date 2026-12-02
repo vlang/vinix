@@ -4,7 +4,6 @@
 module security
 
 import klock
-import krandom
 import lib
 import proc
 import time
@@ -38,8 +37,6 @@ __global (
 	audit_records [audit_capacity]AuditRecord
 	audit_total   u64
 	audit_dropped u64
-	audit_boot_id [16]u8
-	audit_boot_identified bool
 )
 
 // Return a correlation number for the syscall exit hook. This copies scalar
@@ -109,20 +106,15 @@ pub fn audit_may_read() bool {
 // The returned text belongs to procfs's per-open snapshot. The stack copy
 // keeps formatting and heap allocation outside the producer lock.
 pub fn audit_text() string {
-	mut records := [audit_capacity]AuditRecord{}
+	// Reserve one stack copy and initialize only the retained records.
+	records := unsafe { &AuditRecord(C.vinix_stack_alloc(audit_capacity * sizeof(AuditRecord))) }
+	boot_id := boot_identity() or { [16]u8{} }
 	audit_lock.acquire()
-	// An identity, not a secret or an authentication token. The boot RNG's
-	// timing seed is sufficient here when hardware entropy is unavailable.
-	// Initialise once so collector restarts share the same sequence domain.
-	if !audit_boot_identified {
-		audit_boot_identified = krandom.fill(unsafe { &audit_boot_id[0] }, 16, true)
-	}
-	boot_id := audit_boot_id
 	total := audit_total
 	dropped := audit_dropped
 	retained := if total < u64(audit_capacity) { total } else { u64(audit_capacity) }
 	for i := u64(0); i < retained; i++ {
-		records[i] = audit_records[(total - retained + i) % u64(audit_capacity)]
+		unsafe { records[i] = audit_records[(total - retained + i) % u64(audit_capacity)] }
 	}
 	audit_lock.release()
 	// V moves a mutable Text receiver to the heap. Make its ownership
@@ -141,7 +133,7 @@ pub fn audit_text() string {
 	}
 	text.add('\n# sequence ns arch syscall ip pid tid uid euid gid egid action completed result errno\n')
 	for i := u64(0); i < retained; i++ {
-		r := records[i]
+		r := unsafe { records[i] }
 		text.add_unsigned(r.sequence)
 		text.add_byte(` `)
 		text.add_unsigned(r.timestamp)

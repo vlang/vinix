@@ -137,7 +137,12 @@ fn (j Journal) open_active(dir int, count int) !File {
 }
 
 pub fn (j Journal) append(e Event) ! {
-	line := json_line(e)
+	boot_id := current_boot_id() or {
+		unsafe { err.free() }
+		''
+	}
+	defer { unsafe { boot_id.free() } }
+	line := json_line(Event{ ...e, boot_id: boot_id })
 	if line == '' {
 		return error('invalid diagnostics event')
 	}
@@ -200,7 +205,7 @@ pub fn report_system(e Event) {
 	j.report(e)
 }
 
-fn read_file(file File, visit fn (Event)) ! {
+fn read_file(file File, boot_id string, visit fn (Event)) ! {
 	if file.size == 0 {
 		return
 	}
@@ -230,10 +235,10 @@ fn read_file(file File, visit fn (Event)) ! {
 				start = i + 1
 				continue
 			}
-			if e.valid() {
+			if (boot_id == '' || e.boot_id == boot_id) && e.valid() {
 				visit(e)
 			}
-			unsafe { e.component.free() }
+			unsafe { e.component.free(); e.boot_id.free() }
 		}
 		start = i + 1
 	}
@@ -253,7 +258,16 @@ fn (j Journal) snapshot(dir int) ![2]File {
 	return [previous, active]!
 }
 
-pub fn (j Journal) scan(visit fn (Event)) ! {
+@[params]
+pub struct ScanOptions {
+pub:
+	boot_id string
+}
+
+pub fn (j Journal) scan(visit fn (Event), options ScanOptions) ! {
+	if options.boot_id != '' && !valid_boot_id(options.boot_id) {
+		return error('invalid diagnostics boot filter')
+	}
 	dir := j.open_directory(false)!
 	if dir < 0 {
 		return
@@ -268,17 +282,17 @@ pub fn (j Journal) scan(visit fn (Event)) ! {
 		files[1].close()
 	}
 	for file in files {
-		read_file(file, visit)!
+		read_file(file, options.boot_id, visit)!
 	}
 }
 
 // Export only counts grouped by the fixed event types. Component names,
 // exact timestamps, PIDs, exit status and raw application output stay private.
-pub fn (j Journal) summary() !Summary {
+pub fn (j Journal) summary(options ScanOptions) !Summary {
 	mut counts := [kind_count]int{}
 	j.scan(fn [mut counts] (e Event) {
 		counts[int(e.kind)]++
-	})!
+	}, options)!
 	mut events := []Count{}
 	$for kind in Kind.values {
 		if counts[kind.value] > 0 {

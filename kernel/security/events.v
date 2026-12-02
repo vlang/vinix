@@ -4,7 +4,6 @@
 module security
 
 import klock
-import krandom
 import lib
 import proc
 import time
@@ -153,19 +152,16 @@ pub fn event_report(pid int, denied bool, label string) {
 // The snapshot /proc/security_events shows. The text belongs to procfs's
 // per-open copy; formatting happens outside the producers' lock.
 pub fn events_text() string {
-	mut records := [event_capacity]SecurityEvent{}
-	audit_lock.acquire()
-	if !audit_boot_identified {
-		audit_boot_identified = krandom.fill(unsafe { &audit_boot_id[0] }, 16, true)
-	}
-	boot_id := audit_boot_id
-	audit_lock.release()
+	// Copy exactly the retained records. An initialised V fixed array can
+	// reserve a second full-size initializer on the kernel stack.
+	records := unsafe { &SecurityEvent(C.vinix_stack_alloc(event_capacity * sizeof(SecurityEvent))) }
+	boot_id := boot_identity() or { [16]u8{} }
 	event_lock.acquire()
 	total := event_total
 	dropped := event_dropped
 	retained := if total < u64(event_capacity) { total } else { u64(event_capacity) }
 	for i := u64(0); i < retained; i++ {
-		records[i] = event_records[(total - retained + i) % u64(event_capacity)]
+		unsafe { records[i] = event_records[(total - retained + i) % u64(event_capacity)] }
 	}
 	event_lock.release()
 	mut text := &lib.Text{} @[freed]
@@ -182,7 +178,7 @@ pub fn events_text() string {
 	}
 	text.add('\n# sequence ns kind denied pid tid uid euid loginuid session arg label\n')
 	for i := u64(0); i < retained; i++ {
-		r := records[i]
+		r := unsafe { records[i] }
 		text.add_unsigned(r.sequence)
 		text.add_byte(` `)
 		text.add_unsigned(r.timestamp)

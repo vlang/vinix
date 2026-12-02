@@ -65,6 +65,30 @@ fn test_torn_and_invalid_rows_do_not_appear_in_snapshot() {
 	assert journal.summary()!.events == [Count{.boot_started, 1}, Count{.desktop_ready, 1}]
 }
 
+fn test_boot_filter_keeps_legacy_rows_available_and_export_private() {
+	home := private_home()!
+	defer { os.rmdir_all(home) or {} }
+	journal := session(home)!
+	journal.append(event(.boot_started, 'initial', 0, 0))!
+	current := '00112233-4455-4677-8899-aabbccddeeff'
+	older := 'fedcba98-7654-4321-a234-56789abcdef0'
+	path := os.join_path(home, '.vinix-diagnostics', active_file)
+	legacy := event(.desktop_timeout, 'legacy', 0, 45)
+	prior := Event{ ...event(.process_failed, 'private-previous', 211, 7), boot_id: older }
+	live := Event{ ...event(.desktop_ready, 'private-current', 311, 1), boot_id: current }
+	os.write_file(path, '${json_line(prior)}\n${json_line(legacy)}\n${json_line(live)}\n')!
+	assert live.boot_id == json2.decode[Event](json_line(live))!.boot_id
+	assert json2.decode[Event](json_line(legacy))!.boot_id == ''
+	assert journal.summary()!.events == [Count{.desktop_ready, 1}, Count{.desktop_timeout, 1},
+		Count{.process_failed, 1}]
+	filtered := journal.summary(boot_id: current)!
+	assert filtered.events == [Count{.desktop_ready, 1}]
+	assert !json2.encode(filtered).contains(current) && !json2.encode(filtered).contains('boot_id')
+	assert journal.summary(boot_id: older)!.events == [Count{.process_failed, 1}]
+	if _ := journal.summary(boot_id: 'forged') { assert false }
+	assert json_line(Event{ ...live, boot_id: 'forged' }) == ''
+}
+
 fn test_rotation_keeps_only_current_and_previous_files() {
 	home := private_home()!
 	defer { os.rmdir_all(home) or {} }

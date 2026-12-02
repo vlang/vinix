@@ -12,7 +12,7 @@ import time
 
 fn C.ioctl(int, u64, ...voidptr) int
 
-const help = 'Usage\n  vinix-diagnostics show [--system|--session]\n  vinix-diagnostics export [--system|--session]\n  vinix-diagnostics inspect PID [--thread TID]\n  vinix-diagnostics observe PID [--thread TID] SECONDS\n  vinix-diagnostics stack PID [--thread TID]\n  vinix-diagnostics failures\n  vinix-diagnostics crashes\n\nshow prints private JSON Lines records. export prints aggregate event counts.\nRoot reads the system journal by default. Other users read their session journal.\ninspect prints a read-only snapshot of an accessible task.\nobserve samples the same task once a second for 1 to 30 seconds.\nstack prints a bounded private sample of user instruction addresses.\nfailures lists accessible recent signal deaths and nonzero exits.\ncrashes prints accessible recent synchronous user crash stacks.'
+const help = 'Usage\n  vinix-diagnostics show [--system|--session] [--current-boot]\n  vinix-diagnostics export [--system|--session] [--current-boot]\n  vinix-diagnostics inspect PID [--thread TID]\n  vinix-diagnostics observe PID [--thread TID] SECONDS\n  vinix-diagnostics stack PID [--thread TID]\n  vinix-diagnostics failures\n  vinix-diagnostics crashes\n\nshow prints private JSON Lines records. export prints aggregate event counts.\nRoot reads the system journal by default. Other users read their session journal.\n--current-boot limits either journal command to records from this boot.\ninspect prints a read-only snapshot of an accessible task.\nobserve samples the same task once a second for 1 to 30 seconds.\nstack prints a bounded private sample of user instruction addresses.\nfailures lists accessible recent signal deaths and nonzero exits.\ncrashes prints accessible recent synchronous user crash stacks.'
 
 // The desktop switches the console to KD_GRAPHICS on its first frame. The
 // existing ARM watchdog still sends its deeper thread dump to the console.
@@ -66,6 +66,35 @@ fn show_event(event diagnosticlog.Event) {
 	println(line)
 }
 
+fn view_journal(args []string) ! {
+	if args[0] !in ['show', 'export'] {
+		return error('unknown diagnostics command. Run vinix-diagnostics --help.')
+	}
+	mut scope := ''
+	mut current := false
+	for option in args[1..] {
+		if option == '--current-boot' && !current {
+			current = true
+		} else if option in ['--system', '--session'] && scope == '' {
+			scope = option
+		} else {
+			return error('usage: vinix-diagnostics ${args[0]} [--system|--session] [--current-boot]')
+		}
+	}
+	journal := if scope == '--system' || (scope == '' && C.getuid() == 0) {
+		diagnosticlog.system()!
+	} else {
+		diagnosticlog.session(os.home_dir())!
+	}
+	boot_id := if current { diagnosticlog.current_boot_id()! } else { '' }
+	defer { unsafe { boot_id.free() } }
+	if args[0] == 'export' {
+		println(json2.encode(journal.summary(boot_id: boot_id)!))
+	} else {
+		journal.scan(show_event, boot_id: boot_id)!
+	}
+}
+
 fn run(args []string) ! {
 	if args.len == 0 && os.file_name(os.args[0]) == 'vinix-diagnostics-boot' {
 		watch_boot()!
@@ -105,22 +134,7 @@ fn run(args []string) ! {
 		println(line)
 		return
 	}
-	if args.len > 2 || args[0] !in ['show', 'export'] || (args.len == 2 && args[1] !in [
-		'--system',
-		'--session',
-	]) {
-		return error('unknown diagnostics command. Run vinix-diagnostics --help.')
-	}
-	journal := if (args.len == 2 && args[1] == '--system') || (args.len == 1 && C.getuid() == 0) {
-		diagnosticlog.system()!
-	} else {
-		diagnosticlog.session(os.home_dir())!
-	}
-	if args[0] == 'export' {
-		println(json2.encode(journal.summary()!))
-	} else {
-		journal.scan(show_event)!
-	}
+	view_journal(args)!
 }
 
 fn main() {

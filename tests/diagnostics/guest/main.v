@@ -8,6 +8,7 @@ import os
 #include <sys/ioctl.h>
 #include <sys/reboot.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 fn C.ioctl(int, u64, ...int) int
@@ -15,12 +16,24 @@ fn C.reboot(int) int
 fn C.waitpid(int, &int, int) int
 fn C.setgid(u32) int
 fn C.setuid(u32) int
+fn C.clock_gettime(int, &C.timespec) int
+fn C.clock_settime(int, &C.timespec) int
+
+struct C.timespec {
+mut:
+	tv_sec  i64
+	tv_nsec i64
+}
+
+@[c: 'pread']
+fn C.boot_identity_pread(int, voidptr, uint, i64) int
 
 const program = '/usr/bin/vinix-diagnostics'
 const app_fixture = '/usr/bin/vinix-app-diagnostics-fixture'
 const private_home = '/home/ordinary'
 const system_log = '/var/log/vinix-diagnostics/events.jsonl'
 const serial_device = $if arm64 { c'/dev/console' } $else { c'/dev/com1' }
+const boot_id_path = '/proc/sys/kernel/random/boot_id'
 
 fn report(line string) {
 	fd := C.open(serial_device, C.O_WRONLY | C.O_CLOEXEC, 0)
@@ -40,24 +53,27 @@ fn run(command string, args []string) os.Result {
 	return os.Result{ exit_code: child.code, output: combined }
 }
 
-fn ordinary() bool {
+fn ordinary(boot_id string) bool {
 	if C.setgid(1000) != 0 || C.setuid(1000) != 0 || C.geteuid() != 1000 {
 		return false
 	}
 	if _ := os.read_file(system_log) {
 		return false
 	}
-	denial := run(program, ['show', '--system'])
+	observed := diagnosticlog.current_boot_id() or { return false }
+	if observed != boot_id { return false }
+	denial := run(program, ['show', '--system', '--current-boot'])
 	if denial.exit_code != 1 || !denial.output.contains('require root') {
 		return false
 	}
 	os.setenv('HOME', private_home, true)
 	journal := diagnosticlog.session(private_home) or { return false }
 	journal.append(diagnosticlog.event(.service_started, 'private-unit', 1122, 0)) or { return false }
-	show := run(program, ['show'])
-	exported := run(program, ['export'])
+	show := run(program, ['show', '--current-boot'])
+	exported := run(program, ['export', '--current-boot'])
 	if show.exit_code != 0 || !show.output.contains('private-unit') || exported.exit_code != 0
-		|| !exported.output.contains('service_started') || exported.output.contains('private-unit') {
+		|| !show.output.contains(boot_id) || !exported.output.contains('service_started')
+		|| exported.output.contains('private-unit') || exported.output.contains(boot_id) {
 		return false
 	}
 	if os.exists(app_fixture) {
@@ -70,7 +86,47 @@ fn ordinary() bool {
 	return true
 }
 
+fn check_kernel_boot_id(id string) ! {
+	fd := C.open(&char(boot_id_path.str), C.O_RDONLY | C.O_CLOEXEC, 0)
+	if fd < 0 { return error('could not open the boot identifier') }
+	defer { C.close(fd) }
+	line := id + '\n'
+	mut data := [37]u8{}
+	for _ in 0 .. 256 {
+		if C.boot_identity_pread(fd, unsafe { &data[0] }, 7, 0) != 7
+			|| C.boot_identity_pread(fd, unsafe { &data[7] }, 30, 7) != 30
+			|| unsafe { tos(&data[0], data.len) } != line
+			|| C.boot_identity_pread(fd, unsafe { &data[0] }, 1, 37) != 0 {
+			return error('boot identifier did not support stable offset reads')
+		}
+	}
+	writable := C.open(&char(boot_id_path.str), C.O_WRONLY | C.O_CLOEXEC, 0)
+	if writable >= 0 {
+		defer { C.close(writable) }
+		if C.write(writable, line.str, u32(line.len)) >= 0 {
+			return error('boot identifier accepted a write')
+		}
+	}
+	mut before := C.timespec{}
+	if C.clock_gettime(C.CLOCK_REALTIME, &before) != 0 { return error('could not read the guest clock') }
+	shifted := C.timespec{ tv_sec: before.tv_sec - 60, tv_nsec: before.tv_nsec }
+	if C.clock_settime(C.CLOCK_REALTIME, &shifted) != 0 { return error('could not step the guest clock') }
+	observed := diagnosticlog.current_boot_id() or { '' }
+	if C.clock_settime(C.CLOCK_REALTIME, &before) != 0 { return error('could not restore the guest clock') }
+	if observed != id { return error('boot identifier changed with the guest clock') }
+	compact := id.replace('-', '')
+	for path in ['/proc/security_events', '/proc/security_audit'] {
+		records := os.read_file(path)!
+		if !records.starts_with('version=1 ') || !records.contains(' boot=${compact}\n') {
+			return error('security ring has a different boot identifier')
+		}
+	}
+	report('HWTEST DIAGNOSTICS BOOT ID ${id}')
+}
+
 fn test_guest() ! {
+	boot_id := diagnosticlog.current_boot_id()!
+	check_kernel_boot_id(boot_id)!
 	console := C.open(c'/dev/console', C.O_RDONLY | C.O_CLOEXEC, 0)
 	if console < 0 {
 		return error('cannot open console')
@@ -89,20 +145,37 @@ fn test_guest() ! {
 	}
 	journal := diagnosticlog.system()!
 	journal.append(diagnosticlog.event(.process_crash, 'private-service', 1177, 11))!
+	other_boot := if boot_id == '00112233-4455-4677-8899-aabbccddeeff' {
+		'fedcba98-7654-4321-a234-56789abcdef0'
+	} else {
+		'00112233-4455-4677-8899-aabbccddeeff'
+	}
+	previous := diagnosticlog.Event{ ...diagnosticlog.event(.process_failed, 'private-previous', 1931, 7), boot_id: other_boot }
+	legacy := diagnosticlog.event(.desktop_timeout, 'private-legacy', 0, 45)
+	previous_path := '/var/log/vinix-diagnostics/events.previous.jsonl'
+	os.write_file(previous_path, '${diagnosticlog.json_line(previous)}\n${diagnosticlog.json_line(legacy)}\n')!
+	os.chmod(previous_path, 0o600)!
 	show := run(program, ['show'])
 	if show.exit_code != 0 || !show.output.contains('boot_started') || !show.output.contains('desktop_ready')
-		|| !show.output.contains('private-service') {
+		|| !show.output.contains('private-service') || !show.output.contains('private-legacy')
+		|| !show.output.contains('private-previous') {
 		return error('missing private boot and crash records: ${show.output}')
 	}
-	exported := run(program, ['export'])
+	filtered := run(program, ['show', '--current-boot', '--system'])
+	if filtered.exit_code != 0 || filtered.output.split_into_lines().len != 3
+		|| filtered.output.count('"boot_id":"${boot_id}"') != 3 {
+		return error('current boot filter included historical records or lost a local event')
+	}
+	exported := run(program, ['export', '--system', '--current-boot'])
 	if exported.exit_code != 0 || !exported.output.contains('process_crash') || exported.output.contains('private-service')
-		|| exported.output.contains('1177') || exported.output.contains('time_unix') {
+		|| exported.output.contains('1177') || exported.output.contains('time_unix') || exported.output.contains('boot_id')
+		|| exported.output.contains('process_failed') || exported.output.contains('desktop_timeout') {
 		return error('incorrect aggregate export: ${exported.output}')
 	}
 	os.chown(private_home, 1000, 1000)!
 	child := C.fork()
 	if child == 0 {
-		C._exit(if ordinary() { 0 } else { 1 })
+		C._exit(if ordinary(boot_id) { 0 } else { 1 })
 	}
 	mut status := 0
 	if child < 0 || C.waitpid(child, &status, 0) != child || status != 0 {

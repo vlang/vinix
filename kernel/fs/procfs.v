@@ -74,6 +74,7 @@ enum ProcFSKind {
 	version
 	ostype
 	osrelease
+	boot_id
 	bootlog
 	text
 	cpuinfo
@@ -340,6 +341,8 @@ fn (mut this ProcFS) build_root(parent &VFSNode, name string, view voidptr) &VFS
 	mut sys_kernel := add_procfs_directory(mut sys, 'kernel')
 	add_procfs_file(mut sys_kernel, 'ostype', .ostype)
 	add_procfs_file(mut sys_kernel, 'osrelease', .osrelease)
+	mut sys_random := add_procfs_directory(mut sys_kernel, 'random')
+	add_procfs_file(mut sys_random, 'boot_id', .boot_id)
 	// Fixed fallback identity policy. These informational files are read-only.
 	add_procfs_text(mut sys_kernel, 'overflowuid', '65534\n')
 	add_procfs_text(mut sys_kernel, 'overflowgid', '65534\n')
@@ -950,6 +953,31 @@ fn (mut this ProcFSResource) poll_status(_access int) int {
 	return 0x145 // IN | OUT | RDNORM | WRNORM
 }
 
+fn read_boot_id(buf voidptr, loc u64, count u64) ?i64 {
+	mut line := [37]u8{}
+	if loc >= u64(line.len) || count == 0 { return i64(0) }
+	id := security.boot_identity() or {
+		errno.set(errno.eagain)
+		return none
+	}
+	digits := '0123456789abcdef'
+	mut at := 0
+	for index, byte in id {
+		if index == 4 || index == 6 || index == 8 || index == 10 {
+			line[at] = `-`
+			at++
+		}
+		line[at] = digits[byte >> 4]
+		line[at + 1] = digits[byte & 0x0f]
+		at += 2
+	}
+	line[at] = `\n`
+	remaining := u64(line.len) - loc
+	actual := if count < remaining { count } else { remaining }
+	unsafe { C.memcpy(buf, &line[loc], actual) }
+	return i64(actual)
+}
+
 fn (mut this ProcFSResource) read(_handle voidptr, buf voidptr, loc u64, count u64) ?i64 {
 	if stat.isdir(this.stat.mode) {
 		errno.set(errno.eisdir)
@@ -960,6 +988,9 @@ fn (mut this ProcFSResource) read(_handle voidptr, buf voidptr, loc u64, count u
 	}
 	if this.kind == .memfd_noexec {
 		return memfd_policy_read(buf, loc, count)
+	}
+	if this.kind == .boot_id {
+		return read_boot_id(buf, loc, count)
 	}
 	if (this.kind == .allocstart || this.kind == .allocsites)
 		&& !proc.may_read_kernel_diagnostics() {

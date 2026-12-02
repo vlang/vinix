@@ -6,7 +6,7 @@ import time
 #include <inttypes.h>
 #include <stdio.h>
 
-#define VINIX_DIAGNOSTIC_FORMAT "{\"version\":1,\"time_unix\":%" PRId64 ",\"uptime_ms\":%" PRId64 ",\"kind\":\"%.*s\",\"component\":\"%.*s\",\"pid\":%" PRId64 ",\"value\":%" PRId64 "}"
+#define VINIX_DIAGNOSTIC_FORMAT "{\"version\":1,\"time_unix\":%" PRId64 ",\"uptime_ms\":%" PRId64 ",\"kind\":\"%.*s\",\"component\":\"%.*s\",\"pid\":%" PRId64 ",\"value\":%" PRId64 "%s}"
 
 pub enum Kind {
 	boot_started
@@ -38,6 +38,7 @@ pub:
 	component string @[required]
 	pid       int    @[required]
 	value     int    @[required]
+	boot_id   string @[omitempty]
 }
 
 pub struct Count {
@@ -69,7 +70,8 @@ pub fn event(kind Kind, component string, pid int, value int) Event {
 fn (e Event) valid() bool {
 	if e.version != 1 || int(e.kind) < 0 || int(e.kind) >= kind_count
 		|| e.component.len == 0 || e.component.len > 128 || e.pid < 0
-		|| e.value < 0 || e.value > 86400 || e.uptime_ms < 0 {
+		|| e.value < 0 || e.value > 86400 || e.uptime_ms < 0
+		|| (e.boot_id != '' && !valid_boot_id(e.boot_id)) {
 		return false
 	}
 	for b in e.component {
@@ -85,14 +87,19 @@ pub fn json_line(e Event) string {
 	if !e.valid() {
 		return ''
 	}
-	// The schema's two strings are identifiers, so neither needs escaping.
+	// All strings in the schema are validated identifiers.
 	// Format into a bounded buffer before publishing a record to a journal.
 	kind := e.kind.str()
 	mut buffer := [record_limit]u8{}
+	mut suffix := [64]u8{}
 	n := unsafe {
+		if e.boot_id != '' {
+			C.snprintf(&char(&suffix[0]), uint(suffix.len), c',"boot_id":"%.*s"',
+				i32(e.boot_id.len), e.boot_id.str)
+		}
 		C.snprintf(&char(&buffer[0]), uint(buffer.len), &char(C.VINIX_DIAGNOSTIC_FORMAT),
 			e.time_unix, e.uptime_ms, i32(kind.len), kind.str, i32(e.component.len), e.component.str,
-			i64(e.pid), i64(e.value))
+			i64(e.pid), i64(e.value), &char(&suffix[0]))
 	}
 	if n <= 0 || n >= buffer.len {
 		return ''
