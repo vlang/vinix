@@ -266,6 +266,7 @@ v -nocache -gc none -cc cc run tools/development/vmfixture/native-config.v "$VM_
 COPYFILE_DISABLE=1 tar --format=ustar -cf "$VM_CHECK/rootfs.tar" -C "$VM_CHECK_ROOT" .
 
 v -os linux -arch arm64 -nocache -gc none -d no_backtrace -d no_segfault_handler \
+  -path '@vlib|@vmodules|.|tests/kernel-gaps' \
   -o "$VM_CHECK/native-install.c" tools/development/vmfixture/native-install.v
 aarch64-linux-musl-gcc -static -O2 -std=gnu11 -D_GNU_SOURCE \
   "$VM_CHECK/native-install.c" "$VM_CHECK_V_RUNTIME" -o "$VM_CHECK/native-install" -lm -lpthread
