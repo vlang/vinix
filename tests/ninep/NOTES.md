@@ -38,11 +38,12 @@ never transparently reset under retained users.
 
 The AMD64 transport handles transitional virtio-9p PCI via the legacy BAR0
 interface. Modern-only PCI is not supported. ARM code handles legacy QEMU
-MMIO v1, not modern MMIO v2; ARM runtime remains unqualified until explicitly
-reported. Distinct exported tags have separate devices, sessions, FID budgets
+MMIO v1. Managed read-only exports passed on ARM64 and x86-64. Distinct
+exported tags have separate devices, sessions, FID budgets
 and buffers. Active PCI binding pins the DMA domain, refuses suspend while
 claimed, and has no hot-remove teardown that could free in-flight mappings.
 Suspend/hotplug are not qualified features.
+[Managed Vinix guest share check](../../tools/development/virtual-machines.md#vinix-guest-share-check)
 
 All external sizes are validated before copies or allocation. A timeout or
 invalid completion resets before freeing DMA. Failed reset quarantines all

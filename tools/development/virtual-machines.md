@@ -219,7 +219,8 @@ Network access is disabled unless `network` is true. User-mode networking needs
 no tap device or root. Optional SSH forwarding binds only to 127.0.0.1; SSH
 authentication and the guest server remain the guest's responsibility. The
 shared directory is explicitly selected and exposed read-only through virtio-9p.
-A guest needs a working 9p driver; Vinix's own 9p guest support is unqualified.
+Vinix guests can mount the export with the native 9p driver. The managed
+read-only qualification covers both architectures. [Vinix guest share check](#vinix-guest-share-check)
 The guest-agent option creates a private `agent.sock` endpoint connected to
 `org.qemu.guest_agent.0`; a Linux guest can run its packaged `qemu-ga` there.
 This command does not expose remote control, inject credentials, or install
@@ -483,3 +484,27 @@ The ISO pins, signed packages, VM configuration, transcripts and readbacks are
 retained under `/Users/alex/.local/state/vinix/section17-vm-integration-20261201`.
 All 74 files matched `SHA256SUMS`, whose SHA-256 is
 `ef2ca9e461fc7399b68457b821a76ab30b88560ebd423a13ee875ee710eaf190`.
+
+## Vinix guest share check
+
+The test builds a small fixture ISO from a pinned Vinix kernel and boots it
+through `vinix-vm start-install`. It mounts `vinix-share` through the guest's
+native driver. A child with UID/GID 1000 reads the host file, then receives
+`EROFS` on truncate and create. The guest requests a writable mount and the
+fixture directory allows writes, so the refusals exercise the export's policy.
+The host edits the original file in place and the child sees the new bytes on
+its existing descriptor. The guest closes the descriptor and unmounts the
+share before the manager stops QEMU.
+
+Set `ARCH` and `ACCEL` for the selected guest, `FIRMWARE_DIR` to the QEMU EFI
+directory, `KERNEL` to its built Vinix ELF, and `KERNEL_SHA256` to the verified
+digest. Use a short, fresh `VM_QUALIFY` output path for the private VM state.
+
+```sh
+v -enable-globals -cc cc run tools/development/qualify-vinix-share.v \
+  "$ARCH" "$ACCEL" "$FIRMWARE_DIR" "$KERNEL" "$KERNEL_SHA256" "$VM_QUALIFY"
+```
+
+The runner verifies the kernel embedded in the fixture ISO, the serial
+verdict, the host file's identity and contents, and the manager exit status.
+It retains the VM configuration, serial log and qualification receipt.
