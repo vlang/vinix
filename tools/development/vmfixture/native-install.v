@@ -4,6 +4,7 @@ module main
 import json2
 import net.unix
 import os
+import serialcore as _
 import time
 import tools.development.vmfixture.guestsetup
 
@@ -25,12 +26,14 @@ fn C._exit(int)
 fn C.sync()
 fn C.reboot(int) int
 
-const qemu = '/opt/qemu/qemu-system-aarch64'
+const qemu = $if amd64 { '/opt/qemu/qemu-system-x86_64' } $else { '/opt/qemu/qemu-system-aarch64' }
 const cli = '/usr/bin/vinix-vm'
 const home = '/home/developer'
 const state = home + '/vm'
 const installed_prefix = 'VINIX INSTALLED DEVELOPMENT:'
 const host_ready = home + '/.vinix-vm-host-ready'
+const x86_media_check = 'test "$(uname -m)" = x86_64 && test -b /dev/vda && test -b /dev/sr0 && grep "^/dev/sr0 .* iso9660 ro" /proc/mounts && test "$(cat /sys/block/vda/size)" = 131072'
+const x86_disk_marker = 'vinix-x86-media'
 
 fn mount_fs(source string, target string, kind string, flags u64, options string) ! {
 	if unsafe { C.mount(source.str, target.str, kind.str, flags, voidptr(options.str)) } != 0 {
@@ -86,7 +89,9 @@ fn guest_session(action string, command string, marker string, timeout int, powe
 		manager.wait()
 		manager.close()
 	}
-	login_timeout := if check != none { 1200 } else { $if installed_host ? { 480 } $else { 180 } }
+	login_timeout := if check != none { 1200 } else {
+		$if amd64 { 1200 } $else { $if installed_host ? { 480 } $else { 180 } }
+	}
 	interaction_timeout := $if installed_host ? { 60 } $else { 15 }
 	mut serial := unix.StreamConn{}
 	wait_serial(mut manager, mut serial, false, 'localhost login:', login_timeout)!
@@ -287,6 +292,22 @@ fn installed_workflow(device u64, verify bool) ! {
 		return error('VM state must be private and live on the installed root')
 	}
 	println('NATIVE VM INSTALLED HOST: UID/GID 1000, device ${device}')
+	$if amd64 {
+		if verify {
+			guest_session('start-install', x86_media_check +
+				' && test "$(dd if=/dev/vda bs=1 skip=512 count=${x86_disk_marker.len} 2>/dev/null)" = ${x86_disk_marker}',
+				'VM_X86_MEDIA_PERSISTED', 60, true, none)!
+		} else {
+			os.setenv('VINIX_ALLOW_WX', '1', true)
+			run(qemu, ['--version'])!
+			os.unsetenv('VINIX_ALLOW_WX')
+			guest_session('start-install', x86_media_check +
+				' && printf %s ${x86_disk_marker} | dd of=/dev/vda bs=512 seek=1 count=1 conv=sync 2>/dev/null && sync',
+				'VM_X86_MEDIA_BOOTED', 60, true, none)!
+		}
+		check_disk()!
+		return
+	}
 	if verify {
 		if os.exists(state + '/installer.iso') { return error('installer media remains in the VM state') }
 		$if vm_guest_integration ? {
@@ -316,8 +337,9 @@ fn run_from_installed_disk() !string {
 	if roots.len != 1 { return error('ambiguous installed root mount') }
 	println('${installed_prefix} MOUNT ${roots[0]}')
 	device := (os.stat('/')!).dev
+	arch_inputs := $if amd64 { ['/opt/code.fd', '/opt/vars.fd'] } $else { ['/opt/packages/aarch64/APKINDEX.tar.gz'] }
 	for path in ['/sbin/init', qemu, cli, '/usr/bin/qemu-img', '/opt/vm.json', '/opt/installer.iso',
-		'/opt/packages/aarch64/APKINDEX.tar.gz'] {
+		...arch_inputs] {
 		info := os.stat(path)!
 		if info.dev != device || info.uid != 0 || info.gid != 0 || info.mode & 0o022 != 0 {
 			return error('unexpected installed input device, owner, or mode: ${path}')

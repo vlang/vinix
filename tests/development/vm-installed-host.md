@@ -172,3 +172,99 @@ deltas are retained under
 The compact bundle includes replay instructions. Its 148-entry
 `SHA256SUMS` verified with SHA-256
 `a77022419764590c0efc4f80539a38bf785122fc1ea7f120123f97904337b6ad`.
+
+## x86-64 installed VM media check
+
+The x86-64 fixture runs Alpine's live system from a read-only virtual CD-ROM.
+It writes a test marker to the private 64 MiB qcow2 and reads it after a cold
+boot of the Vinix host. The native `qemu-img` checks the qcow2 after each
+Alpine shutdown. The controller extracts it from the stopped VJFS partition,
+checks it again with the host tool and verifies the marker bytes independently.
+The initial installer refusal and both GPT checks use the same partition runner
+as the ARM64 fixture.
+
+Supply the verified Alpine x86-64 APK closure for `qemu-system-x86_64` and
+`qemu-img`. The stager checks the dependency tree pin and the Alpine Virt
+ISO and OVMF pins. It sets the serial console in the live ISO's GRUB
+configuration and records the transformed ISO digest in the VM config.
+Both the Vinix host and its nested VM run offline under TCG.
+
+Alpine ships x86-64 TCG as a loadable module. The stager puts the module
+and QEMU's firmware data under the emulator's relocated `qemu-bundle`.
+The bundle follows QEMU's [module and data path lookup](https://github.com/qemu/qemu/blob/v9.1.2/util/cutils.c#L1093).
+
+```sh
+v -cc cc -path '@vlib|@vmodules|.|tools|tools/development' run \
+  tools/development/vmfixture/installed-x86-stage.v \
+  VERIFIED_APKS APK_TREE_SHA256 ALPINE_VIRT_ISO ISO_SHA256 \
+  OVMF_CODE CODE_SHA256 OVMF_VARS VARS_SHA256 NEW_STAGE_DIR
+v -gc none -cc cc run tools/development/stage.v x86_64 /path/to/development
+v -cc cc -path '@vlib|@vmodules|.' run \
+  tools/development/vmfixture/installed-host.v --x86-media \
+  BASE_INSTALLER_ISO BASE_SHA256 NEW_STAGE_DIR/rootfs ROOT_SHA256 \
+  /path/to/development/usr/bin/vinix-vm MANAGER_SHA256 \
+  /path/to/vinix-qmp /path/to/new-state
+```
+
+The stager prints the root tree digest for `ROOT_SHA256`. The Vinix fixture
+checks the installed QEMU and media paths belong to the VJFS root and to root.
+It confirms that the ordinary account's unapproved JIT exec is refused and
+that the fixture's administrator-approved read-only QEMU mount permits
+launching the pinned emulator. The manager creates and starts the VM as
+UID/GID 1000 without changing this mount policy. The fixture allows up to
+1,200 seconds for each nested boot's serial login prompt. Append
+`--early-console` to the stager command to enable Linux UART early output
+and remove `quiet` from the kernel command line.
+
+Use `--readback STOPPED_STATE --x86-media` for a separate host readback
+after both media markers have been recorded and the Vinix host has shut
+down. Set `CC_X86_64`, `VINIX_DEBUGFS` or `VINIX_QEMU_IMG` when the
+corresponding tool lives outside `PATH`.
+
+### x86-64 native qualification on 2 December 2026
+
+All 49 APKs in the Alpine 3.21 dependency closure passed their RSA
+signatures and signed SHA-256 payload checks. The fixture installed Vinix
+from the x86-64 partition installer built at `dd52d6868`. The occupied
+partition was refused. Vinix then booted from its installed VJFS root and
+confirmed the JIT denial for UID/GID 1000 before applying the fixture's
+approved read-only mount.
+
+Native `qemu-img` and `qemu-system-x86_64` both reported version 9.1.2,
+packaged as `9.1.2-r1`. The ordinary account provisioned the 64 MiB qcow2
+in 29 seconds. A control with the module outside the relocated bundle
+failed to load TCG. With the bundle, the manager reached QMP readiness.
+The inner UEFI selected the VirtIO SCSI CD-ROM and GRUB selected Alpine.
+The Alpine GRUB build reported that its serial module was unavailable.
+UEFI console redirection still recorded those boot messages.
+
+The baseline nested run did not reach Alpine login within 1,200 seconds.
+The fixture sent a successful QMP quit and QEMU recorded exit code zero.
+Host readback from the stopped Vinix disk matched the staged binaries,
+TCG module and optical ISO byte for byte. The extracted 64 MiB qcow2
+passed `qemu-img check`. Its marker sector was still zeroed. The baseline
+did not reach the second Vinix boot.
+
+A direct macOS QEMU 11.1.3 control with the final ISO and the same
+machine settings also reached GRUB and timed out awaiting serial login.
+An earlier direct control booted a separate build of the Alpine ISO,
+confirmed the read-only optical mount and wrote the expected sector
+marker to its qcow2. Linux login and cold marker persistence on installed
+x86-64 Vinix remain open.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Base installer ISO | `45e172e160c1f77c2b4a36f33f795fb8c7e6a5d63e6472667ef4a3af8169cc12` |
+| Native VM manager | `4518d3f8a9e56dd887c110d3c827bf28be95c8a745e5a3920cd2636bfd2f1269` |
+| Native QEMU executable | `24b87793264fce00c0cc38f71e5b36d59780cff9015fe77d0cd4784f550155c5` |
+| Native qemu-img | `4a8a870260442b884b4a32fb351f5b7dfaa9fb06efd6743a75e1701065a619c3` |
+| Native QEMU TCG module | `f4a80f5437b9fa22c9ea0b6e714732d34f1fecd5c7e4df276d6a2f2835cd8783` |
+| Transformed Alpine optical ISO | `b9f1e05e9470473482c51a195ba7311328fc3f127d530f4ede7f66cd03f7035c` |
+| qcow2 from the stopped Vinix disk | `1b7af784841125887e688254229e282829e17245d0e47fe7280da9b68a30d9e1` |
+
+The disk, serial logs, package proofs and controls are retained under
+`/Users/alex/.local/state/vinix/section17-native-x86-vm.NsJ6ec`.
+The 37-entry `native-baseline-SHA256SUMS` verified with SHA-256
+`d4d154110efa732b153b34327abb69a5d4d0e9d94928f876784723c1e9b58b35`.
+It pins the separately verified package and control manifest
+`input-control-SHA256SUMS`.
