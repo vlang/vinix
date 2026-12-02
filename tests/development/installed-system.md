@@ -110,6 +110,42 @@ that copy and verifies the installed build files again. The candidate boot
 transcript is under `candidate-boot` and the hashes for the ESP readback
 and extracted kernel are in `evidence/candidate.sha256`.
 
+## Optional native AArch64 desktop build
+
+Pass `--desktop` and a pinned SDK root archive with the desktop development
+files. The root needs the native V compiler, Alpine TinyCC and its headers
+and libraries, musl development files, the desktop runtime and assets,
+`/usr/bin/vinix-build` and `/usr/bin/vinix-desktop-build`. The `--with-v`
+mode of `scripts/build-desktop-aarch64.sh` stages the desktop source and
+modules. Use a matching native `vinix-build` from the kernel SDK when the root
+does not include one. Write the full desktop source commit to
+`usr/share/vinix/desktop-dev/SOURCE_REVISION` when sealing the archive. The
+fixture checks this against the supplied Git commit and hashes the complete
+source tree.
+
+```sh
+v -cc cc -path '@vlib|@vmodules|.|tools' run \
+  tests/native-guest-tools/development-installed-main.v \
+  --desktop /path/to/partition-install.iso ISO_SHA256 \
+  /path/to/desktop-sdk.tar.gz SDK_SHA256 VINIX_SOURCE_REVISION \
+  /path/to/vinix-qmp /path/to/new-state-dir
+```
+
+The first disk-only boot uses 8 GiB RAM and runs the shipped helper with
+`--no-reload` as UID/GID 1000. It records the output in the pinned build
+receipt. A second disk-only boot verifies the persisted ELF and receipt as
+UID/GID 1000. The host reads the ELF, receipt and compile log independently
+from VJFS and verifies their checksums.
+
+Use `--desktop-seat` to also qualify the rebuilt compositor's first frame.
+This mode needs `/usr/sbin/vinix-session` and an SDK that leaves the fixture
+account name `developer` and ID 1000 available. It creates the account with
+a locked password and uses `vinix-session run --seat` to start the exact
+persisted ELF. The guest verifies that the kernel assigned the display seat
+to the developer's login session. It waits for the compositor's first-frame
+marker and monitors the same process for ten more seconds. The host then
+captures the frame through QMP in `vm/desktop.ppm`.
+
 ## AArch64 run on 2 December 2026
 
 QEMU 11.1.3 with HVF installed the fixture on a disposable GPT disk and
@@ -247,3 +283,42 @@ The updated guest fixture also cross-linked for x86-64.
 
 The installed desktop login, x86-64 installed kernel build, and combined
 kernel, desktop, userland and package rebuild remain separate work.
+
+## AArch64 installed desktop qualification on 2 December 2026
+
+QEMU 11.1.3 with HVF ran the partition installer and two disk-only boots.
+The installer refused an occupied target before installing the VJFS root.
+UID/GID 1000 rebuilt the desktop from source revision `567e2e14d35962f244cb7c8590e6010ef6fbb27e`
+using the shipped V and TinyCC helper. The staged Alpine TinyCC packages
+were version `0.9.27_git20250619-r1`.
+
+Both disk-only boots recorded the same desktop ELF SHA-256.
+The host independently extracted and checked the executable, receipt and
+compiler log from the original VJFS disk. The native output was a static
+AArch64 ELF with debug information.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Desktop ELF | `e9b5159cfa659997ae3705d43902f52a12c84061dcb98f3ca140691d9bc5ed98` |
+| Build fixture ISO | `d0413724e537eb43dd309994728bf1788a9108dd25610ba80d9a085503c52155` |
+| Installed disk | `cd15645fd1d4e6a511cc05207ef4af050fb2c26f3b5af6c2a71d711735d2d352` |
+
+The separate `--desktop-seat` trial verified its rebuilt ELF after the cold
+boot and acquired the display seat as UID/GID 1000. The compositor opened
+the framebuffer and selected software rendering, then reported an invalid
+memory access during `Desktop__apply_tray_sample` before drawing the first
+frame. The first-frame gate remains open.
+
+The four host devcore tests passed. The unchanged installed `lscpu` gate
+passed on AArch64. The guest fixture cross-linked for x86-64, and the
+controller refused a wrong SDK digest and an unsupported desktop target.
+
+The external archive retains both receipts, native transcripts, extracted
+ELFs, checksummed source, and lossless replay data for both ISOs and disks.
+Both ISOs decoded byte for byte, and both restored disk streams matched
+their original checksums. The archive
+passed 125 checksum checks. Its harness base is `8852f1a5cbcd000ebb6291e3152678752e633f99`
+with the archived source changes.
+
+- Archive `/Users/alex/.local/state/vinix/section17-installed-desktop-20261202/qualification.tar.zst`
+- SHA-256 `d7cd937ba2d012d6fcda58f238a3051ab6ee3bbed7e7e5251c32c1650f47cd1b`

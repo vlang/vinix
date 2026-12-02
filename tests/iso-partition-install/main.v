@@ -14,6 +14,15 @@ const system_start = boot_start + (64 << 20) / sector
 const wrote = 'VINIX REBOOT PERSISTENCE: WROTE MARKER, REBOOTING'
 const passed = 'VINIX REBOOT PERSISTENCE: PASS'
 const dev_marker = 'VINIX INSTALLED DEVELOPMENT:'
+const desktop_painted = dev_marker + ' DESKTOP PAINTED'
+
+enum Development {
+	none
+	ordinary
+	kernel
+	desktop
+	desktop_seat
+}
 
 fn main() {
 	if os.args.len == 6 && os.args[1] == '--verify-development-disk' && os.args[2] in ['amd64', 'arm64'] {
@@ -24,15 +33,22 @@ fn main() {
 		}
 		return
 	}
-	kernel_development := os.args.len == 6 && os.args[5] == '--kernel-development'
-	development := kernel_development || (os.args.len == 6 && os.args[5] == '--development')
-	if (os.args.len !in [5, 7] && !development) || os.args[1] !in ['amd64', 'arm64'] {
-		eprintln('usage: run amd64|arm64 FIXTURE_ISO QMP_CLIENT NEW_STATE_DIR [--development | --kernel-development | BTRFS_VOLUME SHARED_BTRFS_VOLUME]')
+	mode := if os.args.len == 6 {
+		match os.args[5] {
+			'--development' { Development.ordinary }
+			'--kernel-development' { Development.kernel }
+			'--desktop-development' { if os.args[1] == 'arm64' { Development.desktop } else { Development.none } }
+			'--desktop-seat' { if os.args[1] == 'arm64' { Development.desktop_seat } else { Development.none } }
+			else { Development.none }
+		}
+	} else { Development.none }
+	if (os.args.len !in [5, 7] && mode == .none) || os.args[1] !in ['amd64', 'arm64'] {
+		eprintln('usage: run amd64|arm64 FIXTURE_ISO QMP_CLIENT NEW_STATE_DIR [--development | --kernel-development | --desktop-development | --desktop-seat | BTRFS_VOLUME SHARED_BTRFS_VOLUME]')
 		eprintln('       run --verify-development-disk amd64|arm64 DISPOSABLE_DISK QMP_CLIENT NEW_STATE_DIR')
 		exit(2)
 	}
 	volumes := if os.args.len == 7 { os.args[5..].map(os.real_path(it)) } else { []string{} }
-	check(os.args[1], os.real_path(os.args[2]), os.real_path(os.args[3]), os.abs_path(os.args[4]), volumes, development, kernel_development) or {
+	check(os.args[1], os.real_path(os.args[2]), os.real_path(os.args[3]), os.abs_path(os.args[4]), volumes, mode) or {
 		eprintln(err)
 		exit(1)
 	}
@@ -73,7 +89,7 @@ fn write_at(path string, at i64, value string) ! {
 	file.write_string(value)!
 }
 
-fn check(arch string, iso string, qmp string, state string, volumes []string, development bool, kernel_development bool) ! {
+fn check(arch string, iso string, qmp string, state string, volumes []string, mode Development) ! {
 	os.mkdir(state)!
 	disk := os.join_path(state, 'target.img')
 	use_btrfs := volumes.len != 0
@@ -90,6 +106,7 @@ fn check(arch string, iso string, qmp string, state string, volumes []string, de
 	if use_btrfs {
 		check_btrfs_install(arch, iso, qmp, state, disk, volumes)!
 	} else {
+		development := mode != .none
 		occupied := system_start * sector + (128 << 20)
 		occupied_data := 'unrelated data in the proposed system partition'
 		write_at(disk, occupied, occupied_data)!
@@ -104,10 +121,15 @@ fn check(arch string, iso string, qmp string, state string, volumes []string, de
 		boot(arch, iso, qmp, state, disk, 'installed',
 			if development { dev_marker + ' INSTALLED ROOT' } else { wrote }, false)!
 		if development {
-			build := if kernel_development { 'disk-kernel-build' } else { 'disk-build' }
+			build := match mode {
+				.desktop, .desktop_seat { 'disk-desktop-build' }
+				.kernel { 'disk-kernel-build' }
+				else { 'disk-build' }
+			}
+			verify := if mode == .desktop_seat { 'disk-desktop-seat' } else { 'disk-verify' }
 			boot(arch, '', qmp, state, disk, build, dev_marker + ' BUILT', false)!
-			boot(arch, '', qmp, state, disk, 'disk-verify', dev_marker + ' PASS', false)!
-			for name in [build, 'disk-verify'] { require_development_mount(state, name)! }
+			boot(arch, '', qmp, state, disk, verify, dev_marker + ' PASS', false)!
+			for name in [build, verify] { require_development_mount(state, name)! }
 		} else {
 			boot(arch, '', qmp, state, disk, 'disk-only', passed, false)!
 		}
@@ -169,6 +191,20 @@ fn development_boot_timeout() !time.Duration {
 	return time.Duration(seconds * u64(time.second))
 }
 
+fn capture_desktop(qmp string, socket string, image string) ! {
+	run([qmp, 'qmp', socket, '{"execute":"screendump","arguments":{"filename":${json2.encode(image)}}}'])!
+	pixels := os.read_bytes(image)!
+	header := 'P6\n1024 768\n255\n'
+	if pixels.len != header.len + 1024 * 768 * 3 || pixels[..header.len].bytestr() != header {
+		return error('invalid framebuffer readback in ${image}')
+	}
+	for i := header.len + 3; i < pixels.len; i += 3 {
+		if pixels[i] != pixels[header.len] || pixels[i + 1] != pixels[header.len + 1]
+			|| pixels[i + 2] != pixels[header.len + 2] { return }
+	}
+	return error('installed desktop framebuffer contains one color')
+}
+
 fn boot(arch string, iso string, qmp string, state string, disk string, name string, expected string, use_btrfs bool) ! {
 	arm := arch == 'arm64'
 	qemu := os.find_abs_path_of_executable(if arm {
@@ -181,8 +217,8 @@ fn boot(arch string, iso string, qmp string, state string, disk string, name str
 	log := os.join_path(state, '${name}.log')
 	socket := os.join_path(state, 'qmp.sock')
 	os.rm(socket) or {}
-	development := name in ['disk-build', 'disk-kernel-build', 'disk-verify']
-	memory := if name == 'disk-kernel-build' { '8192' } else if development { '4096' } else { '2048' }
+	development := name in ['disk-build', 'disk-kernel-build', 'disk-verify', 'disk-desktop-build', 'disk-desktop-seat']
+	memory := if name in ['disk-kernel-build', 'disk-desktop-build'] { '8192' } else if development { '4096' } else { '2048' }
 	mut argv := ['-m', memory, '-smp', '2', '-display', 'none', '-serial', 'file:${log}', '-qmp',
 		'unix:${socket},server=on,wait=off', '-no-reboot', '-nic', 'none']
 	if arm {
@@ -223,8 +259,12 @@ fn boot(arch string, iso string, qmp string, state string, disk string, name str
 			time.sleep(250 * time.millisecond)
 		}
 	}
-	development_installer := !arm && expected.starts_with(dev_marker)
-	timeout := if name == 'disk-kernel-build' { 3900 * time.second
+	development_installer := expected.starts_with(dev_marker)
+	if name == 'disk-desktop-seat' {
+		wait_for(mut vm, log, desktop_painted, false, 240 * time.second)!
+		capture_desktop(qmp, socket, os.join_path(state, 'desktop.ppm'))!
+	}
+	timeout := if name in ['disk-kernel-build', 'disk-desktop-build'] { 3900 * time.second
 	} else if name in ['disk-build', 'disk-verify'] { development_boot_timeout()!
 	} else if development || development_installer { 900 * time.second
 	} else { 240 * time.second }

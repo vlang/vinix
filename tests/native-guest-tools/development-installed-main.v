@@ -13,7 +13,13 @@ const guest_output = '/home/developer/lscpu-build'
 const kernel_output = '/home/developer/kernel-build'
 const kernel_artifact = 'kernel/bin/vinix'
 const guest_recipe = guest_fixture + '/' + installedproof.recipe
-const usage = 'Usage: development-installed-main [--arch arm64|amd64] [--package NATIVE_CLI CLI_SHA256 | --kernel KERNEL_PLAN PLAN_SHA256] BASE_ISO ISO_SHA256 SDK_ARCHIVE SDK_SHA256 SOURCE_REVISION QMP_CLIENT NEW_STATE'
+const usage = 'Usage: development-installed-main [--arch arm64|amd64] [--package NATIVE_CLI CLI_SHA256 | --kernel KERNEL_PLAN PLAN_SHA256 | --desktop | --desktop-seat] BASE_ISO ISO_SHA256 SDK_ARCHIVE SDK_SHA256 SOURCE_REVISION QMP_CLIENT NEW_STATE'
+
+enum DesktopQualification {
+	none
+	readback
+	seat
+}
 
 fn command(argv []string, log string) ! {
 	result := os.exec(argv)
@@ -100,6 +106,69 @@ fn write_plan(root string, arch string, packaging bool) !devcore.BuildPlan {
 	return plan
 }
 
+fn provision_desktop_account(root string) ! {
+	for path, row in {
+		'/etc/passwd': 'developer:x:1000:1000:Development fixture:/home/developer:/bin/sh'
+		'/etc/group': 'developer:x:1000:'
+		'/etc/shadow': 'developer:*:0:0:99999:7:::'
+	} {
+		path_on_disk := root + path
+		contents := os.read_file(path_on_disk)!
+		for line in contents.split_into_lines() {
+			fields := line.split(':')
+			if fields[0] == 'developer' || (path != '/etc/shadow' && fields.len > 2 && fields[2] == '1000') {
+				return error('the desktop SDK already uses the fixture account name or ID in ' + path)
+			}
+		}
+		os.write_file(path_on_disk, contents.trim_right('\n') + '\n' + row + '\n')!
+	}
+	path := root + installedproof.desktop_seat_fixture
+	os.write_file(path, '')!
+	os.chmod(path, 0o644)!
+}
+
+fn write_desktop_plan(root string, revision string, desktop DesktopQualification) !devcore.BuildPlan {
+	source := installedproof.desktop_source
+	if os.read_file(root + source + '/SOURCE_REVISION')!.trim_space() != revision {
+		return error('the desktop SDK source revision must match the requested Git commit')
+	}
+	for name in ['desktop/main.v', 'desktop/gpu-present-soft.c', 'vmodules/ui2/v.mod'] {
+		if !os.is_file(root + source + '/' + name) { return error('desktop SDK is missing ' + name) }
+	}
+	mut inputs := [pin(root, '/usr/bin/vinix-build')!, pin(root, '/bin/busybox')!,
+		pin(root, '/usr/lib/vlang/VERSION')!, pin(root, '/usr/lib/libc.a')!]
+	if desktop == .seat {
+		provision_desktop_account(root)!
+		inputs << pin(root, installedproof.desktop_launcher)!
+	}
+	plan := devcore.BuildPlan{
+		source: devcore.Pin{source, devcore.tree_hash(root + source)!}
+		tools: {
+			'helper': pin(root, installedproof.desktop_builder)!
+			'v':      pin(root, '/usr/lib/vlang/v')!
+			'tcc':    pin(root, '/usr/bin/tcc')!
+		}
+		inputs: inputs
+		epoch: 1700000000
+		timeout_seconds: 3600
+		environment: {
+			'VINIX_DESKTOP_V_COMPILER': '{v}'
+			'VINIX_DESKTOP_HOME_DEV':   '{output}/home'
+			'VINIX_DESKTOP_V3CACHE':   '{output}/v3'
+		}
+		steps: [devcore.BuildStep{
+			name: 'compile'
+			argv: ['{helper}', '--no-reload', '--source={work}/desktop', '--modules={work}/vmodules',
+				'--output={work}/vinix-desktop']
+			artifacts: ['vinix-desktop']
+		}]
+	}
+	path := root + guest_fixture + '/desktop-plan.json'
+	os.write_file(path, json2.encode(plan, prettify: true) + '\n')!
+	os.chmod(path, 0o644)!
+	return plan
+}
+
 fn package_arch(arch string) string {
 	return if arch == 'amd64' { 'x86_64' } else { 'aarch64' }
 }
@@ -134,7 +203,7 @@ fn install_kernel_plan(root string, revision string, input devcore.Pin) !devcore
 	return plan
 }
 
-fn prepare(args []string, state string, repo string, v string, arch string, package_input devcore.Pin, kernel_input devcore.Pin) !devcore.BuildPlan {
+fn prepare(args []string, state string, repo string, v string, arch string, package_input devcore.Pin, kernel_input devcore.Pin, desktop DesktopQualification) !devcore.BuildPlan {
 	iso := os.real_path(args[0])
 	sdk := os.real_path(args[2])
 	for input in [devcore.Pin{iso, args[1]}, devcore.Pin{sdk, args[3]}] {
@@ -157,6 +226,8 @@ fn prepare(args []string, state string, repo string, v string, arch string, pack
 	}
 	plan := if kernel_input.path != '' {
 		install_kernel_plan(root, args[4], kernel_input)!
+	} else if desktop != .none {
+		write_desktop_plan(root, args[4], desktop)!
 	} else {
 		project := root + guest_fixture + '/lscpu'
 		os.mkdir(project, mode: 0o755)!
@@ -201,6 +272,7 @@ fn prepare(args []string, state string, repo string, v string, arch string, pack
 	qmp := os.real_path(args[5])
 	os.write_file(state + '/inputs.json', json2.encode({
 		'architecture':                arch
+		'workload':                    if desktop == .seat { 'desktop-seat' } else if desktop == .readback { 'desktop' } else if kernel_input.path != '' { 'kernel' } else { 'lscpu' }
 		'package_cli_path':            package_input.path
 		'package_cli_sha256':          package_input.sha256
 		'kernel_plan_path':             kernel_input.path
@@ -278,7 +350,7 @@ fn partition_start(disk string, index string, log string) !u64 {
 	return sector
 }
 
-fn export_evidence(state string, plan devcore.BuildPlan, arch string, kernel bool) ! {
+fn export_evidence(state string, plan devcore.BuildPlan, arch string, kernel bool, desktop DesktopQualification) ! {
 	vm := state + '/vm'
 	evidence := state + '/evidence'
 	for character in ['"', '\\', '\n', '\r'] {
@@ -295,8 +367,10 @@ fn export_evidence(state string, plan devcore.BuildPlan, arch string, kernel boo
 	prepare_debugfs_view(partition)!
 	debugfs := executable('debugfs', 'VINIX_DEBUGFS')!
 	mut artifacts := map[string]string{}
-	output := if kernel { kernel_output } else { guest_output }
-	mut proof_files := if kernel { ['receipt.json', 'work/' + kernel_artifact, 'kernel.log'] } else { ['receipt.json', 'work/lscpu', 'test.log', 'compile.log', 'run.log'] }
+	output := if desktop != .none { installedproof.desktop_output } else if kernel { kernel_output } else { guest_output }
+	mut proof_files := if desktop != .none { installedproof.desktop_files.clone()
+		} else if kernel { ['receipt.json', 'work/' + kernel_artifact, 'kernel.log']
+		} else { ['receipt.json', 'work/lscpu', 'test.log', 'compile.log', 'run.log'] }
 	for name in [...proof_files, 'persisted.sha256'] {
 		artifacts[name] = dump_artifact(debugfs, partition, output, name, evidence + '/' + os.file_name(name))!
 	}
@@ -308,7 +382,7 @@ fn export_evidence(state string, plan devcore.BuildPlan, arch string, kernel boo
 		}
 		verify_package(evidence, package_arch(arch), artifacts)!
 	}
-	plan_name := if kernel { '/kernel-plan.json' } else { '/plan.json' }
+	plan_name := if desktop != .none { '/desktop-plan.json' } else if kernel { '/kernel-plan.json' } else { '/plan.json' }
 	plan_text := os.read_file(state + '/rootfs' + guest_fixture + plan_name)!
 	os.write_file(evidence + '/plan.json', plan_text)!
 	receipt := json2.decode[devcore.BuildReceipt](os.read_file(evidence + '/receipt.json')!,
@@ -334,6 +408,16 @@ fn export_evidence(state string, plan devcore.BuildPlan, arch string, kernel boo
 	persisted := os.read_file(evidence + '/persisted.sha256')!
 	proof := proof_files.map(artifacts[it] + '  ' + it).join('\n') + '\n'
 	if persisted != proof { return error('extracted files differ from the cold boot verification') }
+	if desktop != .none {
+		require_elf(evidence + '/vinix-desktop', arch)!
+		if desktop == .seat {
+			log := os.read_file(vm + '/disk-desktop-seat.log')!
+			if !log.contains(installedproof.desktop_painted + ' ' + artifacts['work/vinix-desktop']) {
+				return error('the verified desktop did not paint after the cold boot')
+			}
+		}
+		return
+	}
 	if kernel {
 		require_elf(evidence + '/vinix', arch)!
 		return
@@ -385,6 +469,7 @@ fn qualify(arguments []string) ! {
 	mut arch := 'arm64'
 	mut package_input := devcore.Pin{}
 	mut kernel_input := devcore.Pin{}
+	mut desktop := DesktopQualification.none
 	mut args := arguments.clone()
 	if args.len > 0 && args[0] == '--arch' {
 		if args.len < 2 || args[1] !in ['arm64', 'amd64'] { return error(usage) }
@@ -400,6 +485,10 @@ fn qualify(arguments []string) ! {
 		kernel_input = devcore.Pin{os.real_path(args[1]), args[2]}
 		devcore.verify(kernel_input)!
 		args = args[3..]
+	} else if args.len > 0 && args[0] in ['--desktop', '--desktop-seat'] {
+		if arch != 'arm64' { return error(usage) }
+		desktop = if args[0] == '--desktop-seat' { .seat } else { .readback }
+		args = args[1..]
 	}
 	if args.len != 7 { return error(usage) }
 	state := os.abs_path(args[6])
@@ -408,15 +497,23 @@ fn qualify(arguments []string) ! {
 	v := executable('v', 'VEXE')!
 	println('Preparing the installation fixture in ${state}')
 	kernel := kernel_input.path != ''
-	plan := prepare(args, state, repo, v, arch, package_input, kernel_input)!
+	plan := prepare(args, state, repo, v, arch, package_input, kernel_input, desktop)!
 	runner := state + '/partition-runner'
 	command([v, '-cc', 'cc', '-o', runner, repo + '/tests/iso-partition-install/main.v'],
 		state + '/build-runner.log')!
 	println('Installing Vinix and starting the two cold disk boots')
 	qmp := os.real_path(args[5])
-	mode := if kernel { '--kernel-development' } else { '--development' }
+	mode := if desktop == .seat { '--desktop-seat' } else if desktop == .readback { '--desktop-development' } else if kernel { '--kernel-development' } else { '--development' }
 	command([runner, arch, state + '/fixture.iso', qmp, state + '/vm', mode], state + '/run.log')!
-	export_evidence(state, plan, arch, kernel)!
+	export_evidence(state, plan, arch, kernel, desktop)!
+	if desktop == .seat {
+		println('Installed Vinix built the desktop as UID/GID 1000 and painted with the same ELF after a cold boot.')
+		return
+	}
+	if desktop == .readback {
+		println('Installed Vinix built the desktop as UID/GID 1000 and verified the exact ELF after a cold boot.')
+		return
+	}
 	if kernel {
 		boot_candidate(state, runner, qmp, arch)!
 		println('Installed Vinix built the kernel as UID/GID 1000, retained the exact ELF across a cold boot and booted the candidate from the installed disk.')

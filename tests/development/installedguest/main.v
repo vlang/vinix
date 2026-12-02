@@ -5,6 +5,7 @@ import crypto.sha256
 import os
 import serialcore as _
 import tests.development.installedproof
+import time
 
 #include <grp.h>
 #include <sys/reboot.h>
@@ -23,18 +24,23 @@ const prefix = 'VINIX INSTALLED DEVELOPMENT:'
 const fixture = '/usr/share/vinix-installed-development'
 const home = '/home/developer'
 const package_recipe = fixture + '/' + installedproof.recipe
+const desktop_ready = '/run/user/1000/vinix-desktop-ready'
 
 struct Workload {
 	plan string
 	output string
 	kernel bool
+	desktop bool
 }
 
 fn installed_workload() Workload {
 	if os.exists(fixture + '/kernel-plan.json') {
-		return Workload{fixture + '/kernel-plan.json', home + '/kernel-build', true}
+		return Workload{plan: fixture + '/kernel-plan.json', output: home + '/kernel-build', kernel: true}
 	}
-	return Workload{fixture + '/plan.json', home + '/lscpu-build', false}
+	if os.exists(fixture + '/desktop-plan.json') {
+		return Workload{plan: fixture + '/desktop-plan.json', output: installedproof.desktop_output, desktop: true}
+	}
+	return Workload{plan: fixture + '/plan.json', output: home + '/lscpu-build'}
 }
 
 fn require(condition bool, message string) ! {
@@ -78,6 +84,14 @@ fn package_evidence(output string, device u64, architecture string, digest strin
 fn check_output(workload Workload, device u64) !string {
 	output := workload.output
 	mut evidence := ''
+	if workload.desktop {
+		for name in installedproof.desktop_files {
+			hash := artifact_hash(output, name, device)!
+			evidence += hash + '  ' + name + '\n'
+			if name == 'work/vinix-desktop' { println('${prefix} DESKTOP ${hash}') }
+		}
+		return evidence
+	}
 	if workload.kernel {
 		for name in ['receipt.json', 'work/kernel/bin/vinix', 'kernel.log'] {
 			hash := artifact_hash(output, name, device)!
@@ -105,18 +119,58 @@ fn check_output(workload Workload, device u64) !string {
 	return evidence
 }
 
+fn launch_desktop(output string, device u64) ! {
+	if os.exists(desktop_ready) { os.rm(desktop_ready)! }
+	path := output + '/work/vinix-desktop'
+	digest := artifact_hash(output, 'work/vinix-desktop', device)!
+	mut child := os.new_process(path)
+	child.run()
+	defer {
+		if child.is_alive() { child.signal_kill() }
+		child.wait()
+		child.close()
+	}
+	deadline := time.now().add(90 * time.second)
+	for child.is_alive() && time.now() < deadline {
+		if os.exists(desktop_ready) {
+			own_path(desktop_ready, device, 1000, 1000)!
+			require(os.read_file(desktop_ready)! == 'ready\n', 'invalid compositor readiness marker')!
+			println('${installedproof.desktop_painted} ${digest}')
+			// Keep the exact process available for the host framebuffer readback.
+			for _ in 0 .. 10 {
+				time.sleep(time.second)
+				require(child.is_alive(), 'rebuilt compositor exited after painting')!
+			}
+			return
+		}
+		time.sleep(100 * time.millisecond)
+	}
+	return error('rebuilt compositor did not report its first frame')
+}
+
+fn seat_desktop() ! {
+	require(os.getuid() == 1000 && os.geteuid() == 1000 && os.getgid() == 1000 && os.getegid() == 1000,
+		'desktop seat did not enter UID/GID 1000')!
+	login := os.read_file('/proc/self/loginuid')!.trim_space()
+	session := os.read_file('/proc/self/sessionid')!.trim_space()
+	seat := os.read_file('/proc/sys/kernel/seat_session')!.trim_space()
+	require(login == '1000' && session.u32() != 0 && session == seat, 'desktop process does not hold its login seat')!
+	println('${prefix} SEAT uid=${login} gid=${os.getgid()} session=${session}')
+	launch_desktop(installedproof.desktop_output, (os.stat('/')!).dev)!
+}
+
 fn developer(workload Workload, device u64, verify bool) ! {
 	require(C.setgroups(0, unsafe { nil }) == 0 && C.setgid(1000) == 0 && C.setuid(1000) == 0
 		&& os.getuid() == 1000 && os.geteuid() == 1000 && os.getgid() == 1000 && os.getegid() == 1000,
 		'cannot enter UID/GID 1000')!
 	println('${prefix} uid=${os.getuid()} gid=${os.getgid()} root-device=${device}')
 	own_path(home, device, 1000, 1000)!
+	os.setenv('PATH', '/usr/bin:/bin', true)
+	os.setenv('HOME', home, true)
+	os.setenv('TMPDIR', home, true)
 	output := workload.output
 	receipt := output + '/persisted.sha256'
 	if !verify {
-		os.setenv('PATH', '/usr/bin:/bin', true)
-		os.setenv('HOME', home, true)
-		os.setenv('TMPDIR', home, true)
 		result := os.exec(['/usr/bin/vinix-build', 'build', workload.plan, output])
 		println(result.output.trim_space())
 		if result.exit_code != 0 {
@@ -145,8 +199,14 @@ fn run() !string {
 	println('${prefix} MOUNT ${roots[0]}')
 	device := (os.stat('/')!).dev
 	workload := installed_workload()
-	mut inputs := ['/sbin/init', '/usr/bin/gcc', '/usr/lib/vlang/v', '/usr/bin/vinix-build',
-		workload.plan, if workload.kernel { '/source/SOURCE_REVISION' } else { fixture + '/lscpu/main.v' }]
+	mut inputs := ['/sbin/init', '/usr/lib/vlang/v', '/usr/bin/vinix-build', workload.plan]
+	seat := workload.desktop && os.exists(installedproof.desktop_seat_fixture)
+	if workload.desktop {
+		inputs << ['/usr/bin/tcc', installedproof.desktop_builder, installedproof.desktop_source + '/SOURCE_REVISION']
+		if seat { inputs << [installedproof.desktop_launcher, installedproof.desktop_seat_fixture] }
+	} else {
+		inputs << ['/usr/bin/gcc', if workload.kernel { '/source/SOURCE_REVISION' } else { fixture + '/lscpu/main.v' }]
+	}
 	if os.exists(package_recipe) { inputs << [package_recipe, installedproof.package_cli] }
 	for path in inputs {
 		own_path(path, device, 0, 0)!
@@ -170,10 +230,21 @@ fn run() !string {
 	}
 	mut status := 0
 	require(C.waitpid(pid, &status, 0) == pid && status == 0, 'ordinary developer exited with status ${status}')!
+	if verify && seat {
+		status = os.system_args([installedproof.desktop_launcher, 'run', '--seat', 'developer', '/sbin/init', 'desktop-seat'])
+		require(status == 0, 'desktop seat exited with status ${status}')!
+	}
 	return if verify { 'PASS' } else { 'BUILT' }
 }
 
 fn main() {
+	if os.args.len == 2 && os.args[1] == 'desktop-seat' {
+		seat_desktop() or {
+			eprintln('${prefix} FAIL ${err}')
+			exit(1)
+		}
+		return
+	}
 	message := run() or {
 		eprintln('${prefix} FAIL ${err}')
 		return
