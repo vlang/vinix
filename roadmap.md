@@ -2981,10 +2981,11 @@ records the native workflows and the remaining acceptance gates.
   Each system ran its persisted executable after a second disk-only boot.
   Both installed systems also packaged their built ELF and verified the
   exact package payload after the cold boot.
-  The [installed ARM64 userland build](tests/development/installed-system.md#aarch64-installed-userland-qualification-on-2-december-2026)
-  rebuilt four utilities, `init` and `vinix-package` on VJFS. The rebuilt
-  package CLI packaged `lscpu`, and a cold boot verified the six built ELFs
-  and the package payload.
+  The installed [ARM64](tests/development/installed-system.md#aarch64-installed-userland-qualification-on-2-december-2026)
+  and [x86-64](tests/development/installed-system.md#x86-64-installed-userland-qualification-on-2-december-2026)
+  userland builds rebuilt four utilities, `init` and `vinix-package` on VJFS.
+  The rebuilt package CLI packaged `lscpu`, and a cold boot verified the six
+  built ELFs and package payload on each architecture.
 - [ ] Qualify C/C++/V, Python, JavaScript/TypeScript, Rust, Go, Java and other
   reference toolchains, package managers, debuggers, IDEs and build systems.
   [Native x86-64 C and C++](tests/development/c-cpp.md#2-december-2026-qualification)
@@ -3068,8 +3069,10 @@ records the native workflows and the remaining acceptance gates.
   two cold boots of the Vinix host. On
   [disk-installed x86-64 Vinix](tests/development/vm-installed-host.md#x86-64-native-qualification-on-2-december-2026),
   UID/GID 1000 provisioned a qcow2 disk and reached QMP readiness and Alpine's
-  optical GRUB menu with signed QEMU. The matching optical image stopped
-  before serial login on both Vinix and a direct macOS QEMU control. The
+  optical GRUB menu with signed QEMU. An
+  [early-console replay](tests/development/vm-installed-host.md#early-console-replay)
+  ran Alpine's initramfs, detected both devices and stopped during discovery
+  of the boot media. The
   [ARM64 guest integration check](tests/development/vm-installed-host.md#guest-integration-on-2-december-2026)
   verified the Alpine guest agent, a loopback-only forward and SSH that
   refused connections without a key and accepted the pinned key. The
