@@ -5,6 +5,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 module main
 
+import os
 import ui2
 
 fn test_release_tags_are_ordered_by_date_then_same_day_number() {
@@ -34,6 +35,31 @@ fn test_only_an_older_release_is_out_of_date() {
 	// A development image, or an answer that is not a tag, says nothing.
 	assert !release_is_older('', 'iso-2026-09-29')
 	assert !release_is_older('iso-2026-09-24', 'unknown')
+}
+
+fn test_release_notice_preserves_the_cache_when_opened_and_suppressed() ! {
+	directory := os.join_path(os.temp_dir(), 'vinix-desktop-release-notice-${os.getpid()}')
+	os.mkdir(directory, mode: 0o700)!
+	defer { os.rmdir_all(directory) or {} }
+	installed := os.join_path(directory, 'installed')
+	cached := os.join_path(directory, 'cached')
+	os.write_file(installed, 'iso-2026-11-24\n')!
+	os.write_file(cached, 'iso-2026-12-01\n')!
+	claim_notice := fn () !bool { return true }
+	already_claimed := fn () !bool { return false }
+
+	mut first := outdated_desktop()
+	first.poll_version_check_files(0, installed, cached, claim_notice)
+	assert first.version_check.done && first.windows.len == 1
+	assert first.windows[0].page == .outdated
+	assert os.read_file(cached)! == 'iso-2026-12-01\n'
+	first.poll_version_check_files(5000, installed, cached, claim_notice)
+	assert first.windows.len == 1
+
+	mut reloaded := outdated_desktop()
+	reloaded.poll_version_check_files(0, installed, cached, already_claimed)
+	assert reloaded.version_check.done && reloaded.windows.len == 0
+	assert os.read_file(cached)! == 'iso-2026-12-01\n'
 }
 
 fn outdated_desktop() Desktop {

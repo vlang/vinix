@@ -136,6 +136,9 @@ fn run_probe(what []string) int {
 		'ids' {
 			return probe_ids()
 		}
+		'release-notice' {
+			return probe_release_notice()
+		}
 		'read' {
 			return probe_read(what[1])
 		}

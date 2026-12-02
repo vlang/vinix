@@ -212,7 +212,9 @@ Run `vinix-admin updates status-json` locally or over SSH to read the
 installed release and the cached release notice. Version 1 reports
 `installed` and `cached_latest` as objects with `tag` and `channel`. Each
 is `null` when the file is missing, unreadable or lacks a valid stable or
-preview release tag. The desktop may consume the cache during startup.
+preview release tag. The boot cache stays readable after the desktop shows
+its update notice. A private marker tied to the kernel boot ID suppresses
+the notice when the same account reloads the desktop during that boot.
 
 `comparison` reports `cached_newer`, `same_release` or `installed_newer`
 for two releases in the same channel. It reports `different_channel` for

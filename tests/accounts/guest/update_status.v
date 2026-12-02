@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 module main
 
+import desktop.diagnosticlog
+import desktop.releasenotice
 import os
+import sessioncore
 
 fn qualify_update_status(mut t Test) ! {
 	installed_path := '/etc/vinix-release'
@@ -30,6 +33,29 @@ fn qualify_update_status(mut t Test) ! {
 	t.check(root.status == 0 && user.status == 0 && root.output == expected && user.output == expected
 		&& legacy.status == 0 && legacy.output == 'Installed image: iso-2026-12-01-2\nCached release check: iso-2026-12-01-10\n',
 		'root and an ordinary account compare the same-day release numerically')
+
+	other := must_user(db, 'alex')
+	sessioncore.make_runtime_directory(ordinary)!
+	sessioncore.make_runtime_directory(other)!
+	claim_notice := ['/sbin/init', 'probe', 'release-notice']
+	first_notice := run(claim_notice, '', db, ordinary)
+	reloaded := run(claim_notice, '', db, ordinary)
+	other_notice := run(claim_notice, '', db, other)
+	marker := '/run/user/${ordinary.uid}/vinix-session.${ordinary.uid}/release-notice'
+	boot_id := diagnosticlog.current_boot_id()!
+	t.check(first_notice.status == 0 && first_notice.output == 'claimed\n'
+		&& reloaded.status == 0 && reloaded.output == 'already claimed\n',
+		'an ordinary desktop claims the notice once across reloads in the current boot')
+	t.check(other_notice.status == 0 && other_notice.output == 'claimed\n'
+		&& owner_of(marker) == int(ordinary.uid) && mode_of(marker) == 0o600
+		&& os.read_file(marker)! == boot_id
+		&& run(['/sbin/init', 'probe', 'read', marker], '', db, other).status != 0,
+		'another account can claim its own notice and cannot read the private marker')
+	after_notice := run(machine, '', db, ordinary)
+	t.check(after_notice.status == 0 && after_notice.output == expected
+		&& os.read_file(cache_path)! == 'iso-2026-12-01-10\n',
+		'administrators can read the same cache after a desktop claims the notice')
+
 	os.chmod(cache_path, 0o600)!
 	private := run(machine, '', db, ordinary)
 	installed_only := '{"version":1,"installed":{"tag":"iso-2026-12-01-2","channel":"stable"},"cached_latest":null,"comparison":"unknown"}\n'
@@ -48,6 +74,15 @@ fn qualify_update_status(mut t Test) ! {
 	t.check(bad_date.status == 0 && oversized.status == 0
 		&& bad_date.output == installed_only && oversized.output == installed_only,
 		'invalid dates and oversized cache files are unavailable')
+}
+
+fn probe_release_notice() int {
+	claimed := releasenotice.claim_current_boot() or {
+		eprintln(err.msg())
+		return 1
+	}
+	println(if claimed { 'claimed' } else { 'already claimed' })
+	return 0
 }
 
 fn scenario_update_status(mut t Test) {
