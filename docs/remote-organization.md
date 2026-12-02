@@ -424,6 +424,27 @@ contains the tested binaries, source patch, live LDAP results, QEMU input
 digests, and serial logs. Its SHA-256 is
 `16e4b92360201568e07bce9b3a65858367fa3c010649377849eb29086d694578`.
 
+### Authority inventory qualification
+
+Revision `3e91d6397` passed 36 live OpenLDAP checks on macOS and nine native V
+test files. Discovery produced matching, drifted and absent reviews over
+TLS. An ambiguous directory mapping, untrusted TLS, a selected non-mail
+principal and a seventeenth enrollment each produced no reviewable output.
+The ordered capture matched individual snapshots and excluded a separate
+authority's enrollment.
+
+Both AArch64 and x86-64 QEMU passed the packaged OpenSSH and authenticated
+admin fixtures. An ordinary SSH login received no inventory. The authorized
+admin command returned the installed snapshot and recorded the actor and
+outcome without recording the directory principal.
+
+The complete live and guest workspaces, source patch, tested binaries, logs
+and input digests are in
+`~/.local/state/vinix/section18-authority-inventory/authority-inventory.tar.zst`.
+The decoded archive matched the original paths, bytes, types, modes and link
+targets. Its SHA-256 is
+`d11fed7680574e30f377a157a9bc3c158cbf1c6219d4ea4ec1ab079c14af7e7d`.
+
 Use reviewed local hostname mappings for managed static name resolution.
 [Managed host mappings](managed-hosts.md)
 
