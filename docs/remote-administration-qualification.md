@@ -86,6 +86,12 @@ time. They rejected a foreign-owned process and returned no partial report
 when the target disabled dumpability after the first sample. Journal export
 remained unchanged. [Task observation qualification](system-diagnostics.md#task-observation-qualification)
 
+Both architectures passed optional user-stack observations for a blocked
+process and thread. The sampled frames matched the pinned procfs reader,
+and permission revocation after the first sample suppressed the entire
+report. The ordinary observation still omits frames.
+[Stack observation qualification](system-diagnostics.md#stack-observation-qualification)
+
 The AArch64 and x86-64 diagnostics guests also ran the explicit user-stack
 command for a blocked process and thread. The reports matched the kernel's
 address list, access to foreign and non-dumpable tasks was refused, and the

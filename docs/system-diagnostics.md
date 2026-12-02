@@ -460,3 +460,25 @@ The service builder at `c1762fe58` also staged both static binaries with
 The binaries and build logs are in `fixed-epoch-service-build.tar.zst`
 beside the guest archive. Its verified SHA-256 is
 `f7267364b1e757a0fbf714be027b61252cb15b67e68d5b613281831d475ff6e2`.
+
+### Stack observation qualification
+
+The scoped `8891ae377` change on `015db9b2e` passed the native diagnostics
+suite, six AddressSanitizer and UndefinedBehaviorSanitizer inspection tests
+and both static production builds. The fixtures retained an initial
+double-free witness and verified the corrected cleanup with the sanitizers.
+
+AArch64 and x86-64 QEMU each passed the `diagnostics` and
+`process-diagnostics` scenarios against the retained boot-identity kernels.
+Both guests compared consecutive samples from a blocked process and a
+separate thread to their kernel frame lists. They also checked that
+observations without `--stack` omitted frames, a foreign UID was denied,
+and revoking dumpability during an authorized observation left stdout empty.
+The diagnostics aggregate export matched before and after the samples.
+
+The source patch, binaries, sanitizer and production logs, and final guest
+workspaces are in
+`~/.local/state/vinix/section18-observe-stacks/observe-stacks.tar.zst`.
+The decoded archive matched the retained paths, bytes, modes, types and
+link targets. Its SHA-256 is
+`16b7cffdfa366799a7b3d6134a911ac733d1faecb5580b897c8b39412701e957`.
