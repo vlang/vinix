@@ -370,6 +370,30 @@ published executable are in
 sibling `.inventory.json` has SHA-256
 `d84b3c190763ea0767d467ffebc037ea5f12362729f84c28d5180e07996360be`.
 
+### Group CPU quota and period qualification
+
+Revision `2289cb8b5` passed the `process-counts` fixture on AArch64 HVF
+with the retained `ad2b8822b` kernel. The reader reported a quota of 1,000
+microseconds in a 100,000-microsecond period, then an unlimited quota with
+a 250,000-microsecond period. The fixture rejected a same-device bind over
+`cpu.max`, checked the real cgroup namespace root and skipped the global
+root placeholder. The live guest qualification covers AArch64. An x86-64
+replay was deferred because the shared host was low on disk space.
+
+Both native controller test files, 81 Activity integration cases and 16
+lifetime cases passed. The Groups tests covered finite, unlimited, missing
+and malformed controls, kept valid throttle data when `cpu.max` was
+unavailable, and checked the two labels in all six desktop languages.
+Repeated Groups refreshes retained zero heap bytes. The post-commit hook
+published the static AArch64 application with SHA-256
+`38eb232349384d022df708ba0ed29e74331b5acf0d7f819d3d8e8579fadd4cd4`.
+
+The source patch, guest workspace, native logs, retained kernel pins and
+published executable are in
+`~/.local/state/vinix/section18-activity-group-cpu-max.tpxmOQ`. The verified
+sibling `.inventory.json` has SHA-256
+`da01813894a79bfb03170c6bcf9372520e14cb674008458df924f67207d98000`.
+
 ### Group memory limit and event qualification
 
 Revision `297b85870` passed on AArch64 HVF and x86-64 TCG with the pinned
