@@ -11,6 +11,14 @@ import x.json2
 
 const audit_header = 'VINIX-FLEET-AUDIT-1'
 
+struct SavedAudit {
+	architecture string
+	review_sha256 string
+	lock_sha256 string
+	sha256 string
+	entries []Entry
+}
+
 fn audit_versions(path string, expected string, architecture string, reviewed_roots []string) !map[string]string {
 	text := pkgcore.read_metadata(path)!
 	if sha256.hexhash(text) != expected { return error('the local deployment lock differs from the approved SHA-256') }
@@ -71,7 +79,7 @@ fn save_audit(args []string) !int {
 	return if matches { 0 } else { 3 }
 }
 
-fn inspect_audit(directory string, path string, expected string) !int {
+fn load_audit(directory string, expected string) !SavedAudit {
 	if expected != '' && !pkgcore.digest_valid(expected) { return error('supply a complete audit SHA-256') }
 	fleetcore.private_directory(directory)!
 	text := pkgcore.read_metadata(os.join_path(directory, fleetcore.audit_file))!
@@ -83,24 +91,35 @@ fn inspect_audit(directory string, path string, expected string) !int {
 		|| !pkgcore.digest_valid(fields[2]) {
 		return error('invalid fleet audit header fields')
 	}
-	versions := audit_versions(path, fields[2], fields[0], [])!
-	entries := parse_entries(lines[2..])!
-	mut states := []string{cap: entries.len}
+	return SavedAudit{architecture: fields[0], review_sha256: fields[1], lock_sha256: fields[2],
+		sha256: digest, entries: parse_entries(lines[2..])!}
+}
+
+fn checked_saved_report(audit SavedAudit, entry Entry, versions map[string]string) !pkgprotocol.DeploymentAudit {
+	mut report := pkgprotocol.decode_deployment_audit(entry.report)!
+	if report.architecture != audit.architecture || report.deployment_sha256 != audit.lock_sha256
+		|| !covers_lock(report, versions) {
+		report.close()
+		return error('${entry.host.name} audit differs from the complete locked package set')
+	}
+	return report
+}
+
+fn inspect_audit(directory string, path string, expected string) !int {
+	audit := load_audit(directory, expected)!
+	versions := audit_versions(path, audit.lock_sha256, audit.architecture, [])!
+	mut states := []string{cap: audit.entries.len}
 	mut matches := true
-	for entry in entries {
-		mut report := pkgprotocol.decode_deployment_audit(entry.report)!
+	for entry in audit.entries {
+		mut report := checked_saved_report(audit, entry, versions)!
 		defer { report.close() }
-		if report.architecture != fields[0] || report.deployment_sha256 != fields[2]
-			|| !covers_lock(report, versions) {
-			return error('${entry.host.name} audit differs from the complete locked package set')
-		}
 		states << if report.matches { 'match' } else { 'drift' }
 		matches = matches && report.matches
 	}
-	println('Audit SHA-256 ${digest}')
-	println('Approved fleet receipt SHA-256 ${fields[1]}')
-	println('Deployment lock SHA-256 ${fields[2]}')
-	for i, entry in entries {
+	println('Audit SHA-256 ${audit.sha256}')
+	println('Approved fleet receipt SHA-256 ${audit.review_sha256}')
+	println('Deployment lock SHA-256 ${audit.lock_sha256}')
+	for i, entry in audit.entries {
 		host := entry.host
 		println('\n${host.name} ${host.user}@${host.address}:${host.port} ${host.lock_path}')
 		println('Pinned host key ssh-ed25519 ${host.key}')

@@ -108,6 +108,28 @@ Both commands return 0 for a complete match, 3 for complete coverage with
 drift, and 1 on failure. The recorded generations and package rows describe
 installed metadata at the time each host was checked.
 
+### Compare two saved coverage reports
+
+Pass the two audit digests recorded when saving coverage and the original
+deployment lock. `compare-audit` runs offline. It requires both reports to
+cover the same architecture, lock, approved fleet review and complete set of
+pinned host entries. Host selection order may differ between the two captures.
+
+```sh
+/tmp/vinix-fleet compare-audit previous-coverage "$previous_audit_sha256" \
+    current-coverage "$current_audit_sha256" editor-lock.json
+```
+
+The command prints version 1 JSON ordered by host alias and package ID. Each
+host reports both recorded generations, both coverage results, and the changed
+package rows. `resolved` means a drifted row now matches, `introduced` means a
+matching row now differs, and `changed` means a remaining drift record differs.
+Each change includes the expected version, recorded installed versions and
+metadata fields that differed from the lock. A host with unchanged package rows has
+an empty `changes` array. Exit status 0 means the current report matches on
+every host, 3 means the current report contains drift, and 1 means verification
+failed. Verification failure produces no comparison on stdout.
+
 ## Verification
 
 The local fixture drives the compiled fleet command with a controlled SSH

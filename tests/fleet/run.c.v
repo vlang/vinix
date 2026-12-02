@@ -159,6 +159,115 @@ fn calls(log string) !int {
 	return os.read_lines(log)!.len
 }
 
+struct ComparedPackageState {
+	status string
+	installed_version string
+	differences []string
+}
+
+struct ComparedPackage {
+	id string
+	change string
+	previous ComparedPackageState
+	current ComparedPackageState
+}
+
+struct ComparedHost {
+	host string
+	previous_generation u64
+	current_generation u64
+	changes []ComparedPackage
+}
+
+struct ComparedAudit {
+	format int
+	current_matches bool
+	hosts []ComparedHost
+}
+
+fn qualify_audit_comparison(fleet string, work string, approved string, log string, env map[string]string) ! {
+	previous := work + '/saved-audit'
+	current := work + '/later-audit'
+	deployment := work + '/lock.json'
+	os.mkdir(current, mode: 0o700)!
+	before := os.read_file(previous + '/audit.tsv')!
+	old_pin := sha256.hexhash(before)
+	lock_pin := sha256.hexhash(fixture_lock)
+	lines := before.trim_right('\n').split('\n')
+	fields := lines.last().split('\t')
+	host_row := fields[..6].join('\t')
+	// Capture ordering is independent of host selection order in the comparison.
+	after := [lines[0], lines[1], host_row + '\t' + base64.encode_str(json2.encode(audit_reply(lock_pin,
+		false, ''))), lines[2]].join('\n') + '\n'
+	new_pin := sha256.hexhash(after)
+	path := current + '/audit.tsv'
+	os.write_file(path, after)!
+	baseline_calls := calls(log)!
+	resolved := capture(fleet, ['compare-audit', previous, old_pin, current, new_pin, deployment], env)!
+	check(resolved.status == 0 && resolved.stderr == '', 'resolved audit comparison: ${resolved.stderr}')!
+	comparison := json2.decode[ComparedAudit](resolved.stdout)!
+	check(comparison.format == 1 && comparison.current_matches
+		&& comparison.hosts.map(it.host) == ['first', 'second']
+		&& comparison.hosts.all(it.previous_generation == 3 && it.current_generation == 3)
+		&& comparison.hosts[0].changes.len == 0 && comparison.hosts[1].changes.len == 1,
+		'comparison lost host identity, order, generation or coverage')!
+	row := comparison.hosts[1].changes[0]
+	check(row.id == 'editor' && row.change == 'resolved' && row.previous.status == 'missing'
+		&& row.current.installed_version == '1.2.3', 'missing package was not resolved')!
+	check(resolved == capture(fleet, ['compare-audit', previous, old_pin, current, new_pin, deployment], env)!,
+		'comparison output was nondeterministic')!
+	introduced := capture(fleet, ['compare-audit', current, new_pin, previous, old_pin, deployment], env)!
+	other := json2.decode[ComparedAudit](introduced.stdout)!
+	check(introduced.status == 3 && !other.current_matches && other.hosts[1].changes.len == 1
+		&& other.hosts[1].changes[0].change == 'introduced', 'reverse comparison did not introduce drift')!
+	same := capture(fleet, ['compare-audit', previous, old_pin, previous, old_pin, deployment], env)!
+	check(same.status == 3 && json2.decode[ComparedAudit](same.stdout)!.hosts.all(it.changes.len == 0),
+		'unchanged drift was reported as a change')!
+	report := audit_reply(lock_pin, true, '')
+	mut drifted_rows := report.rows.clone()
+	drifted_rows[0] = pkgprotocol.DeploymentAuditRow{...report.rows[0], status: 'changed',
+		installed_version: '1.1.0', differences: ['version']}
+	version_row := host_row + '\t' + base64.encode_str(json2.encode(pkgprotocol.DeploymentAudit{...report, rows: drifted_rows}))
+	version_only := [lines[0], lines[1], lines[2], version_row].join('\n') + '\n'
+	drifted_rows[0] = pkgprotocol.DeploymentAuditRow{...drifted_rows[0], differences: ['metadata_sha256', 'version']}
+	metadata_row := host_row + '\t' + base64.encode_str(json2.encode(pkgprotocol.DeploymentAudit{...report, rows: drifted_rows}))
+	varied := [lines[0], lines[1], lines[2], metadata_row].join('\n') + '\n'
+	local := work + '/version-audit'
+	os.mkdir(local, mode: 0o700)!
+	os.write_file(local + '/audit.tsv', version_only)!
+	os.write_file(path, varied)!
+	changed := capture(fleet, ['compare-audit', local, sha256.hexhash(version_only), current,
+		sha256.hexhash(varied), deployment], env)!
+	changed_hosts := json2.decode[ComparedAudit](changed.stdout)!.hosts
+	check(changed.status == 3 && changed_hosts[1].changes.len == 1
+		&& changed_hosts[1].changes[0].change == 'changed'
+		&& changed_hosts[1].changes[0].current.differences == ['metadata_sha256', 'version'],
+		'comparison ignored metadata-only changes in remaining drift')!
+	for pin in ['', new_pin] {
+		refused := capture(fleet, ['compare-audit', previous, old_pin, current, pin, deployment], env)!
+		check(refused.status == 1 && refused.stdout == '', 'comparison accepted a missing or stale audit pin')!
+	}
+	omission := host_row + '\t' + base64.encode_str(json2.encode(audit_reply(lock_pin, false, 'missing-dependency')))
+	for invalid, message in {
+		after.replace(approved, 'f'.repeat(64)): 'different approved fleet receipts'
+		after.replace(lock_pin, 'f'.repeat(64)): 'different architectures or deployment locks'
+		after.replace(public_key(`b`), public_key(`c`)): 'pinned fleet inventory rows'
+		lines[..3].join('\n') + '\n': 'different host aliases'
+		[lines[0], lines[1], lines[2], omission].join('\n') + '\n': 'complete locked package set'
+	} {
+		os.write_file(path, invalid)!
+		refused := capture(fleet, ['compare-audit', previous, old_pin, current, sha256.hexhash(invalid), deployment], env)!
+		check(refused.status == 1 && refused.stdout == '' && refused.stderr.contains(message),
+			'audit comparison did not refuse ${message}: ${refused.stderr}')!
+	}
+	os.write_file(path, after)!
+	os.write_file(deployment, fixture_lock + ' ')!
+	wrong_lock := capture(fleet, ['compare-audit', previous, old_pin, current, new_pin, deployment], env)!
+	os.write_file(deployment, fixture_lock)!
+	check(wrong_lock.status == 1 && wrong_lock.stdout == '' && wrong_lock.stderr.contains('local deployment lock differs')
+		&& calls(log)! == baseline_calls, 'offline comparison accepted changed lock bytes or reached SSH')!
+}
+
 fn qualify_saved_audit(fleet string, work string, approved string, log string, mut env map[string]string) ! {
 	config := work + '/inventory.tsv'
 	deployment := work + '/lock.json'
@@ -297,7 +406,8 @@ fn qualify(fleet string, work string) ! {
 	check(capture(fleet, audit, env)!.status == 1 && calls(log)! == 13,
 		'audit accepted a different lock digest')!
 	qualify_saved_audit(fleet, work, digest, log, mut env)!
-	println('FLEET PASS review, inspect, terminal apply, route pinning, retry audit and saved lock coverage')
+	qualify_audit_comparison(fleet, work, digest, log, env)!
+	println('FLEET PASS review, inspect, terminal apply, route pinning, retry audit, saved coverage and pinned offline comparison')
 }
 
 fn main() {
