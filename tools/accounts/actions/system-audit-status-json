@@ -1,0 +1,4 @@
+description = Read kernel security event collection status as JSON
+auth = admin
+exec = /usr/sbin/vinix-security-events
+arg = --status-json

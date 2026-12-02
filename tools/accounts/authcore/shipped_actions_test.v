@@ -97,7 +97,7 @@ fn test_shipped_actions_parse() ! {
 		}
 		if action.exec == '/usr/sbin/vinix-security-events' || name.starts_with('system-audit-') {
 			verb := name.all_after('system-audit-')
-			assert name.starts_with('system-audit-') && verb in ['status', 'flush']
+			assert name.starts_with('system-audit-') && verb in ['status', 'status-json', 'flush']
 			assert action.exec == '/usr/sbin/vinix-security-events' && action.auth == .admin
 			assert action.args == ['--' + verb] && action.params.len == 0 && !action.input
 		}

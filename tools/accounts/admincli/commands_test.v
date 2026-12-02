@@ -31,7 +31,8 @@ fn test_only_a_discoverable_command_with_the_right_arity_is_admitted() ! {
 		['diagnostics', 'failures', '--system'], ['diagnostics', 'export-failures', '--system'],
 		['diagnostics', 'crashes', '42'], ['diagnostics', 'export-crashes', '--system'],
 		['services', 'start'], ['services', 'stop', 'owner', 'name'], ['services', 'logs', 'clock-sync'],
-		['services', 'ssh-check', '/etc/ssh/custom.conf'], ['services', 'ssh-status-json', 'sshd']] {
+		['services', 'ssh-check', '/etc/ssh/custom.conf'], ['services', 'ssh-status-json', 'sshd'],
+		['services', 'audit-status-json', '--directory']] {
 		find(args) or { continue }
 		assert false, 'accepted ${args}'
 	}
@@ -52,6 +53,13 @@ fn test_ssh_status_json_uses_the_fixed_administrator_action() ! {
 	assert command.program == auth
 	assert command.argv([], true) == ['run', 'system-ssh-status-json']
 	assert command.argv([], false) == ['run', 'system-ssh-status-json']
+}
+
+fn test_audit_status_json_uses_the_fixed_administrator_action() ! {
+	command := find(['services', 'audit-status-json'])!
+	assert command.program == auth
+	assert command.argv([], true) == ['run', 'system-audit-status-json']
+	assert command.argv([], false) == ['run', 'system-audit-status-json']
 }
 
 fn test_process_inspection_runs_with_the_callers_credentials() ! {

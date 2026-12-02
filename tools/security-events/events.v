@@ -14,6 +14,7 @@
 //	vinix-security-events            run until stopped
 //	vinix-security-events --once     one pass, for a test or a shutdown
 //	vinix-security-events --status   show the kernel and log watermarks
+//	vinix-security-events --status-json   show collector state and watermarks as JSON
 //	vinix-security-events --flush    collect once and print the watermarks
 //
 // --source FILE, --directory DIR and --settings FILE name other places, for
@@ -25,6 +26,7 @@
 module main
 
 import eventcore
+import json2
 import os
 import time
 
@@ -57,6 +59,17 @@ struct Collector {
 	source    string
 	directory string
 	retention eventcore.Retention
+}
+
+struct CollectionStatus {
+	version            int = 1
+	boot_id            string
+	collector_running  bool
+	kernel_total       u64
+	kernel_retained    u64
+	kernel_overwritten u64
+	log_through        u64
+	pending            u64
 }
 
 fn fail(message string) {
@@ -293,13 +306,25 @@ fn (c &Collector) sample(write bool) !(eventcore.Snapshot, eventcore.Cursor) {
 	return snapshot, next
 }
 
-fn print_status(snapshot eventcore.Snapshot, cursor eventcore.Cursor) {
+fn collection_status(snapshot eventcore.Snapshot, cursor eventcore.Cursor, running bool) CollectionStatus {
 	through := if cursor.boot == snapshot.boot && cursor.last <= snapshot.total {
 		cursor.last
 	} else {
 		u64(0)
 	}
-	println('vinix-security-events 1\nboot ${snapshot.boot}\nkernel-total ${snapshot.total}\nkernel-retained ${snapshot.retained}\nkernel-overwritten ${snapshot.dropped}\nlog-through ${through}\npending ${snapshot.total - through}')
+	return CollectionStatus{
+		boot_id: snapshot.boot
+		collector_running: running
+		kernel_total: snapshot.total
+		kernel_retained: snapshot.retained
+		kernel_overwritten: snapshot.dropped
+		log_through: through
+		pending: snapshot.total - through
+	}
+}
+
+fn print_status(status CollectionStatus) {
+	println('vinix-security-events ${status.version}\nboot ${status.boot_id}\nkernel-total ${status.kernel_total}\nkernel-retained ${status.kernel_retained}\nkernel-overwritten ${status.kernel_overwritten}\nlog-through ${status.log_through}\npending ${status.pending}')
 }
 
 fn main() {
@@ -312,8 +337,8 @@ fn main() {
 	for i < os.args.len {
 		option := os.args[i]
 		i++
-		if option in ['--once', '--status', '--flush'] {
-			if mode != '' { fail('choose one of --once, --status or --flush') }
+		if option in ['--once', '--status', '--status-json', '--flush'] {
+			if mode != '' { fail('choose one of --once, --status, --status-json or --flush') }
 			mode = option
 			continue
 		}
@@ -336,8 +361,9 @@ fn main() {
 	if !owned && (source == kernel_source || directory == log_directory) {
 		fail('system audit requires root')
 	}
+	read_only := mode in ['--status', '--status-json']
 	mut retention := eventcore.Retention{}
-	if mode != '--status' && (os.exists(settings) || os.is_link(settings)) {
+	if !read_only && (os.exists(settings) || os.is_link(settings)) {
 		info := os.lstat(settings) or {
 			fail('cannot inspect ${settings}')
 			return
@@ -361,16 +387,23 @@ fn main() {
 		retention: retention
 	}
 	if mode != '' {
-		snapshot, cursor := collector.sample(mode != '--status') or {
+		snapshot, cursor := collector.sample(!read_only) or {
 			fail(err.msg())
 			return
 		}
-		if mode == '--status' {
+		if read_only {
 			running := collector.continuous_running() or { fail(err.msg()); return }
-			print_status(snapshot, cursor)
-			println('collector ${if running { 'running' } else { 'stopped' }}')
+			status := collection_status(snapshot, cursor, running)
+			if mode == '--status-json' {
+				line := json2.encode(status)
+				defer { unsafe { line.free() } }
+				println(line)
+			} else {
+				print_status(status)
+				println('collector ${if running { 'running' } else { 'stopped' }}')
+			}
 		} else if mode == '--flush' {
-			print_status(snapshot, cursor)
+			print_status(collection_status(snapshot, cursor, false))
 		}
 		return
 	}

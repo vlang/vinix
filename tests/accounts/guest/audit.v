@@ -12,6 +12,7 @@ import accountcore
 import authclient
 import authproto
 import eventcore
+import json2
 import os
 
 fn C.socket(domain int, kind int, protocol int) int
@@ -205,15 +206,19 @@ fn scenario_audit(mut t Test) {
 fn qualify_audit_commands(mut t Test, db accountcore.Database, alex accountcore.User, sam accountcore.User, log string) {
 	help := run([admin_program, 'help', 'services'], '', db, sam)
 	t.check(help.status == 0 && help.output.contains('services audit-status')
+		&& '  services audit-status-json' in help.output.split_into_lines()
 		&& help.output.contains('services audit-flush'), 'security event commands appear in help')
 	contents := read_text(log)
-	for command in ['audit-status', 'audit-flush'] {
+	for command in ['audit-status', 'audit-status-json', 'audit-flush'] {
 		denied := run([admin_program, 'services', command], sam_password + '\n', db, sam)
 		t.check(denied.status != 0 && denied.output.contains('not permitted'),
 			'ordinary account cannot use ${command}')
 	}
 	direct := run(['/usr/sbin/vinix-security-events', '--status'], '', db, sam)
 	t.check(direct.status != 0 && direct.output.contains('requires root'), 'direct system status requires root')
+	direct_json := run(['/usr/sbin/vinix-security-events', '--status-json'], '', db, sam)
+	t.check(direct_json.status != 0 && direct_json.output.contains('requires root')
+		&& !direct_json.output.contains('"kernel_total"'), 'direct system JSON status requires root')
 	wire := probe(['audit-flush'], db, sam)
 	t.check(wire.status == 0, 'the daemon rejects the ordinary account\'s direct flush request')
 	status := run([admin_program, 'services', 'audit-status'], alex_password + '\n', db, alex)
@@ -221,6 +226,9 @@ fn qualify_audit_commands(mut t Test, db accountcore.Database, alex accountcore.
 		&& status.output.contains('log-through ') && status.output.contains('collector stopped')
 		&& !status.output.contains('label='),
 		'authenticated aggregate audit status: ${status.output}')
+	boot := events_now(mut t).boot
+	json_status := run([admin_program, 'services', 'audit-status-json'], alex_password + '\n', db, alex)
+	t.check(valid_audit_status_json(json_status, boot, false), 'authenticated stopped collector JSON: ${json_status.output}')
 	t.check(read_text(log) == contents, 'status and denied commands leave the event log alone')
 	flushed := run([admin_program, 'services', 'audit-flush'], alex_password + '\n', db, alex)
 	t.check(flushed.status == 0 && flushed.output.contains('pending 0\n')
@@ -228,11 +236,39 @@ fn qualify_audit_commands(mut t Test, db accountcore.Database, alex accountcore.
 	updated := read_text(log) + read_text(log + '.1')
 	t.check(updated.contains(' label=auth:run_system-audit-status_as_alex:'),
 		'the old status action is in the saved kernel stream')
+	// The kernel bounds event labels to 40 bytes. The authentication log below
+	// verifies the complete caller and outcome.
+	t.check(updated.contains(' label=auth:run_system-audit-status-json_as_'),
+		'the JSON status action is in the saved kernel stream')
 	audit := read_text('/var/log/vinix/auth.log')
 	t.check(audit.contains('uid=${alex.uid} run system-audit-flush as alex: exit 0')
-		&& audit.contains('uid=${sam.uid} run system-audit-flush: denied'),
-		'the authentication log attributes both flush decisions')
-	qualify_live_collector(mut t, db, alex, log)
+		&& audit.contains('uid=${sam.uid} run system-audit-flush: denied')
+		&& audit.contains('uid=${alex.uid} run system-audit-status-json as alex: exit 0'),
+		'the authentication log attributes the flush and JSON status requests')
+	qualify_live_collector(mut t, db, alex, log, boot)
+}
+
+struct AuditStatusJson {
+	version            int
+	boot_id            string
+	collector_running  bool
+	kernel_total       u64
+	kernel_retained    u64
+	kernel_overwritten u64
+	log_through        u64
+	pending            u64
+}
+
+fn valid_audit_status_json(result Ran, boot string, running bool) bool {
+	// The guest captures the authorization notice and the JSON in the same stream.
+	rows := result.output.split_into_lines().filter(it.starts_with('{'))
+	if result.status != 0 || rows.len != 1 || result.output.contains('label=') { return false }
+	status := json2.decode[AuditStatusJson](rows[0]) or { return false }
+	return status.version == 1 && status.boot_id == boot && status.collector_running == running
+		&& status.kernel_retained > 0 && status.kernel_retained <= status.kernel_total
+		&& status.kernel_overwritten > 0 && status.kernel_overwritten <= status.kernel_total
+		&& status.log_through > 0 && status.log_through <= status.kernel_total
+		&& status.pending == status.kernel_total - status.log_through
 }
 
 fn probe_audit_flush() int {
@@ -252,7 +288,7 @@ fn wait_collected(mut process os.Process, path string, sequence u64) bool {
 	return false
 }
 
-fn qualify_live_collector(mut t Test, db accountcore.Database, alex accountcore.User, log string) {
+fn qualify_live_collector(mut t Test, db accountcore.Database, alex accountcore.User, log string, boot string) {
 	binary := '/usr/sbin/vinix-security-events'
 	mut process := os.new_process(binary)
 	defer {
@@ -268,6 +304,8 @@ fn qualify_live_collector(mut t Test, db accountcore.Database, alex accountcore.
 	active := run([admin_program, 'services', 'audit-status'], alex_password + '\n', db, alex)
 	t.check(active.status == 0 && active.output.contains('collector running'),
 		'authenticated status reports a running collector')
+	json_active := run([admin_program, 'services', 'audit-status-json'], alex_password + '\n', db, alex)
+	t.check(valid_audit_status_json(json_active, boot, true), 'authenticated running collector JSON: ${json_active.output}')
 	moved := binary + '.moved-for-test'
 	os.rename(binary, moved) or {
 		t.check(false, 'could not move the running collector in the test image')
@@ -282,6 +320,8 @@ fn qualify_live_collector(mut t Test, db accountcore.Database, alex accountcore.
 	moved_status := run([moved, '--status'], '', none, none)
 	t.check(moved_status.status == 0 && moved_status.output.contains('collector running'),
 		'the continuous collector stays visible through in-place restarts')
+	json_restarted := run([moved, '--status-json'], '', none, none)
+	t.check(valid_audit_status_json(json_restarted, boot, true), 'collector JSON reports running through in-place restarts')
 	duplicate := run([moved], '', none, none)
 	t.check(duplicate.status != 0 && duplicate.output.contains('collection is already running'),
 		'the collector still excludes duplicates after restarting')
@@ -290,4 +330,6 @@ fn qualify_live_collector(mut t Test, db accountcore.Database, alex accountcore.
 	stopped := run([moved, '--status'], '', none, none)
 	t.check(stopped.status == 0 && stopped.output.contains('collector stopped'),
 		'collector exit drops its private lock')
+	json_stopped := run([moved, '--status-json'], '', none, none)
+	t.check(valid_audit_status_json(json_stopped, boot, false), 'collector JSON reports stopped after exit')
 }

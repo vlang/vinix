@@ -65,6 +65,7 @@ fn test_continuous_collector_reopens_settings_in_place() ! {
 	os.write_file(source, snapshot_text(256, 256))!
 	status := command(dir, '--status')
 	assert status.exit_code == 0 && status.output.contains('collector stopped\n')
+	assert command(dir, '--status-json').output.contains('"collector_running":false')
 	overlong := snapshot_text(256, 256) + 'x'.repeat(256 * 1024)
 	replace_fixture_file(source, overlong)!
 	assert command(dir, '--flush').output.contains('exceeds 262144 bytes')
@@ -84,6 +85,7 @@ fn test_continuous_collector_reopens_settings_in_place() ! {
 	assert process.pid > 0 && wait_for_log(mut process, log, 256)
 	pid := process.pid
 	assert command(dir, '--status').output.contains('collector running\n')
+	assert command(dir, '--status-json').output.contains('"collector_running":true')
 	check_duplicate_refused(binary, args)
 
 	// A restarted executable rereads configuration while keeping its PID.
@@ -116,6 +118,7 @@ fn test_continuous_collector_reopens_settings_in_place() ! {
 	process.wait()
 	assert os.exists(os.join_path(log_dir, '.collector.lock'))
 	assert command(dir, '--status').output.contains('collector stopped\n')
+	assert command(dir, '--status-json').output.contains('"collector_running":false')
 }
 
 fn check_duplicate_refused(binary string, args []string) {
@@ -149,6 +152,9 @@ fn test_status_and_concurrent_flush() ! {
 	assert status.exit_code == 0, status.output
 	assert status.output.contains('kernel-total 3\n')
 	assert status.output.contains('log-through 0\npending 3\n')
+	json_status := command(dir, '--status-json')
+	assert json_status.exit_code == 0, json_status.output
+	assert json_status.output == '{"version":1,"boot_id":"${boot}","collector_running":false,"kernel_total":3,"kernel_retained":3,"kernel_overwritten":0,"log_through":0,"pending":3}\n'
 	assert !os.exists(os.join_path(dir, 'log'))
 
 	// Concurrent requests to a fresh directory must write only one copy.
@@ -164,6 +170,8 @@ fn test_status_and_concurrent_flush() ! {
 	assert first.split_into_lines().len == 4
 	os.chmod(os.dir(log), 0o755)!
 	assert command(dir, '--status').exit_code != 0
+	unsafe_status := command(dir, '--status-json')
+	assert unsafe_status.exit_code != 0 && !unsafe_status.output.contains('"version":')
 	assert command(dir, '--flush').exit_code != 0
 	os.chmod(os.dir(log), 0o700)!
 
@@ -173,6 +181,8 @@ fn test_status_and_concurrent_flush() ! {
 	rotated := command(dir, '--status')
 	assert rotated.exit_code == 0, rotated.output
 	assert rotated.output.contains('log-through 3\npending 2\n')
+	rotated_json := command(dir, '--status-json')
+	assert rotated_json.exit_code == 0 && rotated_json.output.contains('"log_through":3,"pending":2')
 	assert !os.exists(log)
 	flushed := command(dir, '--flush')
 	assert flushed.exit_code == 0, flushed.output
@@ -180,6 +190,13 @@ fn test_status_and_concurrent_flush() ! {
 	assert os.read_file(log + '.1')! == first
 	lines := os.read_file(log)!.split_into_lines()
 	assert lines.len == 2 && lines[0].contains(' seq=4 ') && lines[1].contains(' seq=5 ')
+	next_boot := 'ffeeddccbbaa99887766554433221100'
+	os.write_file(os.join_path(dir, 'source'), snapshot_text(10, 5).replace('boot=${boot}',
+		'boot=${next_boot}').replace('dropped=0', 'dropped=5'))!
+	new_boot_status := command(dir, '--status-json')
+	assert new_boot_status.exit_code == 0, new_boot_status.output
+	assert new_boot_status.output == '{"version":1,"boot_id":"${next_boot}","collector_running":false,"kernel_total":10,"kernel_retained":5,"kernel_overwritten":5,"log_through":0,"pending":10}\n'
+	assert os.read_file(log)!.split_into_lines() == lines
 }
 
 fn test_collector() ! {

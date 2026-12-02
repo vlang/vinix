@@ -55,6 +55,7 @@ administrator can run these commands locally or through an SSH terminal
 with the same authentication and audit rules as other `vinix-admin` actions.
 
     vinix-admin services audit-status
+    vinix-admin services audit-status-json
     vinix-admin services audit-flush
 
 Status reads one kernel snapshot and reports aggregate fields. `log-through`
@@ -68,6 +69,21 @@ An unlocked file left after an exit yields `collector stopped`.
 Flush appends and syncs the sample before printing the updated watermark.
 Records generated after that sample are collected on a later pass, including
 the flush action's own outcome.
+
+### JSON status
+
+`vinix-admin services audit-status-json` writes one JSON object on success.
+It uses the same audited authorization and sampling logic as `audit-status`.
+Its fields are `version` (currently `1`), `boot_id`,
+`collector_running`, `kernel_total`, `kernel_retained`, `kernel_overwritten`,
+`log_through`, and `pending`. `log_through` is `0` if no saved cursor applies
+to this boot. `pending` is `kernel_total - log_through`.
+The output contains aggregate counts and the boot identifier. Reading status
+does not create the log directory or append to the security event log.
+
+Root can also read this status with `vinix-security-events --status-json`.
+
+### Continuous collection
 
 Root can run `vinix-security-events --once` for a quiet pass or
 `vinix-security-events` for continuous collection on another root. In
@@ -128,6 +144,8 @@ the settings. `iotest/io_test.v` runs the built collector against snapshots
 in a file: once-only writing, setting aside and deleting, half a line, and
 what it refuses. It also checks aggregate status, duplicate collector refusal,
 concurrent flushes, and watermark recovery after an interrupted rotation.
+The JSON check covers the same liveness and watermark rules, including a
+saved cursor from an earlier boot.
 The `audit` scenario of [`tests/accounts`](../../tests/accounts/README.md)
 boots a kernel and checks the real stream, collector and authenticated
 administrator commands.
