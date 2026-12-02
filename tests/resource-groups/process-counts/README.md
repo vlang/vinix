@@ -38,7 +38,9 @@ The memory check commits 4 MiB of anonymous memory in a descendant and reads
 Activity Monitor's pressure snapshot from the descendant and its ancestor.
 It checks growth and reclamation after exit, reuse of closed pressure
 subscriptions, refusal of a same-device bind over `resource.pressure` and
-ordinary-UID read access at a real cgroup namespace root.
+ordinary-UID read access at a real cgroup namespace root. The same snapshot
+shows that both peaks grow and remain after the current charge falls. It
+checks that the ordinary namespace member can still read its group's peak.
 
 The same Activity Monitor reader checks the pressure summary, local memory
 threshold and limit, and both memory event counts. The workload crosses
@@ -81,5 +83,5 @@ can read the configured count at its real namespace root.
 
 After warming the read path and waiting for the reader grace period, it requires
 unchanged `/proc/slabinfo` across two consecutive batches of 1,000 count,
-identity, task control, `memory.events`, `memory.oom.group` and nonempty disk
-usage and limit reads through retained descriptors.
+identity, task control, `memory.events`, `memory.oom.group`, pressure snapshot,
+and nonempty disk usage and limit reads through retained descriptors.

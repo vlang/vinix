@@ -2348,6 +2348,9 @@ RSS по выборке
 activity.groups.live_memory
 Учтённая память
 -----
+activity.groups.memory_peak
+Пик учтённой памяти
+-----
 activity.groups.live_cpu
 ЦП группы
 -----

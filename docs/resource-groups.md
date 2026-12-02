@@ -111,6 +111,10 @@ subsequent configuration changes, pressure level transitions and quota events
 make it ready again. Reading at offset zero acknowledges that generation and
 returns a fixed snapshot with usage, limits and event counters. Independent
 opens acknowledge independently; `dup` and fork share the open description.
+The `memory_peak` field reports the inclusive charged-memory peak from the
+same controller snapshot as `memory_current`. It retains the observed peak
+after descendants exit. Reading this field through `resource.pressure`
+uses the recorded controller value without walking process page maps.
 Maintenance delivers notifications about once per second. There are 128
 system-wide subscription slots; exhaustion returns `ENOSPC`, and closing the
 last description makes its slot reusable. This interface does not implement

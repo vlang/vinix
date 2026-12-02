@@ -2348,6 +2348,9 @@ Sampled RSS
 activity.groups.live_memory
 Charged memory
 -----
+activity.groups.memory_peak
+Peak charged memory
+-----
 activity.groups.live_cpu
 Group CPU time
 -----

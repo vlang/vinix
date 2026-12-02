@@ -198,8 +198,14 @@ appears as **Unlimited**. Ancestors may impose tighter thresholds and limits.
 **Memory high events** and **Memory limit events** show the cumulative
 events charged to that group's controller. Each value comes from the same
 verified pressure snapshot as charged memory. Missing or invalid fields show
-their own dash. Reading `memory.peak` currently walks the process table and
-page maps, so recurring Groups sampling uses the maintenance snapshot.
+their own dash.
+
+**Peak charged memory** shows the highest charge recorded by the controller
+for the group and its descendants, including work from processes that have
+exited. It reads `memory_peak` from the verified `resource.pressure` snapshot
+with current charged memory. A measured zero displays as a byte count. The
+global root and older kernels without the field display a dash. The snapshot
+avoids the process-table and page-map walk required by `memory.peak`.
 
 **Out of memory events** counts OOM enforcement decisions charged to this
 group's `memory.max`. **OOM kill targets** counts the processes selected for

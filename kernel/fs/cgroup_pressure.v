@@ -142,6 +142,7 @@ fn (mut this CGroupPressureFile) refresh() {
 	this.field('pids_max_events ', sample.pids_events)
 	this.field('cpu_throttled_events ', sample.cpu_events)
 	this.field('io_throttled_events ', sample.io_events)
+	this.field('memory_peak ', sample.memory_peak)
 	this.acknowledged = sample.generation
 	this.status = 0
 }

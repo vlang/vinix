@@ -18,9 +18,10 @@ pub:
 
 pub struct PressureSnapshot {
 pub:
-	memory_bytes ?u64
-	memory       MemoryControls
-	summary      ?PressureSummary
+	memory_bytes      ?u64
+	memory_peak_bytes ?u64
+	memory            MemoryControls
+	summary           ?PressureSummary
 }
 
 pub struct MemoryControls {
@@ -100,6 +101,7 @@ pub fn pressure_snapshot(directory int, device u64, buffer &u8) ?PressureSnapsho
 	if data.len == 0 || data[data.len - 1] != `\n` { return none }
 	return PressureSnapshot{
 		memory_bytes: control_number(data, 'memory_current ')
+		memory_peak_bytes: control_number(data, 'memory_peak ')
 		memory: MemoryControls{
 			high_bytes: control_number(data, 'memory_high ')
 			max_bytes: control_number(data, 'memory_max ')

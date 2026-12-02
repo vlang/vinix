@@ -43,6 +43,8 @@ fn main() {
 					'HWTEST CASE group pressure reported disk throttle events',
 					'HWTEST CASE verified local disk limit devices 0 -> 1 -> 2 -> 1 -> 0, independent usage and same-device bind refusal PASS',
 					'HWTEST CASE group memory pressure normal, warning, normal PASS',
+					'HWTEST CASE verified peak charged memory after exit',
+					'HWTEST CASE charged memory subscription reuse and same-device bind refusal PASS',
 					'HWTEST CASE verified configured memory limits and pressure events PASS',
 					'HWTEST CASE verified OOM counters 0/0 -> 1/1 after one process exited and retained at its limiting group PASS',
 					'HWTEST CASE verified one group OOM event selected two processes PASS',
@@ -51,6 +53,7 @@ fn main() {
 					'HWTEST CASE verified hierarchical swap charge, configured limits and same-device bind refusal PASS',
 					'HWTEST CASE ordinary UID read its namespace root split CPU time PASS',
 					'HWTEST CASE ordinary UID read its namespace root pressure PASS',
+					'HWTEST CASE ordinary UID read its namespace root peak memory charge PASS',
 					'HWTEST CASE ordinary UID read its namespace root memory limits and events PASS',
 					'HWTEST CASE ordinary UID read its namespace root OOM counters PASS',
 					'HWTEST CASE ordinary UID read its namespace root whole-group OOM policy PASS',
@@ -62,6 +65,7 @@ fn main() {
 				'HWTEST CASE task controls reject all four same-device binds and skip the global root PASS',
 				'HWTEST CASE ordinary UID read its namespace root task count, limit, peak and denials PASS',
 					'HWTEST CASE two consecutive batches of 1000 count, identity, task, OOM and disk-stat reads kept all slab classes flat PASS',
+					'HWTEST CASE the repeated read batches included pressure snapshots with peak charged memory PASS',
 					'HWTEST PASS process-counts']
 				ending:       .poweroff
 				timeout:      120

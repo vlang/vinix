@@ -2347,6 +2347,9 @@ activity.groups.rss
 activity.groups.live_memory
 計上メモリ
 -----
+activity.groups.memory_peak
+計上メモリのピーク
+-----
 activity.groups.live_cpu
 グループの CPU 時間
 -----

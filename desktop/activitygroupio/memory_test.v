@@ -3,6 +3,42 @@ module activitygroupio
 
 import os
 
+fn test_pressure_snapshot_reports_optional_peak_without_reading_memory_peak() ! {
+	root := os.join_path(os.temp_dir(), 'vinix-group-memory-peak-${os.getpid()}')
+	os.mkdir(root)!
+	defer { os.rmdir_all(root) or {} }
+	path := root + '/resource.pressure'
+	legacy_snapshot := 'level normal\nmemory_current 0\nmemory_high 1024\ncpu_throttled_events 2\nio_throttled_events 3\n'
+	os.write_file(root + '/memory.peak', '8192\n')!
+	os.write_file(path, legacy_snapshot)!
+	directory := open_directory(root)
+	assert directory >= 0
+	defer { C.close(directory) }
+	device := u64(os.stat(root)!.dev)
+	mut buffer := [768]u8{}
+	assert pressure_snapshot(directory, device, &buffer[0])?.memory_peak_bytes == none
+	for invalid in ['memory_peak -1\n', 'memory_peak 0', 'memory_peak 1\nmemory_peak 2\n',
+		'memory_peak 1 extra\n', 'memory_peak 18446744073709551616\n']! {
+		os.write_file(path, legacy_snapshot + invalid)!
+		snapshot := pressure_snapshot(directory, device, &buffer[0])
+		if invalid.ends_with('\n') {
+			assert snapshot?.memory_peak_bytes == none
+			assert snapshot?.memory_bytes? == 0 && snapshot?.memory.high_bytes? == 1024
+			assert snapshot?.summary?.cpu_throttles == 2
+		} else {
+			assert snapshot == none
+		}
+	}
+	os.write_file(path, legacy_snapshot + 'memory_peak 0\n')!
+	assert pressure_snapshot(directory, device, &buffer[0])?.memory_peak_bytes? == 0
+	os.write_file(path, legacy_snapshot + 'memory_peak 18446744073709551615\n')!
+	assert pressure_snapshot(directory, device, &buffer[0])?.memory_peak_bytes? == max_u64
+	assert pressure_snapshot(directory, device + 1, &buffer[0]) == none
+	os.rename(path, path + '.moved')!
+	os.symlink(path + '.moved', path)!
+	assert pressure_snapshot(directory, device, &buffer[0]) == none
+}
+
 fn test_memory_oom_events_distinguish_zero_from_an_unavailable_field() {
 	events := parse_memory_oom_events('low 0\nhigh 0\nmax 1\noom 0\noom_kill 2\noom_group_kill 0\n')
 	assert events.events? == 0 && events.kill_targets? == 2

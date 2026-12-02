@@ -119,7 +119,7 @@ fn test_activity_group_sampling_and_scrolled_frames_release_their_buffers() ! {
 		throttle := if pid % 2 == 0 { 1_750_000 } else { 7 }
 		os.write_file(counts_dir + '/cpu.stat', 'usage_usec 3250000\nuser_usec 3249993\nsystem_usec 7\nthrottled_usec ${throttle}\n')!
 		os.write_file(counts_dir + '/cpu.max', if pid % 2 == 0 { '25000 100000\n' } else { 'max 75000\n' })!
-		os.write_file(counts_dir + '/resource.pressure', 'level normal\nmemory_current 4194304\nmemory_max 16777216\nmemory_high 8388608\nmemory_max_events 0\nmemory_high_events 5\ncpu_throttled_events 20\nio_throttled_events 2\n')!
+		os.write_file(counts_dir + '/resource.pressure', 'level normal\nmemory_current 4194304\nmemory_max 16777216\nmemory_high 8388608\nmemory_max_events 0\nmemory_high_events 5\ncpu_throttled_events 20\nio_throttled_events 2\nmemory_peak 6291456\n')!
 		os.write_file(counts_dir + '/memory.events', 'oom 2\noom_kill 4\n')!
 		os.write_file(counts_dir + '/memory.oom.group', if pid % 2 == 0 { '0\n' } else { '1\n' })!
 		os.write_file(counts_dir + '/memory.swap.current', '524288\n')!
@@ -140,6 +140,7 @@ fn test_activity_group_sampling_and_scrolled_frames_release_their_buffers() ! {
 	assert groups.rows[0].cpu_text == '3.25 s'
 	assert groups.rows[0].cpu_user_text == '3.24 s' && groups.rows[0].cpu_system_text == '7 µs'
 	assert groups.rows[0].live?.memory_bytes? == 4194304
+	assert groups.rows[0].memory_peak_text == human_size(6291456)
 	assert groups.rows[0].live?.disk_io?.read_bytes == 4096
 	assert groups.rows[0].live?.disk_io?.write_bytes == 16384
 	assert groups.rows[0].disk_read_ops_text == '1' && groups.rows[0].disk_write_ops_text == '4'

@@ -2348,6 +2348,9 @@ RSS muestreada
 activity.groups.live_memory
 Memoria imputada
 -----
+activity.groups.memory_peak
+Pico de memoria imputada
+-----
 activity.groups.live_cpu
 CPU del grupo
 -----

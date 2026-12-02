@@ -306,13 +306,16 @@ fn fork_group_memory(group string, read_fd i32, ready_fd i32) !i32 {
 	return pid
 }
 
-fn await_memory_charge(directory i32, device u64, minimum u64, maximum u64, buffer &u8) !u64 {
+fn await_memory_charge(directory i32, device u64, minimum u64, maximum u64, buffer &u8) !(u64, u64) {
 	mut charge := u64(0)
 	for _ in 0 .. 50 {
-		charge = activitygroupio.charged_memory_bytes(directory, device, buffer) or {
+		snapshot := activitygroupio.pressure_snapshot(directory, device, buffer) or {
 			return error('missing charged memory snapshot')
 		}
-		if charge >= minimum && charge <= maximum { return charge }
+		charge = snapshot.memory_bytes or { return error('missing current memory charge') }
+		peak := snapshot.memory_peak_bytes or { return error('missing peak memory charge') }
+		if peak < charge { return error('peak memory charge is below the same snapshot\'s current charge') }
+		if charge >= minimum && charge <= maximum { return charge, peak }
 		C.usleep(100000)
 	}
 	return error('charged memory ${charge} did not reach ${minimum}–${maximum}')
@@ -353,8 +356,8 @@ fn check_group_memory() ! {
 	}
 	expect_memory_oom_policy(descendant, device, &data[0], .largest_process)!
 	expect_memory_oom_events(descendant, device, &data[0], 0, 0)!
-	parent_before := await_memory_charge(ancestor, device, 0, max_u64, &data[0])!
-	leaf_before := await_memory_charge(descendant, device, 0, max_u64, &data[0])!
+	parent_before, parent_peak_before := await_memory_charge(ancestor, device, 0, max_u64, &data[0])!
+	leaf_before, leaf_peak_before := await_memory_charge(descendant, device, 0, max_u64, &data[0])!
 	if group_pressure(descendant, device, &data[0])!.memory != .normal {
 		return error('unlimited group did not show normal memory pressure')
 	}
@@ -384,8 +387,8 @@ fn check_group_memory() ! {
 	if C.read(pipe[0], &ready, 1) != 1 || ready != 0xa5 {
 		return error('memory worker did not commit its mapping')
 	}
-	leaf_active := await_memory_charge(descendant, device, leaf_before + memory_workload, max_u64, &data[0])!
-	parent_active := await_memory_charge(ancestor, device, parent_before + memory_workload, max_u64, &data[0])!
+	leaf_active, leaf_peak_active := await_memory_charge(descendant, device, leaf_before + memory_workload, max_u64, &data[0])!
+	parent_active, parent_peak_active := await_memory_charge(ancestor, device, parent_before + memory_workload, max_u64, &data[0])!
 	if group_pressure(descendant, device, &data[0])!.memory != .warning {
 		return error('memory charge above memory.high did not show warning pressure')
 	}
@@ -403,9 +406,14 @@ fn check_group_memory() ! {
 	reaped = C.waitpid(pid, &status, 0) == pid
 	if !reaped || status != C.SIGKILL { return error('memory.max did not stop the fixture worker') }
 	expect_counts(leaf, 0, 0)!
-	leaf_after := await_memory_charge(descendant, device, 0, leaf_active - memory_workload, &data[0])!
-	parent_after := await_memory_charge(ancestor, device, 0, parent_active - memory_workload, &data[0])!
+	leaf_after, leaf_peak_after := await_memory_charge(descendant, device, 0, leaf_active - memory_workload, &data[0])!
+	parent_after, parent_peak_after := await_memory_charge(ancestor, device, 0, parent_active - memory_workload, &data[0])!
 	report('HWTEST CASE descendant charged memory ${leaf_before} -> ${leaf_active} -> ${leaf_after}, ancestor ${parent_before} -> ${parent_active} -> ${parent_after} PASS')
+	if leaf_peak_active <= leaf_peak_before || parent_peak_active <= parent_peak_before
+		|| leaf_peak_after < leaf_peak_active || parent_peak_after < parent_peak_active {
+		return error('peak memory charge did not grow with the worker and survive its exit')
+	}
+	report('HWTEST CASE verified peak charged memory after exit: leaf ${leaf_peak_before} -> ${leaf_peak_active} -> ${leaf_peak_after}, ancestor ${parent_peak_before} -> ${parent_peak_active} -> ${parent_peak_after} PASS')
 	limited := group_memory_controls(descendant, device, &data[0])!
 	if limited.max_events <= initial.max_events || limited.max_bytes != u64(1) || limited.high_events != high_snapshot.high_events
 		|| limited.high_bytes != u64(max_u64) || group_memory_controls(ancestor, device, &data[0])!.max_events != ancestor_start.max_events {
@@ -733,8 +741,13 @@ fn check_child_namespace(group_fd i32, ancestor_fd i32, outside_identity i32, pa
 	if ordinary_cpu.user_ns == none || ordinary_cpu.system_ns == none {
 		return error('ordinary namespace member could not read its split CPU time')
 	}
-	if activitygroupio.charged_memory_bytes(directory, device, &data[0]) == none {
-		return error('ordinary namespace member could not read its group charge')
+	ordinary_memory := activitygroupio.pressure_snapshot(directory, device, &data[0]) or {
+		return error('ordinary namespace member could not read its group memory snapshot')
+	}
+	ordinary_charge := ordinary_memory.memory_bytes or { return error('missing ordinary namespace current charge') }
+	ordinary_peak := ordinary_memory.memory_peak_bytes or { return error('missing ordinary namespace peak charge') }
+	if ordinary_peak < ordinary_charge || ordinary_peak < memory_workload {
+		return error('ordinary namespace member did not see the ancestor\'s peak charge')
 	}
 	group_pressure(directory, device, &data[0])!
 	memory_controls := group_memory_controls(directory, device, &data[0])!
@@ -795,6 +808,7 @@ fn check_namespaces(group_fd i32, ancestor_fd i32) ! {
 	expect_at(group_fd, 1, 1)!
 	report('HWTEST CASE ordinary UID read its namespace root split CPU time PASS')
 	report('HWTEST CASE ordinary UID read its namespace root memory charge PASS')
+	report('HWTEST CASE ordinary UID read its namespace root peak memory charge PASS')
 	report('HWTEST CASE ordinary UID read its namespace root pressure PASS')
 	report('HWTEST CASE ordinary UID read its namespace root memory limits and events PASS')
 	report('HWTEST CASE ordinary UID read its namespace root OOM counters PASS')
@@ -817,6 +831,8 @@ fn check_retention(fd i32) ! {
 	defer { C.close(oom_fd) }
 	oom_policy_fd := open_read(leaf + '/memory.oom.group')!
 	defer { C.close(oom_policy_fd) }
+	pressure_fd := open_read(parent + '/resource.pressure')!
+	defer { C.close(pressure_fd) }
 	tasks_fd := open_read(parent + '/pids.current')!
 	defer { C.close(tasks_fd) }
 	task_limit_fd := open_read(parent + '/pids.max')!
@@ -840,6 +856,7 @@ fn check_retention(fd i32) ! {
 			|| C.pread(task_denials_fd, unsafe { &buffer[0] }, 64, 0) != 6
 			|| C.pread(oom_fd, unsafe { &disk_data[0] }, disk_data.len, 0) <= 0
 			|| C.pread(oom_policy_fd, unsafe { &buffer[0] }, 64, 0) != 2
+			|| C.pread(pressure_fd, unsafe { &disk_data[0] }, disk_data.len, 0) <= 0
 			|| C.pread(disk_limit_fd, unsafe { &disk_data[0] }, disk_data.len, 0) <= 0
 			|| C.pread(disk_fd, unsafe { &disk_data[0] }, disk_data.len, 0) <= 0 {
 			return error('warmup read failed')
@@ -859,6 +876,7 @@ fn check_retention(fd i32) ! {
 				|| C.pread(task_denials_fd, unsafe { &buffer[0] }, 64, 0) != 6
 				|| C.pread(oom_fd, unsafe { &disk_data[0] }, disk_data.len, 0) <= 0
 				|| C.pread(oom_policy_fd, unsafe { &buffer[0] }, 64, 0) != 2
+				|| C.pread(pressure_fd, unsafe { &disk_data[0] }, disk_data.len, 0) <= 0
 				|| C.pread(disk_limit_fd, unsafe { &disk_data[0] }, disk_data.len, 0) <= 0
 				|| C.pread(disk_fd, unsafe { &disk_data[0] }, disk_data.len, 0) <= 0 {
 				return error('repeated read failed')
@@ -870,6 +888,7 @@ fn check_retention(fd i32) ! {
 			consecutive++
 			if consecutive == 2 {
 				report('HWTEST CASE two consecutive batches of 1000 count, identity, task, OOM and disk-stat reads kept all slab classes flat PASS')
+				report('HWTEST CASE the repeated read batches included pressure snapshots with peak charged memory PASS')
 				return
 			}
 		} else {

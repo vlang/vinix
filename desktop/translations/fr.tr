@@ -2347,6 +2347,9 @@ RSS échantillonnée
 activity.groups.live_memory
 Mémoire imputée
 -----
+activity.groups.memory_peak
+Pic de mémoire imputée
+-----
 activity.groups.live_cpu
 CPU du groupe
 -----

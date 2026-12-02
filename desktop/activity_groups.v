@@ -29,6 +29,7 @@ struct ActivityGroupAccounting {
 	cpu_throttled_ns ?u64
 	cpu_limit    ?activitygroupio.CpuLimit
 	memory_bytes ?u64
+	memory_peak_bytes ?u64
 	memory       activitygroupio.MemoryControls
 	memory_oom   activitygroupio.MemoryOomEvents
 	oom_policy   ?activitygroupio.MemoryOomPolicy
@@ -54,6 +55,7 @@ mut:
 	cpu_system_text string = '—'
 	gpu_text        string
 	memory_text     string
+	memory_peak_text        string = '—'
 	memory_high_text        string = '—'
 	memory_limit_text       string = '—'
 	memory_high_events_text string = '—'
@@ -236,6 +238,7 @@ fn activity_group_read_accounting(path string, identity ActivityGroupIdentity, r
 		cpu_throttled_ns: cpu.throttled_ns
 		cpu_limit: if siblings_verified { activitygroupio.cpu_limit(directory, identity.device, buffer) } else { none }
 		memory_bytes: pressure.memory_bytes
+		memory_peak_bytes: pressure.memory_peak_bytes
 		memory: pressure.memory
 		memory_oom: if siblings_verified { activitygroupio.memory_oom_events(directory, identity.device, buffer) } else { activitygroupio.MemoryOomEvents{} }
 		oom_policy: if siblings_verified { activitygroupio.memory_oom_policy(directory, identity.device, buffer) } else { none }
@@ -362,6 +365,7 @@ fn (mut groups ActivityGroups) sample(monitor &ActivityMonitor, proc_root string
 				row.cpu_period_text = activity_group_microseconds(limit.period_us)
 			}
 			if charged := live.memory_bytes { memory_bytes = charged }
+			if peak := live.memory_peak_bytes { row.memory_peak_text = human_size(peak) }
 			high := live.memory.high_bytes or { u64(max_u64) }
 			limit := live.memory.max_bytes or { u64(max_u64) }
 			if high != max_u64 { row.memory_high_text = human_size(high) }
@@ -412,6 +416,7 @@ fn (mut groups ActivityGroups) clear() {
 			row.cpu_system_text.free()
 			row.gpu_text.free()
 			row.memory_text.free()
+			row.memory_peak_text.free()
 			row.memory_high_text.free()
 			row.memory_limit_text.free()
 			row.memory_high_events_text.free()
@@ -500,7 +505,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 	}
 	last := (scroll + viewport - activity_group_top) / activity_group_height + 1
 	end := if last < groups.rows.len { last } else { groups.rows.len }
-	mut children := frame_elements(2 + if end > first { (end - first) * 62 } else { 0 })
+	mut children := frame_elements(2 + if end > first { (end - first) * 64 } else { 0 })
 	if scroll < activity_group_top {
 		if groups.skipped > 0 {
 			count := groups.skipped.str()
@@ -545,11 +550,11 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 		}
 		detail_values := [row.cpu_user_text, row.cpu_system_text,
 			row.disk_read_text, row.disk_write_text, row.disk_read_ops_text,
-			row.disk_write_ops_text, row.disk_limit_devices_text]!
+			row.disk_write_ops_text, row.disk_limit_devices_text, row.memory_peak_text]!
 		for metric, title in ['activity.groups.cpu_user_time', 'activity.groups.cpu_system_time',
 			'activity.inspector.io.disk_read', 'activity.inspector.io.disk_write',
 			'activity.groups.disk_read_ops', 'activity.groups.disk_write_ops',
-			'activity.groups.disk_limit_devices']! {
+			'activity.groups.disk_limit_devices', 'activity.groups.memory_peak']! {
 			span := inner / 2
 			x := pad + (metric % 2) * span
 			top := y + 60 + (metric / 2) * 40

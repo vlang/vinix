@@ -2347,6 +2347,9 @@ activity.groups.rss
 activity.groups.live_memory
 已计量内存
 -----
+activity.groups.memory_peak
+最高计量内存
+-----
 activity.groups.live_cpu
 组 CPU 时间
 -----
