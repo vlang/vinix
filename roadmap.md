@@ -3004,7 +3004,10 @@ records the native workflows and the remaining acceptance gates.
   count repeated stacks and leaf and inclusive locations from those captures.
   [Software task-clock counters](tests/perf-task-clock/README.md) measure
   the calling thread's CPU time on both architectures, with enable, disable,
-  reset and a retained count across exec and exit.
+  reset and a retained count across exec and exit. The
+  [read format qualification](tests/perf-task-clock/README.md#read-format-and-event-id-qualification)
+  verified enabled and running times and stable event IDs on both architectures
+  and on Linux.
 - [ ] Finish namespaces, resource groups, overlay storage and security semantics
   needed by OCI containers; qualify a mainstream runtime and rootless workflows.
   Both native architectures passed
@@ -3017,7 +3020,13 @@ records the native workflows and the remaining acceptance gates.
   With the standard cgroup v2 manager, the
   [PID limit check](tests/development/oci.md#cgroup-v2-pid-limit-qualification)
   hit the two-task ceiling and admitted another child after reaping on both
-  architectures.
+  architectures. The
+  [memory limit check](tests/development/oci.md#cgroup-v2-memory-limit-qualification)
+  charged allocations, killed a child that exceeded its limit, and kept PID 1
+  running on both architectures and Linux. The
+  [CPU quota check](tests/development/oci.md#cgroup-v2-cpu-quota-qualification)
+  applied the standard OCI quota and verified throttling on both architectures
+  and Linux.
   The [AArch64 rootless run](tests/development/oci.md#aarch64-rootless-attempt)
   stopped at libcrun's memory-file re-execution before namespace setup.
   The same rootless bundle passed on Linux.
