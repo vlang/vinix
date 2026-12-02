@@ -62,14 +62,18 @@ fn (t BootOnceTrial) health_probe(name string, release string, base string, esp 
 }
 
 fn (t BootOnceTrial) check_health_receipt(probe HealthProbe, label string, challenge string, path string, previous_boot string, deadline i64) ! {
-	remaining := f64(deadline - hwhost.now_ms()) / 1000.0
-	if remaining <= 0 {
-		return error('health deadline expired before signed receipt verification')
-	}
 	command := if previous_boot == '' { 'check-installed' } else { 'check-installed-ready' }
 	mut argv := [t.signing.update, command, ...probe.approval, challenge, probe.esp]
 	if previous_boot != '' { argv << previous_boot }
 	argv << path
+	t.run_health_check(probe, label, argv, deadline)!
+}
+
+fn (t BootOnceTrial) run_health_check(probe HealthProbe, label string, argv []string, deadline i64) ! {
+	remaining := f64(deadline - hwhost.now_ms()) / 1000.0
+	if remaining <= 0 {
+		return error('health deadline expired before signed receipt verification')
+	}
 	checked := sourcecommand.capture(argv, os.environ(), remaining, pkgcore.max_metadata,
 		hwhost.interrupted)!
 	os.write_file(os.join_path(t.state, 'check-${label}.log'), checked.stdout + checked.stderr)!
@@ -206,8 +210,18 @@ fn (t BootOnceTrial) wait_health_receipt(probe HealthProbe, mut serial unix.Stre
 			}
 			if control.live && raw.starts_with(live_prefix) {
 				if hwhost.now_ms() >= deadline { return error('health deadline expired during live sampling') }
-				window.record(raw[live_prefix.len..].trim_space(), os.join_path(t.state, probe.name + '.live.json'))!
-				if window.samples.len == live_samples { return }
+				text := raw[live_prefix.len..].trim_space()
+				challenge := window.challenge
+				window.record(text, os.join_path(t.state, probe.name + '.live.json'))!
+				if window.samples.len == live_samples {
+					path := os.join_path(t.state, probe.name + '.live-receipt.json')
+					os.write_file(path, text + '\n')!
+					ready_path := os.join_path(t.state, probe.name + '.ready.json')
+					t.run_health_check(probe, probe.name + '-live', [t.signing.update,
+						'check-installed-health', ...probe.approval, probe.challenge, probe.esp,
+						control.previous_boot, ready_path, challenge, path], deadline)!
+					return
+				}
 			}
 		}
 	}

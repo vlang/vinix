@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 module main
 
+import desktop.diagnosticlog
 import json2
 import os
 
 fn test_live_health_binds_a_sample_to_its_request_and_boot() ! {
 	mut window := LiveWindow{ boot_id: 'current', challenge: 'fresh' }
-	for sample in [LiveSample{'replayed', 'current', 'responsive'},
-		LiveSample{'fresh', 'previous', 'responsive'}] {
+	for sample in [diagnosticlog.DesktopHealthReceipt{1, 'replayed', 'current', 'responsive'},
+		diagnosticlog.DesktopHealthReceipt{1, 'fresh', 'previous', 'responsive'}] {
 		window.record(json2.encode(sample), '') or {
 			assert err.msg().contains('challenge or boot UUID')
 			continue
@@ -21,7 +22,7 @@ fn test_live_health_records_an_observed_failure_and_rejects_duplicate_reply() ! 
 	path := os.join_path(os.temp_dir(), 'vinix-live-sample-${os.getpid()}.json')
 	defer { os.rm(path) or {} }
 	mut window := LiveWindow{ boot_id: 'current', challenge: 'fresh' }
-	first := json2.encode(LiveSample{'fresh', 'current', 'responsive'})
+	first := json2.encode(diagnosticlog.DesktopHealthReceipt{1, 'fresh', 'current', 'responsive'})
 	window.record(first, path)!
 	mut refused := false
 	window.record(first, path) or { refused = err.msg() == 'unexpected live health reply' }
@@ -29,7 +30,7 @@ fn test_live_health_records_an_observed_failure_and_rejects_duplicate_reply() ! 
 	assert window.samples.len == 1
 	assert window.next_ms == window.samples[0].observed_ms + live_spacing_ms
 	window.challenge = 'new'
-	second := LiveSample{'new', 'current', 'stalled'}
+	second := diagnosticlog.DesktopHealthReceipt{1, 'new', 'current', 'stalled'}
 	window.record(json2.encode(second), path) or {
 		assert err.msg() == 'live desktop health reported stalled'
 		retained := json2.decode[[]TimedLiveSample](os.read_file(path)!)!

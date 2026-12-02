@@ -168,8 +168,11 @@ output directory retains the observed states, challenges, and monotonic request
 and result timestamps in the `*.live.json` files.
 
 The guest runs the production session broker and `vinix-admin diagnostics
-desktop-health` under UID 1000. Its fixture process makes the same private
-`take` calls as the compositor's event loop. With `--stall-candidate-desktop`,
+desktop-health-receipt` under UID 1000. The workstation verifies the final
+successful sample with `vinix-system-update check-installed-health` and
+retains the original receipt and verification output. The fixture process
+makes the same private `take` calls as the compositor's event loop.
+With `--stall-candidate-desktop`,
 the observer pauses that process after the first responsive sample. The
 broker remains available and reports the elapsed polling deadline. The
 supervisor requires an observed stall and verifies recovery on the original

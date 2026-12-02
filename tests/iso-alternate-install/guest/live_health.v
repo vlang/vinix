@@ -12,17 +12,6 @@ import time
 const live_samples = 3
 const live_home = '/run/user/1000'
 
-struct DesktopStatus {
-	version int @[required]
-	state   string @[required]
-}
-
-struct LiveSample {
-	challenge string
-	boot_id   string
-	state     string
-}
-
 fn read_serial(fd int, bytes &u8, length int) ! {
 	mut offset := 0
 	for offset < length {
@@ -53,29 +42,29 @@ fn poll_desktop() bool {
 	return (sessionipc.session_call('take', []) or { return false }) == 'empty'
 }
 
-fn sample_live_desktop(serial int, boot_id string, pause_pid int) ! {
+fn sample_live_desktop(serial int, pause_pid int) ! {
 	write_serial(serial, 'INSTALLED LIVE READY')!
 	for index in 0 .. live_samples {
 		mut nonce := [65]u8{}
 		read_serial(serial, unsafe { &nonce[0] }, nonce.len)!
 		validate_nonce(mut nonce)!
-		code, output, diagnostic := capture(ready_command, ['diagnostics', 'desktop-health'])
-		status := json2.decode[DesktopStatus](output)!
-		if diagnostic != '' || status.version != 1 || status.state !in ['starting', 'responsive', 'stalled', 'unavailable']
-			|| code != if status.state == 'responsive' { 0 } else { 1 } {
-			return error('invalid desktop health command output')
+		challenge := unsafe { tos(&nonce[0], 64) }
+		code, output, diagnostic := capture(ready_command, ['diagnostics', 'desktop-health-receipt', challenge])
+		sample := json2.decode[diagnosticlog.DesktopHealthReceipt](output)!
+		if diagnostic != '' || output.split_into_lines().len != 1
+			|| code != if sample.state == 'responsive' { 0 } else { 1 } {
+			return error('invalid desktop health receipt output')
 		}
-		sample := LiveSample{unsafe { tos(&nonce[0], 64) }, boot_id, status.state}
 		if index == 0 && pause_pid > 0 && C.kill(pause_pid, C.SIGSTOP) != 0 {
 			return error('cannot pause candidate desktop polling')
 		}
-		write_serial(serial, 'INSTALLED LIVE SAMPLE ' + json2.encode(sample))!
+		write_serial(serial, 'INSTALLED LIVE SAMPLE ' + output.trim_space())!
 	}
 	// The workstation supervises the running fixture and owns the reset.
 	for { time.sleep(time.second) }
 }
 
-fn fixture_desktop(serial int, boot_id string, stall bool) ! {
+fn fixture_desktop(serial int, stall bool) ! {
 	if C.setgid(1000) != 0 || C.setuid(1000) != 0 { return error('cannot enter the desktop account') }
 	broker := sessionipc.session_start_broker(live_home) or { return error('cannot start the session broker') }
 	defer { C.kill(broker, C.SIGTERM) }
@@ -95,7 +84,7 @@ fn fixture_desktop(serial int, boot_id string, stall bool) ! {
 	if observer < 0 { return os.error_posix() }
 	if observer == 0 {
 		sessionipc.session_close_control()
-		sample_live_desktop(serial, boot_id, pause_pid) or {
+		sample_live_desktop(serial, pause_pid) or {
 			write_serial(serial, 'VINIX SLOT FAIL ${err.msg()}') or {}
 			C._exit(1)
 		}
@@ -115,11 +104,10 @@ fn serve_live_health(serial int, stall bool) ! {
 	os.mkdir_all(live_home)!
 	os.chmod(live_home, 0o700)!
 	os.chown(live_home, 1000, 1000)!
-	boot_id := diagnosticlog.current_boot_id()!
 	pid := C.fork()
 	if pid < 0 { return os.error_posix() }
 	if pid == 0 {
-		fixture_desktop(serial, boot_id, stall) or {
+		fixture_desktop(serial, stall) or {
 			write_serial(serial, 'VINIX SLOT FAIL ${err.msg()}') or {}
 			C._exit(1)
 		}

@@ -247,12 +247,34 @@ The verifier uses the signed cache and the installed-slot checks described
 above, then requires the expected first-frame condition and a kernel UUID
 different from the saved one. The condition represents the boot helper's
 console graphics observation. Receipt verification relies on trusted guest
-access. Desktop responsiveness, application health and network availability
-have their own checks. Operators control resets and permanent slot promotion.
+access.
 
-Use `vinix-admin diagnostics desktop-health` as the desktop account to check
-the running session after the first frame. The offline OVMF tool can stage a
-reviewed persistent boot order for a verified x86-64 QEMU slot.
+### Verify live health on the installed slot
+
+After obtaining `ready.json`, generate a separate challenge on the
+workstation with `vinix-system-update boot-challenge`. Send this challenge
+to the account that owns the candidate's running desktop, then collect the
+command's standard output as `health.json` over the trusted connection.
+
+```sh
+vinix-admin diagnostics desktop-health-receipt "$health_challenge"
+```
+
+```sh
+/tmp/vinix-system-update check-installed-health "$approved_fingerprint" \
+    "$new_cache_dir" "$allowed_signers" \
+    x86_64 "$review_base_tag" "$expected_tag" "$expected_commit" \
+    "$challenge" "$esp_partuuid" "$previous_boot_id" ready.json \
+    "$health_challenge" health.json
+```
+
+The verifier checks the signed installed inventory, the expected slot and
+first-frame receipt, the separate health challenge, and a `responsive`
+result for the same boot UUID. The receipt reports one observation.
+Generate a new challenge for each sample and authenticate the connection
+used to collect both receipts. Operators control resets and permanent
+slot promotion. The offline OVMF tool can stage a reviewed persistent boot
+order for a verified x86-64 QEMU slot.
 [Desktop health](administration.md) · [Reviewed slot promotion](iso-partition-install.md#promote-a-verified-slot-for-future-x86-64-qemu-boots)
 
 ## Qualification

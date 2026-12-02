@@ -16,7 +16,7 @@ session, use `ssh -t` when a command needs an interactive password prompt.
 | `updates` | `status` shows the installed image and any cached release notice. `list`, `review-upgrade`, `apply-upgrade FINGERPRINT` manage application updates | Package service read permissions. Applying a reviewed change requires an administrator password or root |
 | `updates` | `trial-receipt CHALLENGE` records the release and selected file digests from a [live trial boot](system-update-review.md#verify-the-live-trial-boot) | Read access to the trial guest's RAM root |
 | `policy` | `show`, `review FILE`, `apply FINGERPRINT FILE` manage application policy | Package service read permissions. Applying a reviewed change requires an administrator password or root |
-| `diagnostics` | `show` and `export` read logs. `desktop-health` checks the caller's desktop event loop. `inspect PID`, `observe PID SECONDS`, `stack PID`, `failures` and `crashes` read process snapshots, observations, user stacks and retained failures | Own session logs and desktop health for ordinary users, system logs for root, and kernel process-inspection permissions for process reports |
+| `diagnostics` | `show` and `export` read logs. `desktop-health` checks the caller's desktop event loop, and `desktop-health-receipt CHALLENGE` binds the check to a boot. `inspect PID`, `observe PID SECONDS`, `stack PID`, `failures` and `crashes` read process snapshots, observations, user stacks and retained failures | Own session logs and desktop health for ordinary users, system logs for root, and kernel process-inspection permissions for process reports |
 
 `vinix-admin services status` shows service names, process state, PID, and both
 the configured and current requests to run. Use `start NAME` or `stop NAME` to
@@ -95,9 +95,13 @@ than five seconds ago through their private inherited connection.
 means the broker is reachable and the poll deadline elapsed. `unavailable`
 covers an absent, shutting down, unresponsive or older broker. These three
 states exit with status 1. Output is limited to the schema version and state.
-A supervisor can sample it repeatedly. First-frame receipts cover the
-installed-boot check.
-[Installed boot receipts](system-update-review.md)
+
+Use `vinix-admin diagnostics desktop-health-receipt CHALLENGE` as the same
+account to include the current kernel boot UUID and a workstation-generated
+challenge in a versioned receipt. The command reports the same four states
+and exit statuses. A malformed challenge or unavailable boot UUID exits
+with status 2 and prints the error to standard error.
+[Verify live health on the installed slot](system-update-review.md#verify-live-health-on-the-installed-slot)
 
 For package upgrades, read the output of `vinix-admin updates review-upgrade`,
 then pass its fingerprint to `vinix-admin updates apply-upgrade`. Review a

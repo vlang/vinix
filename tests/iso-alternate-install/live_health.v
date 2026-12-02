@@ -2,6 +2,7 @@
 module main
 
 import crypto.rand
+import desktop.diagnosticlog
 import hwhost
 import json2
 import net.unix
@@ -12,16 +13,10 @@ const live_prefix = 'INSTALLED LIVE SAMPLE '
 const live_samples = 3
 const live_spacing_ms = i64(3000)
 
-struct LiveSample {
-	challenge string @[required]
-	boot_id   string @[required]
-	state     string @[required]
-}
-
 struct TimedLiveSample {
 	request_ms  i64
 	observed_ms i64
-	sample      LiveSample
+	sample      diagnosticlog.DesktopHealthReceipt
 }
 
 struct LiveWindow {
@@ -44,7 +39,8 @@ fn (mut window LiveWindow) request(mut serial unix.StreamConn) ! {
 
 fn (mut window LiveWindow) record(text string, path string) ! {
 	if window.challenge == '' || text.len > 256 { return error('unexpected live health reply') }
-	sample := json2.decode[LiveSample](text)!
+	sample := json2.decode[diagnosticlog.DesktopHealthReceipt](text)!
+	if sample.format != 1 { return error('unknown live desktop health receipt format') }
 	if sample.challenge != window.challenge || sample.boot_id != window.boot_id {
 		return error('live health reply differs from the requested challenge or boot UUID')
 	}

@@ -100,29 +100,52 @@ fn desktop_health_command(state string, status int) ! {
 	}
 }
 
+fn check_desktop_health_receipt(boot_id string, state string, status int) ! {
+	challenge := 'a'.repeat(64)
+	mut probe := os.new_process('/usr/bin/vinix-session')
+	defer { probe.close() }
+	probe.set_args(['--desktop-health-receipt', challenge])
+	probe.set_redirect_stdio_merged()
+	probe.run()
+	output := probe.stdout_slurp()
+	probe.wait()
+	receipt := json2.decode[diagnosticlog.DesktopHealthReceipt](output)!
+	if probe.code != status || receipt != diagnosticlog.DesktopHealthReceipt{1, challenge, boot_id, state} {
+		return error('desktop health receipt expected ${state} (${status}), got ${output.trim_space()} (${probe.code})')
+	}
+}
+
 fn check_desktop_health() ! {
 	home := '/root/services-health'
 	os.mkdir(home, mode: 0o700)!
 	os.setenv('VINIX_SESSION_RUNTIME', home, true)
 	defer { os.unsetenv('VINIX_SESSION_RUNTIME') }
+	boot_id := diagnosticlog.current_boot_id()!
 	desktop_health_command('unavailable', 1)!
+	check_desktop_health_receipt(boot_id, 'unavailable', 1)!
 	assert !os.exists(home + '/vinix-session.0')
 	broker := sessionipc.session_start_broker(home) or { return error('cannot start the health fixture broker') }
 	wait_ready()
 	desktop_health_command('starting', 1)!
+	check_desktop_health_receipt(boot_id, 'starting', 1)!
 	assert sessionipc.session_call('take', [])! == 'empty'
 	desktop_health_command('responsive', 0)!
+	check_desktop_health_receipt(boot_id, 'responsive', 0)!
 	time.sleep(5200 * time.millisecond)
 	assert sessionipc.session_call_ok('ping', [])
 	desktop_health_command('stalled', 1)!
+	check_desktop_health_receipt(boot_id, 'stalled', 1)!
 	assert sessionipc.session_call('take', [])! == 'empty'
 	desktop_health_command('responsive', 0)!
+	check_desktop_health_receipt(boot_id, 'responsive', 0)!
 	assert sessionipc.session_call_ok('shutdown', [])
 	mut status := 0
 	assert C.waitpid(broker, &status, 0) == broker && status == 0
 	sessionipc.session_close_control()
 	desktop_health_command('unavailable', 1)!
+	check_desktop_health_receipt(boot_id, 'unavailable', 1)!
 	println('SERVICE CHECK: desktop health starting, responsive, stalled, recovered and unavailable PASS')
+	println('SERVICE CHECK: boot-bound desktop health receipts PASS')
 }
 
 fn check_failed_spawn_journal() ! {

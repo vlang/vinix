@@ -22,6 +22,7 @@ fn main() {
 			arches:   ['aarch64', 'x86_64']
 			required: ['HWTEST START session-services', 'SERVICE CHECK: three failed spawns',
 				'SERVICE CHECK: desktop health starting, responsive, stalled, recovered and unavailable PASS',
+				'SERVICE CHECK: boot-bound desktop health receipts PASS',
 				'HWTEST PASS session-services']
 			ending:   .running
 			timeout:  90

@@ -19,6 +19,13 @@ struct InstalledReadyCheck {
 	receipt trialboot.InstalledReadyReceipt
 }
 
+struct InstalledHealthCheck {
+	format  int = 1
+	review  Review
+	receipt trialboot.InstalledReadyReceipt
+	health  diagnosticlog.DesktopHealthReceipt
+}
+
 fn verify_installed_receipt(receipt trialboot.InstalledReceipt, challenge string, esp string,
 	architecture string, tag string, inventory string) ! {
 	measurement := receipt.measurement
@@ -81,13 +88,43 @@ fn verify_ready_boot(receipt trialboot.InstalledReadyReceipt, previous_boot stri
 	}
 }
 
-fn check_installed_ready(request Request, fingerprint string, challenge string, expected_esp string,
-	previous_boot string, path string) !InstalledReadyCheck {
+fn read_installed_ready(path string, previous_boot string) !trialboot.InstalledReadyReceipt {
 	receipt := json2.decode[trialboot.InstalledReadyReceipt](read_receipt_bytes(path)!) or {
 		return error('invalid installed readiness receipt')
 	}
 	verify_ready_boot(receipt, previous_boot)!
+	return receipt
+}
+
+fn check_installed_ready(request Request, fingerprint string, challenge string, expected_esp string,
+	previous_boot string, path string) !InstalledReadyCheck {
+	receipt := read_installed_ready(path, previous_boot)!
 	checked := check_installed_measurement(request, fingerprint, challenge, expected_esp,
 		receipt.installed)!
 	return InstalledReadyCheck{review: checked.review, receipt: receipt}
+}
+
+fn verify_installed_health(receipt diagnosticlog.DesktopHealthReceipt, ready trialboot.InstalledReadyReceipt,
+	challenge string) ! {
+	if !diagnosticlog.valid_health_challenge(challenge) || challenge == ready.installed.measurement.challenge {
+		return error('expected a fresh desktop health challenge distinct from the boot challenge')
+	}
+	if receipt.format != 1 || receipt.challenge != challenge {
+		return error('desktop health receipt format or challenge differs')
+	}
+	if receipt.boot_id != ready.boot_id {
+		return error('desktop health and installed readiness receipts report different boot UUIDs')
+	}
+	if receipt.state != 'responsive' { return error('desktop health receipt must report responsive') }
+}
+
+fn check_installed_health(request Request, fingerprint string, challenge string, expected_esp string,
+	previous_boot string, ready_path string, health_challenge string, health_path string) !InstalledHealthCheck {
+	ready := read_installed_ready(ready_path, previous_boot)!
+	health := json2.decode[diagnosticlog.DesktopHealthReceipt](read_receipt_bytes(health_path)!) or {
+		return error('invalid desktop health receipt')
+	}
+	verify_installed_health(health, ready, health_challenge)!
+	checked := check_installed_measurement(request, fingerprint, challenge, expected_esp, ready.installed)!
+	return InstalledHealthCheck{review: checked.review, receipt: ready, health: health}
 }

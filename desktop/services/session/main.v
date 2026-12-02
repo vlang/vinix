@@ -1,10 +1,22 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 module main
 
+import desktop.diagnosticlog
 import desktop.sessiondaemon
 import desktop.sessioncore
 import desktop.sessionipc
+import json2
 import os
+
+fn desktop_health_receipt(challenge string) !sessionipc.DesktopHealth {
+	if !diagnosticlog.valid_health_challenge(challenge) {
+		return error('expected a 64-digit lowercase hexadecimal desktop health challenge')
+	}
+	boot_id := diagnosticlog.current_boot_id()!
+	health := sessionipc.desktop_health()
+	println(json2.encode(diagnosticlog.DesktopHealthReceipt{1, challenge, boot_id, health.str()}))
+	return health
+}
 
 fn main() {
 	if os.args.len >= 2 && os.args[1] == '--desktop-health' {
@@ -14,6 +26,18 @@ fn main() {
 		}
 		health := sessionipc.desktop_health()
 		println('{"version":1,"state":"${health}"}')
+		if health != .responsive { exit(1) }
+		return
+	}
+	if os.args.len >= 2 && os.args[1] == '--desktop-health-receipt' {
+		if os.args.len != 3 {
+			eprintln('usage: vinix-session --desktop-health-receipt CHALLENGE')
+			exit(2)
+		}
+		health := desktop_health_receipt(os.args[2]) or {
+			eprintln('vinix-session: ${err}')
+			exit(2)
+		}
 		if health != .responsive { exit(1) }
 		return
 	}
