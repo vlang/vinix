@@ -2972,6 +2972,9 @@ records the native workflows and the remaining acceptance gates.
   passed on both architectures. [Native Rust and offline Cargo](tests/development/rust.md)
   passed in two fresh ordinary-account workspaces per architecture with
   matching artifacts.
+  [Native CMake and Ninja](tests/development/cmake.md#2-december-2026-x86-64-qualification)
+  built and ran the same C project in two fresh x86-64 workspaces with
+  matching executables and readbacks.
 - [ ] Complete tracing/debugging interfaces, core dumps, symbols, profiling,
   process stack sampling and hang/crash reports without bypassing authorization.
   Both native architectures passed authorized
