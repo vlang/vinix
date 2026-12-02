@@ -145,19 +145,19 @@ fn vinix_canvas_event(event &gg.Event, _ voidptr) {
 		return
 	}
 	match event.typ {
-		.mouse_move { fusecode_canvas_mouse_move(event.mouse_x, event.mouse_y) }
+		.mouse_move { fusecode_canvas_mouse_move(event.mouse_x, event.mouse_y, event.modifiers) }
 		.mouse_down {
 			vinix_composer_focused = false
 			ui2.blur_embedded_textbox()
-			fusecode_canvas_mouse_down(int(event.mouse_x), int(event.mouse_y), int(event.mouse_button))
+			fusecode_canvas_mouse_down(int(event.mouse_x), int(event.mouse_y), int(event.mouse_button), event.modifiers, 1)
 		}
 		.mouse_up {
-			fusecode_canvas_mouse_up(int(event.mouse_x), int(event.mouse_y), int(event.mouse_button))
-			if event.mouse_button == .left {
-				fusecode_canvas_click(int(event.mouse_x), int(event.mouse_y), 0)
-			}
+			fusecode_canvas_mouse_up(int(event.mouse_x), int(event.mouse_y), int(event.mouse_button), event.modifiers)
 		}
-		.mouse_scroll { fusecode_canvas_scroll(event.scroll_x, event.scroll_y, event.mouse_x, event.mouse_y) }
+		.mouse_scroll {
+			fusecode_canvas_scroll(event.scroll_x, event.scroll_y, event.mouse_x, event.mouse_y, 0, 0,
+				event.modifiers & 1 != 0, event.modifiers & 4 != 0, event.modifiers & 2 != 0)
+		}
 		.key_down { windows_key(int(event.key_code), event.modifiers & 10 != 0, event.modifiers & 1 != 0) }
 		.char {
 			if windows_find_active { windows_char(event.char_code) }
