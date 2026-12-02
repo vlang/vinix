@@ -263,6 +263,31 @@ Its SHA-256 is `cbbbaf1ece98233bbde1dfee78bc60830cbbc6b39a18fce1cc860ec899e5c11e
 The decoded archive matched the original bytes, paths, modes, types and
 link targets.
 
+### Group disk I/O qualification
+
+Revision `b727dd448` passed on AArch64 HVF and x86-64 TCG with the retained
+cgroup kernels from `ad2b8822b`. Each descendant read 4 KiB from one identified
+disk and wrote 4 KiB to another. The descendant and its ancestor retained
+both exact totals after exit. The host checked the stored marker and the
+unchanged read disk. UID 1000 read the totals at its real group namespace
+root. The reader distinguished an idle group from the global root and
+refused a same-device bind over `io.stat`. Kernel slab classes stayed flat
+across two consecutive batches of 1,000 count, identity and disk-stat reads.
+
+The native desktop runner passed 81 integration and 16 lifetime cases,
+including translated labels and zero retained bytes over 24 live Groups
+refreshes. Three reader tests checked aggregation across the full 32-device
+limit, malformed records, overflow and the descriptor's device identity.
+The normal post-commit hook published the static AArch64 application with
+SHA-256 `bdf974f2ab2c040b91cf24b822c061332f80843ef1da307fb7803fe7c6aaa2df`.
+
+The retained archive includes the scoped patch, guest workspaces, host logs,
+kernel digests and published application. It is at
+`~/.local/state/vinix/section18-activity-group-disk/activity-group-disk.tar.zst`
+with SHA-256 `44e1fc48a044d7e4403b709fd584c465702849580719dfe87d248e3cb3958600`.
+The decoded archive matched the original bytes, paths, modes, types and
+link targets.
+
 ### Activity heap fixtures
 
 Revision `844c97f4b` gives the Startup Apps and preference heap fixtures
