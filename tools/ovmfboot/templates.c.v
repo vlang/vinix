@@ -44,6 +44,15 @@ struct TemplateLink {
 	inode  u64
 }
 
+pub struct TemplatePromotion {
+	bank_path   string
+	bank_device u64
+	bank_inode  u64
+	source      TemplateLink
+pub:
+	review PromotionReview
+}
+
 fn valid_template_sha(sha string) bool {
 	return sha.len == 64 && sha.bytes().all((it >= `0` && it <= `9`) || (it >= `a` && it <= `f`))
 }
@@ -145,6 +154,16 @@ fn (bank TemplateBank) switch_link(previous TemplateLink, name string) ! {
 	flush(bank.fd) or { return error('selected firmware template but directory flush failed: ${err.msg()}') }
 }
 
+fn (bank TemplateBank) select_bytes(previous TemplateLink, data []u8, sha string, esp string) !TemplateSelection {
+	name := template_name(sha)
+	bank.retain(name, sha, data)!
+	if previous.digest != sha { bank.switch_link(previous, name)! }
+	return TemplateSelection{
+		selected: BootTemplate{sha256: sha, default_esp: esp, name: name}
+		previous_sha256: previous.digest
+	}
+}
+
 pub fn select_template(path string, expected string, source string, sha string, esp string) !TemplateSelection {
 	if (expected != 'none' && !valid_template_sha(expected)) || !valid_template_sha(sha) {
 		return error('expected a lowercase SHA-256 for each firmware template or none for the initial selection')
@@ -158,13 +177,7 @@ pub fn select_template(path string, expected string, source string, sha string, 
 	if sha256.hexhash(data.bytestr()) != sha { return error('source firmware template SHA-256 differs') }
 	boot_esp := default_esp(read_variables(data)!)!
 	if boot_esp != normalize_uuid(esp)! { return error('first BootOrder entry names a different EFI partition') }
-	name := template_name(sha)
-	bank.retain(name, sha, data)!
-	if current != sha { bank.switch_link(previous, name)! }
-	return TemplateSelection{
-		selected: BootTemplate{sha256: sha, default_esp: boot_esp, name: name}
-		previous_sha256: previous.digest
-	}
+	return bank.select_bytes(previous, data, sha, boot_esp)
 }
 
 fn (bank TemplateBank) selected(link TemplateLink) !(BootTemplate, []u8) {
@@ -192,4 +205,37 @@ pub fn prepare_template(path string, expected string, output string) ! {
 	if link.digest != expected { return error('firmware template selection differs from the expected SHA-256') }
 	_, data := bank.selected(link)!
 	publish(output, data)!
+}
+
+pub fn begin_template_promotion(path string, expected string, fingerprint string, current string,
+	next string) !TemplatePromotion {
+	if !valid_template_sha(expected) { return error('expected a lowercase firmware template SHA-256') }
+	bank := open_template_bank(path, C.LOCK_SH)!
+	defer { C.close(bank.fd) }
+	link := bank.read_link()!
+	if link.digest != expected { return error('firmware template selection differs from the expected SHA-256') }
+	_, data := bank.selected(link)!
+	plan := approved_promotion(data, fingerprint, current, next)!
+	return TemplatePromotion{
+		bank_path: bank.path
+		bank_device: bank.device
+		bank_inode: bank.inode
+		source: link
+		review: plan.review
+	}
+}
+
+pub fn (pending TemplatePromotion) commit() !(StagedPromotion, TemplateSelection) {
+	bank := open_template_bank(pending.bank_path, C.LOCK_EX)!
+	defer { C.close(bank.fd) }
+	previous := bank.read_link()!
+	if bank.device != pending.bank_device || bank.inode != pending.bank_inode || previous != pending.source {
+		return error('firmware template selection changed during health observation')
+	}
+	_, mut data := bank.selected(previous)!
+	selection := pending.review.selection
+	plan := approved_promotion(data, pending.review.fingerprint, selection.current_esp, selection.next_esp)!
+	staged := apply_promotion(mut data, plan)
+	selected := bank.select_bytes(previous, data, staged.sha256, selection.next_esp)!
+	return staged, selected
 }

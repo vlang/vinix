@@ -304,10 +304,10 @@ installed receipt, and all three responsive receipts with monotonic
 request and reply times in milliseconds since sampling began. A
 nonresponsive state, different boot UUID, bad challenge, or SSH failure
 ends the observation with an error. Use the result when deciding whether
-to keep or roll back the candidate. An x86-64 QEMU workstation can also
-stage an approved promotion in the same invocation that collects these
-samples.
-[SSH observation qualification](../tests/installed-health-ssh/README.md), [health-gated promotion](iso-partition-install.md#stage-a-promotion-after-checking-live-health)
+to keep or roll back the candidate. An x86-64 QEMU workstation can stage
+an approved promotion or select it for the next launch in the same
+invocation that collects these samples.
+[SSH observation qualification](../tests/installed-health-ssh/README.md), [health-gated promotion](iso-partition-install.md#stage-a-promotion-after-checking-live-health), [verified template selection](iso-partition-install.md#verify-health-and-select-the-next-template)
 
 ## Qualification
 

@@ -347,3 +347,38 @@ fn test_firmware_template_detects_modified_archives() ! {
 	}
 	assert !os.exists(output)
 }
+
+fn test_pending_template_promotion_rechecks_selection_and_uses_reviewed_bytes() ! {
+	work := os.join_path(os.temp_dir(), 'vinix-template-promote-' + rand.uuid_v4())
+	os.mkdir(work, mode: 0o700)!
+	defer { os.rmdir_all(work) or {} }
+	bank := os.join_path(work, 'bank')
+	os.mkdir(bank, mode: 0o700)!
+	source := os.join_path(work, 'source.fd')
+	mut data := options_with_order(1, [u8(1), 0, 42, 0, 10, 0, 0, 0])
+	sha := sha256.hexhash(data.bytestr())
+	os.write_file_array(source, data)!
+	plan := review_promotion(source, current_uuid, alternate_uuid)!
+	select_template(bank, 'none', source, sha, current_uuid)!
+	original := begin_template_promotion(bank, sha, plan.fingerprint, current_uuid, alternate_uuid)!
+
+	data[variable_region_end] ^= 1
+	replacement := os.join_path(work, 'replacement.fd')
+	replacement_sha := sha256.hexhash(data.bytestr())
+	os.write_file_array(replacement, data)!
+	select_template(bank, sha, replacement, replacement_sha, current_uuid)!
+	if _, _ := original.commit() { return error('overwrote a later template selection') }
+	assert selected_template(bank)!.sha256 == replacement_sha
+
+	select_template(bank, replacement_sha, source, sha, current_uuid)!
+	pending := begin_template_promotion(bank, sha, plan.fingerprint, current_uuid, alternate_uuid)!
+	expected := os.join_path(work, 'expected.fd')
+	reference := stage_promotion(plan.fingerprint, source, current_uuid, alternate_uuid, expected)!
+	staged, selected := pending.commit()!
+	assert staged.sha256 == reference.sha256
+	assert selected.selected == selected_template(bank)!
+	assert selected.selected.default_esp == alternate_uuid
+	assert selected.previous_sha256 == sha
+	assert os.read_bytes(os.join_path(bank, selected.selected.name))! == os.read_bytes(expected)!
+	assert os.read_bytes(os.join_path(bank, template_name(sha)))! == os.read_bytes(source)!
+}

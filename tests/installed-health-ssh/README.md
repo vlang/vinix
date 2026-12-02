@@ -26,11 +26,12 @@ v -prod -cc clang -path '@vlib|@vmodules|.|tests/hardware-platform' \
     "$signed_slot_workspace" "$healthy_trial_workspace" "$new_state_dir"
 ```
 
-Pass a fifth argument with the compiled `vinix-uefi-boot-once` executable
-to test health-gated promotion. The runner compares the promoted file
-to a separately staged offline file. It injects a stall and a firmware
-change after sampling begins, and refuses a pending one-shot selection or
-incorrect approval before making an SSH request.
+Pass a fifth argument with the current `vinix-uefi-boot-once` executable
+to test health-gated staging and selection. The runner compares the
+promoted file to a separately staged offline file. It injects stalls,
+changed firmware bytes and a concurrent template selection after sampling
+begins. It also checks early refusal for stale approvals and a pending
+one-shot selection.
 
 ```sh
 v -cc clang -o /tmp/vinix-uefi-boot-once tools/uefi-boot-once
@@ -48,6 +49,10 @@ first-frame receipts against the signed image and expected EFI slot.
     "$signed_slot_workspace" "$healthy_trial_workspace" \
     "$new_state_dir/promote.stdout" "$cold_boot_state_dir"
 ```
+
+Use `$new_state_dir/selected-cold-boot.json` in place of `promote.stdout`
+to boot the working copy prepared by the combined health and selection
+workflow.
 
 Pass the compiled OVMF tool after the state directory to exercise the
 template selector. The runner selects the retained original, switches to

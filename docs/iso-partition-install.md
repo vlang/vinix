@@ -227,3 +227,30 @@ Prepare a writable copy of the restored template before relaunching.
 ```
 
 [Template selection and recovery qualification](../tests/installed-health-ssh/README.md#template-selection-and-recovery-qualification)
+
+### Verify health and select the next template
+
+With the template directory seeded and the original promotion plan
+approved, one command can check the candidate and select its promoted
+template. Supply the same signed review and readiness receipt used for
+live monitoring.
+
+```sh
+/tmp/vinix-system-update select-healthy-promotion "$approved_fingerprint" \
+    "$new_cache_dir" "$allowed_signers" \
+    x86_64 "$review_base_tag" "$expected_tag" "$expected_commit" \
+    "$challenge" "$candidate_esp" "$previous_boot_id" ready.json \
+    fleet.tsv desktop-host "$promotion_fingerprint" "$template_bank" \
+    "$frozen_sha" "$current_esp"
+```
+
+The command checks the current selection and firmware approval before
+contacting SSH. After three responsive samples on the approved installed
+boot, it locks the directory, rechecks the selector and source bytes, and
+retains and selects the promoted image. A stall or a changed selector
+ends the operation with an error. The JSON result records the health
+samples, firmware review, and previous and selected digests.
+
+Use `template.selected.sha256` with `prepare-template` for the next
+launch. The previous template remains available for reviewed recovery.
+[Combined health and template qualification](../tests/installed-health-ssh/README.md#combined-health-and-template-qualification)

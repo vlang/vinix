@@ -28,6 +28,7 @@ struct CandidateFixture {
 
 struct Observation {
 	format  int @[required]
+	receipt trialboot.InstalledReadyReceipt @[required]
 	source  ObservationSource @[required]
 	samples []Sample @[required]
 }
@@ -62,6 +63,23 @@ struct PromotionOutcome {
 	variables string @[required]
 }
 
+struct TemplateObservation {
+	sha256      string @[required]
+	default_esp string @[required]
+}
+
+struct TemplateChange {
+	selected        TemplateObservation @[required]
+	previous_sha256 string @[required]
+}
+
+struct SelectedPromotionOutcome {
+	format   int @[required]
+	health   Observation @[required]
+	firmware PromotionFirmware @[required]
+	template TemplateChange @[required]
+}
+
 fn require(condition bool, message string) ! {
 	if !condition { return error(message) }
 }
@@ -84,12 +102,16 @@ fn controlled_reply(work string) !int {
 		bytes[256 * 1024] ^= 1
 		os.write_file_array(path, bytes)!
 	}
+	if mode == 'selection-race' && seen.len == 2 {
+		race_argv := json2.decode[[]string](os.read_file(work + '/selector-race-argv.json')!)!
+		os.write_file(work + '/selector-race-winner.json', tool(race_argv, os.environ())!)!
+	}
 	if mode == 'timeout' { time.sleep(15 * time.second) }
 	if mode == 'oversize' {
 		println('x'.repeat(8192))
 		return 0
 	}
-	state := if mode in ['stall', 'promotion-stall'] && seen.len > 0 { 'stalled' } else { 'responsive' }
+	state := if mode in ['stall', 'promotion-stall', 'selection-stall'] && seen.len > 0 { 'stalled' } else { 'responsive' }
 	println(json2.encode(diagnosticlog.DesktopHealthReceipt{
 		format:    1
 		challenge: if mode == 'replay' && seen.len > 0 { seen[0] } else { challenge }
@@ -210,6 +232,49 @@ fn qualify_promotion(update string, arguments []string, live string, work string
 	}
 	require(pkgcore.hash_file(source)! == input_hash, 'firmware promotion changed the approved input')!
 	println('HEALTHY PROMOTION PASS reviewed output, stalled refusal, and late firmware recheck')
+
+	bank := work + '/template-bank'
+	os.mkdir(bank, mode: 0o700)!
+	select_template := [firmware_tool, 'select-template', bank]
+	query := [firmware_tool, 'selected-template', bank]
+	tool([...select_template, 'none', source, input_hash, current], environment)!
+	select_command := [update, 'select-healthy-promotion', ...arguments[1..], plan.fingerprint,
+		bank, input_hash, current]
+	refused := run_case(work, 'selection-stall', select_command, environment)!
+	require(refused.status != 0 && refused.stdout == '' && refused.stderr.contains('reported stalled')
+		&& json2.decode[TemplateObservation](tool(query, environment)!)!.sha256 == input_hash,
+		'stalled observation changed the firmware selection')!
+
+	alternate := work + '/drift-source.fd'
+	alternate_sha := pkgcore.hash_file(alternate)!
+	race_argv := [...select_template, input_hash, alternate, alternate_sha, current]
+	os.write_file(work + '/selector-race-argv.json', json2.encode(race_argv))!
+	raced := run_case(work, 'selection-race', select_command, environment)!
+	require(raced.status != 0 && raced.stdout == '' && raced.stderr.contains('changed during health observation')
+		&& json2.decode[TemplateObservation](tool(query, environment)!)!.sha256 == alternate_sha
+		&& !os.exists(bank + '/vars-${promotion.firmware.sha256}.fd'),
+		'health observation replaced a concurrent firmware selection')!
+	stale := run_case(work, 'stale-selection', select_command, environment)!
+	require(stale.status != 0 && stale.stdout == '' && os.read_lines(work + '/stale-selection.challenges')!.len == 0,
+		'stale firmware selection reached SSH')!
+
+	tool([...select_template, alternate_sha, source, input_hash, current], environment)!
+	accepted := run_case(work, 'select-promote', select_command, environment)!
+	require(accepted.status == 0 && accepted.stderr == '', 'selection failed: ${accepted.stderr}')!
+	selection := json2.decode[SelectedPromotionOutcome](accepted.stdout)!
+	require(selection.format == 1 && selection.firmware == promotion.firmware
+		&& selection.template.previous_sha256 == input_hash
+		&& selection.template.selected == TemplateObservation{promotion.firmware.sha256, candidate}
+		&& json2.decode[TemplateObservation](tool(query, environment)!)! == selection.template.selected,
+		'selected template differs from the reviewed promotion')!
+	verify_responsive(selection.health, host, boot_id, work + '/select-promote.challenges')!
+	selected_vars := work + '/selected-working.fd'
+	tool([firmware_tool, 'prepare-template', bank, promotion.firmware.sha256, selected_vars], environment)!
+	require(pkgcore.hash_file(selected_vars)! == pkgcore.hash_file(reference)!,
+		'working copy differs from the offline reference')!
+	boot_input := PromotionOutcome{selection.format, selection.health, selection.firmware, selected_vars}
+	os.write_file(work + '/selected-cold-boot.json', json2.encode(boot_input) + '\n')!
+	println('HEALTHY TEMPLATE SELECTION PASS verified output, stalled refusal and concurrent selection preservation')
 }
 
 fn qualify(update string, signed string, live string, work string, firmware_tool string) ! {
