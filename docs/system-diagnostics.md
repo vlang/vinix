@@ -794,3 +794,19 @@ local patches, generated and linked guest programs, input pins and logs are
 in `~/.local/state/vinix/section18-journal-tail-x86.slWbmi`. The verified
 sibling `.inventory.json` has SHA-256
 `0bbaa1a5533e551e9eac7b9107fa837f445dd37c667c7ea3581a77ab0dbd6885`.
+
+### Administrative journal tail qualification
+
+Revision `fd618d0c2` passed the native administrator CLI test and four
+manual-free diagnostics test files. The AArch64 HVF and x86-64 TCG guests
+used the retained `14021c7db` kernels. Root's alias matched the last four
+system records across both retained files. UID 1000 received its own
+session record, and the alias refused out-of-range counts and a scope
+override. The administrator help listed `diagnostics tail N`.
+
+Both guests shut down from inside the guest. The x86-64 replay used the
+committed Limine provenance helper with a `TMPDIR` containing a space.
+The source patches, full guest workspaces, input pins and logs are in
+`~/.local/state/vinix/section18-admin-tail-qualification.n07noD`.
+The verified sibling `.inventory.json` has SHA-256
+`7718f06ca94a66cdfdb7f40e887e71ce8dff27550b0e5ec2d815581fe9054599`.

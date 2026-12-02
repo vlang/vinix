@@ -125,6 +125,11 @@ account scope. The x86-64 guest also checked exact system and session tail
 results and enforced root access to the system journal.
 [Retained journal tail qualification](system-diagnostics.md#retained-journal-tail-qualification)
 
+`vinix-admin diagnostics tail N` exposes the bounded tail in administrator
+help. Both guest architectures returned the expected default journal for
+root and UID 1000, and refused invalid counts and a scope override.
+[Administrative journal tail qualification](system-diagnostics.md#administrative-journal-tail-qualification)
+
 Kind and component selection passed on each guest architecture. The
 filters combined with the boot UUID in snapshots and live follow, while
 aggregate export kept its count-only schema and existing permissions.
@@ -286,8 +291,8 @@ The Groups view reads hierarchical swap usage and the configured swap limit
 from the verified cgroup. It displays zero and unlimited limits separately
 from unavailable values. Both guest architectures charged anonymous pageout
 to a leaf and its ancestor and checked limits and mounted substitute refusal.
-The AArch64 app built. Live publication is pending because the host sync
-store ran out of space.
+The standard publisher replaced the AArch64 executable in the host sync
+store. The package server returned the exact bytes and version marker.
 [Activity Monitor group swap qualification](../tests/activity-monitor/README.md#group-swap-qualification)
 
 Both guests measured hierarchical memory charges as a descendant committed
@@ -696,7 +701,8 @@ checks all inventory pins before SSH. It saves a private report covering
 every locked package and dependency on each reviewed host. It only publishes
 after every reviewed host returns a complete audit. Two packaged OpenSSH
 guests on each architecture verified drift and complete coverage, and a
-changed lock on the second target prevented publication.
+changed lock on the second target prevented publication. Both full guest
+archives restored from durable storage to their original typed inventories.
 [Full reviewed coverage qualification](fleet-deployment.md#full-reviewed-coverage-qualification)
 
 `vinix-fleet compare-audit` verifies both audit digests and the common
@@ -753,6 +759,12 @@ identity and the notices on the finished ISO. Two fixed-input assembly
 runs on each architecture matched byte for byte. The verifier rejected a
 replaced license and still verified the retained earlier manifests.
 [Limine provenance qualification](release-management.md#limine-provenance-qualification)
+
+The Limine provenance helper uses `TMPDIR` for private archive extraction.
+Both ISO scripts assembled retained kernel and initramfs inputs with scratch
+paths containing spaces. The x86-64 diagnostics guest also booted with the
+stock helper using the configured scratch directory.
+[Limine scratch qualification](release-management.md#limine-scratch-qualification)
 
 Small ISO fixtures verified the original rebuilt musl loader, copyright
 notice and loader alias after production staging. They rejected changes to

@@ -291,6 +291,23 @@ Its SHA-256 is
 The decoded archive matched the original paths, bytes, types, modes and
 link targets.
 
+### Limine scratch qualification
+
+Revision `c122c9073` passed three native receipt cases. They verified the
+selected scratch directory and its private mode, rejection of unusable
+paths, and cleanup after both success and a changed loader. The host ISO
+scripts assembled retained AArch64 and x86-64 kernels and initramfs files
+with space-bearing `TMPDIR` paths. The checks extracted the final receipts
+and verified all four AArch64 and six x86-64 Limine files. Both builders
+also passed the fixed-input reproducibility fixture.
+
+The shared checkout replayed the x86-64 diagnostics guest with the stock
+helper and a space-bearing `TMPDIR`. The source patch, input and ISO hashes,
+extracted files and logs are in
+`~/.local/state/vinix/section18-limine-provenance-scratch.eEA0ct`.
+The verified sibling `.inventory.json` has SHA-256
+`a96feaeceefac74cefcf38ec69c1719d858555a4ce9d59cfbbca2b9f53101259`.
+
 ### Rebuilt musl loader qualification
 
 The native stager rebuilt musl 1.2.5 on AArch64 and x86-64 from the pinned

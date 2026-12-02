@@ -357,6 +357,9 @@ review and coverage records, and the matching original and restored typed
 inventories. It is retained at `~/.local/state/vinix/section18-fleet-full-audit.pvMBIX`.
 The verified sibling `.inventory.json` has SHA-256
 `052179ee8908239f356892ffe7e359eaeabc1bf7b3ce3128466205945d3bfb1c`.
-The full guest archives were restored and checked in private RAM. Host write
-failures left those archives on `/Volumes/V18FleetAuditRetry/archives` with
-their checksums in the retained proof.
+The complete guest archives are retained in
+`~/.local/state/vinix/section18-fleet-archive-retention.99L1Wf`. Their SHA-256
+values match the original RAM copies. Restoring each retained archive matched
+all 274 typed entries, including permissions and symbolic-link targets.
+The verified sibling `.inventory.json` has SHA-256
+`9bd36efd049fe4bfcb3a032e0eaed876f6d0efe84a8ea244ffecebde527b1e2e`.

@@ -446,10 +446,17 @@ refreshes. After the host linker ran out of disk space, the last two heap
 suites passed with the same build flags on private RAM-backed scratch.
 
 The post-commit hook built the static AArch64 app. The guest-sync store
-ran out of disk space during the copy and again on retry. The previous
-live executable and version remain in place. The verified compressed
-candidate was staged on RAM at
-`/Volumes/V18GroupSwap/vinix-activity.aarch64.zst`.
+ran out of disk space during the first two copies. Once space recovered,
+the standard publisher built revision `fd618d0c2` and replaced the host
+store executable and version marker. A loopback production package server
+returned the exact binary and its matching checksum marker. This verified
+the host publication and download endpoints.
+
+The original candidate, published executable and publication checks are
+in `~/.local/state/vinix/section18-activity-swap-publication.tut86w`. Both
+compressed executables restored byte for byte. The verified sibling
+`.inventory.json` has SHA-256
+`d6e798a3671ded1f8609d36020e027f61614e47758807c8410079988a5cf5cd3`.
 
 The tested source, guest fixture binaries and logs are retained in
 `~/.local/state/vinix/section18-activity-group-swap.YOP7hA`. The verified
