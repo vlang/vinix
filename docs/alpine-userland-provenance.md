@@ -286,6 +286,33 @@ The fixture verifies the AArch64 main executable, license notice, a Writer
 library and the GTK 3 plugin against the staged receipt. It assembles a small
 ISO and checks those APK matches again after replacing a shared dependency.
 
+## Nested QEMU system emulator
+
+The AArch64 QEMU system stage records the selected `qemu-system-aarch64`,
+`qemu-img`, X11 and dependency APKs in
+`/usr/share/vinix/provenance/alpine-qemu-system.json`. The stage retains the
+`packages` selection and APK archives for receipt replay. The ISO manifest's
+optional `alpine_qemu_system` field binds the receipt and identifies final
+regular files at the same paths with matching bytes. The build copies UEFI
+firmware from the host and builds the Vinix VNC client separately. Firmware
+and the VNC client appear in the regular image inventory.
+
+Rebuild with `./scripts/build-qemu-system-aarch64.sh` and pass
+`--with-qemu-system` to the AArch64 desktop builder to include the receipt.
+Earlier images and manifests continue to verify with this field absent.
+
+```sh
+v -cc clang -path '@vlib|@vmodules|.|build-support|tools/accounts' \
+  -o /tmp/vinix-image-manifest build-support/isoboot/imagemanifest/main.v
+v -cc clang -path '@vlib|@vmodules|.|build-support' \
+  run tests/iso-qemu-system-provenance /tmp/vinix-image-manifest \
+  build-aarch64-qemu-system/staging /path/to/new-state
+```
+
+The ISO fixture checks both AArch64 executables and the original X11 library
+against their APKs. It replaces the shared library to exercise the final
+match list and checks the copied firmware's image digest.
+
 ## Verification
 
 Both userland build scripts completed with development tools enabled. The

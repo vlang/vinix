@@ -131,4 +131,7 @@ fi
     -Wl,-rpath-link,"$X11_SYSROOT/lib" \
     -lX11 -lxcb -o "$STAGING/usr/bin/vinix-vnc-window"
 
+"$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/alpine-provenance.v" \
+    stage qemu-system "$STAGING" aarch64 "$ALPINE_MIRROR" "$BUILD_DIR/packages" "$DOWNLOADS"
+
 echo "staged QEMU: $(du -sh "$STAGING" | cut -f1)"
