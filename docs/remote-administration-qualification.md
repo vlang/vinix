@@ -107,6 +107,12 @@ followed its session through `vinix-admin`. The ordinary account was denied
 system scope. Native tests verified journal rotation and retention-gap
 handling. [Live journal qualification](system-diagnostics.md#live-journal-qualification)
 
+`vinix-diagnostics follow SECONDS --include-retained` streams the bounded journal
+snapshot before following new records from the same position. Both guest
+architectures verified the order and system journal permissions. Native
+checks covered writes during replay and journal rotation.
+[Journal replay qualification](system-diagnostics.md#journal-replay-qualification)
+
 Kind and component selection passed on each guest architecture. The
 filters combined with the boot UUID in snapshots and live follow, while
 aggregate export kept its count-only schema and existing permissions.
@@ -242,6 +248,13 @@ Activity Monitor fixture checked live labels and the sampled fallback.
 The host suite passed 81 integration and 16 lifetime cases, and the
 AArch64 app built and published through the standard hook.
 [Activity Monitor group CPU qualification](../tests/activity-monitor/README.md#group-cpu-time-qualification)
+
+The verified Groups view also shows scheduled CPU throttle time from
+`cpu.stat`. AArch64 and x86-64 guests exhausted a group quota and verified
+that the accumulated scheduled wait time was still available after the
+worker exited. The desktop fixture covered the optional counter and its
+localized label. The standard hook published the AArch64 app.
+[Activity Monitor group CPU throttle time](../tests/activity-monitor/README.md#group-cpu-throttle-time-qualification)
 
 Both guests measured hierarchical memory charges as a descendant committed
 anonymous pages and reclaimed them at exit. The fixture exercised ordinary
@@ -636,6 +649,13 @@ deployment lock before comparing package coverage on the same pinned hosts.
 The offline replays of both architecture captures report introduced,
 resolved and changed drift.
 [Offline audit comparison verification](fleet-deployment.md#offline-audit-comparison-verification)
+
+`vinix-fleet compare-reviews` verifies two saved proposals against the same
+deployment lock and pinned hosts, then compares package actions, versions
+and permission declarations offline. The retained AArch64 and x86-64
+rollout proposals showed which host's reviewed actions changed after a
+partial apply.
+[Offline proposal comparison verification](fleet-deployment.md#offline-proposal-comparison-verification)
 
 `vinix-fleet apply-all` checks the complete approved inventory before
 contacting hosts, then applies the exact review in host alias order.

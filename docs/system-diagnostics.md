@@ -687,3 +687,21 @@ patch, guest binaries, kernels and logs are retained in
 `~/.local/state/vinix/section18-failure-export.lLWpdT/proof`. The verified
 `proof.inventory.json` beside it has SHA-256
 `4c8e763b20e7f384535f295dc7536638f7ac68314527fe358189b5ecaae91195`.
+
+### Journal replay qualification
+
+Revision `4f1566d24` passed `diagnostics` on AArch64 HVF and x86-64 TCG
+using the retained `14021c7db` kernels. Each guest saw a matching retained
+system record followed by a new one through a pipe while the command was
+still running. Unmatched events were excluded and UID 1000 was denied
+access to the system replay. The ordinary administrative follow command
+streamed just the new event from its session.
+
+Six native V test files passed. The eleven manual-free journal checks
+included an append during replay, a torn record, and a rotation before the
+next live sample. Each complete matching record appeared once.
+
+The guest workspaces, source patch, kernel pins and logs are retained in
+`~/.local/state/vinix/section18-journal-replay.iSkFrX/proof`. The verified
+`proof.inventory.json` beside it has SHA-256
+`30d03cbd340bbc3bc725a3870ca884bac5b3eefc6fa4cf8353195c2d952f0696`.
