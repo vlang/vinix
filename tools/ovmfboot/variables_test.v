@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-module main
+module ovmfboot
 
 import encoding.hex
 import os

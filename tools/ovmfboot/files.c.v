@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-module main
+module ovmfboot
 
 import crypto.rand
 import os
@@ -13,9 +13,9 @@ fn C.open(&char, int, ...int) int
 fn C.openat(int, &char, int, ...int) int
 fn C.fstat(int, &C.stat) int
 fn C.fchmod(int, u32) int
-fn C.geteuid() u32
-fn C.read(int, voidptr, u32) int
-fn C.write(int, voidptr, u32) int
+fn C.geteuid() int
+fn C.read(int, voidptr, uint) int
+fn C.write(int, voidptr, uint) int
 fn C.fsync(int) int
 fn C.linkat(int, &char, int, &char, int) int
 fn C.unlinkat(int, &char, int) int
@@ -35,7 +35,7 @@ fn read_image(path string) ![]u8 {
 	mut data := []u8{len: image_bytes + 1}
 	mut done := 0
 	for done < data.len {
-		count := C.read(fd, unsafe { &data[done] }, u32(data.len - done))
+		count := C.read(fd, unsafe { &data[done] }, uint(data.len - done))
 		if count < 0 && C.errno == C.EINTR {
 			continue
 		}
@@ -65,7 +65,7 @@ fn publish(path string, data []u8) ! {
 	}
 	defer { C.close(directory) }
 	mut info := C.stat{}
-	if C.fstat(directory, &info) != 0 || info.st_uid != C.geteuid() || info.st_mode & 0o022 != 0 {
+	if C.fstat(directory, &info) != 0 || info.st_uid != u32(C.geteuid()) || info.st_mode & 0o022 != 0 {
 		return error('firmware output directory must be owned by the caller and protected from other writers')
 	}
 	temp := '.vinix-boot-next-' + rand.bytes(16)!.hex()
@@ -85,7 +85,7 @@ fn publish(path string, data []u8) ! {
 	}
 	mut done := 0
 	for done < data.len {
-		count := C.write(fd, unsafe { &data[done] }, u32(data.len - done))
+		count := C.write(fd, unsafe { &data[done] }, uint(data.len - done))
 		if count < 0 && C.errno == C.EINTR {
 			continue
 		}

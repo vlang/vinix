@@ -9,6 +9,7 @@ import os
 import time
 import tools.accounts.trialboot
 import tools.fleet.fleetcore
+import tools.packages.pkgcore
 import tools.sourcecommand
 
 const probe = '/usr/bin/vinix-admin diagnostics desktop-health-receipt '
@@ -45,6 +46,22 @@ struct Sample {
 	receipt      diagnosticlog.DesktopHealthReceipt @[required]
 }
 
+struct PromotionReview {
+	fingerprint string @[required]
+}
+
+struct PromotionFirmware {
+	review PromotionReview @[required]
+	sha256 string @[required]
+}
+
+struct PromotionOutcome {
+	format    int @[required]
+	health    Observation @[required]
+	firmware  PromotionFirmware @[required]
+	variables string @[required]
+}
+
 fn require(condition bool, message string) ! {
 	if !condition { return error(message) }
 }
@@ -60,12 +77,19 @@ fn controlled_reply(work string) !int {
 	log.close()
 	mode := os.read_file(work + '/mode')!
 	boot_id := os.read_file(work + '/boot_id')!
+	if mode == 'changed-firmware' && seen.len == 2 {
+		path := work + '/drift-source.fd'
+		mut bytes := os.read_bytes(path)!
+		// Change the spare block before the fault-tolerant write header.
+		bytes[256 * 1024] ^= 1
+		os.write_file_array(path, bytes)!
+	}
 	if mode == 'timeout' { time.sleep(15 * time.second) }
 	if mode == 'oversize' {
 		println('x'.repeat(8192))
 		return 0
 	}
-	state := if mode == 'stall' && seen.len > 0 { 'stalled' } else { 'responsive' }
+	state := if mode in ['stall', 'promotion-stall'] && seen.len > 0 { 'stalled' } else { 'responsive' }
 	println(json2.encode(diagnosticlog.DesktopHealthReceipt{
 		format:    1
 		challenge: if mode == 'replay' && seen.len > 0 { seen[0] } else { challenge }
@@ -123,13 +147,11 @@ fn run_case(work string, mode string, command []string, environment map[string]s
 	return result
 }
 
-fn verify_responsive(result sourcecommand.Output, host fleetcore.Host, boot_id string, work string) ! {
-	require(result.status == 0 && result.stderr == '', 'healthy SSH observation failed: ${result.stderr}')!
-	observed := json2.decode[Observation](result.stdout)!
+fn verify_responsive(observed Observation, host fleetcore.Host, boot_id string, challenges string) ! {
 	source := ObservationSource{host.name, host.address, host.port, host.user, host.key}
 	require(observed.format == 1 && observed.source == source && observed.samples.len == 3,
 		'wrong pinned host or incomplete health observation')!
-	seen := os.read_lines(work + '/responsive.challenges')!
+	seen := os.read_lines(challenges)!
 	require(seen.len == 3 && seen[0] != seen[1] && seen[1] != seen[2] && seen[0] != seen[2],
 		'samples did not use three distinct challenges')!
 	for i, sample in observed.samples {
@@ -143,7 +165,54 @@ fn verify_responsive(result sourcecommand.Output, host fleetcore.Host, boot_id s
 	}
 }
 
-fn qualify(update string, signed string, live string, work string) ! {
+fn qualify_promotion(update string, arguments []string, live string, work string, firmware_tool string,
+	host fleetcore.Host, boot_id string, environment map[string]string) ! {
+	previous := json2.decode[trialboot.InstalledReadyReceipt](os.read_file(live +
+		'/boot-default.ready.json')!)!
+	current, candidate := previous.installed.slot.esp_guid, arguments[9]
+	source := live + '/one-shot-vars.fd'
+	input_hash := pkgcore.hash_file(source)!
+	plan := json2.decode[PromotionReview](tool([firmware_tool, 'review-promote', source, current,
+		candidate], environment)!)!
+	reference := work + '/offline-reference.fd'
+	tool([firmware_tool, 'stage-promote', plan.fingerprint, source, current, candidate, reference],
+		environment)!
+
+	command := [update, 'stage-healthy-promotion', ...arguments[1..]]
+	output := work + '/promoted.fd'
+	result := run_case(work, 'promote', [...command, plan.fingerprint, source, current, output],
+		environment)!
+	require(result.status == 0 && result.stderr == '', 'healthy staging failed: ${result.stderr}')!
+	promotion := json2.decode[PromotionOutcome](result.stdout)!
+	require(promotion.format == 1 && promotion.variables == output
+		&& promotion.firmware.review == plan && promotion.firmware.sha256 == pkgcore.hash_file(reference)!
+		&& pkgcore.hash_file(output)! == promotion.firmware.sha256 && os.stat(output)!.mode & 0o777 == 0o600,
+		'health-gated firmware differs from the reviewed offline copy')!
+	verify_responsive(promotion.health, host, boot_id, work + '/promote.challenges')!
+
+	rejected := work + '/unexpected.fd'
+	for mode, reason in {'promotion-stall': 'desktop health reported stalled',
+		'wrong-firmware-review': 'differs from review', 'pending-boot-next': 'pending BootNext',
+		'changed-firmware': 'differs from review'} {
+		fingerprint := if mode == 'wrong-firmware-review' { '0'.repeat(64) } else { plan.fingerprint }
+		mut vars := source
+		if mode == 'pending-boot-next' { vars = live + '/staged-before-boot.fd' }
+		if mode == 'changed-firmware' {
+			vars = work + '/drift-source.fd'
+			os.cp(source, vars)!
+		}
+		refused := run_case(work, mode, [...command, fingerprint, vars, current, rejected], environment)!
+		require(refused.status != 0 && refused.stdout == '' && refused.stderr.contains(reason)
+			&& !os.exists(rejected), '${mode} produced an unexpected verdict: ${refused.stderr}')!
+		count := os.read_lines(work + '/${mode}.challenges')!.len
+		expected_count := if mode == 'changed-firmware' { 3 } else if mode == 'promotion-stall' { 2 } else { 0 }
+		require(count == expected_count, '${mode} reached an unexpected stage of the observation')!
+	}
+	require(pkgcore.hash_file(source)! == input_hash, 'firmware promotion changed the approved input')!
+	println('HEALTHY PROMOTION PASS reviewed output, stalled refusal, and late firmware recheck')
+}
+
+fn qualify(update string, signed string, live string, work string, firmware_tool string) ! {
 	hwhost.watch_interrupts()
 	os.mkdir(work, mode: 0o700)!
 	inventory := work + '/inventory.tsv'
@@ -192,8 +261,10 @@ fn qualify(update string, signed string, live string, work string) ! {
 	}
 
 	command := [update, ...arguments]
-	verify_responsive(run_case(work, 'responsive', command, environment)!, host, ready.boot_id,
-		work)!
+	observed := run_case(work, 'responsive', command, environment)!
+	require(observed.status == 0 && observed.stderr == '', 'healthy SSH observation failed: ${observed.stderr}')!
+	verify_responsive(json2.decode[Observation](observed.stdout)!, host, ready.boot_id,
+		work + '/responsive.challenges')!
 	for mode, reason in {'stall': 'desktop health reported stalled', 'replay': 'format or challenge differs',
 		'other-boot': 'different boot UUIDs', 'timeout': 'timed out',
 		'exit-mismatch': 'disagrees with its exit status', 'oversize': 'output exceeds'} {
@@ -215,15 +286,19 @@ fn qualify(update string, signed string, live string, work string) ! {
 	require(unapproved.status != 0 && unapproved.stdout == ''
 		&& os.read_lines(work + '/wrong-review.challenges')!.len == 0, 'unapproved review reached SSH')!
 	println('INSTALLED HEALTH SSH PASS responsive cadence, stall, replay, reboot, timeout and trust refusal')
+	if firmware_tool != '' {
+		qualify_promotion(update, arguments, live, work, firmware_tool, host, ready.boot_id, environment)!
+	}
 }
 
 fn run() !int {
 	if os.args.len == 3 && os.args[1] == 'reply' { return controlled_reply(os.args[2]) }
-	if os.args.len != 5 {
-		return error('usage: installed-health-ssh UPDATE SIGNED_SLOT_STATE HEALTHY_TRIAL_STATE NEW_STATE_DIR')
+	if os.args.len !in [5, 6] {
+		return error('usage: installed-health-ssh UPDATE SIGNED_SLOT_STATE HEALTHY_TRIAL_STATE NEW_STATE_DIR [OVMF_TOOL]')
 	}
+	firmware_tool := if os.args.len == 6 { os.real_path(os.args[5]) } else { '' }
 	qualify(os.real_path(os.args[1]), os.real_path(os.args[2]), os.real_path(os.args[3]),
-		os.abs_path(os.args[4]))!
+		os.abs_path(os.args[4]), firmware_tool)!
 	return 0
 }
 

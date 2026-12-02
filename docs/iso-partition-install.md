@@ -148,6 +148,37 @@ with the ESP arguments exchanged. The second method moves the original
 slot to the front of the current order.
 
 These commands support offline 528 KiB x86-64 QEMU/OVMF images with an idle
-firmware write queue. Normal desktop supervision, physical firmware, and
-AArch64 firmware layouts require separate qualification.
+firmware write queue. Physical firmware and AArch64 firmware layouts
+require separate qualification.
 [Signed promotion fixture](../tests/iso-alternate-install/README.md#promote-a-live-verified-fixture-slot)
+
+### Stage a promotion after checking live health
+
+Keep a stable copy of the original VARS file before the one-shot trial.
+Review that copy with `vinix-uefi-boot-once review-promote` and approve the
+fingerprint after checking both EFI partition UUIDs and the proposed order.
+The source must have both boot entries and an idle write queue. Use the
+same reviewed copy throughout the following procedure.
+
+While the candidate runs, collect its installed readiness receipt and
+select its desktop owner from a fleet inventory. Then run the workstation
+command with the signed review, ready receipt and firmware approval.
+[Observe installed desktop health over SSH](system-update-review.md#observe-installed-desktop-health-over-ssh)
+
+```sh
+/tmp/vinix-system-update stage-healthy-promotion "$approved_fingerprint" \
+    "$new_cache_dir" "$allowed_signers" \
+    x86_64 "$review_base_tag" "$expected_tag" "$expected_commit" \
+    "$challenge" "$candidate_esp" "$previous_boot_id" ready.json \
+    fleet.tsv desktop-host "$promotion_fingerprint" "$frozen_vars" \
+    "$current_esp" "$promoted_vars"
+```
+
+The command checks the firmware approval before connecting and checks it
+again after three responsive samples from the verified candidate boot.
+It publishes a new private VARS file and prints the signed boot
+measurement, sample receipts, proposed boot order and SHA-256 of the
+staged file. If a check fails, the original boot order remains the
+fallback. Shut down the VM before attaching a working copy of the
+staged file for its next cold boot.
+[Health-gated promotion qualification](../tests/installed-health-ssh/README.md)

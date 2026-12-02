@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-module main
+module ovmfboot
 
 import crypto.sha256
 import json2
 
-struct PromotionSelection {
+pub struct PromotionSelection {
+pub:
 	format              int    = 1
 	operation           string = 'promote'
 	source_sha256       string
@@ -15,9 +16,16 @@ struct PromotionSelection {
 	next_option         u16
 }
 
-struct PromotionReview {
+pub struct PromotionReview {
+pub:
 	selection   PromotionSelection
 	fingerprint string
+}
+
+pub struct StagedPromotion {
+pub:
+	review PromotionReview
+	sha256 string
 }
 
 struct Promotion {
@@ -63,7 +71,11 @@ fn plan_promotion(image []u8, current string, next string) !Promotion {
 	}
 }
 
-fn stage_promotion(fingerprint string, source string, current string, next string, output string) ! {
+pub fn review_promotion(source string, current string, next string) !PromotionReview {
+	return plan_promotion(read_image(source)!, current, next)!.review
+}
+
+pub fn stage_promotion(fingerprint string, source string, current string, next string, output string) !StagedPromotion {
 	mut image := read_image(source)!
 	plan := plan_promotion(image, current, next)!
 	if plan.review.fingerprint != fingerprint {
@@ -75,5 +87,7 @@ fn stage_promotion(fingerprint string, source string, current string, next strin
 	for i, byte in plan.replacement {
 		image[plan.append_at + i] = byte
 	}
+	digest := sha256.hexhash(image.bytestr())
 	publish(output, image)!
+	return StagedPromotion{plan.review, digest}
 }

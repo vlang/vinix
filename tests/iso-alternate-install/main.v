@@ -213,6 +213,9 @@ fn run() ! {
 	if os.args.len > 1 && os.args[1] == '--boot-promote-live' {
 		return boot_health(os.args[2..], .promotion)
 	}
+	if os.args.len > 1 && os.args[1] == '--boot-health-staged' {
+		return boot_staged_promotion(os.args[2..])
+	}
 	signed := os.args.len == 9 && os.args[5] in ['--signed', '--signed-live']
 	if os.args.len != 5 && !signed {
 		return error('usage: run ORIGINAL_KERNEL CANDIDATE_KERNEL OVMF_VARS NEW_STATE_DIR [--signed|--signed-live SYSTEM_UPDATE IMAGE_MANIFEST RELEASE_SIGNATURE]')

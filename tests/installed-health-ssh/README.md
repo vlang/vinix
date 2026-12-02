@@ -26,6 +26,29 @@ v -prod -cc clang -path '@vlib|@vmodules|.|tests/hardware-platform' \
     "$signed_slot_workspace" "$healthy_trial_workspace" "$new_state_dir"
 ```
 
+Pass a fifth argument with the compiled `vinix-uefi-boot-once` executable
+to test health-gated promotion. The runner compares the promoted file
+to a separately staged offline file. It injects a stall and a firmware
+change after sampling begins, and refuses a pending one-shot selection or
+incorrect approval before making an SSH request.
+
+```sh
+v -cc clang -o /tmp/vinix-uefi-boot-once tools/uefi-boot-once
+/tmp/vinix-installed-health-ssh /tmp/vinix-system-update \
+    "$signed_slot_workspace" "$healthy_trial_workspace" "$new_state_dir" \
+    /tmp/vinix-uefi-boot-once
+```
+
+Then use the alternate-slot runner's `--boot-health-staged` mode to boot
+the exact staged bytes twice from a writable copy and verify fresh
+first-frame receipts against the signed image and expected EFI slot.
+
+```sh
+/tmp/vinix-slot-test --boot-health-staged /tmp/vinix-system-update \
+    "$signed_slot_workspace" "$healthy_trial_workspace" \
+    "$new_state_dir/promote.stdout" "$cold_boot_state_dir"
+```
+
 ## Qualification
 
 Revision `d58a1e242` passed the native update reviewer tests and two runs
