@@ -2359,6 +2359,9 @@ activity.groups.memory_pressure
 activity.groups.cpu_throttles
 CPU 制限回数
 -----
+activity.groups.cpu_throttle_time
+CPU 制限予定時間
+-----
 activity.groups.io_throttles
 ディスク制限回数
 -----

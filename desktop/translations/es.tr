@@ -2360,6 +2360,9 @@ Presión de memoria
 activity.groups.cpu_throttles
 Límites de CPU
 -----
+activity.groups.cpu_throttle_time
+Tiempo de limitación de CPU previsto
+-----
 activity.groups.io_throttles
 Límites de disco
 -----

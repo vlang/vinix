@@ -2360,6 +2360,9 @@ activity.groups.memory_pressure
 activity.groups.cpu_throttles
 Ограничения ЦП
 -----
+activity.groups.cpu_throttle_time
+Запланированное время ограничения ЦП
+-----
 activity.groups.io_throttles
 Ограничения диска
 -----

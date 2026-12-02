@@ -60,6 +60,7 @@ fn test_activity_groups_match_full_path_and_sample_identity() ! {
 	assert b.gpu_ns == none && b.gpu_text == '—'
 	assert b.disk_read_text == '—' && b.disk_write_text == '—'
 	assert b.pressure_text() == '—' && b.cpu_throttles_text == '—' && b.io_throttles_text == '—'
+	assert b.cpu_throttle_time_text == '—'
 	assert b.memory_high_text == '—' && b.memory_limit_text == '—'
 	assert b.memory_high_events_text == '—' && b.memory_limit_events_text == '—'
 	assert b.tasks_text == '—' && b.task_limit_label() == '—'
@@ -102,7 +103,7 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	peak_file := hierarchy + '/batch/pids.peak'
 	denials_file := hierarchy + '/batch/pids.events'
 	os.write_file(count_file, 'direct 12\nsubtree 16\n')!
-	os.write_file(cpu_file, 'usage_usec 9250000\nuser_usec 9000000\nsystem_usec 250000\n')!
+	os.write_file(cpu_file, 'usage_usec 9250000\nuser_usec 9000000\nsystem_usec 250000\nthrottled_usec 1750000\n')!
 	pressure_snapshot := 'level warning\ngeneration 4\nmemory_current 4194304\nmemory_max 18446744073709551615\nmemory_high 2097152\nmemory_max_events 0\nmemory_high_events 7\ncpu_throttled_events 42\nio_throttled_events 0\n'
 	os.write_file(memory_file, pressure_snapshot)!
 	os.write_file(disk_file, '8:0 rbytes=0 wbytes=2048 rios=0 wios=1\n8:16 rbytes=4096 wbytes=6144 rios=1 wios=1\n')!
@@ -131,6 +132,7 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	live := app.groups.rows[0].live?
 	assert live.counts == ActivityGroupCounts{12, 16}
 	assert live.cpu_ns? == 9_250_000_000
+	assert live.cpu_throttled_ns? == 1_750_000_000
 	assert live.memory_bytes? == 4194304
 	assert live.memory.high_bytes? == 2097152 && live.memory.max_bytes? == max_u64
 	assert live.memory.high_events? == 7 && live.memory.max_events? == 0
@@ -141,6 +143,7 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	assert live.tasks.peak? == 101 && live.tasks.denials? == 13
 	assert app.groups.rows[0].count_text == '12 / 16'
 	assert app.groups.rows[0].cpu_text == '9.25 s'
+	assert app.groups.rows[0].cpu_throttle_time_text == '1.75 s'
 	assert app.groups.rows[0].memory_text == human_size(4194304)
 	assert app.groups.rows[0].disk_read_text == human_size(4096)
 	assert app.groups.rows[0].disk_write_text == human_size(8192)
@@ -154,6 +157,8 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	assert body.children.any(it.text == tr('activity.inspector.io.disk_read') && it.frame.y > f64(activity_group_top + 38))
 	assert body.children.any(it.text == tr('activity.groups.memory_pressure'))
 	assert body.children.any(it.text == tr('activity.groups.cpu_throttles'))
+	assert body.children.any(it.text == tr('activity.groups.cpu_throttle_time'))
+	assert body.children.any(it.text == '1.75 s')
 	assert body.children.any(it.text == tr('activity.groups.io_throttles'))
 	assert body.children.any(it.text == tr('activity.groups.memory_high'))
 	assert body.children.any(it.text == tr('activity.groups.memory_limit'))
@@ -261,9 +266,22 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 		assert app.groups.rows[0].live?.cpu_ns == none
 		assert app.groups.rows[0].cpu_text == '2.50 s'
 	}
-	os.write_file(cpu_file, 'usage_usec 0\n')!
+	for unavailable in ['', 'throttled_usec -1\n', 'throttled_usec 7', 'throttled_usec 7 extra\n',
+		'throttled_usec  7\n', 'throttled_usec 7\nthrottled_usec 8\n',
+		'throttled_usec 18446744073709552\n', 'throttled_usec 18446744073709551616\n']! {
+		os.write_file(cpu_file, 'usage_usec 9250000\n' + unavailable)!
+		app.groups.sample(&app.monitor, proc_root)
+		assert app.groups.rows[0].live?.cpu_ns? == 9_250_000_000
+		assert app.groups.rows[0].live?.cpu_throttled_ns == none
+		assert app.groups.rows[0].cpu_throttle_time_text == '—'
+	}
+	os.write_file(cpu_file, 'usage_usec 0\nthrottled_usec 7\n')!
+	app.groups.sample(&app.monitor, proc_root)
+	assert app.groups.rows[0].cpu_throttle_time_text == '7 µs'
+	os.write_file(cpu_file, 'usage_usec 0\nthrottled_usec 0\n')!
 	app.groups.sample(&app.monitor, proc_root)
 	assert app.groups.rows[0].live?.cpu_ns? == 0
+	assert app.groups.rows[0].live?.cpu_throttled_ns? == 0 && app.groups.rows[0].cpu_throttle_time_text == '0.00 s'
 	for invalid in ['memory_max 7\n', 'memory_current -5\n', 'memory_current 7',
 		'memory_current 7 extra\n', 'memory_current 7\nmemory_current 8\n',
 		'memory_current 18446744073709551616\n', 'memory_current 7\n' + 'x'.repeat(768)] {
@@ -305,6 +323,7 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	os.symlink(cpu_file + '.moved', cpu_file)!
 	app.groups.sample(&app.monitor, proc_root)
 	assert app.groups.rows[0].live?.cpu_ns == none
+	assert app.groups.rows[0].live?.cpu_throttled_ns == none
 	assert app.groups.rows[0].count_text == '12 / 16'
 	begin_frame_elements()
 	sampled_tree := app.build(ui2.rect(0, 0, 900, 460))!
@@ -342,7 +361,7 @@ fn test_activity_groups_distinguish_global_root_from_group_namespace_root() ! {
 	defer { os.rmdir_all(workspace) or {} }
 	count_file := workspace + '/' + activity_group_count_file
 	os.write_file(count_file, 'direct 12\nsubtree 16\n')!
-	os.write_file(workspace + '/cpu.stat', 'usage_usec 0\n')!
+	os.write_file(workspace + '/cpu.stat', 'usage_usec 0\nthrottled_usec 0\n')!
 	os.write_file(workspace + '/io.stat', '')!
 	os.write_file(workspace + '/pids.current', '42\n')!
 	os.write_file(workspace + '/pids.peak', '68\n')!
@@ -352,6 +371,7 @@ fn test_activity_groups_distinguish_global_root_from_group_namespace_root() ! {
 	mut buffer := []u8{len: activity_group_read_limit}
 	defer { unsafe { buffer.free() } }
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_ns == none
+	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_throttled_ns == none
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.disk_bytes == none
 	global := activity_group_read_accounting(workspace, identity, true, buffer.data)?.tasks
 	assert global.current == none && global.limit == none && global.peak == none && global.denials == none
@@ -359,6 +379,7 @@ fn test_activity_groups_distinguish_global_root_from_group_namespace_root() ! {
 	os.write_file(workspace + '/io.max', '')!
 	os.write_file(workspace + '/pids.max', '64\n')!
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_ns? == 0
+	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_throttled_ns? == 0
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.disk_bytes?.read == 0
 	tasks := activity_group_read_accounting(workspace, identity, true, buffer.data)?.tasks
 	assert tasks.current? == 42 && tasks.limit? == 64
@@ -372,7 +393,8 @@ fn test_activity_group_labels_are_available_in_each_desktop_language() {
 		for key in ['activity.view.groups', 'activity.groups.scope', 'activity.groups.skipped',
 			'activity.groups.rss', 'activity.groups.live_count', 'activity.groups.sampled_count',
 			'activity.groups.live_cpu', 'activity.groups.sampled_cpu', 'activity.groups.live_memory',
-			'activity.groups.memory_pressure', 'activity.groups.cpu_throttles', 'activity.groups.io_throttles',
+			'activity.groups.memory_pressure', 'activity.groups.cpu_throttles', 'activity.groups.cpu_throttle_time',
+			'activity.groups.io_throttles',
 			'activity.groups.memory_high', 'activity.groups.memory_limit', 'activity.groups.memory_high_events',
 			'activity.groups.memory_limit_events', 'activity.groups.unlimited',
 			'activity.groups.tasks', 'activity.groups.task_limit',

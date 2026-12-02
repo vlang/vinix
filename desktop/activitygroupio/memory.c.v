@@ -32,7 +32,7 @@ pub:
 	max_events   ?u64
 }
 
-fn pressure_field(data string, prefix string) ?string {
+fn control_field(data string, prefix string) ?string {
 	mut field := ?string(none)
 	mut start := 0
 	for end, byte in data {
@@ -46,8 +46,8 @@ fn pressure_field(data string, prefix string) ?string {
 	return field
 }
 
-fn pressure_number(data string, prefix string) ?u64 {
-	field := pressure_field(data, prefix)?
+fn control_number(data string, prefix string) ?u64 {
+	field := control_field(data, prefix)?
 	if field[0] < `0` || field[0] > `9` { return none }
 	value, end := activityhistory.number(field, 0)?
 	if end != field.len { return none }
@@ -55,7 +55,7 @@ fn pressure_number(data string, prefix string) ?u64 {
 }
 
 fn pressure_summary(data string) ?PressureSummary {
-	level := pressure_field(data, 'level ')?
+	level := control_field(data, 'level ')?
 	memory := match level {
 		'normal' { MemoryPressure.normal }
 		'warning' { MemoryPressure.warning }
@@ -64,8 +64,8 @@ fn pressure_summary(data string) ?PressureSummary {
 	}
 	return PressureSummary{
 		memory: memory
-		cpu_throttles: pressure_number(data, 'cpu_throttled_events ')?
-		io_throttles: pressure_number(data, 'io_throttled_events ')?
+		cpu_throttles: control_number(data, 'cpu_throttled_events ')?
+		io_throttles: control_number(data, 'io_throttled_events ')?
 	}
 }
 
@@ -75,12 +75,12 @@ pub fn pressure_snapshot(directory int, device u64, buffer &u8) ?PressureSnapsho
 	data := verified_control_text(directory, c'resource.pressure', device, buffer, 768)?
 	if data.len == 0 || data[data.len - 1] != `\n` { return none }
 	return PressureSnapshot{
-		memory_bytes: pressure_number(data, 'memory_current ')
+		memory_bytes: control_number(data, 'memory_current ')
 		memory: MemoryControls{
-			high_bytes: pressure_number(data, 'memory_high ')
-			max_bytes: pressure_number(data, 'memory_max ')
-			high_events: pressure_number(data, 'memory_high_events ')
-			max_events: pressure_number(data, 'memory_max_events ')
+			high_bytes: control_number(data, 'memory_high ')
+			max_bytes: control_number(data, 'memory_max ')
+			high_events: control_number(data, 'memory_high_events ')
+			max_events: control_number(data, 'memory_max_events ')
 		}
 		summary: pressure_summary(data)
 	}

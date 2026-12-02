@@ -5,7 +5,7 @@ import desktop.activitygroupio
 import ui2
 
 const activity_group_top = 38
-const activity_group_height = 312
+const activity_group_height = 352
 const activity_group_read_limit = 4096
 const activity_group_mount_limit = 32768
 const activity_group_count_file = 'cgroup.vinix.processes'
@@ -23,6 +23,7 @@ struct ActivityGroupCounts {
 struct ActivityGroupAccounting {
 	counts       ActivityGroupCounts
 	cpu_ns       ?u64
+	cpu_throttled_ns ?u64
 	memory_bytes ?u64
 	memory       activitygroupio.MemoryControls
 	disk_bytes   ?activitygroupio.DiskBytes
@@ -50,6 +51,7 @@ mut:
 	disk_read_text  string = '—'
 	disk_write_text string = '—'
 	cpu_throttles_text string = '—'
+	cpu_throttle_time_text string = '—'
 	io_throttles_text  string = '—'
 	tasks_text         string = '—'
 	task_limit_text    string = '—'
@@ -202,9 +204,15 @@ fn activity_group_read_accounting(path string, identity ActivityGroupIdentity, r
 	} else {
 		none
 	} or { activitygroupio.PressureSnapshot{} }
+	cpu := if siblings_verified {
+		activitygroupio.cpu_times(directory, identity.device, root_path, buffer)
+	} else {
+		activitygroupio.CpuTimes{}
+	}
 	return ActivityGroupAccounting{
 		counts: counts
-		cpu_ns: if siblings_verified { activitygroupio.cpu_usage_ns(directory, identity.device, root_path, buffer) } else { none }
+		cpu_ns: cpu.usage_ns
+		cpu_throttled_ns: cpu.throttled_ns
 		memory_bytes: pressure.memory_bytes
 		memory: pressure.memory
 		disk_bytes: if siblings_verified { activitygroupio.disk_bytes(directory, identity.device, root_path, buffer, activity_group_read_limit) } else { none }
@@ -263,6 +271,14 @@ fn activity_group_time(value ?u64) string {
 	return '${time} s'
 }
 
+fn activity_group_throttle_time(value ?u64) string {
+	ns := value or { return '—' }
+	if ns == 0 || ns >= 10_000_000 { return activity_group_time(value) }
+	microseconds := (ns / 1000).str()
+	defer { unsafe { microseconds.free() } }
+	return '${microseconds} µs'
+}
+
 fn (mut groups ActivityGroups) sample(monitor &ActivityMonitor, proc_root string) {
 	groups.clear()
 	if monitor.error != '' { return }
@@ -308,6 +324,7 @@ fn (mut groups ActivityGroups) sample(monitor &ActivityMonitor, proc_root string
 			subtree := live.counts.subtree.str()
 			row.count_text = '${direct} / ${subtree}'
 			if cpu_ns := live.cpu_ns { cpu_time = cpu_ns }
+			row.cpu_throttle_time_text = activity_group_throttle_time(live.cpu_throttled_ns)
 			if charged := live.memory_bytes { memory_bytes = charged }
 			high := live.memory.high_bytes or { u64(max_u64) }
 			limit := live.memory.max_bytes or { u64(max_u64) }
@@ -356,6 +373,7 @@ fn (mut groups ActivityGroups) clear() {
 			row.disk_read_text.free()
 			row.disk_write_text.free()
 			row.cpu_throttles_text.free()
+			row.cpu_throttle_time_text.free()
 			row.io_throttles_text.free()
 			row.tasks_text.free()
 			row.task_limit_text.free()
@@ -415,7 +433,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 	}
 	last := (scroll + viewport - activity_group_top) / activity_group_height + 1
 	end := if last < groups.rows.len { last } else { groups.rows.len }
-	mut children := frame_elements(2 + if end > first { (end - first) * 36 } else { 0 })
+	mut children := frame_elements(2 + if end > first { (end - first) * 38 } else { 0 })
 	if scroll < activity_group_top {
 		if groups.skipped > 0 {
 			count := groups.skipped.str()
@@ -467,14 +485,16 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 			children << ui2.label('', disk_values[metric], ui2.rect(f64(x), f64(y + 78), f64(span), 20),
 				ui2.TextStyle{ color: body_text, size: 12 })
 		}
-		pressure_values := [row.pressure_text(), row.cpu_throttles_text, row.io_throttles_text]!
-		for metric, title in ['activity.groups.memory_pressure', 'activity.groups.cpu_throttles',
-			'activity.groups.io_throttles']! {
-			span := inner / pressure_values.len
-			x := pad + metric * span
-			children << ui2.label('', tr(title), ui2.rect(f64(x), f64(y + 100), f64(span), 18),
+		pressure_values := [row.pressure_text(), row.io_throttles_text, row.cpu_throttles_text,
+			row.cpu_throttle_time_text]!
+		for metric, title in ['activity.groups.memory_pressure', 'activity.groups.io_throttles',
+			'activity.groups.cpu_throttles', 'activity.groups.cpu_throttle_time']! {
+			span := inner / 2
+			x := pad + (metric % 2) * span
+			top := y + 100 + (metric / 2) * 40
+			children << ui2.label('', tr(title), ui2.rect(f64(x), f64(top), f64(span), 18),
 				ui2.TextStyle{ color: body_muted, size: 11 })
-			children << ui2.label('', pressure_values[metric], ui2.rect(f64(x), f64(y + 118), f64(span), 20),
+			children << ui2.label('', pressure_values[metric], ui2.rect(f64(x), f64(top + 18), f64(span), 20),
 				ui2.TextStyle{ color: body_text, size: 12 })
 		}
 		memory := if live := row.live { live.memory } else { activitygroupio.MemoryControls{} }
@@ -489,7 +509,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 			'activity.groups.task_peak', 'activity.groups.task_denials']! {
 			span := inner / 2
 			x := pad + (metric % 2) * span
-			top := y + 140 + (metric / 2) * 40
+			top := y + 180 + (metric / 2) * 40
 			children << ui2.label('', tr(title), ui2.rect(f64(x), f64(top), f64(span), 18),
 				ui2.TextStyle{ color: body_muted, size: 11 })
 			children << ui2.label('', control_values[metric], ui2.rect(f64(x), f64(top + 18), f64(span), 20),

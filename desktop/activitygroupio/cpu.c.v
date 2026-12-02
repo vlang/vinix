@@ -56,17 +56,34 @@ fn verified_control_text(directory int, name &char, device u64, buffer &u8, capa
 	return unsafe { tos(buffer, length) }
 }
 
-pub fn cpu_usage_ns(directory int, device u64, root_path bool, buffer &u8) ?u64 {
+pub struct CpuTimes {
+pub:
+	usage_ns     ?u64
+	throttled_ns ?u64
+}
+
+pub fn cpu_times(directory int, device u64, root_path bool, buffer &u8) CpuTimes {
 	if root_path {
 		// Vinix's global cgroup root publishes placeholder cpu.stat and has
 		// no cpu.max. A namespace root inside a real group still has both.
 		limit := open_control(directory, c'cpu.max')
-		if limit < 0 { return none }
+		if limit < 0 { return CpuTimes{} }
 		C.close(limit)
 	}
-	data := verified_control_text(directory, c'cpu.stat', device, buffer, 256)?
+	data := verified_control_text(directory, c'cpu.stat', device, buffer, 256) or { return CpuTimes{} }
+	return CpuTimes{usage_ns: cpu_stat_usage(data), throttled_ns: cpu_stat_throttled(data)}
+}
+
+fn cpu_stat_usage(data string) ?u64 {
 	if !data.starts_with('usage_usec ') { return none }
 	microseconds, end := activityhistory.number(data, 11)?
 	if end >= data.len || data[end] != `\n` || microseconds > max_u64 / 1000 { return none }
+	return microseconds * 1000
+}
+
+fn cpu_stat_throttled(data string) ?u64 {
+	if data.len == 0 || data[data.len - 1] != `\n` { return none }
+	microseconds := control_number(data, 'throttled_usec ')?
+	if microseconds > max_u64 / 1000 { return none }
 	return microseconds * 1000
 }

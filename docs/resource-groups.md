@@ -40,6 +40,11 @@ group's quota. If a descendant triggers an ancestor's limit, the ancestor
 receives the event. Activity Monitor shows both counters through its
 verified Groups view.
 
+`cpu.stat` records `throttled_usec` for the group that exhausts its CPU quota.
+When that group first enters throttling in a period, the kernel adds the
+remaining scheduled time in that period. Activity Monitor shows the
+cumulative counter as **Scheduled CPU throttle time** in Groups.
+
 `memory.current` is logical committed anonymous usage plus conservative kernel
 capacity reservations, rather than RSS. `memory.stat` separates `anon`, `kernel`
 and `anon_paged`; `memory.peak` records their total peak. Pageout and `PROT_NONE`

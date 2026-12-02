@@ -163,15 +163,17 @@ fn check_group_cpu() ! {
 	defer { C.close(descendant) }
 	device := u64(os.stat(parent + counts_name)!.dev)
 	mut data := [768]u8{}
-	if activitygroupio.cpu_usage_ns(ancestor, device, true, &data[0]) != none {
+	if activitygroupio.cpu_times(ancestor, device, true, &data[0]) != activitygroupio.CpuTimes{} {
 		return error('global root placeholder was shown as measured CPU time')
 	}
-	parent_before := activitygroupio.cpu_usage_ns(workload, device, false, &data[0]) or {
+	parent_before := activitygroupio.cpu_times(workload, device, false, &data[0]).usage_ns or {
 		return error('workload has no measured CPU time')
 	}
-	leaf_before := activitygroupio.cpu_usage_ns(descendant, device, false, &data[0]) or {
+	initial_cpu := activitygroupio.cpu_times(descendant, device, false, &data[0])
+	leaf_before := initial_cpu.usage_ns or {
 		return error('descendant has no measured CPU time')
 	}
+	throttled_before := initial_cpu.throttled_ns or { return error('descendant has no throttle duration') }
 	before := group_pressure(descendant, device, &data[0])!
 	write_control(leaf + '/cpu.max', '1000 100000', 0)!
 	defer { write_control(leaf + '/cpu.max', 'max', 0) or {} }
@@ -186,10 +188,12 @@ fn check_group_cpu() ! {
 	}
 	reap(pid, 0)!
 	expect_counts(leaf, 0, 0)!
-	leaf_after := activitygroupio.cpu_usage_ns(descendant, device, false, &data[0]) or {
+	final_cpu := activitygroupio.cpu_times(descendant, device, false, &data[0])
+	leaf_after := final_cpu.usage_ns or {
 		return error('descendant lost measured CPU time after exit')
 	}
-	parent_after := activitygroupio.cpu_usage_ns(workload, device, false, &data[0]) or {
+	throttled_after := final_cpu.throttled_ns or { return error('descendant lost throttle duration after exit') }
+	parent_after := activitygroupio.cpu_times(workload, device, false, &data[0]).usage_ns or {
 		return error('workload lost measured CPU time after exit')
 	}
 	if leaf_after <= leaf_before || parent_after < parent_before
@@ -201,6 +205,11 @@ fn check_group_cpu() ! {
 		return error('group pressure did not record CPU quota throttling')
 	}
 	report('HWTEST CASE group pressure reported CPU throttle events ${before.cpu_throttles} -> ${after.cpu_throttles} PASS')
+	if throttled_before != 0 || throttled_after <= throttled_before
+		|| throttled_after > (after.cpu_throttles - before.cpu_throttles) * u64(100 * time.millisecond) {
+		return error('invalid scheduled CPU throttle duration: ${throttled_before} -> ${throttled_after} ns')
+	}
+	report('HWTEST CASE verified scheduled CPU throttle time ${throttled_before} -> ${throttled_after} ns PASS')
 	verified_count := activitygroupio.open_control(descendant, c'cgroup.vinix.processes')
 	if verified_count < 0 { return error('verified count path failed: errno ${last_error()}') }
 	C.close(verified_count)
@@ -215,7 +224,8 @@ fn check_group_cpu() ! {
 		C.close(overlay)
 		return error('accepted CPU data through a same-device bind mount')
 	}
-	if last_error() != C.EXDEV || activitygroupio.cpu_usage_ns(descendant, device, false, &data[0]) != none {
+	if last_error() != C.EXDEV
+		|| activitygroupio.cpu_times(descendant, device, false, &data[0]) != activitygroupio.CpuTimes{} {
 		return error('did not reject the substitute CPU control')
 	}
 	report('HWTEST CASE inclusive CPU time after exit and same-device bind refusal PASS')
@@ -442,7 +452,8 @@ fn check_child_namespace(group_fd i32, ancestor_fd i32, outside_identity i32, pa
 	defer { C.close(directory) }
 	mut data := [768]u8{}
 	device := u64(os.stat(parent + counts_name)!.dev)
-	if activitygroupio.cpu_usage_ns(directory, device, true, &data[0]) == none {
+	cpu := activitygroupio.cpu_times(directory, device, true, &data[0])
+	if cpu.usage_ns == none || cpu.throttled_ns == none {
 		return error('namespace root hid the real group CPU time')
 	}
 	if activitygroupio.charged_memory_bytes(directory, device, &data[0]) == none {
