@@ -30,3 +30,27 @@ An EFI boot option in a private OVMF variable image names the actual GPT
 partition GUID and its `EFI/BOOT/BOOTX64.EFI`. The runner uses an EDK II
 authenticated-format variable store with regular boot variables.
 [EDK II variable record format](https://github.com/tianocore/edk2/blob/master/MdeModulePkg/Include/Guid/VariableFormat.h)
+
+## Qualification
+
+On December 2, 2026, the x86-64 QEMU TCG fixture passed all seven boots
+with feature revision `659d2b48d` applied to the frozen `71ecfec47`
+source. The original slot used the earlier kernel from `c69c7fb04`. The
+runner refused an occupied alternate root and cut power after observing a
+pending root marker and the first EFI write. The original booted before and
+after retrying the candidate. The disk-only boots selected the individual
+EFI partition GUIDs, and both persistent files survived.
+
+The original EFI and 4 GiB root partitions matched byte for byte across
+refusal, interruption, and candidate installation and boot. The GPT copies
+and unrelated partition also matched. Both native GPT test files passed,
+and candidate kernels built for x86-64 and AArch64. Runtime qualification
+used x86-64 UEFI.
+
+The complete evidence workspace, including the interrupted sectors, selected
+ISOs, kernel builds, source patch, and boot logs, is at
+`~/.local/state/vinix/section18-installed-alternate-uefi/alternate-uefi.tar.zst`.
+Its SHA-256 is `188ecba6c702dc0c0e9136c0a5f4afa560945bbbb397fc0a96f381ac1d036dee`.
+The archived QCOW2 disk matched the whole logical raw disk through
+`qemu-img compare`. The decoded archive matched the retained workspace's
+bytes, paths, modes, types, and link targets.
