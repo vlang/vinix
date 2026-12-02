@@ -65,3 +65,19 @@ The guest runner used `--failures-only` for generated media retention.
 The decoded archive matched the original bytes, paths, modes, types and links.
 Its SHA-256 is
 `289d2217790d74afa6095a39223659147d2e55d85d9a02e09b24cf9d1662af5d`.
+
+## Desktop health qualification
+
+Revision `eb7ed05a6` passed the standalone services fixture with the
+production `vinix-session` binary on AArch64 HVF and x86-64 TCG. Both
+guests checked the JSON and exit status for startup, polling, an elapsed
+five-second deadline, recovery and shutdown. The native headless session
+fixture checked that the compositor's real event-loop service poll changes
+the status from `starting` to `responsive`. The native service suite,
+including the request allocation check, and the administration dispatch
+and selector tests also passed.
+
+The source revision, tool and kernel pins, tested binaries, boot media and
+logs are in `~/.local/state/vinix/section18-desktop-health-20261202`. The
+verified sibling `.inventory.json` has SHA-256
+`9be13e636d13297089d2eacc5fa81ccef07726d1aa8233bc33ab2ac002fc13af`.
