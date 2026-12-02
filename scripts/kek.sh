@@ -20,7 +20,7 @@
 #                               AGX render test is available from the shell
 #   sudo ~/code/kek.sh gpu-probe  kernel/RTKit probe only; allows an image
 #                               without Mesa for early bring-up diagnostics
-#   sudo ~/code/kek.sh desktop-gpu   built-in panel desktop + experimental GPU
+#   sudo ~/code/kek.sh desktop-gpu   built-in panel desktop + experimental GPU, Wi-Fi
 #   sudo ~/code/kek.sh desktop-sound desktop + M1 Air sound, no GPU or Wi-Fi
 #   sudo ~/code/kek.sh desktop-basic software rendering with GPU, DCP, Wi-Fi
 #                               and speakers off
@@ -33,12 +33,13 @@
 # deployment first checks and repairs it here (e2fsck from Homebrew's
 # e2fsprogs); after such a stop, boot macOS and run this with `fsck`.
 #   sudo ~/code/kek.sh sound-diag    low-level speaker test, no GPU or Wi-Fi
-#   sudo ~/code/kek.sh desktop-wifi  desktop + experimental BCM4378 Wi-Fi
+#   sudo ~/code/kek.sh desktop-wifi  desktop + DCP + BCM4378 Wi-Fi, software rendering
 #   sudo ~/code/kek.sh studio   desktop on a Studio Display selected by the
 #                               boot firmware; post-boot attach reboots once
 #
-# The default desktop mode enables the GPU, DCP and Wi-Fi. The boot menu
-# offers recovery entries for Wi-Fi and DCP. The read-only SMC battery client
+# Every Apple desktop mode (desktop, desktop-gpu, desktop-brightness,
+# desktop-wifi) enables DCP and Wi-Fi; all but desktop-wifi add the GPU.
+# The boot menu offers recovery entries for Wi-Fi and DCP. The read-only SMC battery client
 # is enabled in every ARM64 mode and safely declines non-Apple device trees.
 # Use `desktop-wifi` for software rendering if the GPU probe resets the machine.
 #
@@ -115,8 +116,8 @@ fi
 PROFILE="${1:-desktop-brightness}"
 case "$PROFILE" in
     desktop)
-        FLAGS=(--apple-gpu --apple-wifi --native-resolution --desktop-initramfs)
-        MODE="desktop + Apple GPU + Wi-Fi"
+        FLAGS=(--apple-gpu --apple-wifi --apple-dcp --desktop-initramfs)
+        MODE="built-in panel desktop + Apple GPU + Wi-Fi"
         ;;
     desktop-brightness)
         FLAGS=(--apple-gpu --apple-wifi --apple-dcp --desktop-initramfs)
@@ -159,8 +160,8 @@ case "$PROFILE" in
         MODE="diagnostic + Apple GPU probe"
         ;;
     desktop-gpu)
-        FLAGS=(--apple-gpu --apple-dcp --desktop-initramfs)
-        MODE="built-in panel desktop + Apple GPU"
+        FLAGS=(--apple-gpu --apple-wifi --apple-dcp --desktop-initramfs)
+        MODE="built-in panel desktop + Apple GPU + Wi-Fi"
         ;;
     desktop-sound)
         FLAGS=(--native-resolution --desktop-initramfs --no-apple-dcp --apple-speakers)
@@ -175,8 +176,8 @@ case "$PROFILE" in
         MODE="M1 Air speaker test (no GPU or Wi-Fi)"
         ;;
     desktop-wifi)
-        FLAGS=(--apple-wifi --native-resolution --desktop-initramfs)
-        MODE="desktop + Apple Wi-Fi"
+        FLAGS=(--apple-wifi --apple-dcp --desktop-initramfs)
+        MODE="built-in panel desktop + Apple Wi-Fi (software rendering)"
         ;;
     studio)
         FLAGS=(--apple-studio-display --apple-wifi --desktop-initramfs)
