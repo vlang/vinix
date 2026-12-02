@@ -342,6 +342,34 @@ v -cc clang -path '@vlib|@vmodules|build-support' \
 
 Use `x86_64` and `build-amd64-v/staging` for the amd64 layer.
 
+## Hyprland runtime
+
+The AArch64 Hyprland stage records the selected Alpine APKs for Hyprland,
+foot, fonts, cursors, keyboard layouts, software rendering and their runtime
+dependencies in `/usr/share/vinix/provenance/alpine-hyprland.json`. The stage
+retains `runtime-packages.txt` and the downloaded APKs. The receipt records
+each archive's SHA-256, declared license and available Alpine recipe metadata.
+
+The image manifest's optional `alpine_hyprland` field binds the receipt and
+lists regular files whose original paths and bytes match the selected APKs.
+Vinix replaces the Aquamarine library with its rebuilt framebuffer backend
+at the same path, so the replacement has an image digest outside the APK
+match list. Materialized library aliases and the software renderer copied
+to a private directory may also fall outside that match list.
+
+Rebuild with `./scripts/build-hyprland-aarch64.sh`, then build the full
+AArch64 desktop image with the staged Hyprland layer. Earlier images and
+manifests verify with the field absent. The fixture checks the staged
+Hyprland and foot executables and the rebuilt Aquamarine library.
+
+```sh
+v -cc clang -path '@vlib|@vmodules|.|build-support|tools/accounts' \
+  -o /tmp/vinix-image-manifest build-support/isoboot/imagemanifest/main.v
+v -cc clang -path '@vlib|@vmodules|build-support' \
+  run tests/iso-hyprland-provenance /tmp/vinix-image-manifest \
+  build-aarch64-hyprland/staging /path/to/new-state
+```
+
 ## Verification
 
 Both userland build scripts completed with development tools enabled. The

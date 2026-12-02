@@ -27,7 +27,7 @@ if [ "$(uname -m)" != aarch64 ] && [ "$(uname -m)" != arm64 ]; then
     exit 1
 fi
 
-for tool in curl tar patch python3 cmake ninja pkg-config clang clang++ ld.lld \
+for tool in curl tar patch cmake ninja pkg-config clang clang++ ld.lld \
     file install; do
     if ! command -v "$tool" >/dev/null 2>&1; then
         echo "missing build tool: $tool" >&2
@@ -250,6 +250,9 @@ printf '%s\n' \
     "aquamarine=$AQUAMARINE_VERSION vinix-framebuffer-backend" \
     "alpine=edge aarch64" \
     > "$STAGING/usr/share/vinix/hyprland"
+
+"$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/alpine-provenance.v" \
+    stage hyprland "$STAGING" "$ALPINE_ARCH" "$ALPINE_MIRROR" "$RUNTIME_LIST" "$DOWNLOADS"
 
 echo "==> Hyprland staging ready: $STAGING"
 du -sh "$STAGING"

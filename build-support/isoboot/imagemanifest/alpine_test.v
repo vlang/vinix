@@ -59,6 +59,7 @@ fn test_image_receipts_match_payload_independently() ! {
 		apkprovenance.libreoffice_receipt_path:     overwritten
 		apkprovenance.qemu_system_receipt_path:     matching
 		apkprovenance.tcc_receipt_path:             overwritten
+		apkprovenance.hyprland_receipt_path:        matching
 	}, '')!
 	image := capture_archive(path, Artifact{}, 'x86_64', none)!
 	network := image.alpine_network or { return error('missing Alpine network provenance') }
@@ -74,6 +75,7 @@ fn test_image_receipts_match_payload_independently() ! {
 	libreoffice := image.alpine_libreoffice or { return error('missing Alpine LibreOffice provenance') }
 	qemu_system := image.alpine_qemu_system or { return error('missing Alpine QEMU system provenance') }
 	tcc := image.alpine_tcc or { return error('missing Alpine TCC provenance') }
+	hyprland := image.alpine_hyprland or { return error('missing Alpine Hyprland provenance') }
 	assert network.receipt_sha256 == sha256.hexhash(matching)
 	assert network.packages[0].matching_files == ['/usr/bin/example']
 	assert toolchain.receipt_sha256 == sha256.hexhash(overwritten)
@@ -99,6 +101,8 @@ fn test_image_receipts_match_payload_independently() ! {
 	assert qemu_system.packages[0].matching_files == ['/usr/bin/example']
 	assert tcc.receipt_sha256 == sha256.hexhash(overwritten)
 	assert tcc.packages[0].matching_files.len == 0
+	assert hyprland.receipt_sha256 == sha256.hexhash(matching)
+	assert hyprland.packages[0].matching_files == ['/usr/bin/example']
 }
 
 fn test_image_rejects_invalid_alpine_receipts() ! {
@@ -139,6 +143,7 @@ fn test_image_preserves_legacy_manifests() ! {
 	assert !legacy_text.contains('alpine_libreoffice')
 	assert !legacy_text.contains('alpine_qemu_system')
 	assert !legacy_text.contains('alpine_tcc')
+	assert !legacy_text.contains('alpine_hyprland')
 	provenance_archive(path, {
 		apkprovenance.network_receipt_path: provenance_receipt(sha256.hexhash('network binary'))
 	}, '')!
