@@ -4,7 +4,6 @@ module main
 import desktop.sessionipc
 import net
 import os
-import time
 
 fn configure_graphical_password() ! {
 	// The fixture creates disposable credentials. Use the same work factor as
@@ -70,6 +69,39 @@ fn graphical_audio(path string, active string) ! {
 	report('GRAPHICAL SSH lock retired outstanding audio consent')
 }
 
+fn graphical_file(path string, active string, uid u32) ! {
+	upload := path + '-upload'
+	home := '/home/${owner}'
+	occupied := home + '/old'
+	saved := home + '/new'
+	os.write_file(occupied, file_fixture)!
+	os.chown(occupied, int(uid), int(uid))!
+	os.chmod(occupied, 0o600)!
+	if os.exists(upload) { return error('upload socket existed before local file consent') }
+	wait_path(upload, true, sessionipc.monotonic_millis() + 20000)!
+	report('GRAPHICAL SSH local file consent opened')
+	wait_path(upload, false, sessionipc.monotonic_millis() + 15000)!
+	if os.exists(saved) { return error('remote file was saved before local picker approval') }
+	report('GRAPHICAL SSH file socket consumed with no local save')
+	wait_path(saved, true, sessionipc.monotonic_millis() + 20000)!
+	stat := os.stat(saved)!
+	payload := '\x00graphical transfer\xff\n'
+	if os.read_file(saved)! != payload || os.read_file(occupied)! != file_fixture
+		|| stat.uid != uid || stat.mode & 0o777 != 0o600 {
+		return error('local picker changed the upload bytes, ownership, mode or existing file')
+	}
+	report('GRAPHICAL SSH local picker preserved the existing file and saved exact owner-only bytes')
+	wait_path(upload, true, sessionipc.monotonic_millis() + 10000)!
+	report('GRAPHICAL SSH local file consent opened again')
+	wait_path(upload, false, sessionipc.monotonic_millis() + 10000)!
+	report('GRAPHICAL SSH second upload awaiting a local save')
+	wait_path(active, false, sessionipc.monotonic_millis() + 10000)!
+	if os.exists(upload) || os.read_file(saved)! != payload || os.read_file(occupied)! != file_fixture {
+		return error('lock left the upload available or changed the owner’s files')
+	}
+	report('GRAPHICAL SSH lock retired the share with the second upload unsaved')
+}
+
 fn graphical_share(uid u32) ! {
 	configure_graphical_password()!
 	// The QEMU runner owns cleanup. Terminating the live session manager
@@ -92,6 +124,8 @@ fn graphical_share(uid u32) ! {
 		report('GRAPHICAL SSH viewer waiting for local consent')
 		$if graphical_ssh_audio ? {
 			graphical_audio(path, active)!
+		} $else $if graphical_ssh_file ? {
+			graphical_file(path, active, uid)!
 		} $else {
 			wait_path(active, false, sessionipc.monotonic_millis() + 15000)!
 		}

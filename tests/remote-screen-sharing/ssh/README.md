@@ -106,6 +106,25 @@ closes the picture, and returns to the greeter while SSH stays connected.
 The QEMU recording must contain the approved tone and zero frames at the
 denied tone’s level.
 
+### One-shot incoming file
+
+Use `--file` with host curl and a desktop build that supports incoming files.
+The built-in outside viewer stays connected in view-only mode. The runner
+checks that the upload socket refuses a request before local consent, then
+clicks **Receive a file** in the sharing tray. A second authenticated SSH
+account still receives a permission error. The desktop account can send one
+binary payload through its Unix-to-Unix forward and receives HTTP 204.
+A replay needs fresh local consent.
+
+The guest checks that the destination is still absent. The runner opens
+**Save received file**, enters a filename already in use, and then enters
+a new name. The guest verifies that the existing file retains its contents
+and the new file contains the exact uploaded bytes and has mode `0600` and
+the desktop account’s UID. The runner grants a second upload and locks with
+that file awaiting a save. The receiver socket stays closed, the local files
+retain their contents, and the viewer sees EOF while the SSH transports
+remain connected. The greeter paints again.
+
 The SSH fixtures opt the test accounts into `AllowStreamLocalForwarding local`
 and `AllowTcpForwarding local`. The latter also permits client-initiated TCP
 forwarding for those accounts. In the packaged OpenSSH version, disabling
@@ -221,3 +240,26 @@ screenshots, waveform and AArch64 regression records are archived at
 The decoded archive matched the original paths, bytes, types, modes and
 link targets. Archive SHA-256
 `fccb50524c2c55522f60605aa0fd75b4a6c3974eb824b9785df64e30ae6f3ef2`.
+
+### Graphical incoming file qualification
+
+On 2026-12-02, the incoming-file workflow passed on AArch64 QEMU HVF and
+x86-64 QEMU TCG. Both used the controller from source base
+`e165664bc6dfa120a6d3fc91640b755dd847a611` with the archived fixture patch.
+The guests used the previously qualified AArch64 desktop from `6bbeeecf6`,
+the x86-64 desktop from `71ecfec47`, and kernels from `c69c7fb04`. The
+OpenSSH clients and QEMU ran on one physical host.
+
+The host received two HTTP 204 responses from each guest for separately
+approved uploads. The local picker displayed its occupied-name refusal,
+preserved the original file, and saved the first payload under a new
+owner-only filename. The second payload reached the **File ready to save**
+state before the local lock closed the share. The AArch64 graphical audio
+and in-guest viewer regressions also passed.
+
+The complete boot workspaces, input binaries and digests, fixture patch,
+serial logs, SSH logs and screenshots are in
+`~/.local/state/vinix/section18-ssh-file-graphical/graphical-ssh-file.tar.zst`.
+The decoded archive matched all original paths, bytes, types, modes and
+link targets. Archive SHA-256
+`7d625015a144280ade9c123271ea1cbfa33f9cb3e7f8fa08d39bb30e145b7c6e`.

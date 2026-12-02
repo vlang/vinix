@@ -75,7 +75,7 @@ fn setup_user(user string) !u32 {
 	os.chown(authorized, int(uid), int(uid))!
 	$if external_graphical_ssh ? {
 		mut external_key := if user == owner { '/root/graphical-viewer-key.pub' } else { '' }
-		$if graphical_ssh_audio ? {
+		$if graphical_ssh_transfer ? {
 			if user == other { external_key = '/root/graphical-other-key.pub' }
 		}
 		if external_key != '' {
