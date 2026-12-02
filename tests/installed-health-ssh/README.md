@@ -13,10 +13,9 @@ update approval. The wrong key and stale approval each yield zero
 remote command invocations.
 
 Build the workstation tool and runner with V and run them with the
-signed and healthy trial workspaces from the
-[alternate slot fixture](../iso-alternate-install/README.md#supervised-live-desktop-trial).
-Use an ordinary account that can log into an unprivileged local OpenSSH
-daemon with an ephemeral authorized key.
+signed and healthy trial workspaces. Use an ordinary account that can
+log into an unprivileged local OpenSSH daemon with an ephemeral key.
+[Alternate slot fixture](../iso-alternate-install/README.md#supervised-live-desktop-trial)
 
 ```sh
 v -prod -cc clang -path '@vlib|@vmodules|.|tools/accounts' \
@@ -26,3 +25,15 @@ v -prod -cc clang -path '@vlib|@vmodules|.|tests/hardware-platform' \
 /tmp/vinix-installed-health-ssh /tmp/vinix-system-update \
     "$signed_slot_workspace" "$healthy_trial_workspace" "$new_state_dir"
 ```
+
+## Qualification
+
+Revision `d58a1e242` passed the native update reviewer tests and two runs
+with OpenSSH 10.5p1 on macOS. The second run used independent copies of the
+verified candidate cache and QEMU readiness receipts. It checked the full
+observation and each error through the production command.
+
+The retained inputs, binaries, source patch, SSH transcript and verdicts
+are in `~/.local/state/vinix/section18-ssh-health.3T535F`. The independently
+verified sibling inventory has SHA-256
+`9183f13f32bf62afe035c7b4da9dbd7621163a6d1762471ceb8551bff26b4515`.

@@ -280,9 +280,10 @@ order for a verified x86-64 QEMU slot.
 ### Observe installed desktop health over SSH
 
 Use the same `ready.json` and review inputs to collect a short health
-observation from one named host in a [fleet inventory](fleet-deployment.md).
-Set its SSH account to the ordinary user who owns the running desktop. The
-workstation needs non-interactive SSH credentials for that account.
+observation from one named host in a fleet inventory. Set its SSH account
+to the ordinary user who owns the running desktop. The workstation needs
+non-interactive SSH credentials for that account.
+[Fleet inventory format](fleet-deployment.md)
 
 ```sh
 /tmp/vinix-system-update observe-installed-health "$approved_fingerprint" \
