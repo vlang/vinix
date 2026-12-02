@@ -6,6 +6,7 @@ import json2
 import os
 import tests.development.installedproof
 import tools.development.devcore
+import tools.development.sourcecore
 import tools.packages.pkgcore
 
 const guest_fixture = '/usr/share/vinix-installed-development'
@@ -13,7 +14,7 @@ const guest_output = '/home/developer/lscpu-build'
 const kernel_output = '/home/developer/kernel-build'
 const kernel_artifact = 'kernel/bin/vinix'
 const guest_recipe = guest_fixture + '/' + installedproof.recipe
-const usage = 'Usage: development-installed-main [--arch arm64|amd64] [--package NATIVE_CLI CLI_SHA256 | --kernel KERNEL_PLAN PLAN_SHA256 | --desktop | --desktop-seat] BASE_ISO ISO_SHA256 SDK_ARCHIVE SDK_SHA256 SOURCE_REVISION QMP_CLIENT NEW_STATE'
+const usage = 'Usage: development-installed-main [--arch arm64|amd64] [--package NATIVE_CLI CLI_SHA256 | --kernel KERNEL_PLAN PLAN_SHA256 | --desktop | --desktop-seat | --userland] BASE_ISO ISO_SHA256 SDK_ARCHIVE SDK_SHA256 SOURCE_REVISION QMP_CLIENT NEW_STATE'
 
 enum DesktopQualification {
 	none
@@ -38,6 +39,47 @@ fn pin(root string, path string) !devcore.Pin {
 	return devcore.Pin{path, devcore.file_hash(root + path)!}
 }
 
+fn write_package_recipe(root string, architecture string) ! {
+	recipe := root + guest_recipe
+	os.write_file(recipe, json2.encode(pkgcore.Package{
+		id:           installedproof.package_id
+		version:      installedproof.package_version
+		architecture: architecture
+		name:         'Native lscpu fixture'
+		license:      'GPL-2.0-or-later'
+		kind:         'native'
+		entrypoint:   installedproof.entrypoint
+		permissions:  ['files']
+	}) + '\n')!
+	os.chmod(recipe, 0o644)!
+}
+
+fn package_steps(executable string, architecture string) []devcore.BuildStep {
+	manifest := installedproof.manifest(architecture)
+	return [
+		devcore.BuildStep{
+			name: 'prepare-payload'
+			argv: ['{busybox}', 'mkdir', '-p', os.dir(installedproof.payload)]
+		},
+		devcore.BuildStep{
+			name:      'copy-payload'
+			argv:      ['{busybox}', 'cp', 'lscpu', installedproof.payload]
+			artifacts: [installedproof.payload]
+		},
+		devcore.BuildStep{
+			name:      'pack-package'
+			argv:      [executable, 'pack', guest_recipe, 'payload', 'repository']
+			artifacts: ['repository/' + manifest]
+		},
+		devcore.BuildStep{
+			name:      'archive-package'
+			argv:      ['{busybox}', 'tar', '-cf', installedproof.archive, '-C', 'repository',
+				manifest, 'objects']
+			artifacts: [installedproof.archive]
+		},
+	]
+}
+
 fn write_plan(root string, arch string, packaging bool) !devcore.BuildPlan {
 	v_args := ['{v}', '-cc', '{gcc}', '-gc', 'none', '-d', 'no_backtrace']
 	project := guest_fixture + '/lscpu'
@@ -53,44 +95,11 @@ fn write_plan(root string, arch string, packaging bool) !devcore.BuildPlan {
 	]
 	if packaging {
 		architecture := package_arch(arch)
-		manifest := installedproof.manifest(architecture)
-		recipe := root + guest_recipe
-		os.write_file(recipe, json2.encode(pkgcore.Package{
-			id:           installedproof.package_id
-			version:      installedproof.package_version
-			architecture: architecture
-			name:         'Native lscpu fixture'
-			license:      'GPL-2.0-or-later'
-			kind:         'native'
-			entrypoint:   installedproof.entrypoint
-			permissions:  ['files']
-		}) + '\n')!
-		os.chmod(recipe, 0o644)!
+		write_package_recipe(root, architecture)!
 		inputs << pin(root, guest_recipe)!
 		tools['package'] = pin(root, installedproof.package_cli)!
 		tools['busybox'] = pin(root, '/bin/busybox')!
-		steps << [
-			devcore.BuildStep{
-				name: 'prepare-payload'
-				argv: ['{busybox}', 'mkdir', '-p', os.dir(installedproof.payload)]
-			},
-			devcore.BuildStep{
-				name:      'copy-payload'
-				argv:      ['{busybox}', 'cp', 'lscpu', installedproof.payload]
-				artifacts: [installedproof.payload]
-			},
-			devcore.BuildStep{
-				name:      'pack-package'
-				argv:      ['{package}', 'pack', guest_recipe, 'payload', 'repository']
-				artifacts: ['repository/' + manifest]
-			},
-			devcore.BuildStep{
-				name:      'archive-package'
-				argv:      ['{busybox}', 'tar', '-cf', installedproof.archive, '-C', 'repository',
-					manifest, 'objects']
-				artifacts: [installedproof.archive]
-			},
-		]
+		steps << package_steps('{package}', architecture)
 	}
 	plan := devcore.BuildPlan{
 		source:          devcore.Pin{project, devcore.tree_hash(root + project)!}
@@ -101,6 +110,66 @@ fn write_plan(root string, arch string, packaging bool) !devcore.BuildPlan {
 		steps:           steps
 	}
 	path := root + guest_fixture + '/plan.json'
+	os.write_file(path, json2.encode(plan, prettify: true) + '\n')!
+	os.chmod(path, 0o644)!
+	return plan
+}
+
+fn write_userland_plan(root string, repo string, revision string, arch string) !devcore.BuildPlan {
+	architecture := package_arch(arch)
+	project := root + installedproof.userland_source
+	os.mkdir(project, mode: 0o755)!
+	os.chmod(project, 0o755)!
+	sourcecore.export_native_userland(repo, revision, project)!
+	os.write_file(project + '/SOURCE_REVISION', revision + '\n')!
+	os.chmod(project + '/SOURCE_REVISION', 0o644)!
+	write_package_recipe(root, architecture)!
+	mut inputs := [pin(root, '/usr/bin/vinix-build')!, pin(root, guest_recipe)!,
+		pin(root, '/usr/lib/libc.a')!, pin(root, '/usr/lib/Scrt1.o')!,
+		pin(root, '/usr/lib/crti.o')!, pin(root, '/usr/lib/crtn.o')!]
+	for path in ['/usr/lib/vlang', '/usr/libexec/gcc', '/usr/lib/gcc', '/usr/include', '/lib',
+		'/usr/${architecture}-alpine-linux-musl/bin'] {
+		inputs << devcore.Pin{path, devcore.tree_hash(root + path)!}
+	}
+	v_args := ['{v}', '-nocache', '-no-retry-compilation', '-no-parallel', '-no-memory-limit',
+		'-musl', '-gc', 'none', '-cc', '{gcc}', '-arch', arch]
+	mut steps := []devcore.BuildStep{}
+	for name in installedproof.userland_utilities {
+		steps << devcore.BuildStep{
+			name: 'compile-' + name
+			argv: [...v_args, '-os', 'vinix', '-o', '{work}/' + name, '{work}/util-vinix/' + name]
+			artifacts: [name]
+		}
+	}
+	steps << devcore.BuildStep{
+		name: 'compile-vinix-init'
+		argv: [...v_args, '-os', 'vinix', '-o', '{work}/vinix-init', '{work}/init']
+		artifacts: ['vinix-init']
+	}
+	steps << devcore.BuildStep{
+		name: 'compile-vinix-package'
+		argv: [...v_args, '-os', 'linux', '-path', sourcecore.native_package_module_path('{work}'),
+			'-o', '{work}/vinix-package', '{work}/tools/packages/main.v']
+		artifacts: ['vinix-package']
+	}
+	for probe in installedproof.userland_probes(architecture) {
+		steps << devcore.BuildStep{ name: probe.step, argv: ['{work}/' + probe.program, ...probe.args] }
+	}
+	steps << package_steps('{work}/vinix-package', architecture)
+	plan := devcore.BuildPlan{
+		source: devcore.Pin{installedproof.userland_source, devcore.tree_hash(project)!}
+		inputs: inputs
+		tools: {
+			'v': pin(root, '/usr/lib/vlang/v')!
+			'gcc': pin(root, '/usr/bin/gcc')!
+			'busybox': pin(root, '/bin/busybox')!
+		}
+		epoch: 1700000000
+		timeout_seconds: 600
+		environment: { 'VJOBS': '1', 'V_C_ERROR_BUG_REPORT_DISABLED': '1' }
+		steps: steps
+	}
+	path := root + installedproof.userland_plan
 	os.write_file(path, json2.encode(plan, prettify: true) + '\n')!
 	os.chmod(path, 0o644)!
 	return plan
@@ -203,7 +272,7 @@ fn install_kernel_plan(root string, revision string, input devcore.Pin) !devcore
 	return plan
 }
 
-fn prepare(args []string, state string, repo string, v string, arch string, package_input devcore.Pin, kernel_input devcore.Pin, desktop DesktopQualification) !devcore.BuildPlan {
+fn prepare(args []string, state string, repo string, v string, arch string, package_input devcore.Pin, kernel_input devcore.Pin, desktop DesktopQualification, userland bool) !devcore.BuildPlan {
 	iso := os.real_path(args[0])
 	sdk := os.real_path(args[2])
 	for input in [devcore.Pin{iso, args[1]}, devcore.Pin{sdk, args[3]}] {
@@ -222,12 +291,14 @@ fn prepare(args []string, state string, repo string, v string, arch string, pack
 	os.chmod(root + guest_fixture, 0o755)!
 	revision := os.exec(['git', '-C', repo, 'rev-parse', '--verify', args[4] + '^{commit}'])
 	if revision.exit_code != 0 || revision.output.trim_space() != args[4] {
-		return error('supply the full Git commit ID for the lscpu source')
+		return error('supply the full Git commit ID for the build source')
 	}
 	plan := if kernel_input.path != '' {
 		install_kernel_plan(root, args[4], kernel_input)!
 	} else if desktop != .none {
 		write_desktop_plan(root, args[4], desktop)!
+	} else if userland {
+		write_userland_plan(root, repo, args[4], arch)!
 	} else {
 		project := root + guest_fixture + '/lscpu'
 		os.mkdir(project, mode: 0o755)!
@@ -272,7 +343,7 @@ fn prepare(args []string, state string, repo string, v string, arch string, pack
 	qmp := os.real_path(args[5])
 	os.write_file(state + '/inputs.json', json2.encode({
 		'architecture':                arch
-		'workload':                    if desktop == .seat { 'desktop-seat' } else if desktop == .readback { 'desktop' } else if kernel_input.path != '' { 'kernel' } else { 'lscpu' }
+		'workload':                    if desktop == .seat { 'desktop-seat' } else if desktop == .readback { 'desktop' } else if kernel_input.path != '' { 'kernel' } else if userland { 'userland' } else { 'lscpu' }
 		'package_cli_path':            package_input.path
 		'package_cli_sha256':          package_input.sha256
 		'kernel_plan_path':             kernel_input.path
@@ -290,6 +361,10 @@ fn prepare(args []string, state string, repo string, v string, arch string, pack
 		'host_v_sha256':               devcore.file_hash(v)!
 		'cross_gcc_sha256':            devcore.file_hash(cc)!
 	}) + '\n')!
+	if userland {
+		os.write_file(state + '/userland-proof-source.sha256',
+			devcore.file_hash(repo + '/tests/development/installedproof/userland.v')! + '\n')!
+	}
 	return plan
 }
 
@@ -367,14 +442,17 @@ fn export_evidence(state string, plan devcore.BuildPlan, arch string, kernel boo
 	prepare_debugfs_view(partition)!
 	debugfs := executable('debugfs', 'VINIX_DEBUGFS')!
 	mut artifacts := map[string]string{}
-	output := if desktop != .none { installedproof.desktop_output } else if kernel { kernel_output } else { guest_output }
+	userland := plan.source.path == installedproof.userland_source
+	output := if desktop != .none { installedproof.desktop_output } else if kernel { kernel_output }
+		else if userland { installedproof.userland_output } else { guest_output }
 	mut proof_files := if desktop != .none { installedproof.desktop_files.clone()
 		} else if kernel { ['receipt.json', 'work/' + kernel_artifact, 'kernel.log']
+		} else if userland { installedproof.userland_files(package_arch(arch))
 		} else { ['receipt.json', 'work/lscpu', 'test.log', 'compile.log', 'run.log'] }
 	for name in [...proof_files, 'persisted.sha256'] {
 		artifacts[name] = dump_artifact(debugfs, partition, output, name, evidence + '/' + os.file_name(name))!
 	}
-	if 'package' in plan.tools {
+	if userland || 'package' in plan.tools {
 		for name in installedproof.package_files(package_arch(arch), artifacts['work/lscpu']) {
 			relative := name.trim_string_left('work/')
 			artifacts[name] = dump_artifact(debugfs, partition, output, name, evidence + '/package/' + relative)!
@@ -382,8 +460,9 @@ fn export_evidence(state string, plan devcore.BuildPlan, arch string, kernel boo
 		}
 		verify_package(evidence, package_arch(arch), artifacts)!
 	}
-	plan_name := if desktop != .none { '/desktop-plan.json' } else if kernel { '/kernel-plan.json' } else { '/plan.json' }
-	plan_text := os.read_file(state + '/rootfs' + guest_fixture + plan_name)!
+	plan_path := if userland { installedproof.userland_plan } else { guest_fixture +
+		if desktop != .none { '/desktop-plan.json' } else if kernel { '/kernel-plan.json' } else { '/plan.json' } }
+	plan_text := os.read_file(state + '/rootfs' + plan_path)!
 	os.write_file(evidence + '/plan.json', plan_text)!
 	receipt := json2.decode[devcore.BuildReceipt](os.read_file(evidence + '/receipt.json')!,
 		strict: true
@@ -420,6 +499,15 @@ fn export_evidence(state string, plan devcore.BuildPlan, arch string, kernel boo
 	}
 	if kernel {
 		require_elf(evidence + '/vinix', arch)!
+		return
+	}
+	if userland {
+		for name in installedproof.userland_programs { require_elf(evidence + '/' + name, arch)! }
+		for probe in installedproof.userland_probes(package_arch(arch)) {
+			if !os.read_file(evidence + '/' + probe.step + '.log')!.contains(probe.expected) {
+				return error('unexpected installed output from ' + probe.step)
+			}
+		}
 		return
 	}
 	tests := os.read_file(evidence + '/test.log')!
@@ -470,6 +558,7 @@ fn qualify(arguments []string) ! {
 	mut package_input := devcore.Pin{}
 	mut kernel_input := devcore.Pin{}
 	mut desktop := DesktopQualification.none
+	mut userland := false
 	mut args := arguments.clone()
 	if args.len > 0 && args[0] == '--arch' {
 		if args.len < 2 || args[1] !in ['arm64', 'amd64'] { return error(usage) }
@@ -489,6 +578,9 @@ fn qualify(arguments []string) ! {
 		if arch != 'arm64' { return error(usage) }
 		desktop = if args[0] == '--desktop-seat' { .seat } else { .readback }
 		args = args[1..]
+	} else if args.len > 0 && args[0] == '--userland' {
+		userland = true
+		args = args[1..]
 	}
 	if args.len != 7 { return error(usage) }
 	state := os.abs_path(args[6])
@@ -497,7 +589,7 @@ fn qualify(arguments []string) ! {
 	v := executable('v', 'VEXE')!
 	println('Preparing the installation fixture in ${state}')
 	kernel := kernel_input.path != ''
-	plan := prepare(args, state, repo, v, arch, package_input, kernel_input, desktop)!
+	plan := prepare(args, state, repo, v, arch, package_input, kernel_input, desktop, userland)!
 	runner := state + '/partition-runner'
 	command([v, '-cc', 'cc', '-o', runner, repo + '/tests/iso-partition-install/main.v'],
 		state + '/build-runner.log')!
@@ -506,6 +598,10 @@ fn qualify(arguments []string) ! {
 	mode := if desktop == .seat { '--desktop-seat' } else if desktop == .readback { '--desktop-development' } else if kernel { '--kernel-development' } else { '--development' }
 	command([runner, arch, state + '/fixture.iso', qmp, state + '/vm', mode], state + '/run.log')!
 	export_evidence(state, plan, arch, kernel, desktop)!
+	if userland {
+		println('Installed Vinix rebuilt six shipped programs as UID/GID 1000 and packed its rebuilt lscpu. The exact outputs ran after a cold boot.')
+		return
+	}
 	if desktop == .seat {
 		println('Installed Vinix built the desktop as UID/GID 1000 and painted with the same ELF after a cold boot.')
 		return

@@ -13,7 +13,8 @@ pub fn export_native_userland(root string, commit string, destination string) ! 
 	export(root, commit, ['util-vinix', 'init', 'tools/packages/main.v',
 		'tools/packages/pkgcore', 'tools/packages/pkgprotocol', 'tools/packages/signing',
 		'tools/packages/pkgadmin', 'tools/packages/pkglaunch', 'tools/packages/appsdk',
-		'tools/packages/x11auth', 'tools/packages/audiopcm', 'tools/accounts/authclient',
+		'tools/packages/x11auth', 'tools/packages/audiopcm', 'tools/packages/launchhold',
+		'tools/packages/wineadapter', 'tools/accounts/authclient',
 		'tools/accounts/authproto', 'compat/ios/plist'], destination, native_source)!
 }
 

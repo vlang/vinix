@@ -31,6 +31,7 @@ struct Workload {
 	output string
 	kernel bool
 	desktop bool
+	userland bool
 }
 
 fn installed_workload() Workload {
@@ -39,6 +40,9 @@ fn installed_workload() Workload {
 	}
 	if os.exists(fixture + '/desktop-plan.json') {
 		return Workload{plan: fixture + '/desktop-plan.json', output: installedproof.desktop_output, desktop: true}
+	}
+	if os.exists(installedproof.userland_plan) {
+		return Workload{plan: installedproof.userland_plan, output: installedproof.userland_output, userland: true}
 	}
 	return Workload{plan: fixture + '/plan.json', output: home + '/lscpu-build'}
 }
@@ -81,8 +85,31 @@ fn package_evidence(output string, device u64, architecture string, digest strin
 	return evidence
 }
 
+fn userland_evidence(output string, device u64, architecture string) !string {
+	mut evidence := ''
+	mut lscpu_digest := ''
+	for name in installedproof.userland_files(architecture) {
+		hash := artifact_hash(output, name, device)!
+		evidence += hash + '  ' + name + '\n'
+		if name == 'work/lscpu' { lscpu_digest = hash }
+		if name.starts_with('work/') { println('${prefix} USERLAND ${name[5..]} ${hash}') }
+	}
+	for probe in installedproof.userland_probes(architecture) {
+		result := os.exec_opt([output + '/work/' + probe.program, ...probe.args])!
+		require(result.exit_code == 0 && result.output.contains(probe.expected)
+			&& result.output == os.read_file(output + '/' + probe.step + '.log')!,
+			'persisted program output differs from ' + probe.step + ': ' + result.output)!
+		if probe.step == 'inspect-lscpu' {
+			require(result.output.contains('CPU Count:        2\n'), 'unexpected online CPU count')!
+		}
+	}
+	return evidence + package_evidence(output, device, architecture, lscpu_digest)!
+}
+
 fn check_output(workload Workload, device u64) !string {
 	output := workload.output
+	architecture := $if amd64 { 'x86_64' } $else { 'aarch64' }
+	if workload.userland { return userland_evidence(output, device, architecture) }
 	mut evidence := ''
 	if workload.desktop {
 		for name in installedproof.desktop_files {
@@ -109,7 +136,6 @@ fn check_output(workload Workload, device u64) !string {
 	tests := os.read_file(output + '/test.log')!
 	require(tests.contains('4 passed, 4 total'), 'lscpu parser tests did not report all four passes')!
 	probe := os.exec_opt([output + '/work/lscpu'])!
-	architecture := $if amd64 { 'x86_64' } $else { 'aarch64' }
 	require(probe.exit_code == 0 && probe.output.contains('Architecture:     ${architecture}\n')
 		&& probe.output.contains('CPU Count:        2\n')
 		&& probe.output == os.read_file(output + '/run.log')!, 'lscpu output differs from the build run: ' +
@@ -174,8 +200,14 @@ fn developer(workload Workload, device u64, verify bool) ! {
 		result := os.exec(['/usr/bin/vinix-build', 'build', workload.plan, output])
 		println(result.output.trim_space())
 		if result.exit_code != 0 {
-			for name in ['kernel', 'test', 'compile', 'run', 'prepare-payload', 'copy-payload', 'pack-package',
-				'archive-package'] {
+			mut names := ['kernel', 'test', 'compile', 'run', 'prepare-payload', 'copy-payload', 'pack-package',
+				'archive-package']
+			if workload.userland {
+				architecture := $if amd64 { 'x86_64' } $else { 'aarch64' }
+				names << installedproof.userland_programs.map('compile-' + it)
+				names << installedproof.userland_probes(architecture).map(it.step)
+			}
+			for name in names {
 				log := os.read_file(output + '/' + name + '.log') or { continue }
 				println(log[if log.len > 32768 { log.len - 32768 } else { 0 }..].trim_space())
 			}
@@ -205,9 +237,14 @@ fn run() !string {
 		inputs << ['/usr/bin/tcc', installedproof.desktop_builder, installedproof.desktop_source + '/SOURCE_REVISION']
 		if seat { inputs << [installedproof.desktop_launcher, installedproof.desktop_seat_fixture] }
 	} else {
-		inputs << ['/usr/bin/gcc', if workload.kernel { '/source/SOURCE_REVISION' } else { fixture + '/lscpu/main.v' }]
+		inputs << ['/usr/bin/gcc', if workload.kernel { '/source/SOURCE_REVISION' }
+			else if workload.userland { installedproof.userland_source + '/SOURCE_REVISION' }
+			else { fixture + '/lscpu/main.v' }]
 	}
-	if os.exists(package_recipe) { inputs << [package_recipe, installedproof.package_cli] }
+	if os.exists(package_recipe) {
+		inputs << package_recipe
+		if !workload.userland { inputs << installedproof.package_cli }
+	}
 	for path in inputs {
 		own_path(path, device, 0, 0)!
 		require((os.lstat(path)!).mode & 0o022 == 0, 'writable installed input: ' + path)!

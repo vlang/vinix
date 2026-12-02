@@ -146,6 +146,33 @@ to the developer's login session. It waits for the compositor's first-frame
 marker and monitors the same process for ten more seconds. The host then
 captures the frame through QMP in `vm/desktop.ppm`.
 
+## Optional native userland build
+
+Pass `--userland` to build the shipped `chsh`, `fetch`, `mount`, `lscpu`,
+`init` and `vinix-package` from a full Vinix source revision. Use the same
+partition installer and pinned native GCC and V SDK as the basic installed
+gate. The controller exports the committed source closure for all six
+programs and pins it alongside V, GCC, BusyBox, the compiler and runtime
+trees, and the package recipe.
+
+```sh
+VINIX_PARTITION_DEVELOPMENT_TIMEOUT=3600 \
+v -cc cc -path '@vlib|@vmodules|.|tools' run \
+  tests/native-guest-tools/development-installed-main.v \
+  --userland /path/to/partition-install.iso ISO_SHA256 \
+  /path/to/sdk.tar.gz SDK_SHA256 VINIX_SOURCE_REVISION \
+  /path/to/vinix-qmp /path/to/new-state-dir
+```
+
+On the first disk-only boot, UID/GID 1000 builds all six programs,
+checks their read-only entry points and uses the rebuilt package CLI to
+pack the rebuilt `lscpu`. On both disk-only boots the developer executes
+the exact ELF files, compares the output with the build logs, and verifies
+the package payload and archive. The host extracts the ELFs, logs, receipt,
+manifest and package payload from the stopped VJFS system. It checks that
+all six programs target the selected architecture and the package contains
+the rebuilt `lscpu`. The rebuilt `init` runs its `--version` entry point.
+
 ## AArch64 run on 2 December 2026
 
 QEMU 11.1.3 with HVF installed the fixture on a disposable GPT disk and
@@ -322,3 +349,43 @@ with the archived source changes.
 
 - Archive `/Users/alex/.local/state/vinix/section17-installed-desktop-20261202/qualification.tar.zst`
 - SHA-256 `d7cd937ba2d012d6fcda58f238a3051ab6ee3bbed7e7e5251c32c1650f47cd1b`
+
+## AArch64 installed userland qualification on 2 December 2026
+
+QEMU 11.1.3 with HVF installed a fresh VJFS system. With the installer
+detached, UID/GID 1000 used the pinned native V compiler and Alpine GCC
+14.2.0 to build `chsh`, `fetch`, `mount`, `lscpu`, `init` and
+`vinix-package` from Vinix revision `fd618d0c21d2e03e63525b4808e5cb5f9ae28a52`.
+The SDK's V source pin was `0a4108c8ff538f4a998e9db9b935c1b3e45a6196`.
+All 17 plan steps completed. The rebuilt `vinix-package` packed the rebuilt
+`lscpu` into a local unsigned package.
+
+The second disk-only boot ran the same six ELFs as UID/GID 1000 and matched
+their versions, CPU inspection and package capabilities to the first boot's
+logs. Independent host readback matched the persisted receipt, ELFs,
+manifest, repository object and archived payload. The guest ran the
+`init --version` entry point. Booting that ELF as PID 1 remains open.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Exported source tree | `b4bdc1f55ba400e49c4da7cf313a463d1baf6276e5c63c22160bbdaeb467f33a` |
+| Installed build plan | `1d6cdc8b8abe0cd3607fefd7c6f3f0eac167257942b745cbcff85f14fefdc2f4` |
+| Rebuilt `vinix-package` | `9c9d1ce2500d4d8769658845084915be17d1683b6b1def4385d8cfce45b9f6d1` |
+| Rebuilt `lscpu` and payload object | `60e226c42ed61fa94cea52aba129ec7b139d24faf9bfcd7be6394341042f733a` |
+| Local package archive | `45d67ec4be40192a0fb278782d4ee06c512f5feb3429aebc8310130b799ec6cb` |
+| Fixture installer ISO | `3d58f3b850f6b7af3ad679cc6ff853cfb735f83f78402844a3234d857c221ee8` |
+| Installed disk, 6 GiB raw | `b46832e5a8956aee21f335e01dbfe12f0a46fbd5bcc37b9624c59faf3db1c4ff` |
+
+The first installed run exposed two missing imports from the native source
+export. The corrected export includes `launchhold` and `wineadapter` and
+translated successfully from the exported tree alone. All five development
+host test files passed. The guest fixture also cross-linked for x86-64. The
+prebuilt package regression passed both disk-only boots, and a wrong SDK
+digest was rejected before extraction.
+
+The native receipts, extraction logs, fixture ISOs, build sources and
+compressed target disks are retained under
+`/Users/alex/.local/state/vinix/section17-installed-userland-20261202/audit`.
+Both decoded disk streams matched the original disk checksums. All 138 files
+passed verification against `SHA256SUMS` with manifest SHA-256
+`accd9364db103ca86ff3f122686d58c6bfaeea84b14ca30fe8099eb518d73ee3`.
