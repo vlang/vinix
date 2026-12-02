@@ -71,6 +71,20 @@ receipt/serial log in `mount-firmware-arm-all-after-a` and host tests in
 Logical size remains 64 MiB. This changes host storage allocation, not the guest
 firmware format; disk savings depend on filesystem sparse-file support.
 
+On macOS 27.2, the host APFS volume allocated 1,052,672 bytes after flushing
+the 1,048,583-byte test copy. A direct positioned-write control reproduced
+the allocation and retained its holes when they were explicitly marked
+before flushing. The Darwin copier now marks complete blocks inside the
+zero ranges skipped by the copy. Both unchanged guesthost test files passed,
+including the allocation bound, byte-for-byte comparison, independent writes
+and partial-copy cleanup. The firmware test also cross-linked against
+AArch64 Linux musl. [Darwin hole-punch interface](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/kern_descrip.c#L3181)
+
+The inputs, source patch and validation logs are retained under
+`~/.local/state/vinix/section17-firmware-sparse-20261202`. The 12-file
+`SHA256SUMS` manifest verified with SHA-256
+`abea1a4c394201699590e48c6ab1f2fa8e71ddde0d27574e4eefd26985e4836d`.
+
 Fresh ARM, Rosetta x86 and ARM ASan/UBSan hosts pass the original twelve runner
 test methods, including all three forbidden userspace markers, a 200,000-byte
 final drain, late failure and unsettled-panic timeout. Additional native checks
