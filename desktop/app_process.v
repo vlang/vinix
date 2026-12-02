@@ -76,6 +76,8 @@ const app_extended_settings_icons = u32(128)
 // What the desktop draws with, above the pointer speed in the same field.
 const app_extended_renderer = u32(256)
 const app_extended_window_title = u32(512)
+// The hosted client accepts a Kitty key record and its legacy text fallback.
+const app_extended_physical_keys = u32(1024)
 const app_extended = app_extended_luna | app_extended_taskbar_visibility | app_extended_client_frame | app_extended_toolbar_glyphs | app_extended_pointer_speed | app_extended_controls | app_extended_wallpapers | app_extended_settings_icons | app_extended_renderer | app_extended_window_title
 const app_extended_option = '--app-extended='
 const app_extended_mark = [u8(`V`), `E`, `X`, `T`]!
@@ -178,6 +180,7 @@ enum AppCommand as u8 {
 	prepare_close
 	desktop_service_reply
 	rich_paste
+	physical_key
 }
 
 struct AppPointerPayload {
@@ -1466,6 +1469,11 @@ fn run_app_process(options AppProcessOptions) {
 					break
 				}
 			}
+			.physical_key {
+				// Only clients advertising app_extended_physical_keys accept this command.
+				free_app_payload(payload)
+				break
+			}
 		}
 		free_app_payload(payload)
 	}
@@ -1759,11 +1767,19 @@ fn (mut a RemoteApp) handle(event_id string) ! {
 }
 
 fn (mut a RemoteApp) key_input(text string) {
+	a.send_key_input(.key_input, text)
+}
+
+fn (a &RemoteApp) wants_physical_keys() bool {
+	return a.keyboard && !a.closed && a.peer_extended & app_extended_physical_keys != 0
+}
+
+fn (mut a RemoteApp) send_key_input(command AppCommand, text string) {
 	if !a.keyboard {
 		return
 	}
 	a.tree_stale = true
-	reply := a.transact(.key_input, 0, 0, text) or { return }
+	reply := a.transact(command, 0, 0, text) or { return }
 	if reply.ok && (a.desktop_services || a.clipboard_copy) && reply.payload.len > 0 {
 		a.handle_native_operation(unsafe { tos(reply.payload.data, reply.payload.len) })
 	}

@@ -37,3 +37,26 @@ The [artifact directory](</Users/alex/.local/state/vinix/ui2-title.aFWqpM/artifa
 contains the test ISO, screenshot, serial log, and host test output.
 `SHA256SUMS` has SHA-256
 `14b36bda8709e27502ba91fd2ce338ef4c4079b6448e23272183647123c410b9`.
+
+## Physical keyboard shortcuts
+
+The ARM64 test image uses the Vinix 2026-11-28 release kernel and the live
+initramfs from the hosted UI2 window-title check. The compositor was rebuilt
+from Vinix `745e38a7f248e643cdd53dce2d93b832411346bd` with this change. The
+ARM64 and amd64 Witty packages were rebuilt from
+`a5f12f2422fd1717dace27e33771b42545b42055` with the Vinix keyboard patch.
+Both passed static ELF inspection.
+
+- On ARM64 QEMU with a VirtIO keyboard, Ctrl+Shift+T opened a tab,
+  Ctrl+Page Up selected the previous tab, and Alt+2 selected the second tab.
+  The two tabs showed distinct shell output.
+- Ctrl+Shift+F opened search and matched text in the active pane. Escape
+  dismissed it. Ctrl+C interrupted `sleep 20` and the shell accepted another
+  command. Ctrl+Shift+W closed the selected tab after confirmation, and
+  Ctrl+Shift+O created a split pane.
+- The Witty decoder, framebuffer window, window shortcut, switcher, and client
+  frame checks passed. The keyboard-layout suite hit the existing
+  `missing Keyboard category` assertion on both the base and changed source.
+
+The test ISO, binaries, QEMU screenshots and serial output, host test logs,
+and checksums are saved together. [Artifacts](/Users/alex/.local/state/vinix/witty-keys.YfWniK)

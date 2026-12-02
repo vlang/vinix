@@ -119,8 +119,9 @@ fn build(arch string, clang string, sysroot string, gcc string, cache string, vi
 	source := witty_source(vinix)!
 	revision := run(['git', '-C', source, 'rev-parse', 'HEAD'])!
 	compiler := os.getenv('VINIX_WITTY_V')
+	keyboard_patch := os.join_path(os.dir(@FILE), 'physical-keys.patch')
 	mut inputs := [arch, revision, clang, run([clang, '--version'])!, sysroot, gcc, compiler]
-	for path in [@FILE, os.join_path(vinix, 'desktop/tools/ui2_vinix_backend.v'),
+	for path in [@FILE, keyboard_patch, os.join_path(vinix, 'desktop/tools/ui2_vinix_backend.v'),
 		os.join_path(sysroot, 'usr/lib/libc.a'), os.join_path(sysroot, 'usr/lib/libstdc++.a')] {
 		inputs << sha256.hexhash(os.read_file(path)!)
 	}
@@ -135,6 +136,7 @@ fn build(arch string, clang string, sysroot string, gcc string, cache string, vi
 	checkout := os.join_path(work, 'source')
 	run(['git', 'clone', '-q', '--shared', '--no-checkout', source, checkout])!
 	run(['git', '-C', checkout, 'checkout', '-q', '--detach', revision])!
+	run(['git', '-C', checkout, 'apply', keyboard_patch])!
 	v := if compiler != '' { os.real_path(compiler) } else { build_compiler(checkout, work)! }
 	cc := os.join_path(work, 'vinix-witty-cc')
 	cxx := os.join_path(work, 'vinix-witty-cxx')

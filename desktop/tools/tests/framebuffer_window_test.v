@@ -176,6 +176,11 @@ fn test_physical_press_repeat_release_reaches_only_its_window() {
 	desktop.pump_physical_key(mut keyboard, 59, 0)
 	assert client.receive(unsafe { &event })! && event.text() == '\x1b[1;1:1P'
 	assert client.receive(unsafe { &event })! && event.text() == '\x1b[1;1:3P'
+	// A physical Escape is a complete stroke, even with no following input.
+	desktop.pump_physical_key(mut keyboard, 1, 1)
+	desktop.pump_physical_key(mut keyboard, 1, 0)
+	assert client.receive(unsafe { &event })! && event.text() == '\x1b[27;1:1u'
+	assert client.receive(unsafe { &event })! && event.text() == '\x1b[27;1:3u'
 }
 
 fn test_framebuffer_window_publication_input_resize_and_cleanup() {

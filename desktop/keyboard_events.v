@@ -10,6 +10,13 @@ fn (d &Desktop) focused_kitty_window() bool {
 	return false
 }
 
+fn (d &Desktop) focused_physical_window() bool {
+	index := d.focused_app_index() or { return false }
+	app := d.apps[index]
+	if app is RemoteApp { return app.wants_physical_keys() }
+	return d.focused_kitty_window()
+}
+
 fn (mut d Desktop) send_framebuffer_key(id int, key int, modifiers int, value int, layout KeyboardLayout, text string) bool {
 	index := d.window_index(id) or { return false }
 	slot := d.windows[index].app_index
@@ -25,39 +32,56 @@ fn (mut d Desktop) send_framebuffer_key(id int, key int, modifiers int, value in
 	return false
 }
 
+fn (mut d Desktop) send_physical_key(id int, key int, modifiers int, value int, text string) bool {
+	index := d.window_index(id) or { return false }
+	slot := d.windows[index].app_index
+	if slot < 0 { return false }
+	mut app := d.apps[slot]
+	layout := d.settings.keyboard_layout
+	if mut app is RemoteApp {
+		if !app.wants_physical_keys() { return false }
+		mut encoded := kitty_key(key, modifiers, value, layout, text)
+		if encoded.length == 0 { return false }
+		// Keep the original text for a focused UI2 editor, which can still
+		// handle typing and navigation when the app declines the event.
+		encoded.byte(0)
+		for byte in text { encoded.byte(byte) }
+		app.send_key_input(.physical_key, encoded.text())
+		d.dirty = true
+		return true
+	}
+	return d.send_framebuffer_key(id, key, modifiers, value, layout, text)
+}
+
 fn (mut d Desktop) physical_typing(raw string, key int, modifiers int, fd int) string {
-	index := d.focused_app_index() or { return d.type_with_layout(raw, fd) }
-	app := d.apps[index]
-	if app is FramebufferApp {
-		if key > 0 && app.features & windowfb.kitty_keyboard != 0 && modifiers & 12 == 0 {
-			info := physical_identity(key, d.settings.keyboard_layout)
-			mut point := keypad_text(key, modifiers)
-			mut meta := modifiers & 2 != 0
-			if info.base != 0 {
-				shift := modifiers & 1 != 0
-				caps := modifiers & 64 != 0 && keymap_cased(rune(info.code), rune(info.shifted))
-				point = if shift != caps { info.shifted } else { info.code }
-				if meta {
-					if table := keymap_for(d.settings.keyboard_layout) {
-						slot := physical_layout_keys.index(key)
-						if slot >= 0 && table.option[slot] != 0 {
-							point = int(table.option[slot])
-							meta = false
-						}
+	if key > 0 && modifiers & 12 == 0 && d.focused_physical_window() {
+		info := physical_identity(key, d.settings.keyboard_layout)
+		mut point := keypad_text(key, modifiers)
+		mut meta := modifiers & 2 != 0
+		if info.base != 0 {
+			shift := modifiers & 1 != 0
+			caps := modifiers & 64 != 0 && keymap_cased(rune(info.code), rune(info.shifted))
+			point = if shift != caps { info.shifted } else { info.code }
+			if meta {
+				if table := keymap_for(d.settings.keyboard_layout) {
+					slot := physical_layout_keys.index(key)
+					if slot >= 0 && table.option[slot] != 0 {
+						point = int(table.option[slot])
+						meta = false
 					}
 				}
-			} else if key == 57 {
-				point = 32
 			}
-			if point > 0 {
-				mut out := []u8{cap: 16}
-				out.flags |= .noslices
-				if meta { out << u8(27) }
-				d.keyboard.type_rune(mut out, rune(point))
-				text := out.bytestr()
-				unsafe { out.free() }
-				return text
-			}
+		} else if key == 57 {
+			point = 32
+		}
+		if point > 0 {
+			mut out := []u8{cap: 16}
+			out.flags |= .noslices
+			if meta { out << u8(27) }
+			d.keyboard.type_rune(mut out, rune(point))
+			text := out.bytestr()
+			unsafe { out.free() }
+			return text
 		}
 	}
 	return d.type_with_layout(raw, fd)
@@ -117,7 +141,7 @@ fn (mut d Desktop) pump_physical_key(mut keyboard Keyboard, key int, value int) 
 			d.pump_key_text(keyboard.fd, unsafe { tos(&legacy.bytes[0], legacy.length).clone() }, -1, 0, value)
 		}
 		if keyboard.owners[key] != 0 {
-			d.send_framebuffer_key(keyboard.owners[key], effective, mods, value, d.settings.keyboard_layout, '')
+			d.send_physical_key(keyboard.owners[key], effective, mods, value, '')
 		}
 		keyboard.owners[key] = 0
 		keyboard.aliases[key] = 0
@@ -125,7 +149,7 @@ fn (mut d Desktop) pump_physical_key(mut keyboard Keyboard, key int, value int) 
 	}
 	if value == 2 && keyboard.owners[key] != 0 && keyboard.owners[key] != d.focus { return }
 	if legacy.length == 0 {
-		if !d.start_menu_open && d.send_framebuffer_key(d.focus, effective, mods, value, d.settings.keyboard_layout, '') {
+		if !d.start_menu_open && d.send_physical_key(d.focus, effective, mods, value, '') {
 			keyboard.owners[key] = d.focus
 		}
 		return
@@ -267,13 +291,14 @@ fn (mut d Desktop) pump_key_text(fd int, raw string, key int, modifiers int, val
 	}
 	defer { if keys.len > 0 { unsafe { keys.free() } } }
 	if key == 57 && modifiers & 4 != 0 && keys.len == 0 { return 0 }
-	if keys.len == 0 && raw.len > 0 && key > 0 && d.send_framebuffer_key(d.focus, key, modifiers, value, d.settings.keyboard_layout, '') {
+	if keys.len == 0 && raw.len > 0 && key > 0 && !d.start_menu_open
+		&& d.send_physical_key(d.focus, key, modifiers, value, '') {
 		return d.focus
 	}
 	// Shortcut parsers must also see disambiguated chords. In particular,
 	// Alt-[ must not be held as a partial CSI, nor Ctrl-I treated as Tab.
 	mut shortcut_keys := keys
-	if key > 0 && modifiers & 14 != 0 && d.focused_kitty_window() && !d.start_menu_open {
+	if key > 0 && modifiers & 14 != 0 && d.focused_physical_window() && !d.start_menu_open {
 		info := physical_identity(key, .us)
 		encoded := if info.final == `u` && info.number > 0 {
 			csi_u_chord(info.number, modifiers & 63)
@@ -296,7 +321,11 @@ fn (mut d Desktop) pump_key_text(fd int, raw string, key int, modifiers int, val
 
 	// Window controls own typing; global switching can replace a control.
 	// Empty reads also settle an incomplete terminal escape sequence.
-	controls := d.take_window_overlay_keys(shortcut_keys)
+	mut controls := d.take_window_overlay_keys(shortcut_keys)
+	// A physical Escape record is complete. The stream parser has no
+	// reason to wait for bytes that might turn it into a shortcut.
+	physical_escape := key == 1 && shortcut_keys == '\x1b'
+	if physical_escape && controls.len == 0 { controls = d.take_window_overlay_keys('') }
 	defer {
 		if controls.len > 0 && controls.str != shortcut_keys.str {
 			unsafe { controls.free() }
@@ -322,7 +351,13 @@ fn (mut d Desktop) pump_key_text(fd int, raw string, key int, modifiers int, val
 		return 0
 	}
 
-	if !d.focused_kitty_window() || d.start_menu_open { rest = d.take_paste_keys(rest) }
+	if !physical_escape && (!d.focused_kitty_window() || d.start_menu_open) {
+		// Keep the desktop's Ctrl-V paste chord when the shortcut parser saw
+		// its disambiguated CSI-u form. Witty still gets the physical event
+		// when there is no desktop clipboard to paste.
+		if key > 0 && modifiers & 63 == 4 && keys == '\x16' { rest = keys }
+		rest = d.take_paste_keys(rest)
+	}
 	if rest.len == 0 {
 		return 0
 	}
@@ -345,7 +380,7 @@ fn (mut d Desktop) pump_key_text(fd int, raw string, key int, modifiers int, val
 				break
 			}
 		}
-		if key > 0 && d.send_framebuffer_key(d.focus, key, modifiers, value, d.settings.keyboard_layout, keys) {
+		if key > 0 && d.send_physical_key(d.focus, key, modifiers, value, keys) {
 			return d.focus
 		}
 		d.send_keys_to_focused(rest)

@@ -1,0 +1,198 @@
+diff --git a/apprt/ui2_runtime/actions.v b/apprt/ui2_runtime/actions.v
+index 91314f44..ded65588 100644
+--- a/apprt/ui2_runtime/actions.v
++++ b/apprt/ui2_runtime/actions.v
+@@ -53,7 +53,8 @@ fn (mut app App) app_action(event apprt.RuntimeAction) !bool {
+ 					.previous { (app.active_tab + app.tabs.len - 1) % app.tabs.len }
+ 					.next { (app.active_tab + 1) % app.tabs.len }
+ 					.last { app.tabs.len - 1 }
+-					else { int(data) }
++					// Numbered bindings use the same one-based tab numbers as the menu.
++					else { int(data) - 1 }
+ 				}
+ 				if index >= 0 && index < app.tabs.len {
+ 					app.select_pane(index, app.tabs[index].active)
+diff --git a/apprt/ui2_runtime/input_d_vinix.v b/apprt/ui2_runtime/input_d_vinix.v
+index cf03831a..0b3d5294 100644
+--- a/apprt/ui2_runtime/input_d_vinix.v
++++ b/apprt/ui2_runtime/input_d_vinix.v
+@@ -4,30 +4,47 @@ import input
+ import log
+ import ui2
+ 
+-// Hosted UI2 delivers terminal escape sequences or UTF-8 from the compositor.
+-fn vinix_key(text string, normalized string) bool {
+-	mut app := g_app
+-	if !app.ready { return false }
+-	if normalized == 'escape' {
+-		if app.dialog != none || app.palette || app.context_menu != none {
+-			app.dialog = none
+-			app.palette = false
+-			app.context_menu = none
+-			ui2.focus('')
++fn (mut app App) dismiss_vinix_overlay() bool {
++	if app.dialog != none || app.palette || app.context_menu != none {
++		app.dialog = none
++		app.palette = false
++		app.context_menu = none
++		ui2.focus('')
++		ui2.request_refresh()
++		return true
++	}
++	if mut pane := app.active_pane() {
++		if pane.search {
++			pane.end_find()
+ 			ui2.request_refresh()
+ 			return true
+ 		}
+-		if mut pane := app.active_pane() {
+-			if pane.search {
+-				pane.end_find()
+-				ui2.request_refresh()
+-				return true
+-			}
+-		}
+ 	}
+-	if app.dialog != none || app.palette || app.context_menu != none || ui2.focused_id() == 'find-query' {
+-		return false
++	return false
++}
++
++fn (app &App) vinix_editor_active() bool {
++	return app.dialog != none || app.palette || app.context_menu != none || ui2.focused_id() == 'find-query'
++}
++
++fn vinix_physical_key(record string, legacy string) bool {
++	mut app := g_app
++	if !app.ready { return false }
++	event := input.decode_vinix_key(record, legacy) or { return false }
++	if event.key == .escape && event.action != .release && event.mods.binding().empty() {
++		if app.dismiss_vinix_overlay() { return true }
+ 	}
++	if app.vinix_editor_active() { return false }
++	app.dispatch_key(event)
++	return true
++}
++
++// Legacy compositors and text pasted by the desktop use the byte stream.
++fn vinix_key(text string, normalized string) bool {
++	mut app := g_app
++	if !app.ready { return false }
++	if normalized == 'escape' && app.dismiss_vinix_overlay() { return true }
++	if app.vinix_editor_active() { return false }
+ 	if event := vinix_key_event(text, normalized) {
+ 		app.dispatch_key(event)
+ 	} else if mut pane := app.active_pane() {
+diff --git a/apprt/ui2_runtime/window_d_vinix.v b/apprt/ui2_runtime/window_d_vinix.v
+index e03d94f3..f8d18fbf 100644
+--- a/apprt/ui2_runtime/window_d_vinix.v
++++ b/apprt/ui2_runtime/window_d_vinix.v
+@@ -10,6 +10,7 @@ fn run_window(mut app App) {
+ 	config := app.runtime.config
+ 	ui2.set_window_decorated(app.screenshot == '' && config.window_decoration != .none_)
+ 	ui2.witty_vinix_callbacks(vinix_ready, window_cleanup, vinix_key, vinix_pointer)
++	ui2.on_vinix_physical_key(vinix_physical_key)
+ 	ui2.run_window('Witty', 800, 600, build_screen, handle_control)
+ }
+ 
+diff --git a/input/vinix_key_d_vinix.v b/input/vinix_key_d_vinix.v
+new file mode 100644
+index 00000000..145f6026
+--- /dev/null
++++ b/input/vinix_key_d_vinix.v
+@@ -0,0 +1,62 @@
++module input
++
++// decode_vinix_key turns one compositor Kitty record into a Witty key event.
++// The legacy bytes carry the same associated text in UTF-8 for UI2 editors.
++pub fn decode_vinix_key(record string, legacy string) ?KeyEvent {
++	if record.len < 7 || !record.starts_with('\x1b[') { return none }
++	final := record[record.len - 1]
++	fields := record[2..record.len - 1].split(';')
++	if fields.len < 2 || fields.len > 3 { return none }
++	codes := fields[0].split(':')
++	code := codes[0].u32()
++	if code == 0 || code > 0x10ffff { return none }
++	state := fields[1].split(':')
++	mask := state[0].int() - 1
++	if mask < 0 || mask > 255 || state.len != 2 { return none }
++	action := match state[1] {
++		'1' { KeyAction.press }
++		'2' { KeyAction.repeat }
++		'3' { KeyAction.release }
++		else { return none }
++	}
++	mods := Mods.init(mask & 1 != 0, mask & 4 != 0, mask & 2 != 0, mask & 8 != 0,
++		mask & 64 != 0, mask & 128 != 0, SideInfo{})
++	mut event := KeyEvent{ action: action, mods: mods }
++	for entry in kitty_entries {
++		if entry.code == code && entry.final_byte == final {
++			event.key = entry.key
++			event.unshifted_codepoint = entry.key.codepoint() or { u32(0) }
++			break
++		}
++	}
++	if event.key == .unidentified {
++		if final == `E` && code == 1 {
++			event.key = .numpad_begin
++		} else if final == `u` {
++			base := if codes.len == 3 { codes[2].u32() } else { code }
++			event.key = if base <= 127 {
++				Key.from_ascii(u8(base)) or { Key.unidentified }
++			} else {
++				Key.unidentified
++			}
++			// Ctrl and Super on a non-Latin layout use the base Latin key.
++			event.unshifted_codepoint = if code > 127 && base > 0 && base <= 127 && mask & 12 != 0 {
++				base
++			} else {
++				code
++			}
++		} else {
++			return none
++		}
++	}
++	if fields.len == 3 && action != .release && legacy.len > 0 {
++		if legacy[0] == 27 {
++			event.utf8 = legacy[1..]
++		} else {
++			event.utf8 = legacy
++			// A layout's Option layer may use Alt to produce text.
++			event.consumed_mods.set_alt(mods.alt())
++		}
++	}
++	return event
++}
+diff --git a/input/vinix_key_d_vinix_test.v b/input/vinix_key_d_vinix_test.v
+new file mode 100644
+index 00000000..daf91140
+--- /dev/null
++++ b/input/vinix_key_d_vinix_test.v
+@@ -0,0 +1,27 @@
++module input
++
++fn test_vinix_key_preserves_shortcut_modifiers_and_physical_keys() {
++	tab := decode_vinix_key('\x1b[116:84;6:1u', '\x14') or { panic('missing Ctrl+Shift+T') }
++	assert tab.key == .key_t
++	assert tab.unshifted_codepoint == `t`
++	assert tab.mods.ctrl() && tab.mods.shift() && !tab.mods.alt()
++	assert tab.utf8 == ''
++	page := decode_vinix_key('\x1b[5;5:2~', '\x1b[5;5~') or { panic('missing Ctrl+Page Up') }
++	assert page.key == .page_up && page.mods.ctrl() && page.action == .repeat
++	tab_switch := decode_vinix_key('\x1b[50;3:1;50u', '\x1b2') or { panic('missing Alt+2') }
++	assert tab_switch.key == .digit_2 && tab_switch.mods.alt() && tab_switch.utf8 == '2'
++	punctuation := decode_vinix_key('\x1b[61;5:1u', '=') or { panic('missing Ctrl+=') }
++	assert punctuation.key == .equal && punctuation.unshifted_codepoint == `=`
++	release := decode_vinix_key('\x1b[39;1:3u', '') or { panic('missing release') }
++	assert release.key == .quote && release.action == .release && release.utf8 == ''
++}
++
++fn test_vinix_key_preserves_layout_text_and_plain_terminal_control() {
++	typed := decode_vinix_key('\x1b[1089::99;1:1;1089u', 'с') or { panic('missing layout text') }
++	assert typed.key == .key_c && typed.unshifted_codepoint == u32(`с`) && typed.utf8 == 'с'
++	ctrl := decode_vinix_key('\x1b[1089::99;5:1u', '\x03') or { panic('missing Ctrl+C') }
++	assert ctrl.key == .key_c && ctrl.unshifted_codepoint == `c`
++	assert encode(ctrl, Options{}) == '\x03'
++	option := decode_vinix_key('\x1b[101;3:1;233u', 'é') or { panic('missing Option text') }
++	assert option.utf8 == 'é' && option.mods.alt() && !option.effective_mods().alt()
++}

@@ -15,6 +15,7 @@ const vinix_request_header_size = 152
 const vinix_response_header_size = 144
 const vinix_state_size = 132
 const vinix_max_payload = 16 * 1024 * 1024
+const vinix_extended_physical_keys = u32(1024)
 
 // Client-side decorations are opt-in. Set this before run_window; use the
 // scoped actions below for controls and a draggable_view for the title area.
@@ -32,7 +33,12 @@ pub fn set_window_decorated(decorated bool) {
 fn vinix_window_hello(title string) []u8 {
 	mut hello := [u8(`V`), `E`, `X`, `T`]
 	has_title := title.len > 0 && title.len <= 128
-	vinix_put_u32(mut hello, 4 | if has_title { u32(512) } else { u32(0) })
+	mut features := u32(4)
+	if has_title { features |= 512 }
+	if voidptr(vinix_physical_key_handler) != unsafe { nil } {
+		features |= vinix_extended_physical_keys
+	}
+	vinix_put_u32(mut hello, features)
 	vinix_put_u32(mut hello, if vinix_window_decorated { u32(0) } else { u32(1) })
 	if has_title { vinix_put_string(mut hello, title) }
 	return hello
@@ -45,6 +51,7 @@ enum VinixCommand as u8 {
 	poll
 	pointer
 	close
+	physical_key = 11
 }
 
 struct VinixTarget {
@@ -77,6 +84,8 @@ __global vinix_build_handler = BuildFn(unsafe { nil })
 __global vinix_event_handler = EventFn(unsafe { nil })
 __global vinix_key_handler = KeyFn(unsafe { nil })
 __global vinix_key_event_handler = KeyEventFn(unsafe { nil })
+pub type VinixPhysicalKeyFn = fn (string, string) bool
+__global vinix_physical_key_handler = VinixPhysicalKeyFn(unsafe { nil })
 __global vinix_scroll_handler = ScrollFn(unsafe { nil })
 __global vinix_drop_handler = DropFn(unsafe { nil })
 __global vinix_width = 800
@@ -904,6 +913,21 @@ fn vinix_serve(request_fd int, response_fd int) {
 				vinix_handle_key(payload.bytestr())
 				vinix_send_response(response_fd, true, state, []u8{})
 			}
+			.physical_key {
+				separator := payload.index(u8(0))
+				if separator > 0 && voidptr(vinix_physical_key_handler) != unsafe { nil } {
+					record := unsafe { tos(&payload[0], separator) }
+					legacy := if separator + 1 < payload.len {
+						unsafe { tos(&payload[separator + 1], payload.len - separator - 1) }
+					} else {
+						''
+					}
+					if !vinix_physical_key_handler(record, legacy) && legacy.len > 0 {
+						vinix_handle_key(legacy)
+					}
+				}
+				vinix_send_response(response_fd, true, state, []u8{})
+			}
 			.poll {
 				changed := if voidptr(vinix_poll_handler) != unsafe { nil } {
 					vinix_poll_handler()
@@ -1005,6 +1029,12 @@ pub fn on_key(handler KeyFn) {
 
 pub fn on_key_event(handler KeyEventFn) {
 	vinix_key_event_handler = handler
+}
+
+// The handler receives one Kitty record plus the text for the legacy UI
+// editor. Returning false lets the backend handle the legacy input.
+pub fn on_vinix_physical_key(handler VinixPhysicalKeyFn) {
+	vinix_physical_key_handler = handler
 }
 
 pub fn on_scroll(handler ScrollFn) {
