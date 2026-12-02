@@ -387,6 +387,20 @@ tested binaries, source patch, live LDAP results, and QEMU logs and input
 digests. Its SHA-256 is
 `298a260b9b78afdc6acbae1b70e13fe066e1b5fac5066d1d51a2bd162c1be7a6`.
 
+Host batch capture at `95bcc1449` passed all 33 live OpenLDAP fixture
+checks and all four account core test files. The fixture compared the
+captured lines with individual snapshots, covered the 16-account boundary,
+and verified that invalid nominations emit no rows. Both Vinix QEMU
+architectures also passed the packaged OpenSSH fixture. The guests compared
+the installed command's snapshots and refused an export requested by an
+ordinary SSH login.
+
+The checked archive at
+`~/.local/state/vinix/section18-host-ssh-snapshot-batch/host-snapshot-batch.tar.gz`
+contains the tested binaries, source patch, live LDAP results, QEMU input
+digests, and serial logs. Its SHA-256 is
+`16e4b92360201568e07bce9b3a65858367fa3c010649377849eb29086d694578`.
+
 Use reviewed local hostname mappings for managed static name resolution.
 [Managed host mappings](managed-hosts.md)
 
