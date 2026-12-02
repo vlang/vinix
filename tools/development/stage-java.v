@@ -101,7 +101,10 @@ fn stage() ! {
 	manifest := out + '/reference-sdk.json'
 	os.write_file(manifest, json2.encode(receipt, prettify: true) + '\n')!
 	root := out + '/sdk'
-	for directory in [root, root + '/bin', root + '/lib', root + '/share'] { os.mkdir(directory, mode: 0o755)! }
+	for directory in [root, root + '/bin', root + '/lib', root + '/share'] {
+		os.mkdir(directory, mode: 0o755)!
+		os.chmod(directory, 0o755)!
+	}
 	copy_java(jdk, root + '/share/jdk', overlay, jdk, mut receipt)!
 	copy_java(runtime, root + '/lib/libc.so', overlay, jdk, mut receipt)!
 	os.symlink('libc.so', root + '/lib/libc.musl-' + arch + '.so.1')!
