@@ -169,3 +169,25 @@ input hashes, generated C, executables, and serial and QMP logs. The verified
 archive matched all bytes, paths, types, modes and link targets. The archive
 is `~/.local/state/vinix/section18-ssh-readiness.3mXgf7/managed-ssh-readiness.tar.gz`.
 Its SHA-256 is `65fe5419ce3bac7f53b92a57d00ef441d8918c062819575cb37c55baf8e49695`.
+
+### SSH status JSON qualification
+
+Revision `fc4615088` passed the full two-boot fixture on AArch64 HVF and
+x86-64 TCG with packaged OpenSSH 9.9p2 and kernels from `14021c7db`. Both
+guests verified all four listener and saved-profile combinations, one exact
+JSON object over a host-key-pinned SSH login after reboot, an audit record,
+and refusal for an ordinary account or an unsafe profile. All five native
+administration and authorization test files passed. The production account
+stager installed static `vinix-admin` and `vinix-system` and the exact shipped
+action on both targets.
+
+The first AArch64 run exposed a fixture assumption about which stream carries
+the unsafe-profile diagnostic. The replay checked the diagnostic and exit
+status as returned by the existing authorization wrapper. Both initial x86-64
+runs reached the guest before their 120-second deadline. The full x86-64
+replay passed with the extended two-boot deadline.
+
+The verified archive matched the complete retained workspace, including both
+replays, earlier attempts, staged binaries, input hashes, and serial and QMP
+logs. It is `~/.local/state/vinix/section18-ssh-status-json.8zEIQC.tar.gz` with
+SHA-256 `4b8cb81ade3fc8481278c4cdc7b565fe95ad1fd198b9ef44e20fd94ee62fa014`.

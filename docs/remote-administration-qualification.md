@@ -40,6 +40,12 @@ The socket fixture also verified viewer disconnect when a packet was
 already partly transmitted.
 [Clipboard send cancellation qualification](remote-screen-sharing.md#clipboard-send-cancellation-qualification)
 
+The private sharing journal records completed clipboard writes to the
+viewer and local copies of received text. The compositor checked exactly
+one event per outcome and kept clipboard contents out of the journal.
+Both guest architectures checked one-shot delivery over RFB sockets.
+[Clipboard outcome journal qualification](remote-screen-sharing.md#clipboard-outcome-journal-qualification)
+
 The stock LibVNCClient `ppmtest` client on the macOS QEMU host connected to
 the AArch64 guest through packaged OpenSSH, waited for local consent,
 matched the captured frame against the compositor, and saw EOF at Super+L
@@ -347,6 +353,14 @@ The standard publisher replaced the AArch64 executable in the host sync
 store. The package server returned the exact bytes and version marker.
 [Activity Monitor group swap qualification](../tests/activity-monitor/README.md#group-swap-qualification)
 
+The Groups view reports how many swap reservations each verified cgroup's
+own limit denied. Both guest architectures checked independently limited
+leaf and ancestor groups, persistence after the workers exited, ordinary
+namespace-root reads, and refusal of a substituted pressure file. The
+AArch64 graphics guest installed the exact published Activity Monitor build
+through the standard sync helper.
+[Activity Monitor swap limit denials qualification](../tests/activity-monitor/README.md#group-swap-limit-denials-qualification)
+
 Both guests measured hierarchical memory charges as a descendant committed
 anonymous pages and reclaimed them at exit. The fixture exercised ordinary
 namespace-root access, rejected a mounted substitute and reused kernel pressure
@@ -517,6 +531,13 @@ Explicit authorized SSH checks record `service_check_passed` or
 verified three successes and three failures, a denied request, and
 count-only export. Startup and reload retain their lifecycle records.
 [SSH check journal qualification](../tests/network/managed-ssh/README.md#configuration-preflight-journal-qualification)
+
+`vinix-admin services ssh-status-json` reports the managed listener state and
+saved boot profile presence through the audited administrator action. Both
+guest architectures checked each state through stop and reboot, exact JSON
+over a pinned OpenSSH login, and refusal for an ordinary account or unsafe
+profile.
+[SSH status JSON qualification](../tests/network/managed-ssh/README.md#ssh-status-json-qualification)
 
 At `d28746c95`, the standard account stager built and installed static
 `vinix-admin`, `vinix-system` and `vinix-security-events` for AArch64 and
