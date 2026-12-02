@@ -83,3 +83,29 @@ The source revision, tool and kernel pins, tested binaries, boot media and
 logs are in `~/.local/state/vinix/section18-desktop-health-20261202`. The
 verified sibling `.inventory.json` has SHA-256
 `9be13e636d13297089d2eacc5fa81ccef07726d1aa8233bc33ab2ac002fc13af`.
+
+## Boot-bound desktop health receipt qualification
+
+Revision `c8562e3cf` passed the native administration dispatch and update
+verifier tests. The verifier rejected stale or reused challenges, a
+different boot UUID and every nonresponsive state. The standalone session
+binary rejected a malformed challenge before printing a receipt.
+
+The AArch64 HVF and x86-64 TCG guests checked receipt fields and exit
+statuses with the production session helper. The check covered absent and
+starting brokers, responsive and stalled polling, recovery and shutdown.
+
+The signed x86-64 installation fixture collected three spaced samples
+through the production admin and session binaries under UID 1000. The
+workstation verified the final responsive sample alongside the candidate's
+signed installed measurement and first-frame receipt. Pausing the fixture's
+private compositor polls produced a stall. After one QMP reset, the
+original slot supplied a new boot UUID and a verified responsive receipt.
+[Supervised live desktop fixture](../iso-alternate-install/README.md#supervised-live-desktop-trial)
+
+The retained workspace `~/.local/state/vinix/section18-installed-health.f8DEBY`
+contains the source patch and revision, binary and kernel pins, service
+guests, the signed test images, original disks, firmware and serial
+transcripts. Its sibling `section18-installed-health.f8DEBY.inventory.json`
+has SHA-256
+`41f6d9ba4633b1be673b37a6c5ebee2df1d8a150febc47f4c3026e510c8af480`.
