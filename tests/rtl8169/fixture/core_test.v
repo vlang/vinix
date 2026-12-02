@@ -12,6 +12,7 @@ fn setup(version int) {
 	ephy = [32]u16{}
 	eri = [256]u32{}
 	fail_port = 0xffff
+	fail_eri = 0xffff
 	stuck_reset = false
 	dma.allocated = 0
 	dma.fail_at = -1
@@ -32,6 +33,26 @@ fn setup(version int) {
 	regs[0x54] = 0x86 // inherited L2/L3 and jumbo enable; preserve other bits
 	write16(0xe0, 0x2063)
 	raw_write32(0x40, if version == 40 { u32(0x4c000000) } else { u32(0x50900000) })
+}
+
+fn test_station_address_falls_back_on_invalid_or_incomplete_exgmac() {
+	setup(42)
+	eri[0xe0 / 4] = 0x44332202
+	eri[0xe4 / 4] = 0x6655
+	assert read_station_address()
+	assert rtl_mac == [u8(2), 0x22, 0x33, 0x44, 0x55, 0x66]!
+	fail_eri = 0xe4
+	assert read_station_address()
+	assert rtl_mac == [u8(2), 0, 0, 0, 0, 1]!
+	fail_eri = 0xffff
+	eri[0xe0 / 4] = 0xffffffff
+	eri[0xe4 / 4] = 0xffffffff
+	mut dev := devcore.Device{}
+	assert card_probe(mut dev)
+	assert read32(0) == 2 && read16(4) == 0x100
+	card_remove(mut dev)
+	regs[0] = 1
+	assert !read_station_address()
 }
 
 fn test_identifies_silicon_instead_of_claiming_all_8168_cards() {

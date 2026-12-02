@@ -17,6 +17,8 @@ supports one physical interface. The expected userspace interface is `eth0`.
 DHCP waits for physical carrier rather than starting during autonegotiation.
 Carrier appearing starts discovery immediately or revalidates an existing
 lease. Disconnect/resume events reach lwIP, and `ip link` reports actual carrier.
+The driver prefers a valid permanent MAC address from EXGMAC. If either
+word times out or the resulting address is invalid, the driver checks MAC0.
 
 Boot the new kernel, with the Ethernet cable connected, then run:
 
@@ -68,7 +70,8 @@ the actual bundled firmware, RX/TX ring wrap, rejected RX frames, short-frame
 padding, distinct CPU/DMA addresses, allocation failure, indirect-access
 timeouts, suspend/resume/reset, failed stack attachment and removal. It also
 checks delayed carrier, immediate DHCP output on carrier, reconnect/resume,
-bus mastering before RX/TX enable and retained C+ normal-mode bits. The
+bus mastering before RX/TX enable, retained C+ normal-mode bits, and MAC0
+fallback when EXGMAC returns invalid data or fails one of the two reads. The
 bootlog fixture checks wraparound and snapshot ownership. Both kernel
 architectures build. QEMU bootlog and e1000 binding tests pass on both
 architectures; the x86 Intel IOMMU test passes with real packet exchange.
@@ -86,6 +89,13 @@ tests/hardware-platform/run --arch x86_64 --kernel /path/to/vinix --scenario boo
 
 For `--scenario net-carrier`, build a separate test kernel with
 `VFLAGS='-exclude @vlib/builtin/float.c.v -d net_carrier_selftest'`.
+
+The MAC fallback passed the register fixture and the x86-64 kernel build
+and carrier scenario. The build used revision `59f74b13d52bbbc75e41c4f9eb82c19cea21a353`
+with the retained USB Ethernet and MAC fallback patches. Evidence is under
+`/Users/alex/code/vinix-artifacts/network-ethernet-20261202`. The
+`realtek-station-SHA256SUMS` manifest has SHA-256
+`8ba7aaa09b1d0974ccca0bfbed53b38d9d21f173aaa5c8cd7d87e5b6006d6b57`.
 
 ## Unmodified Linux driver experiment
 

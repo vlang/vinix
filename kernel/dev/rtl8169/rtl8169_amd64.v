@@ -134,17 +134,7 @@ fn card_probe(mut dev devcore.Device) bool {
 		link := dev.pci.read[u16](u32(pcie) + 0x10)
 		dev.pci.write[u16](u32(pcie) + 0x10, link & ~u16(0x103))
 	}
-	// G/GU store the permanent station address in EXGMAC as well as MAC0.
-	low := eri_read(0xe0) or { u32(0) }
-	high := eri_read(0xe4) or { u32(0) }
-	if low != 0 || high & 0xffff != 0 {
-		for i in 0 .. 4 { rtl_mac[i] = u8(low >> (8 * i)) }
-		rtl_mac[4] = u8(high)
-		rtl_mac[5] = u8(high >> 8)
-	} else {
-		for i in 0 .. 6 { rtl_mac[i] = read8(u64(i)) }
-	}
-	if rtl_mac[0] & 1 != 0 || !valid_station_address() {
+	if !read_station_address() {
 		print('rtl8169: invalid station address\n')
 		return false
 	}
@@ -191,7 +181,21 @@ fn card_probe(mut dev devcore.Device) bool {
 	return true
 }
 
+// As in Linux r8169, prefer the permanent EXGMAC address if valid. If
+// either indirect read fails or the address is invalid, use MAC0.
+fn read_station_address() bool {
+	if low := eri_read(0xe0) {
+		if high := eri_read(0xe4) {
+			rtl_mac = [u8(low), u8(low >> 8), u8(low >> 16), u8(low >> 24), u8(high), u8(high >> 8)]!
+			if valid_station_address() { return true }
+		}
+	}
+	for i in 0 .. 6 { rtl_mac[i] = read8(u64(i)) }
+	return valid_station_address()
+}
+
 fn valid_station_address() bool {
+	if rtl_mac[0] & 1 != 0 { return false }
 	for byte in rtl_mac { if byte != 0 { return true } }
 	return false
 }
