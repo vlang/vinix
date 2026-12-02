@@ -4,6 +4,7 @@ module main
 fn scenario_net_carrier(mut t Test) {
 	log := read_text('/proc/bootlog') or { t.check(false, 'carrier selftest boot log unavailable'); return }
 	t.check(log.contains('NET-CARRIER PASS:'), 'production DHCP/carrier boot selftest ran')
+	t.check(log.contains('NET-REALTEK-DHCP PASS:'), 'Realtek DHCP retransmits and selects a broadcast offer')
 	before := read_text('/proc/net/dev') or { t.check(false, '/proc/net/dev unavailable'); return }
 	t.check(net_dev_row(before, 'lo').len == 16, 'loopback listed with Linux counter layout')
 	t.check(net_dev_row(before, 'eth0').len == 16, 'attached interface listed with Linux counter layout')

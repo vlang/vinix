@@ -475,14 +475,8 @@ pub fn poll() {
 fn diagnose_lease() {
 	// No DHCP exchange can begin until carrier appears. The startup and
 	// link-change messages already describe this condition.
-	if !rtl_link || !inet.ipv4_uses_dhcp() { return }
-	mut address := u32(0)
-	mut netmask := u32(0)
-	mut gateway := u32(0)
-	mut dns := [3]u32{}
-	if inet.configuration(unsafe { &address }, unsafe { &netmask }, unsafe { &gateway }, unsafe { &dns }) {
-		return
-	}
+	if !rtl_link { return }
+	dhcp := inet.pending_dhcp_trace(inet.driver_rtl8169) or { return }
 	if !rtl_tx_lock.test_and_acquire() { return }
 	reclaim_tx()
 	queued := rtl_tx_queued
@@ -494,4 +488,7 @@ fn diagnose_lease() {
 	C.kprintf(c'rtl8169: awaiting DHCP: PHY=%02llx CMD=%02llx errors=%04llx TX queued=%llu completed=%llu pending=%llu oldest=%08llx RX packets=%llu dropped=%llu next=%08llx\n',
 		u64(read8(0x6c)), u64(read8(0x37)), u64(rtl_interrupt_errors), queued, completed, u64(pending), u64(oldest),
 		rtl_rx_packets, rtl_rx_dropped, u64(descriptor_status(rtl_rx_ring.virt + u64(rtl_rx_next) * 16)))
+	C.kprintf(c'rtl8169: DHCP state=%u tries=%u discover=%u request=%u broadcast=%u replies=%u other-client=%u offer=%u ack=%u nak=%u\n',
+		u32(dhcp.state), u32(dhcp.tries), dhcp.discover, dhcp.request, dhcp.broadcast,
+		dhcp.replies, dhcp.other_client, dhcp.offers, dhcp.acks, dhcp.naks)
 }

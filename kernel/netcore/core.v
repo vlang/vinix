@@ -1413,6 +1413,7 @@ pub fn vinix_net_attach(mac &u8, driver i32) i32 {
 		}
 		net_active_driver = driver
 		net_physical_counters = [16]u64{}
+		reset_dhcp_trace()
 		C.memcpy(voidptr(&net_active_mac[0]), voidptr(mac), uint(6))
 		ip := C.ip4_addr{addr: net_boot_ip}
 		mask := C.ip4_addr{addr: net_boot_mask}
@@ -1501,6 +1502,7 @@ pub fn vinix_net_input(frame voidptr, length uint) i32 {
 		}
 		net_physical_counters[0] += u64(length)
 		net_physical_counters[1]++
+		trace_dhcp_reply(frame, length)
 		p = C.pbuf_alloc(i32(Pbuf_layer.pbuf_raw_tx), u16(length), i32(Pbuf_type.pbuf_pool))
 		if uint(p) == 0 {
 			net_physical_counters[3]++

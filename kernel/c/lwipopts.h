@@ -69,6 +69,16 @@
 #define LWIP_DHCP_MAX_DNS_SERVERS DNS_MAX_SERVERS
 #define LWIP_DHCP_GET_NTP_SRV 0
 
+/* Set DHCP reply policy before lwIP builds the UDP checksum. */
+#include <stdint.h>
+#ifdef __vinix__
+struct dhcp;
+struct dhcp_msg;
+void vinix_lwip_dhcp_outgoing(struct dhcp *, struct dhcp_msg *, uint8_t);
+#define LWIP_HOOK_DHCP_APPEND_OPTIONS(netif, dhcp, state, msg, type, length) \
+    vinix_lwip_dhcp_outgoing((dhcp), (msg), (type))
+#endif
+
 #define LWIP_HAVE_LOOPIF 1
 #define LWIP_NETIF_LOOPBACK 1
 #define LWIP_LOOPBACK_MAX_PBUFS 64
@@ -77,7 +87,6 @@
 
 /* Initial sequence numbers as RFC 6528 has them, keyed by a secret, rather
  * than lwIP's sum of the ticks since boot: see inet/net_random.v. */
-#include <stdint.h>
 #ifdef VINIX_V_RUNTIME
 #define VINIX_LWIP_CONST
 #else

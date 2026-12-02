@@ -53,14 +53,29 @@ stack. PCI devices and binding status are also available under
 `/sys/bus/pci/devices` and `/sys/bus/pci/drivers/rtl8169`.
 
 With carrier and until a lease is installed, every five seconds an
-`awaiting DHCP` line reports PHY/command registers, interrupt errors,
-TX queued/completed/pending counts and RX accepted/dropped counts. These
-lines are ordinary diagnostics and can be absent from filtered error views.
-A link that stays down indicates carrier or PHY negotiation trouble.
-Pending TX descriptors that never complete point
-to the controller/DMA path; completed TX with no RX means replies are not
-reaching the receive path. The counters narrow the failure; they do not by
-themselves prove what packets reached the cable or DHCP server.
+`awaiting DHCP` line reports PHY and command registers, interrupt errors,
+TX queued/completed/pending counts and RX accepted/dropped counts. A second
+line reports the DHCP state, generated DISCOVER and REQUEST counts, and
+messages with the broadcast reply flag. The receive counters cover complete,
+untagged IPv4 DHCP replies before lwIP validates them. OFFER, ACK and NAK
+counts require the current transaction ID and MAC address. The `other-client`
+count includes replies for older transactions.
+
+After two unanswered DISCOVER attempts, the Realtek path asks the server to
+broadcast the reply. If a server offers an address, the selecting REQUEST
+keeps that preference. lwIP still validates replies and checks the address
+before assignment. [RFC 2131 reply delivery](https://www.rfc-editor.org/rfc/rfc2131.html#section-4.1)
+
+On the E470, the port negotiated carrier and completed 13 TX descriptors
+while receiving 36 frames with zero driver drops. IPv4 was still pending.
+Those totals measure driver activity. The DHCP-specific counters distinguish
+an unanswered DISCOVER from a matching reply that reaches the driver while
+the client is still selecting or requesting. Run this command after plugging
+in the cable to see the latest samples.
+
+```sh
+grep 'rtl8169: DHCP state' /proc/bootlog | tail -3
+```
 
 Without carrier, the driver reports `waiting for carrier before DHCP` rather
 than acquisition counters. The desktop checks `SIOCGIFFLAGS` (`IFF_RUNNING`)
@@ -82,11 +97,12 @@ fallback when EXGMAC returns invalid data or fails one of the two reads. The
 bootlog fixture checks wraparound and snapshot ownership. Both kernel
 architectures build. QEMU bootlog and e1000 binding tests pass on both
 architectures; the x86 Intel IOMMU test passes with real packet exchange.
-An opt-in kernel selftest drives the production attachment/link API and the
-real lwIP DHCP state machine; the `net-carrier` QEMU scenario verifies it and
-then obtains a real lease and exchanges a TFTP packet through e1000. QEMU
-does not emulate RTL8168G/GU. Adapter discovery has been reported working on
-an E470; the DHCP changes still require a physical retest.
+An opt-in kernel selftest drives real lwIP through the production attach and
+carrier API. It captures the Realtek DHCP retry packets, feeds a matching
+broadcast OFFER through Ethernet input, and checks the flag on the selecting
+REQUEST. The `net-carrier` QEMU scenario verifies that test, then obtains a
+lease and exchanges a TFTP packet through e1000. Adapter discovery and
+carrier were verified on an E470. DHCP still needs a physical retest.
 
 ```sh
 v run tests/rtl8169/run.v
@@ -111,6 +127,15 @@ with an addressless interface. Builds and logs are under
 `/Users/alex/code/vinix-artifacts/e470-interface-list-20261202`. Its
 `SHA256SUMS` manifest has SHA-256
 `82fcc9b63ea63f267d49adaa810976a78aabeccefca580e349bbdfc5786db447`.
+
+The broadcast retry passed the Realtek register fixture, the network ARP
+regression, and QEMU `net-carrier`. The regular x86-64 kernel passed
+`network-interfaces`, and the AArch64 kernel passed `usb-ethernet`.
+Both kernels were built from `ae4c10fbbb33b10f3a1cfb01be6f8cc6e240d908` with
+the retained DHCP patch. Builds, logs and the laptop photos are under
+`/Users/alex/code/vinix-artifacts/e470-dhcp-retry-20261202`. Its `SHA256SUMS`
+manifest has SHA-256
+`fa879dca4b63468218c2a133ba3bd3d842ff429585d7734102c28587c0718a16`.
 
 ## Unmodified Linux driver experiment
 

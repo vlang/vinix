@@ -513,6 +513,12 @@ pub fn ipv4_uses_dhcp() bool {
 	return boot_ipv4_dhcp
 }
 
+pub fn pending_dhcp_trace(driver int) ?netcore.DhcpTrace {
+	net_lock.acquire()
+	defer { net_lock.release() }
+	return netcore.pending_dhcp_trace(driver)
+}
+
 // Ownership and detach are checked under the same lock as attach.
 pub fn detach_owned(driver int) {
 	net_lock.acquire()

@@ -59,6 +59,25 @@ pub fn configuration(address &u32, netmask &u32, gateway &u32, dns &[3]u32) bool
 
 pub fn ipv4_uses_dhcp() bool { return true }
 
+pub struct DhcpTrace {
+pub:
+	state u8
+	tries u8
+	discover u32
+	request u32
+	broadcast u32
+	replies u32
+	other_client u32
+	offers u32
+	acks u32
+	naks u32
+}
+
+pub fn pending_dhcp_trace(kind int) ?DhcpTrace {
+	if attached && active_driver == kind && !has_lease { return DhcpTrace{} }
+	return none
+}
+
 pub fn receive(frame voidptr, length u64) bool {
 	received++
 	last_length = length
