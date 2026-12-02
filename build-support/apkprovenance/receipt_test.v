@@ -66,3 +66,16 @@ fn test_package_selection_rejects_wrong_architecture_and_aliases() ! {
 	record('aarch64', 'https://example.invalid', work + '/packages', work) or { refused = true }
 	assert refused
 }
+
+fn test_architecture_prefixed_cache_keeps_the_canonical_package_archive() ! {
+	work := os.join_path(os.temp_dir(), 'vinix-apk-prefixed-${os.getpid()}-${time.now().unix_micro()}')
+	os.mkdir(work, mode: 0o700)!
+	defer { os.rmdir_all(work) or {} }
+	package_fixture(work, 'aarch64')!
+	selection := work + '/packages'
+	mirror := 'https://example.invalid/alpine/v3.21'
+	canonical := record('aarch64', mirror, selection, work)!
+	os.rename(work + '/example-1-r0.apk', work + '/aarch64_example-1-r0.apk')!
+	with_prefix := record('aarch64', mirror, selection, work, arch_prefixed_cache: true)!
+	assert with_prefix == canonical
+}

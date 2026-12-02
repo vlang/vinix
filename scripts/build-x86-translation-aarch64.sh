@@ -174,10 +174,24 @@ echo "=== staging the $NATIVE_ARCH x86 translators ==="
     --index main "$NATIVE_MAIN" \
     --index community "$NATIVE_COMMUNITY" \
     qemu-x86_64 qemu-i386 samba-winbind-clients > "$BUILD_DIR/native-packages"
+: > "$BUILD_DIR/translator-packages"
 while IFS=$'\t' read -r repository filename; do
     [ -n "$filename" ] || continue
     download_package "$NATIVE_ARCH" "$repository" "$filename" "$STAGING"
+    case "$filename" in
+        qemu-x86_64-[0-9]*.apk|qemu-i386-[0-9]*.apk)
+            printf '%s\t%s\n' "$repository" "$filename" >> "$BUILD_DIR/translator-packages"
+            ;;
+    esac
 done < "$BUILD_DIR/native-packages"
+if [ "$(wc -l < "$BUILD_DIR/translator-packages")" -ne 2 ] || \
+   [ ! -x "$STAGING/usr/bin/qemu-x86_64" ] || [ ! -x "$STAGING/usr/bin/qemu-i386" ]; then
+    echo "missing staged Alpine QEMU translator packages or executables" >&2
+    exit 1
+fi
+"$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/alpine-provenance.v" \
+    stage qemu-user "$STAGING" "$NATIVE_ARCH" "$ALPINE_MIRROR" \
+    "$BUILD_DIR/translator-packages" "$DOWNLOADS"
 
 # Wine invokes ntlm_auth from inside the translated process environment.
 # Keep the native helper behind a trampoline which removes the x86 library
@@ -488,7 +502,7 @@ if [ "$WITH_WINE" -eq 1 ]; then
         "$STAGING/root/.wine-word2013-x86_64/drive_c/windows/system32/sppc.dll"
 fi
 
-file "$STAGING/usr/bin/qemu-x86_64" \
+file "$STAGING/usr/bin/qemu-x86_64" "$STAGING/usr/bin/qemu-i386" \
     "$STAGING/usr/share/vinix/x86-translation-smoke"
 echo
 echo "x86-64 translation layer staged: $(du -sh "$STAGING" | cut -f1)"

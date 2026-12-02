@@ -21,6 +21,7 @@ pub const python_receipt_path = '/usr/share/vinix/provenance/alpine-python.json'
 pub const chromium_receipt_path = '/usr/share/vinix/provenance/alpine-chromium.json'
 pub const libreoffice_receipt_path = '/usr/share/vinix/provenance/alpine-libreoffice.json'
 pub const qemu_system_receipt_path = '/usr/share/vinix/provenance/alpine-qemu-system.json'
+pub const qemu_user_receipt_path = '/usr/share/vinix/provenance/alpine-qemu-user.json'
 pub const tcc_receipt_path = '/usr/share/vinix/provenance/alpine-tcc.json'
 pub const hyprland_receipt_path = '/usr/share/vinix/provenance/alpine-hyprland.json'
 pub const docker_receipt_path = '/usr/share/vinix/provenance/alpine-docker.json'
@@ -208,7 +209,13 @@ fn read_archive(path string, repository string, filename string, architecture st
 	return InputPackage{ info: info, files: files }
 }
 
-pub fn record(architecture string, mirror string, selection string, downloads string) !string {
+@[params]
+pub struct RecordOptions {
+pub:
+	arch_prefixed_cache bool
+}
+
+pub fn record(architecture string, mirror string, selection string, downloads string, options RecordOptions) !string {
 	if architecture !in ['aarch64', 'x86_64'] { return error('invalid Alpine architecture') }
 	if os.file_size(selection) > max_pkginfo {
 		return error('Alpine package selection is too large')
@@ -222,7 +229,8 @@ pub fn record(architecture string, mirror string, selection string, downloads st
 			|| packages.len == max_packages {
 			return error('invalid Alpine package selection')
 		}
-		item := read_archive(os.join_path(downloads, filename), repository, filename, architecture)!
+		cache_name := if options.arch_prefixed_cache { '${architecture}_${filename}' } else { filename }
+		item := read_archive(os.join_path(downloads, cache_name), repository, filename, architecture)!
 		file_count += item.files.len
 		if item.info.name in names || file_count > max_payload_files {
 			return error('duplicate package or oversized Alpine layer')

@@ -19,7 +19,7 @@ const alpine_receipt_paths = [apkprovenance.network_receipt_path, apkprovenance.
 	apkprovenance.x11_legacy_glx_receipt_path, apkprovenance.ruby_receipt_path,
 	apkprovenance.go_receipt_path, apkprovenance.java_receipt_path, apkprovenance.firefox_receipt_path,
 	apkprovenance.python_receipt_path, apkprovenance.chromium_receipt_path, apkprovenance.libreoffice_receipt_path,
-	apkprovenance.qemu_system_receipt_path, apkprovenance.tcc_receipt_path,
+	apkprovenance.qemu_system_receipt_path, apkprovenance.qemu_user_receipt_path, apkprovenance.tcc_receipt_path,
 	apkprovenance.hyprland_receipt_path, apkprovenance.docker_receipt_path,
 	apkprovenance.minirootfs_receipt_path]!
 
@@ -76,6 +76,7 @@ struct Image {
 	alpine_chromium         ?apkprovenance.Layer           @[omitempty]
 	alpine_libreoffice      ?apkprovenance.Layer           @[omitempty]
 	alpine_qemu_system      ?apkprovenance.Layer           @[omitempty]
+	alpine_qemu_user        ?apkprovenance.Layer           @[omitempty]
 	alpine_tcc              ?apkprovenance.Layer           @[omitempty]
 	alpine_hyprland         ?apkprovenance.Layer           @[omitempty]
 	alpine_docker           ?apkprovenance.Layer           @[omitempty]
@@ -352,6 +353,7 @@ fn capture_archive(path string, iso Artifact, architecture string, receipt ?Arti
 		alpine_chromium:        alpine_layer(alpine_layers, apkprovenance.chromium_receipt_path)
 		alpine_libreoffice:     alpine_layer(alpine_layers, apkprovenance.libreoffice_receipt_path)
 		alpine_qemu_system:     alpine_layer(alpine_layers, apkprovenance.qemu_system_receipt_path)
+		alpine_qemu_user:       alpine_layer(alpine_layers, apkprovenance.qemu_user_receipt_path)
 		alpine_tcc:             alpine_layer(alpine_layers, apkprovenance.tcc_receipt_path)
 		alpine_hyprland:        alpine_layer(alpine_layers, apkprovenance.hyprland_receipt_path)
 		alpine_docker:          alpine_layer(alpine_layers, apkprovenance.docker_receipt_path)

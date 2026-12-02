@@ -332,6 +332,30 @@ The ISO fixture checks both AArch64 executables and the original X11 library
 against their APKs. It replaces the shared library to exercise the final
 match list and checks the copied firmware's image digest.
 
+## QEMU user-mode translators
+
+The AArch64 x86 translation stage records the native `qemu-x86_64` and
+`qemu-i386` APKs in `/usr/share/vinix/provenance/alpine-qemu-user.json`. The
+receipt names each archive, version, SHA-256, declared license, and available
+Alpine recipe metadata. The builder retains the `translator-packages`
+selection next to its architecture-prefixed download cache for replay.
+
+Run `./scripts/build-x86-translation-aarch64.sh --translator-only` to build
+the translation layer. The AArch64 desktop builder includes the receipt
+with `--with-x86-translation`. Its optional `alpine_qemu_user` manifest field
+lists final files whose paths and bytes match the recorded APK payloads.
+Vinix launchers and an executable supplied by a later overlay have their
+own digests in the image inventory. Earlier images verify with the field
+absent.
+
+```sh
+v -cc clang -path '@vlib|@vmodules|.|build-support' \
+  -o /tmp/vinix-image-manifest build-support/isoboot/imagemanifest
+v -cc clang -path '@vlib|@vmodules|.|build-support' \
+  run tests/iso-qemu-user-provenance /tmp/vinix-image-manifest \
+  build-aarch64-x86-translation/staging /path/to/new-state
+```
+
 ## TinyCC in the V compiler layer
 
 The AArch64 and amd64 V compiler stages record their four pinned Alpine v3.24
