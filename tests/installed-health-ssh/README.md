@@ -60,3 +60,27 @@ The retained inputs, binaries, source patch, SSH transcript and verdicts
 are in `~/.local/state/vinix/section18-ssh-health.3T535F`. The independently
 verified sibling inventory has SHA-256
 `9183f13f32bf62afe035c7b4da9dbd7621163a6d1762471ceb8551bff26b4515`.
+
+### Health-gated promotion qualification
+
+Revision `be7b9943e` passed the native firmware parser, system update and
+live fixture tests. The current and prior offline CLIs produced identical
+one-shot and promotion reviews for the retained input. The loopback
+OpenSSH fixture supplied controlled replies and staged a private VARS file
+matching the prior offline tool byte for byte. Pending `BootNext` and a
+stale approval failed before SSH. A stall and a firmware change during
+sampling each left the output path absent.
+
+The staged SHA-256 was
+`717ff8c93094345a9bb64b45dbc8821ec28aa5dbff54bfdeaaf96d0afc5942d0`.
+The x86-64 QEMU cold-boot runner verified two fresh first-frame receipts
+from the candidate using a working VARS copy and a disposable disk
+overlay. The staged image and retained backing disk kept their original
+digests.
+
+The source revision, tested tools, input pins, OpenSSH logs and cold boot
+evidence are in `~/.local/state/vinix/section18-health-promotion.ZSxS6w`.
+The verified sibling inventory has SHA-256
+`5654b2a18bb1f02bd4e45569607c384e7746046bddec3dcab50206274c062059`.
+The backing disk and signed cache remain in the pinned prior workspace at
+`~/.local/state/vinix/section18-installed-health.f8DEBY`.
