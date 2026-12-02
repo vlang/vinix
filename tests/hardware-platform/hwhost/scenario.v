@@ -385,6 +385,14 @@ const ec_selftest_actions = [
 
 pub const scenarios = [
 	Scenario{
+		name:     'network-interfaces'
+		about:    'iproute2-style netlink receive lists an attached Ethernet interface without an IPv4 lease'
+		arches:   ['x86_64']
+		qemu:     ['-device', 'e1000,netdev=hwn0', '-netdev', 'hubport,id=hwn0,hubid=7']
+		required: ['HWTEST START network-interfaces', 'HWTEST PASS network-interfaces']
+		ending:   .poweroff
+	},
+	Scenario{
 		name:     'usb-ethernet'
 		about:    'USB CDC Ethernet over xHCI with DHCP and bidirectional TFTP'
 		arches:   ['aarch64', 'x86_64']

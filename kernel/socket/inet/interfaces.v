@@ -12,6 +12,7 @@ import usercopy
 
 pub const arphrd_ether = u16(1)
 pub const arphrd_loopback = u16(772)
+pub const iff_lower_up = u32(0x10000)
 
 // IFF_UP | IFF_LOOPBACK | IFF_RUNNING | IFF_LOWER_UP
 const lo_flags = u32(0x10049)
@@ -103,7 +104,7 @@ pub fn interfaces() []Interface {
 			index:       2
 			name:        'eth0'
 			kind:        arphrd_ether
-			flags:       if carrier() { ether_flags } else { ether_flags & ~u32(0x10040) }
+			flags:       if carrier() { ether_flags } else { ether_flags & ~(iff_lower_up | u32(0x40)) }
 			mtu:         mtu
 			txqlen:      1000
 			mac:         mac

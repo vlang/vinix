@@ -39,6 +39,8 @@ const nlm_f_request = u16(1)
 const nlm_f_multi = u16(2)
 const nlm_f_ack = u16(4)
 const nlm_f_dump = u16(0x300) // NLM_F_ROOT | NLM_F_MATCH
+const msg_peek = 0x02
+const msg_trunc = 0x20
 
 const af_inet = u8(2)
 const af_inet6 = u8(10)
@@ -47,6 +49,7 @@ const eopnotsupp = 95
 
 // Operational states.
 const if_oper_unknown = u8(0)
+const if_oper_down = u8(2)
 const if_oper_up = u8(6)
 
 // Attribute types.
@@ -231,7 +234,7 @@ fn put_link(mut m []u8, iface inet.Interface, seq u32, pid u32, multi bool) {
 	put_attr_u32(mut m, ifla_mtu, iface.mtu)
 	put_attr_u32(mut m, ifla_txqlen, iface.txqlen)
 	put_attr_u8(mut m, ifla_operstate, if iface.kind == inet.arphrd_ether {
-		if_oper_up
+		if iface.flags & inet.iff_lower_up != 0 { if_oper_up } else { if_oper_down }
 	} else {
 		if_oper_unknown
 	})
@@ -488,7 +491,7 @@ fn (mut this NetlinkSocket) write(_handle voidptr, buf voidptr, _loc u64, count 
 	return i64(count)
 }
 
-fn (mut this NetlinkSocket) read(_handle voidptr, buf voidptr, _loc u64, count u64) ?i64 {
+fn (mut this NetlinkSocket) lock_reply(_handle voidptr) ? {
 	this.l.acquire()
 	handle := unsafe { &file.Handle(_handle) }
 	for this.rx.len == 0 {
@@ -504,20 +507,32 @@ fn (mut this NetlinkSocket) read(_handle voidptr, buf voidptr, _loc u64, count u
 		}
 		this.l.acquire()
 	}
-	defer { this.l.release() }
-	mut datagram := this.rx[0]
+}
+
+fn (mut this NetlinkSocket) consume_reply_locked(mut datagram []u8) {
 	this.release_receive_charge_locked(datagram.cap + 64)
 	this.rx.delete(0)
 	if this.rx.len == 0 {
 		this.status &= ~file.pollin
 	}
-	mut n := u64(datagram.len)
-	if n > count {
-		n = count
-	}
-	unsafe { C.memcpy(buf, datagram.data, n) }
 	unsafe { datagram.free() }
-	return i64(n)
+}
+
+fn (mut this NetlinkSocket) read(_handle voidptr, buf voidptr, _loc u64, count u64) ?i64 {
+	return this.read_datagram(_handle, buf, count, 0)
+}
+
+pub fn (mut this NetlinkSocket) read_datagram(_handle voidptr, buf voidptr, count u64, flags int) ?i64 {
+	this.lock_reply(_handle)?
+	defer { this.l.release() }
+	mut datagram := this.rx[0]
+	length := u64(datagram.len)
+	copied := if length < count { length } else { count }
+	if copied != 0 { unsafe { C.memcpy(buf, datagram.data, copied) } }
+	if flags & msg_peek == 0 {
+		this.consume_reply_locked(mut datagram)
+	}
+	return i64(if flags & msg_trunc != 0 { length } else { copied })
 }
 
 pub fn (mut this NetlinkSocket) bind(_handle voidptr, _addr voidptr, addrlen u32) ? {
@@ -546,50 +561,30 @@ pub fn (mut this NetlinkSocket) sockname(_handle voidptr, _addr voidptr, addrlen
 }
 
 pub fn (mut this NetlinkSocket) recvmsg(_handle voidptr, msg &sock_pub.MsgHdr, flags int) ?u64 {
-	mut count := u64(0)
-	for i := u64(0); i < msg.msg_iovlen; i++ {
-		count += unsafe { msg.msg_iov[i].iov_len }
-	}
-
-	this.l.acquire()
-	handle := unsafe { &file.Handle(_handle) }
-	for this.rx.len == 0 {
-		if _handle != unsafe { nil } && handle.flags & resource.o_nonblock != 0 {
-			this.l.release()
-			errno.set(errno.ewouldblock)
-			return none
-		}
-		this.l.release()
-		event.await_one(mut this.event, true) or {
-			errno.set(errno.eintr)
-			return none
-		}
-		this.l.acquire()
-	}
+	// iproute2 first requests the length with an empty MSG_PEEK|MSG_TRUNC
+	// receive. Keep the queued array and its budget charge until a real read.
+	this.lock_reply(_handle)?
+	defer { this.l.release() }
 	mut datagram := this.rx[0]
-	this.release_receive_charge_locked(datagram.cap + 64)
-	this.rx.delete(0)
-	if this.rx.len == 0 {
-		this.status &= ~file.pollin
-	}
-	this.l.release()
-
 	// Scatter the datagram across the caller's iovecs.
+	length := u64(datagram.len)
 	mut transferred := u64(0)
-	mut left := u64(datagram.len)
+	mut left := length
 	for i := u64(0); i < msg.msg_iovlen; i++ {
 		if left == 0 {
 			break
 		}
 		iov := unsafe { &msg.msg_iov[i] }
 		n := if iov.iov_len < left { iov.iov_len } else { left }
-		unsafe { C.memcpy(iov.iov_base, voidptr(u64(datagram.data) + transferred), n) }
+		if n != 0 {
+			unsafe { C.memcpy(iov.iov_base, voidptr(u64(datagram.data) + transferred), n) }
+		}
 		transferred += n
 		left -= n
 	}
 	unsafe {
 		msg.msg_controllen = 0
-		msg.msg_flags = if left > 0 { 0x20 } else { 0 } // MSG_TRUNC
+		msg.msg_flags = if left > 0 { msg_trunc } else { 0 }
 	}
 	// Every reply comes from the kernel, port 0. iproute2 and busybox ip skip
 	// any message whose sender has another port, so leaving the caller's
@@ -597,8 +592,10 @@ pub fn (mut this NetlinkSocket) recvmsg(_handle voidptr, msg &sock_pub.MsgHdr, f
 	if msg.msg_name != unsafe { nil } {
 		write_kernel_source(msg.msg_name, unsafe { &msg.msg_namelen })
 	}
-	unsafe { datagram.free() }
-	return transferred
+	if flags & msg_peek == 0 {
+		this.consume_reply_locked(mut datagram)
+	}
+	return if flags & msg_trunc != 0 { length } else { transferred }
 }
 
 pub fn (mut this NetlinkSocket) connect(_handle voidptr, _addr voidptr, addrlen u32) ? {

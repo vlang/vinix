@@ -46,6 +46,33 @@ fn session_has_tool(name string) bool {
 	return path.len > 0
 }
 
+fn settings_network_interfaces(mut status sessioncore.SettingsStatus, path string) {
+	report := sessioncore.load(path, 4096) or {
+		session_release_error(err, err.msg())
+		status.line('Network interface status is unavailable.')
+		return
+	}
+	defer { unsafe { report.free() } }
+	// /proc/net/dev lists interfaces independently of IPv4 configuration.
+	// Borrow only the name from each row. SettingsStatus copies it.
+	mut first := 0
+	for end in 0 .. report.len + 1 {
+		if end < report.len && report[end] != `\n` { continue }
+		for first < end && report[first] in [` `, `\t`]! { first++ }
+		mut colon := first
+		for colon < end && report[colon] != `:` { colon++ }
+		if colon < end {
+			name := unsafe { tos(report.str + first, colon - first) }
+			if sessioncore.identifier(name) {
+				status.line(name)
+			}
+		}
+		if status.count == status.lines.len - 1 { break }
+		first = end + 1
+	}
+	if status.count == 0 { status.line('No network interfaces found.') }
+}
+
 fn (mut daemon SessionDaemon) settings_status(category string) string {
 	mut s := sessioncore.SettingsStatus{}
 	match category {
@@ -101,14 +128,10 @@ fn (mut daemon SessionDaemon) settings_status(category string) string {
 			s.control('users.lock', 'Lock account named below', C.getuid() == 0 && session_has_tool('usermod'), false)
 		}
 		'network' {
-			s.line(if os.exists('/proc/net/dev') {
-				'Network interfaces are available. Wi-Fi controls are on the Wi-Fi page.'
-			} else {
-				'Network interface status is unavailable.'
-			})
-			s.control('network.status', 'Show interfaces', session_has_tool('ifconfig'), false)
-			s.control('network.up', 'Enable interface below', C.getuid() == 0 && session_has_tool('ifconfig'), false)
-			s.control('network.down', 'Disable interface below', C.getuid() == 0 && session_has_tool('ifconfig'), false)
+			settings_network_interfaces(mut s, '/proc/net/dev')
+			can_configure := C.getuid() == 0 && session_has_tool('ifconfig')
+			s.control('network.up', 'Enable interface below', can_configure, false)
+			s.control('network.down', 'Disable interface below', can_configure, false)
 			s.control('network.dhcp', 'Renew DHCP on interface below', C.getuid() == 0 && session_has_tool('dhclient'), false)
 		}
 		'privacy' {

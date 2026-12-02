@@ -829,7 +829,7 @@ fn receive_to_kernel(fdnum int, buf voidptr, len u64, flags int, src_addr voidpt
 		return u64(ret), 0
 	}
 	if mut res is sock_netlink.NetlinkSocket {
-		ret := call_handle.read(buf, len) or { return errno.err, errno.get() }
+		ret := res.read_datagram(call_handle, buf, len, flags) or { return errno.err, errno.get() }
 		if src_addr != unsafe { nil } && addrlen != unsafe { nil } {
 			sock_netlink.write_kernel_source(src_addr, addrlen)
 		}

@@ -21,7 +21,7 @@ fn main() {
 	run(compiler, ['-nocache', 'run', root + '/desktop/tools/build-services.v', '--arch=native',
 		'--output=' + output])!
 	os.setenv('VINIX_SESSION_BIN_DIR', output, true)
-	for test in ['authorization', 'migration', 'lifecycle', 'poll_memory'] {
+	for test in ['authorization', 'migration', 'lifecycle', 'poll_memory', 'network_settings'] {
 		binary := output + '/check-' + test
 		mut flags := ['-cc', 'clang', '-gc', 'none', '-manualfree', '-enable-globals',
 			'-d', 'no_segfault_handler', '-path', '@vlib|@vmodules|' + root, '-stats']

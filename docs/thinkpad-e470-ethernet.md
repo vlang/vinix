@@ -23,10 +23,15 @@ word times out or the resulting address is invalid, the driver checks MAC0.
 Boot the new kernel, with the Ethernet cable connected, then run:
 
 ```sh
-cat /proc/bootlog
+cat /proc/net/dev
 ip link
 ip addr
+grep rtl8169 /proc/bootlog
 ```
+
+`/proc/net/dev` and Settings list `eth0` as soon as it attaches, before it
+has IPv4. The taskbar's `acquiring an address` status means the interface
+has carrier and is still missing IPv4.
 
 `/proc/bootlog` retains the latest 256 KiB of kernel console output,
 including driver messages, even while the desktop owns the framebuffer.
@@ -49,8 +54,10 @@ stack. PCI devices and binding status are also available under
 
 With carrier and until a lease is installed, every five seconds an
 `awaiting DHCP` line reports PHY/command registers, interrupt errors,
-TX queued/completed/pending counts and RX accepted/dropped counts. A link that stays down indicates carrier or
-PHY negotiation trouble. Pending TX descriptors that never complete point
+TX queued/completed/pending counts and RX accepted/dropped counts. These
+lines are ordinary diagnostics and can be absent from filtered error views.
+A link that stays down indicates carrier or PHY negotiation trouble.
+Pending TX descriptors that never complete point
 to the controller/DMA path; completed TX with no RX means replies are not
 reaching the receive path. The counters narrow the failure; they do not by
 themselves prove what packets reached the cable or DHCP server.
@@ -96,6 +103,14 @@ with the retained USB Ethernet and MAC fallback patches. Evidence is under
 `/Users/alex/code/vinix-artifacts/network-ethernet-20261202`. The
 `realtek-station-SHA256SUMS` manifest has SHA-256
 `8ba7aaa09b1d0974ccca0bfbed53b38d9d21f173aaa5c8cd7d87e5b6006d6b57`.
+
+The `network-interfaces` QEMU test reproduced the empty netlink peek on
+the earlier kernel and passed on revision `745e38a7f248e643cdd53dce2d93b832411346bd`
+with the retained interface-list patch. The Settings regression passed
+with an addressless interface. Builds and logs are under
+`/Users/alex/code/vinix-artifacts/e470-interface-list-20261202`. Its
+`SHA256SUMS` manifest has SHA-256
+`82fcc9b63ea63f267d49adaa810976a78aabeccefca580e349bbdfc5786db447`.
 
 ## Unmodified Linux driver experiment
 
