@@ -145,6 +145,36 @@ reset, and the original must answer a new challenge with a fresh boot UUID.
 The fixture drives the console transition observed by the production boot
 helper, which keeps this check scoped to first-frame evidence in QEMU.
 
+### Supervised live desktop trial
+
+Build a new signed fixture with the session helper installed in each slot.
+Use the same host tools and kernels as the signed installed-slot test.
+
+```sh
+v -cc cc -path '@vlib|@vmodules|.|tests/hardware-platform' \
+    -o /tmp/vinix-slot-test tests/iso-alternate-install
+/tmp/vinix-slot-test "$original_kernel" "$candidate_kernel" "$ovmf_vars" \
+    "$live_signed_evidence" --signed-live "$system_update" "$image_manifest" "$release_signature"
+/tmp/vinix-slot-test --boot-health-live /tmp/vinix-uefi-boot-once \
+    "$system_update" "$live_signed_evidence" "$ovmf_vars" "$new_state_dir" 70
+```
+
+After verifying both the signed installed receipt and the first-frame receipt,
+the supervisor requests three live desktop samples at least three seconds apart.
+Each reply carries a fresh challenge and the boot UUID from the verified
+first-frame receipt. A failed sample or deadline triggers a reset, followed by
+the same receipt and live sampling checks on the restored original slot. The
+output directory retains the observed states, challenges, and monotonic request
+and result timestamps in the `*.live.json` files.
+
+The guest runs the production session broker and `vinix-admin diagnostics
+desktop-health` under UID 1000. Its fixture process makes the same private
+`take` calls as the compositor's event loop. With `--stall-candidate-desktop`,
+the observer pauses that process after the first responsive sample. The
+broker remains available and reports the elapsed polling deadline. The
+supervisor requires an observed stall and verifies recovery on the original
+slot using the same QEMU process, firmware copy, and disk overlay.
+
 ## Qualification
 
 On December 2, 2026, the x86-64 QEMU TCG fixture passed all seven boots

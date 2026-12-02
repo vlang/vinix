@@ -34,6 +34,14 @@ struct HealthControl {
 	previous_boot      string
 	withhold_challenge bool
 	withhold_ready     bool
+	live               bool
+	stall              bool
+}
+
+enum HealthMode {
+	installed
+	first_frame
+	live
 }
 
 fn (t BootOnceTrial) health_probe(name string, release string, base string, esp string, reference string) !HealthProbe {
@@ -117,10 +125,12 @@ fn (t BootOnceTrial) wait_health_receipt(probe HealthProbe, mut serial unix.Stre
 	mut installed := false
 	mut ordinary_refused := false
 	mut first_frame_seen := false
+	mut window := LiveWindow{}
 	for hwhost.now_ms() < deadline && !hwhost.interrupted() {
 		if child.poll() {
 			return error('QEMU exited during ${probe.name}: ${child.outcome()}')
 		}
+		if control.live { window.request(mut serial)! }
 		serial.wait_for_read() or { continue }
 		count := serial.read(mut buffer)!
 		bytes_read += count
@@ -144,7 +154,8 @@ fn (t BootOnceTrial) wait_health_receipt(probe HealthProbe, mut serial unix.Stre
 					os.write_file(os.join_path(t.state, 'candidate-probe-withheld.txt'),
 						'The candidate announced readiness after verifying its persistent marker.\n')!
 				} else {
-					request := probe.challenge + '\n'
+					prefix := if control.stall { '!' } else if control.live { '+' } else { '' }
+					request := prefix + probe.challenge + '\n'
 					if serial.write_string(request)! != request.len {
 						return error('partial serial health challenge')
 					}
@@ -179,20 +190,32 @@ fn (t BootOnceTrial) wait_health_receipt(probe HealthProbe, mut serial unix.Stre
 				}
 				path := os.join_path(t.state, probe.name + '.ready.json')
 				os.write_file(path, raw[ready_prefix.len..].trim_space() + '\n')!
-				ready_receipt(t.state, probe.name)!
+				first_frame := ready_receipt(t.state, probe.name)!
 				t.check_health_receipt(probe, probe.name + '-ready', probe.challenge, path,
 					control.previous_boot, deadline)!
 				if hwhost.now_ms() >= deadline {
 					return error('health deadline expired while verifying readiness for ${probe.release}')
 				}
-				return
+				if !control.live { return }
+				window.boot_id = first_frame.boot_id
+			}
+			if control.live && line == live_ready {
+				if window.boot_id == '' || window.announced { return error('unexpected live health prompt') }
+				window.announced = true
+			}
+			if control.live && raw.starts_with(live_prefix) {
+				if hwhost.now_ms() >= deadline { return error('health deadline expired during live sampling') }
+				window.record(raw[live_prefix.len..].trim_space(), os.join_path(t.state, probe.name + '.live.json'))!
+				if window.samples.len == live_samples { return }
 			}
 		}
 	}
 	if hwhost.interrupted() {
 		return hwhost.Interrupted{}
 	}
-	evidence := if control.previous_boot != '' && installed { ' first-frame evidence' } else { '' }
+	evidence := if control.live && window.boot_id != '' { ' live desktop samples' }
+		else if control.previous_boot != '' && installed { ' first-frame evidence' }
+		else { '' }
 	return error('health deadline expired while waiting for ${probe.release}${evidence}')
 }
 
@@ -238,13 +261,16 @@ fn (t BootOnceTrial) supervise_trial(candidate HealthProbe, original HealthProbe
 		return error('QEMU did not acknowledge the requested reset')
 	}
 	t.wait_health_receipt(original, mut serial, mut child, hwhost.now_ms() + 240_000,
-		HealthControl{previous_boot: control.previous_boot})!
+		HealthControl{previous_boot: control.previous_boot, live: control.live})!
 	return HealthResult{'original-restored', candidate_error, timeout, elapsed, child.pid}
 }
 
-fn boot_health(args []string, require_ready bool) ! {
-	mode := if require_ready { '--boot-health-ready' } else { '--boot-health' }
-	test_flag := if require_ready { '--withhold-candidate-ready' } else { '--withhold-candidate-probe' }
+fn boot_health(args []string, condition HealthMode) ! {
+	mode, test_flag := match condition {
+		.installed { '--boot-health', '--withhold-candidate-probe' }
+		.first_frame { '--boot-health-ready', '--withhold-candidate-ready' }
+		.live { '--boot-health-live', '--stall-candidate-desktop' }
+	}
 	if args.len !in [6, 7] || (args.len == 7 && args[6] != test_flag) {
 		return error('usage: run ${mode} BOOT_ONCE SYSTEM_UPDATE SIGNED_QEMU_EVIDENCE_DIR OVMF_VARS NEW_STATE_DIR DEADLINE_SECONDS [${test_flag}]')
 	}
@@ -253,6 +279,7 @@ fn boot_health(args []string, require_ready bool) ! {
 		return error('health deadline must be a whole second from 1 through 240')
 	}
 	hwhost.watch_interrupts()
+	require_ready := condition != .installed
 	t := prepare_boot_once(args[..5], require_ready)!
 	candidate := t.health_probe('health-candidate', candidate_tag, original_tag, next_guid,
 		'boot-alternate')!
@@ -263,13 +290,22 @@ fn boot_health(args []string, require_ready bool) ! {
 	withhold := args.len == 7
 	control := HealthControl{
 		previous_boot: if require_ready { t.verify_ready_baseline(original)! } else { '' }
-		withhold_challenge: withhold && !require_ready
-		withhold_ready: withhold && require_ready
+		withhold_challenge: withhold && condition == .installed
+		withhold_ready: withhold && condition == .first_frame
+		live: condition == .live
+		stall: withhold && condition == .live
 	}
 	result := t.supervise_trial(candidate, original, timeout, control)!
 	t.check_firmware()!
 	witness := if require_ready { 'candidate-ready-withheld.txt' } else { 'candidate-probe-withheld.txt' }
-	if withhold && (result.outcome != 'original-restored'
+	if control.stall {
+		samples := json2.decode[[]TimedLiveSample](os.read_file(os.join_path(t.state, 'health-candidate.live.json'))!)!
+		if result.outcome != 'original-restored' || result.candidate_error != 'live desktop health reported stalled'
+			|| samples.len < 2 || samples[0].sample.state != 'responsive' {
+			return error('candidate health pause did not exercise rollback after a healthy sample and a reported stall')
+		}
+	}
+	if (control.withhold_challenge || control.withhold_ready) && (result.outcome != 'original-restored'
 		|| !result.candidate_error.starts_with('health deadline expired')
 		|| !os.is_file(os.join_path(t.state, witness))) {
 		return error('withheld evidence did not exercise deadline-triggered fallback')

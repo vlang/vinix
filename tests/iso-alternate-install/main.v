@@ -80,7 +80,7 @@ fn disk_layout_digest(path string) ![]string {
 		extent_digest(path, foreign_first * sector_bytes, foreign_sectors * sector_bytes)!]
 }
 
-fn build_iso(host hwhost.Host, state string, guest string, admin string, diagnostics string,
+fn build_iso(host hwhost.Host, state string, guest string, admin string, diagnostics string, session string,
 	kernel string, release string, entry string) !string {
 	stage := os.join_path(state, release)
 	extras := os.join_path(stage, 'extras', 'etc')
@@ -92,6 +92,10 @@ fn build_iso(host hwhost.Host, state string, guest string, admin string, diagnos
 		path := os.join_path(bin, 'vinix-admin')
 		os.cp(admin, path)!
 		os.chmod(path, 0o755)!
+		if session != '' {
+			os.cp(session, os.join_path(bin, 'vinix-session'))!
+			os.chmod(os.join_path(bin, 'vinix-session'), 0o755)!
+		}
 		helper := os.join_path(stage, 'extras', 'usr', 'libexec')
 		os.mkdir_all(helper)!
 		os.mkdir_all(os.join_path(stage, 'extras', 'var', 'log'))!
@@ -198,22 +202,25 @@ fn run() ! {
 		return boot_once(os.args[2..])
 	}
 	if os.args.len > 1 && os.args[1] == '--boot-health' {
-		return boot_health(os.args[2..], false)
+		return boot_health(os.args[2..], .installed)
 	}
 	if os.args.len > 1 && os.args[1] == '--boot-health-ready' {
-		return boot_health(os.args[2..], true)
+		return boot_health(os.args[2..], .first_frame)
 	}
-	signed := os.args.len == 9 && os.args[5] == '--signed'
+	if os.args.len > 1 && os.args[1] == '--boot-health-live' {
+		return boot_health(os.args[2..], .live)
+	}
+	signed := os.args.len == 9 && os.args[5] in ['--signed', '--signed-live']
 	if os.args.len != 5 && !signed {
-		return error('usage: run ORIGINAL_KERNEL CANDIDATE_KERNEL OVMF_VARS NEW_STATE_DIR [--signed SYSTEM_UPDATE IMAGE_MANIFEST RELEASE_SIGNATURE]')
+		return error('usage: run ORIGINAL_KERNEL CANDIDATE_KERNEL OVMF_VARS NEW_STATE_DIR [--signed|--signed-live SYSTEM_UPDATE IMAGE_MANIFEST RELEASE_SIGNATURE]')
 	}
 	state := os.abs_path(os.args[4])
 	os.mkdir(state, mode: 0o700)!
 	root := hwhost.find_root(@FILE)!
 	host := hwhost.find_host(root, 'x86_64', '')!
 	variables := os.real_path(os.args[3])
-	guest := hwhost.build_program(host, os.join_path(root, 'tests', 'iso-alternate-install', 'guest'),
-		os.join_path(state, 'guest'), 'init', [])!
+	guest := hwhost.build_program_with_flags(host, os.join_path(root, 'tests', 'iso-alternate-install', 'guest'),
+		os.join_path(state, 'guest'), 'init', ['.'], ['-enable-globals'])!
 	work := if signed { sourcecommand.temporary('vinix-slot-sign')! } else { '' }
 	defer { if work != '' { os.rmdir_all(work) or {} } }
 	signing := if signed { init_signing(host, state, work, os.args[6..])! } else { Signing{} }
@@ -225,11 +232,15 @@ fn run() ! {
 		hwhost.build_program_with_flags(host, os.join_path(root, 'desktop', 'services', 'diagnostics'),
 			os.join_path(state, 'guest'), 'vinix-diagnostics', ['.'], ['-manualfree'])!
 	} else { '' }
+	session := if signed && os.args[5] == '--signed-live' {
+		hwhost.build_program_with_flags(host, os.join_path(root, 'desktop', 'services', 'session'),
+			os.join_path(state, 'guest'), 'vinix-session', ['.'], ['-manualfree', '-enable-globals'])!
+	} else { '' }
 	old := if signed { original_tag } else { 'original' }
 	next := if signed { candidate_tag } else { 'candidate' }
-	original := build_iso(host, state, guest, admin, diagnostics, os.real_path(os.args[1]), old,
+	original := build_iso(host, state, guest, admin, diagnostics, session, os.real_path(os.args[1]), old,
 		old_entry)!
-	candidate := build_iso(host, state, guest, admin, diagnostics, os.real_path(os.args[2]), next,
+	candidate := build_iso(host, state, guest, admin, diagnostics, session, os.real_path(os.args[2]), next,
 		next_entry)!
 	old_iso := if signed { signing.stage_iso(host, state, original, old, 'iso-preview-2026-11-28')! } else { StagedIso{path: original} }
 	new_iso := if signed { signing.stage_iso(host, state, candidate, next, old)! } else { StagedIso{path: candidate} }

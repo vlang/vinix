@@ -83,21 +83,18 @@ fn verify() ! {
 }
 
 fn capture_receipt() ! {
-	serial := C.open(c'/dev/com1', C.O_RDWR)
+	serial := C.open(c'/dev/com1', C.O_RDWR | C.O_CLOEXEC)
 	if serial < 0 { return error('cannot open receipt serial port') }
 	defer { C.close(serial) }
 	ready := 'INSTALLED RECEIPT READY\n'
 	if C.write(serial, ready.str, uint(ready.len)) != ready.len { return error('cannot announce receipt') }
 	mut nonce := [65]u8{}
-	mut offset := 0
-	for offset < nonce.len {
-		count := C.read(serial, unsafe { &nonce[offset] }, u32(nonce.len - offset))
-		if count < 0 && C.errno == C.EINTR { continue }
-		if count <= 0 { return error('cannot read installed boot challenge') }
-		offset += int(count)
-	}
-	if nonce[64] != `\n` { return error('invalid installed boot challenge frame') }
-	nonce[64] = 0
+	read_serial(serial, unsafe { &nonce[0] }, 1)!
+	mode := nonce[0]
+	live := mode in [`+`, `!`]
+	start := if live { 0 } else { 1 }
+	read_serial(serial, unsafe { &nonce[start] }, nonce.len - start)!
+	validate_nonce(mut nonce)!
 	path := c'/usr/bin/vinix-admin'
 	pid := C.fork()
 	if pid < 0 { return os.error_posix() }
@@ -114,6 +111,7 @@ fn capture_receipt() ! {
 	if os.is_file(boot_probe) {
 		capture_ready(unsafe { tos(&nonce[0], 64) })!
 	}
+	if live { serve_live_health(serial, mode == `!`)! }
 }
 
 fn capture(command string, args []string) (int, string, string) {
