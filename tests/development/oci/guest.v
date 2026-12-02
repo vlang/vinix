@@ -6,12 +6,21 @@ import os
 import time
 
 #include <fcntl.h>
+#include <grp.h>
 #include <sys/mount.h>
 #include <unistd.h>
 fn C.mount(&char, &char, &char, usize, voidptr) int
 fn C.sethostname(&char, usize) int
 fn C.gethostname(&char, usize) int
 fn C.getpid() int
+fn C.setgroups(usize, voidptr) int
+fn C.setuid(u32) int
+fn C.setgid(u32) int
+fn C.getuid() u32
+fn C.geteuid() u32
+fn C.getgid() int
+fn C.getegid() int
+fn C.chown(&char, int, int) int
 
 struct State {
 	status string
@@ -32,6 +41,18 @@ fn verify_namespace() ! {
 		return error('container root unexpectedly writable')
 	}
 	if C.errno != C.EROFS { return error('container root write failed with errno ${C.errno}') }
+	$if oci_rootless ? {
+		if C.getuid() != 0 || C.geteuid() != 0 || C.getgid() != 0 || C.getegid() != 0 {
+			return error('container root IDs did not map to zero')
+		}
+		for mapping in ['uid_map', 'gid_map'] {
+			contents := os.read_file('/proc/self/' + mapping)!
+			if contents.fields() != ['0', '1000', '1'] {
+				return error('unexpected container ${mapping}: ${contents}')
+			}
+		}
+		println('OCI ROOTLESS MAPS PASS uid=0 gid=0 host_ids=1000 count=1')
+	}
 	println('OCI PROBE PASS pid=1 hostname=${name} host_file=absent root=EROFS')
 }
 
@@ -63,6 +84,26 @@ fn crun(root string, arguments []string) !os.Result {
 	return os.Result{output: output, exit_code: process.code}
 }
 
+fn become_developer() ! {
+	for path in ['/oci', '/oci/state', '/oci/bundle', '/oci/bundle/config.json',
+		'/oci/bundle/rootfs', '/oci/bundle/rootfs/proc', '/oci/bundle/rootfs/dev', '/oci/bundle/rootfs/probe'] {
+		if C.chown(path.str, 1000, 1000) != 0 {
+			return error('cannot assign ${path} to developer account: errno ${C.errno}')
+		}
+	}
+	os.chmod('/oci', 0o700)!
+	os.chmod('/oci/state', 0o700)!
+	os.setenv('HOME', '/oci', true)
+	os.setenv('XDG_RUNTIME_DIR', '/oci/state', true)
+	if unsafe { C.setgroups(0, nil) } != 0 || C.setgid(1000) != 0 || C.setuid(1000) != 0 {
+		return error('could not become ordinary UID/GID 1000: errno ${C.errno}')
+	}
+	if C.getuid() != 1000 || C.geteuid() != 1000 || C.getgid() != 1000 || C.getegid() != 1000 {
+		return error('rootless crun did not start as the ordinary guest account')
+	}
+	println('OCI ROOTLESS HOST uid=1000 euid=1000 gid=1000 egid=1000')
+}
+
 fn launch() ! {
 	if !os.exists('/proc/self/status') && unsafe { C.mount(c'proc', c'/proc', c'proc', 0, nil) } != 0 {
 		return error('guest procfs mount returned errno ${C.errno}')
@@ -80,10 +121,17 @@ fn launch() ! {
 	if C.sethostname(c'vinix-oci-host', 'vinix-oci-host'.len) != 0 {
 		return error('could not name the outer test guest, errno ${C.errno}')
 	}
+	$if oci_rootless ? { become_developer()! }
 	root := '/oci/state'
-	if crun(root, ['--version'])!.exit_code != 0 { return error('crun version failed') }
+	version := crun(root, ['--version'])!
+	$if !oci_rootless ? {
+		if version.exit_code != 0 { return error('crun version failed') }
+	}
 	if crun(root, ['create', '--bundle', '/oci/bundle', 'vinix-create'])!.exit_code != 0 {
 		return error('crun create failed')
+	}
+	$if oci_rootless ? {
+		if version.exit_code != 0 { return error('crun version failed') }
 	}
 	state := crun(root, ['state', 'vinix-create'])!
 	if state.exit_code != 0 || json2.decode[State](state.output)!.status != 'created' {

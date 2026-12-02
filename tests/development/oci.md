@@ -81,3 +81,36 @@ controls. `SHA256SUMS` passed in full with manifest SHA-256
 `f32c431c63e3fbe9d89c3c87d57eb367ab6bf7af41ccc9deda4920f93e560bf6`.
 The restored passing ISO SHA-256 was
 `a676685c18878ace228d6ae839c41d35a504e338a4f6609acc62846e937ac1d5`.
+
+## AArch64 rootless attempt
+
+Set `VINIX_OCI_ROOTLESS=1` to select the [rootless bundle](oci/rootless-config.json)
+with the same runner and signed AArch64 overlay. The guest prepares mode-0700
+directories owned by UID/GID 1000 for its OCI home and runtime state. It clears
+supplementary groups and verifies that the runtime starts with real and
+effective UID/GID 1000. The bundle requests a user namespace mapping its UID
+and GID 0 to guest UID and GID 1000, with one ID in each map. Cgroup limits
+remain disabled. The acceptance checks add process IDs and the exact UID/GID
+maps to the existing lifecycle and isolation checks.
+
+On 2 December 2026 the signed AArch64 `crun` 1.31 ELF exited with status 1 on
+Vinix for both `--version` and `create`. Both commands reported
+`Failed to re-execute libcrun via memory file descriptor` before OCI namespace
+setup. This runtime diagnostic establishes the failing stage. The kernel
+error code and syscall responsible remain unverified.
+
+The same ELF, static probe and bundle passed version, create, state, explicit
+delete, run and cleanup on Ubuntu Linux `6.8.0-147-generic` booted from ext4.
+The probe verified UID/GID 0 inside, both `0 1000 1` kernel mappings, PID 1,
+its isolated hostname, an absent outer-guest file, and `EROFS` on root writes.
+Both hosts used their default security policy. The fixture invokes the signed
+runtime in regular executable mode and maps only the ordinary guest IDs.
+Fresh rootful replays passed on both architectures. An invalid rootless
+option failed before staging.
+
+The 62-file bundle at
+`/Users/alex/.local/state/vinix/section17-crun-rootless-aarch64-20261202`
+retains signed packages, both boot inputs, fixture sources and transcripts.
+Image readback matched the signed `crun`, probe, init and OCI configuration
+on both guests. `SHA256SUMS` passed in full with manifest SHA-256
+`83994002e3fe89a318349cd9d6d0c53f66abe511df39a7dd7bbd384c019cee66`.

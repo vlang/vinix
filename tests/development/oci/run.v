@@ -14,6 +14,9 @@ fn run() ! {
 	if os.args.len != 4 { return error('usage: run.v KERNEL CRUN_OVERLAY FRESH_STATE') }
 	arch := os.getenv_opt('VINIX_OCI_ARCH') or { 'aarch64' }
 	if arch !in ['aarch64', 'x86_64'] { return error('VINIX_OCI_ARCH must be aarch64 or x86_64') }
+	mode := os.getenv('VINIX_OCI_ROOTLESS')
+	if mode !in ['', '0', '1'] { return error('VINIX_OCI_ROOTLESS must be 0 or 1') }
+	rootless := mode == '1'
 	kernel := os.real_path(os.args[1])
 	overlay := os.real_path(os.args[2])
 	if !os.is_file(kernel) || !os.is_file(overlay + '/usr/bin/crun')
@@ -29,8 +32,11 @@ fn run() ! {
 	generated := state + '/init.c'
 	init := state + '/init'
 	v_arch := if arch == 'aarch64' { 'arm64' } else { 'amd64' }
-	checked([host.v, '-os', 'linux', '-arch', v_arch, '-gc', 'none', '-d', 'no_backtrace',
-		'-d', 'no_segfault_handler', '-o', generated, source + '/guest.v'], state + '/generate.log')!
+	mut compile := [host.v, '-os', 'linux', '-arch', v_arch, '-gc', 'none', '-d', 'no_backtrace',
+		'-d', 'no_segfault_handler']
+	if rootless { compile << ['-d', 'oci_rootless'] }
+	compile << ['-o', generated, source + '/guest.v']
+	checked(compile, state + '/generate.log')!
 	compiler := os.getenv_opt('OCI_${arch.to_upper()}_CC') or { '${arch}-linux-musl-gcc' }
 	mut link := [compiler, '-static', '-O1', '-fpermissive', '-D_GNU_SOURCE', '-w', '-o', init, generated]
 	runtime := os.dir(os.real_path(host.v)) + '/vlib/os/execute_capture_nix.c'
@@ -44,15 +50,27 @@ fn run() ! {
 	for directory in [bundle + '/rootfs/proc', bundle + '/rootfs/dev', stage + '/oci/state'] {
 		os.mkdir_all(directory)!
 	}
-	os.cp(source + '/config.json', bundle + '/config.json')!
+	config := if rootless { 'rootless-config.json' } else { 'config.json' }
+	os.cp(source + '/' + config, bundle + '/config.json')!
 	os.cp(init, bundle + '/rootfs/probe')!
 	os.chmod(bundle + '/rootfs/probe', 0o755)!
+	mut required := ['HWTEST START oci-crun', 'OCI PROBE PASS', 'OCI LIFECYCLE PASS', 'HWTEST END oci-crun']
+	if rootless {
+		etc := stage + '/etc'
+		os.mkdir_all(etc)!
+		if os.is_link(etc) || os.is_link(etc + '/passwd') || os.is_link(etc + '/group') {
+			return error('rootless fixture account paths must be direct')
+		}
+		os.write_file(etc + '/passwd', 'root:x:0:0:root:/root:/bin/false\ndeveloper:x:1000:1000:Developer:/oci:/bin/false\n')!
+		os.write_file(etc + '/group', 'root:x:0:\ndeveloper:x:1000:\n')!
+		required << ['OCI ROOTLESS HOST uid=1000 euid=1000 gid=1000 egid=1000', 'OCI ROOTLESS MAPS PASS']
+	}
 	outcome := hwhost.run_scenario(host, hwhost.Scenario{
 		name: 'oci-crun'
-		about: 'rootful offline crun lifecycle and container isolation'
+		about: 'offline crun lifecycle and container isolation'
 		arches: [arch]
 		qemu: ['-nic', 'none']
-		required: ['HWTEST START oci-crun', 'OCI PROBE PASS', 'OCI LIFECYCLE PASS', 'HWTEST END oci-crun']
+		required: required
 		forbidden: ['OCI LIFECYCLE FAIL', 'OCI PROBE FAIL', 'KERNEL PANIC', 'FATAL EXCEPTION']
 		ending: .running
 	}, hwhost.Run{
