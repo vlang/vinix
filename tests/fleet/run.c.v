@@ -268,6 +268,147 @@ fn qualify_audit_comparison(fleet string, work string, approved string, log stri
 		&& calls(log)! == baseline_calls, 'offline comparison accepted changed lock bytes or reached SSH')!
 }
 
+struct ComparedProposalState {
+	action string
+	version string
+	installed_version string
+	permissions []string
+	installed_permissions_known bool
+	installed_permissions []string
+}
+
+struct ComparedProposalRow {
+	id string
+	change string
+	previous ?ComparedProposalState
+	current ?ComparedProposalState
+}
+
+struct ComparedProposalHost {
+	host string
+	previous_generation u64
+	current_generation u64
+	previous_fingerprint string
+	current_fingerprint string
+	changes []ComparedProposalRow
+}
+
+struct ComparedProposals {
+	format int
+	architecture string
+	lock_sha256 string
+	previous_review_sha256 string
+	current_review_sha256 string
+	hosts []ComparedProposalHost
+}
+
+fn comparison_proposal(name string, current bool) pkgprotocol.Review {
+	base := review_reply(name)
+	permissions := if current { ['files', 'network'] } else { ['network', 'files'] }
+	mut editor := pkgprotocol.ReviewPackage{...base.rows[0], permissions: permissions}
+	mut runtime := pkgprotocol.ReviewPackage{...editor, id: 'runtime', name: 'Runtime', version: '2.3.4',
+		requested: false, action: 'update', installed_version: '2.0.0', permissions: ['network'],
+		installed_permissions_known: true, installed_permissions: ['files']}
+	mut rows := []pkgprotocol.ReviewPackage{}
+	if name == 'first' {
+		preserved := pkgprotocol.ReviewPackage{...editor, id: if current { 'extra' } else { 'carry' },
+			name: 'Preserved dependency', requested: false, action: 'keep', installed_version: editor.version}
+		rows << preserved
+		if current {
+			editor = pkgprotocol.ReviewPackage{...editor, action: 'update', installed_version: '1.1.0'}
+			runtime = pkgprotocol.ReviewPackage{...runtime, installed_permissions: ['audio']}
+		}
+	}
+	rows << editor
+	rows << runtime
+	rows.sort(a.id < b.id)
+	return pkgprotocol.Review{...base, rows: rows, generation: if current { u64(3) } else { base.generation },
+		fingerprint: if current { 'd'.repeat(64) } else { base.fingerprint }}
+}
+
+fn receipt_review_row(line string, review pkgprotocol.Review) string {
+	fields := line.split('\t')
+	return fields[..6].join('\t') + '\t' + base64.encode_str(json2.encode(review))
+}
+
+fn qualify_review_comparison(fleet string, work string, log string, env map[string]string) ! {
+	previous, current, deployment := work + '/previous-proposal', work + '/current-proposal', work + '/lock.json'
+	os.mkdir(previous, mode: 0o700)!
+	os.mkdir(current, mode: 0o700)!
+	lines := os.read_lines(work + '/receipt/review.tsv')!
+	final_first := comparison_proposal('first', true)
+	first := receipt_review_row(lines[2], final_first)
+	second := receipt_review_row(lines[3], comparison_proposal('second', true))
+	before := [lines[0], lines[1], receipt_review_row(lines[2], comparison_proposal('first', false)),
+		receipt_review_row(lines[3], comparison_proposal('second', false))].join('\n') + '\n'
+	after := [lines[0], lines[1], second, first].join('\n') + '\n'
+	os.write_file(previous + '/review.tsv', before)!
+	path := current + '/review.tsv'
+	os.write_file(path, after)!
+	old_pin, new_pin := sha256.hexhash(before), sha256.hexhash(after)
+	args := ['compare-reviews', previous, old_pin, current, new_pin, deployment]
+	baseline_calls := calls(log)!
+	mut offline := env.clone()
+	offline['PATH'] = work + '/offline'
+	os.mkdir(offline['PATH'])!
+	result := capture(fleet, args, offline)!
+	check(result.status == 3 && result.stderr == '', 'proposal comparison failed: ${result.stderr}')!
+	comparison := json2.decode[ComparedProposals](result.stdout)!
+	check(comparison.format == 1 && comparison.architecture == 'aarch64'
+		&& comparison.lock_sha256 == sha256.hexhash(fixture_lock)
+		&& comparison.previous_review_sha256 == old_pin && comparison.current_review_sha256 == new_pin
+		&& comparison.hosts.map(it.host) == ['first', 'second']
+		&& comparison.hosts.all(it.previous_generation == 2 && it.current_generation == 3
+			&& it.previous_fingerprint != it.current_fingerprint), 'proposal comparison lost capture identity')!
+	changes := comparison.hosts[0].changes
+	check(changes.map(it.id) == ['carry', 'editor', 'extra', 'runtime']
+		&& changes.map(it.change) == ['omitted', 'changed', 'added', 'changed']
+		&& comparison.hosts[1].changes.len == 0, 'proposal comparison reported wrong row changes')!
+	check(changes[0].current == none && changes[3].previous != none && changes[2].previous == none,
+		'proposal comparison lost an absent package state')!
+	old_editor := changes[1].previous or { return error('old editor review state is missing') }
+	new_editor := changes[1].current or { return error('new editor review state is missing') }
+	old_runtime := changes[3].previous or { return error('old runtime review state is missing') }
+	new_runtime := changes[3].current or { return error('new runtime review state is missing') }
+	check(old_editor.action == 'install' && new_editor.action == 'update' && new_editor.version == '1.2.3'
+		&& new_editor.installed_version == '1.1.0' && new_editor.permissions == ['files', 'network']
+		&& old_runtime.permissions == new_runtime.permissions && old_runtime.installed_permissions_known
+		&& new_runtime.installed_permissions_known && old_runtime.installed_permissions == ['files']
+		&& new_runtime.installed_permissions == ['audio'], 'proposal comparison lost actions, versions or permissions')!
+	check(result == capture(fleet, args, offline)!, 'proposal comparison output was nondeterministic')!
+	same := capture(fleet, ['compare-reviews', previous, old_pin, previous, old_pin, deployment], offline)!
+	check(same.status == 0 && json2.decode[ComparedProposals](same.stdout)!.hosts.all(it.changes.len == 0),
+		'identical proposal had row differences')!
+	os.write_file(work + '/proposal-comparison.json', result.stdout)!
+	os.write_file(work + '/proposal-comparison-identical.json', same.stdout)!
+	for pin in ['', old_pin] {
+		refused := capture(fleet, ['compare-reviews', previous, old_pin, current, pin, deployment], offline)!
+		check(refused.status == 1 && refused.stdout == '', 'proposal comparison accepted a missing or stale pin')!
+	}
+	missing := receipt_review_row(lines[2], pkgprotocol.Review{...final_first, rows: final_first.rows.filter(it.id != 'runtime')})
+	mut wrong_rows := final_first.rows.clone()
+	wrong_rows[wrong_rows.len - 1] = pkgprotocol.ReviewPackage{...wrong_rows.last(), version: '9.9.9'}
+	wrong_version := receipt_review_row(lines[2], pkgprotocol.Review{...final_first, rows: wrong_rows})
+	for invalid, message in {
+		after.replace(sha256.hexhash(fixture_lock), 'e'.repeat(64)): 'different architectures, deployment locks or requested roots'
+		after.replace(public_key(`b`), public_key(`c`)): 'pinned fleet inventory rows'
+		[lines[0], lines[1], first].join('\n') + '\n': 'different host aliases'
+		[lines[0], lines[1], second, missing].join('\n') + '\n': 'complete locked package set'
+		[lines[0], lines[1], second, wrong_version].join('\n') + '\n': 'complete locked package set'
+	} {
+		os.write_file(path, invalid)!
+		refused := capture(fleet, ['compare-reviews', previous, old_pin, current, sha256.hexhash(invalid), deployment], offline)!
+		check(refused.status == 1 && refused.stdout == '' && refused.stderr.contains(message),
+			'proposal comparison did not refuse ${message}: ${refused.stderr}')!
+	}
+	os.write_file(path, after)!
+	os.write_file(deployment, fixture_lock + ' ')!
+	wrong_lock := capture(fleet, args, offline)!
+	os.write_file(deployment, fixture_lock)!
+	check(wrong_lock.status == 1 && wrong_lock.stdout == '' && wrong_lock.stderr.contains('local deployment lock differs')
+		&& calls(log)! == baseline_calls, 'proposal comparison accepted different lock bytes or reached SSH')!
+}
+
 fn qualify_saved_audit(fleet string, work string, approved string, log string, mut env map[string]string) ! {
 	config := work + '/inventory.tsv'
 	deployment := work + '/lock.json'
@@ -455,7 +596,8 @@ fn qualify(fleet string, work string) ! {
 	qualify_saved_audit(fleet, work, digest, log, mut env)!
 	qualify_audit_comparison(fleet, work, digest, log, env)!
 	qualify_apply_all(fleet, work, inventory, log, mut env)!
-	println('FLEET PASS review, inspect, terminal apply, route pinning, retry audit, saved coverage, pinned offline comparison and ordered rollout')
+	qualify_review_comparison(fleet, work, log, env)!
+	println('FLEET PASS review, inspect, terminal apply, route pinning, retry audit, saved coverage, pinned offline comparison, ordered rollout and proposal comparison')
 }
 
 fn main() {

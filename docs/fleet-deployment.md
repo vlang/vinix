@@ -74,6 +74,33 @@ result, audit that host before deciding whether another operation is needed.
 The same receipt can be used for another reviewed host while its proposal
 remains current.
 
+### Compare two fleet proposals
+
+Pass each proposal's receipt digest from `inspect` and the original deployment
+lock. `compare-reviews` runs offline and verifies the saved proposals cover
+the same architecture, lock, requested roots and complete pinned host rows.
+Every locked package must have its expected version in each proposal. Host
+selection order may differ between the captures.
+
+```sh
+/tmp/vinix-fleet compare-reviews previous-review "$previous_receipt_sha256" \
+    current-review "$current_receipt_sha256" editor-lock.json
+```
+
+The version 1 JSON shows each host's recorded generation and review
+fingerprint on both sides. Its `changes` list compares package actions, target
+and installed versions, and target and installed permission declarations.
+Permission order is ignored. The `installed_permissions_known` flag records
+whether the proposal included the active permission declarations. Host and
+package rows are ordered by alias and package ID.
+
+`added` and `omitted` mean a row appeared or disappeared between proposals.
+The JSON includes only the available side for those rows. `changed` includes
+both versions of a row whose compared fields differ. Exit status 0 means the
+compared rows are equivalent, 3 means at least one differs, and 1 means
+verification failed. A failed verification emits no comparison. Use `inspect`
+to read the complete proposals.
+
 ### Apply the full reviewed set
 
 Use `apply-all` to apply the proposals for every host in one approved receipt.
@@ -164,7 +191,8 @@ per-host audit results. The saved audit checks also cover omitted dependencies,
 wrong expected versions, tampered records, and refusal to publish after a later
 host fails. Rollout checks cover alias ordering, terminal approval, receipt and
 inventory preflight, an unreviewed inventory entry and stop on the first
-unconfirmed host.
+unconfirmed host. Proposal comparison checks use a path without SSH and
+verify exact approval, package changes and deterministic output.
 
 ```sh
 v -cc cc -path '@vlib|@vmodules|.' -o /tmp/fleet-fixture tests/fleet/run.c.v

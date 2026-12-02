@@ -19,7 +19,7 @@ struct SavedAudit {
 	entries []Entry
 }
 
-fn audit_versions(path string, expected string, architecture string, reviewed_roots []string) !map[string]string {
+fn locked_versions(path string, expected string, architecture string, reviewed_roots []string) !map[string]string {
 	text := pkgcore.read_metadata(path)!
 	if sha256.hexhash(text) != expected { return error('the local deployment lock differs from the approved SHA-256') }
 	mut deployment := pkgprotocol.decode_deployment_document(text)!
@@ -54,7 +54,7 @@ fn covers_lock(report pkgprotocol.DeploymentAudit, versions map[string]string) b
 
 fn save_audit(args []string) !int {
 	receipt, hosts := approved_hosts(args[0], args[1], args[2], args[5..])!
-	versions := audit_versions(args[3], receipt.lock_sha256, receipt.architecture, receipt.names)!
+	versions := locked_versions(args[3], receipt.lock_sha256, receipt.architecture, receipt.names)!
 	if os.exists(args[4]) || os.is_link(args[4]) { return error('choose a new audit directory') }
 	ssh := os.find_abs_path_of_executable('ssh')!
 	work := sourcecommand.temporary('vinix-fleet')!
@@ -107,7 +107,7 @@ fn checked_saved_report(audit SavedAudit, entry Entry, versions map[string]strin
 
 fn inspect_audit(directory string, path string, expected string) !int {
 	audit := load_audit(directory, expected)!
-	versions := audit_versions(path, audit.lock_sha256, audit.architecture, [])!
+	versions := locked_versions(path, audit.lock_sha256, audit.architecture, [])!
 	mut states := []string{cap: audit.entries.len}
 	mut matches := true
 	for entry in audit.entries {

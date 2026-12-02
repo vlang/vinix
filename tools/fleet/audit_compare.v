@@ -85,7 +85,7 @@ fn compare_audit(args []string) !int {
 	if before.map(it.host.name) != after.map(it.host.name) {
 		return error('fleet audits cover different host aliases')
 	}
-	versions := audit_versions(args[4], previous.lock_sha256, previous.architecture, [])!
+	versions := locked_versions(args[4], previous.lock_sha256, previous.architecture, [])!
 	mut hosts := []HostAuditComparison{cap: before.len}
 	mut matches := true
 	for index, entry in before {
