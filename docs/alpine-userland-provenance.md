@@ -681,6 +681,26 @@ logs are retained in `~/.local/state/vinix/section18-qemu-prov.ymdQKW`.
 The verified sibling `.inventory.json` has SHA-256
 `8a78d18c4b77fde69d860541eb577d348a6ef36cb70def9f52c3aaacdd780ed3`.
 
+### QEMU user translator verification
+
+The production `--translator-only` builder at `5e2a6e5d8` recorded two Alpine
+v3.21 `9.1.2-r1` APKs. Both declared `GPL-2.0-only AND LGPL-2.1-only` and
+named the Alpine recipe commit. Rebuilding with the verified APK and index
+cache reproduced the receipt, both translators, the launchers, and the
+translated smoke fixture byte for byte.
+
+Two unbooted ISO fixtures passed the production manifest verifier. The first
+matched both AArch64 translator executables to their APKs. The second
+retained the i386 match and independently inventoried the substituted x86-64
+executable. Both captured the launcher digests and produced identical
+manifests on repeat capture. All four native receipt and manifest test files
+passed, and earlier AArch64 and x86-64 manifests verified.
+
+The archive matched the complete retained workspace, including package
+inputs, both builds and the ISO fixtures. It is
+`~/.local/state/vinix/section18-qemu-user-provenance.FcGprb.tar.gz` with
+SHA-256 `3f3666b6d6d6ef69a1ea9f03a3a123f52ebd81dde9bd5130de950dabcc245c42`.
+
 ### TinyCC verification
 
 Both production V layers built with the provenance implementation at
