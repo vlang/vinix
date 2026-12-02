@@ -61,6 +61,12 @@ fn C.pause() i32
 const ioc_enable = u64(0x2400)
 const ioc_disable = u64(0x2401)
 const ioc_reset = u64(0x2403)
+const ioc_id = u64(0x80082407)
+const format_enabled = u64(1 << 0)
+const format_running = u64(1 << 1)
+const format_id = u64(1 << 2)
+const format_group = u64(1 << 3)
+const format_lost = u64(1 << 4)
 const cloexec = u64(1 << 3)
 const continuation_fd = i32(40)
 const discarded_fd = i32(41)
@@ -178,6 +184,73 @@ fn counter_abi(linux bool) {
 		C._exit(0)
 	}
 	if !wait_ok(child) || read_count(duplicate) != 0 || C.close(duplicate) != 0 { fail(20) }
+}
+
+fn counter_metadata(linux bool) {
+	// Exercise every layout, including combinations that omit earlier fields.
+	mut previous_id := u64(0)
+	for flags in 0 .. 32 {
+		format := u64(flags)
+		if format & format_group != 0 { continue }
+		attr := Attr{read_format: format}
+		fd := open_clock(unsafe { &attr }, 0, -1, -1, 0)
+		if fd < 0 { fail(60) }
+		mut id := u64(0)
+		if unsafe { C.ioctl(fd, ioc_id, &id) } != 0 || id == 0 || id == previous_id { fail(61) }
+		previous_id = id
+		mut expected := [5]u64{}
+		mut words := 1
+		for bit in 0 .. 5 {
+			flag := u64(1) << bit
+			if format & flag != 0 {
+				unsafe { expected[words] = if flag == format_id { id } else { u64(0) } }
+				words++
+			}
+		}
+		mut values := [u64(7), 7, 7, 7, 7, 7]!
+		size := u64(words) * sizeof(u64)
+		if unsafe { C.read(fd, nil, 0) } != -1 || errno() != C.ENOSPC { fail(72) }
+		if unsafe { C.read(fd, &values[0], size - 1) } != -1 || errno() != C.ENOSPC || values[0] != 7 { fail(62) }
+		if unsafe { C.read(fd, &values[0], sizeof(values)) } != i64(size) || unsafe { values[words] != 7 } { fail(63) }
+		for i in 0 .. words {
+			if unsafe { values[i] != expected[i] } { fail(64) }
+		}
+		if C.close(fd) != 0 { fail(65) }
+	}
+	if !linux {
+		group := Attr{read_format: format_group}
+		unknown := Attr{read_format: u64(1) << 63}
+		if open_clock(unsafe { &group }, 0, -1, -1, 0) != -1 || errno() != C.EOPNOTSUPP
+			|| open_clock(unsafe { &unknown }, 0, -1, -1, 0) != -1 || errno() != C.EOPNOTSUPP { fail(66) }
+	}
+	attr := Attr{read_format: format_enabled | format_running | format_id | format_lost}
+	fd := open_clock(unsafe { &attr }, 0, -1, -1, 0)
+	duplicate := C.dup(fd)
+	if fd < 0 || duplicate < 0 { fail(67) }
+	mut id := u64(0)
+	if unsafe { C.ioctl(duplicate, ioc_id, &id) } != 0 || id == 0 || id == previous_id
+		|| C.ioctl(duplicate, ioc_id, u64(1)) != -1 || errno() != C.EFAULT { fail(68) }
+	do_ioctl(fd, ioc_enable)
+	burn()
+	do_ioctl(duplicate, ioc_disable)
+	mut values := [5]u64{}
+	if unsafe { C.read(fd, &values[0], sizeof(values)) } != i64(sizeof(values))
+		|| values[0] < 15000000 || values[1] < 15000000 || values[1] != values[2]
+		|| values[3] != id || values[4] != 0 { fail(69) }
+	stopped := values[1]
+	do_ioctl(fd, ioc_reset)
+	if unsafe { C.read(duplicate, &values[0], sizeof(values)) } != i64(sizeof(values))
+		|| values[0] != 0 || values[1] != stopped || values[2] != stopped || values[3] != id { fail(70) }
+	do_ioctl(duplicate, ioc_enable)
+	burn()
+	do_ioctl(fd, ioc_reset)
+	burn()
+	do_ioctl(fd, ioc_disable)
+	if unsafe { C.read(duplicate, &values[0], sizeof(values)) } != i64(sizeof(values))
+		|| values[0] < 15000000 || values[1] < stopped + values[0] + 10000000
+		|| values[1] != values[2] || values[3] != id || values[4] != 0
+		|| C.close(fd) != 0 || C.close(duplicate) != 0 { fail(71) }
+	C.puts(c'PERF TASK CLOCK: PASS READ FORMAT AND ID')
 }
 
 fn worker(context voidptr) voidptr {
@@ -354,6 +427,7 @@ pub fn run(argc i32, argv &&char) i32 {
 		if unsafe { C.setgroups(0, nil) } != 0 || C.setgid(1000) != 0 || C.setuid(1000) != 0
 			|| C.getuid() != 1000 || C.getgid() != 1000 { fail(34) }
 		counter_abi(linux)
+		counter_metadata(linux)
 		final_count()
 		exec_counter(false)
 		exec_counter(true)

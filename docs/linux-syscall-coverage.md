@@ -721,7 +721,7 @@ See [behavior and runtime matrix](linux-posix-compatibility.md) for qualificatio
 | `kernel/c/pthread.h` | `349a5a9d0b696749923c0632cd28a42e52d41bdc067d31d53fb686ce48f353d2` |
 | `kernel/event/event.v` | `9a8379885ddd62cb6ccdccf9379755652a9211d33d01d4b6d7f69f7e30dc0373` |
 | `kernel/file/file.v` | `17e97308c5d0ef1ce71f55099d61968b7467a946399d376f3802b240691f7cee` |
-| `kernel/file/perf_event.v` | `5b39cc49f994d77b669032318209dd33bdb97a7eb9aace8b2fd804456ae93619` |
+| `kernel/file/perf_event.v` | `a37e6277fbf9cbcee52dae1b2c8933d88c6ab5ffba886b07c8ae915853edd458` |
 | `kernel/fs/cachestat.v` | `a91f13d49f8fddfd26f3acf44014ccafec290ccfdae0865ec17e5fdfe424ab11` |
 | `kernel/fs/memfd_policy.v` | `33534ea5547c7d52ce3fbb2d0d195955d60351b065ec992549496b6b9b7cc1f2` |
 | `kernel/fs/mount.v` | `3ff02cd758e77c8edfe167478fd752a170a01fb378fbbdc9608e88e9d2979aff` |
