@@ -2371,6 +2371,9 @@ activity.groups.cpu_system_time
 activity.groups.cpu_throttle_time
 CPU 制限予定時間
 -----
+activity.groups.descendants
+下位グループ
+-----
 activity.groups.cpu_quota
 CPU 使用上限
 -----

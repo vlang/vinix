@@ -25,6 +25,12 @@ process or group is outside the reader's namespaces. A consumer can compare
 the device and inode with `fstat` on the count descriptor it opened through a
 visible cgroup2 mount. The count descriptor uses normal filesystem permissions.
 
+**Descendant groups** in Activity Monitor reads `nr_descendants` from the
+verified `cgroup.stat`. It includes every live cgroup below the displayed
+group, including empty groups at any depth. Creating or removing a group
+updates the count. A verified zero displays as `0`, and an unavailable
+count displays as a dash.
+
 | Control | Enforcement and accounting |
 | --- | --- |
 | `pids.max` | Atomic admission counts threads, including concurrent clones and `CLONE_INTO_CGROUP`, through every ancestor. Exec transfers its task reservation, so it succeeds at the ceiling. Exit releases the task reservation. |

@@ -2372,6 +2372,9 @@ System CPU time
 activity.groups.cpu_throttle_time
 Scheduled CPU throttle time
 -----
+activity.groups.descendants
+Descendant groups
+-----
 activity.groups.cpu_quota
 CPU quota
 -----

@@ -18,6 +18,12 @@ It matches `/proc/PID/cgroup_identity` against the count file's device and inode
 before and after migration and checks the namespace-relative view and refusal
 for an outside process.
 
+The topology reader follows the count of descendant groups at the global root,
+an ancestor and a leaf as an empty nested group is created and removed. The
+fixture checks ordinary access at a cgroup namespace root and refusal of a
+same-device bind over `cgroup.stat`. The repeated kernel slab tests include
+reads of the topology file.
+
 The Activity Monitor task reader follows hierarchical counts through migration
 and thread exit. The checks cover finite, zero and unlimited configured
 limits, peak retention after migration and exit, and quota denials charged

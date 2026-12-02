@@ -2371,6 +2371,9 @@ Temps CPU système
 activity.groups.cpu_throttle_time
 Durée de bridage CPU prévue
 -----
+activity.groups.descendants
+Groupes descendants
+-----
 activity.groups.cpu_quota
 Quota CPU
 -----

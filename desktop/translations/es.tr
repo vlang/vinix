@@ -2372,6 +2372,9 @@ Tiempo de CPU del sistema
 activity.groups.cpu_throttle_time
 Tiempo de limitación de CPU previsto
 -----
+activity.groups.descendants
+Grupos descendientes
+-----
 activity.groups.cpu_quota
 Cuota de CPU
 -----

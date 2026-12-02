@@ -2371,6 +2371,9 @@ activity.groups.cpu_system_time
 activity.groups.cpu_throttle_time
 CPU 预计限流时间
 -----
+activity.groups.descendants
+下级组
+-----
 activity.groups.cpu_quota
 CPU 时间上限
 -----

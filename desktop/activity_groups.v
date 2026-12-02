@@ -23,6 +23,7 @@ struct ActivityGroupCounts {
 
 struct ActivityGroupAccounting {
 	counts       ActivityGroupCounts
+	descendants  ?u64
 	cpu_ns       ?u64
 	cpu_user_ns  ?u64
 	cpu_system_ns ?u64
@@ -52,6 +53,7 @@ mut:
 	gpu_ns          ?u64 = u64(0)
 	rss_bytes       ?u64 = u64(0)
 	count_text      string
+	descendants_text string = '—'
 	cpu_text        string
 	cpu_user_text   string = '—'
 	cpu_system_text string = '—'
@@ -236,6 +238,7 @@ fn activity_group_read_accounting(path string, identity ActivityGroupIdentity, r
 	}
 	return ActivityGroupAccounting{
 		counts: counts
+		descendants: if siblings_verified { activitygroupio.descendant_groups(directory, identity.device, buffer) } else { none }
 		cpu_ns: cpu.usage_ns
 		cpu_user_ns: cpu.user_ns
 		cpu_system_ns: cpu.system_ns
@@ -362,6 +365,7 @@ fn (mut groups ActivityGroups) sample(monitor &ActivityMonitor, proc_root string
 			direct := live.counts.direct.str()
 			subtree := live.counts.subtree.str()
 			row.count_text = '${direct} / ${subtree}'
+			if descendants := live.descendants { row.descendants_text = descendants.str() }
 			if cpu_ns := live.cpu_ns { cpu_time = cpu_ns }
 			row.cpu_user_text = activity_group_precise_time(live.cpu_user_ns)
 			row.cpu_system_text = activity_group_precise_time(live.cpu_system_ns)
@@ -419,6 +423,7 @@ fn (mut groups ActivityGroups) clear() {
 		unsafe {
 			row.path.free()
 			row.count_text.free()
+			row.descendants_text.free()
 			row.cpu_text.free()
 			row.cpu_user_text.free()
 			row.cpu_system_text.free()
@@ -515,7 +520,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 	}
 	last := (scroll + viewport - activity_group_top) / activity_group_height + 1
 	end := if last < groups.rows.len { last } else { groups.rows.len }
-	mut children := frame_elements(2 + if end > first { (end - first) * 68 } else { 0 })
+	mut children := frame_elements(2 + if end > first { (end - first) * 70 } else { 0 })
 	if scroll < activity_group_top {
 		if groups.skipped > 0 {
 			count := groups.skipped.str()
@@ -573,17 +578,17 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 			children << ui2.label('', detail_values[metric], ui2.rect(f64(x), f64(top + 18), f64(span), 20),
 				ui2.TextStyle{ color: body_text, size: 12 })
 		}
-		pressure_values := [row.pressure_text(), row.io_throttles_text, row.cpu_periods_elapsed_text,
-			row.cpu_throttles_text, row.cpu_throttle_time_text]!
+		status_values := [row.pressure_text(), row.io_throttles_text, row.cpu_periods_elapsed_text,
+			row.cpu_throttles_text, row.cpu_throttle_time_text, row.descendants_text]!
 		for metric, title in ['activity.groups.memory_pressure', 'activity.groups.io_throttles',
 			'activity.groups.cpu_periods_elapsed', 'activity.groups.cpu_throttles',
-			'activity.groups.cpu_throttle_time']! {
+			'activity.groups.cpu_throttle_time', 'activity.groups.descendants']! {
 			span := inner / 2
 			x := pad + (metric % 2) * span
 			top := y + 220 + (metric / 2) * 40
 			children << ui2.label('', tr(title), ui2.rect(f64(x), f64(top), f64(span), 18),
 				ui2.TextStyle{ color: body_muted, size: 11 })
-			children << ui2.label('', pressure_values[metric], ui2.rect(f64(x), f64(top + 18), f64(span), 20),
+			children << ui2.label('', status_values[metric], ui2.rect(f64(x), f64(top + 18), f64(span), 20),
 				ui2.TextStyle{ color: body_text, size: 12 })
 		}
 		memory := if live := row.live { live.memory } else { activitygroupio.MemoryControls{} }

@@ -12,7 +12,7 @@ fn main() {
 		scenarios:    [
 			hwhost.Scenario{
 				name:         'process-counts'
-				about:        'namespace-filtered process counts and verified group tasks, resource totals, swap, pressure and OOM counters'
+				about:        'namespace-filtered process counts, verified topology and group resource totals'
 				arches:       ['aarch64', 'x86_64']
 				qemu:         ['-smp', '1']
 				qemu_aarch64: ['-drive', 'if=none,id=groups-read,format=raw,file={state}/group-read.raw',
@@ -36,6 +36,7 @@ fn main() {
 					text:   'VINIX-GROUP-DISK-IO'
 				}]
 				required:     ['HWTEST START process-counts', 'HWTEST GROUP DISK I/O PASS inclusive bytes and operations after exit',
+					'HWTEST CASE verified descendant groups through creation, removal and same-device bind refusal PASS',
 					'HWTEST CASE verified split CPU time after exit',
 					'HWTEST CASE group pressure reported CPU throttle events',
 					'HWTEST CASE verified scheduled CPU throttle time',
@@ -69,8 +70,10 @@ fn main() {
 				'HWTEST CASE verified peak tasks and quota denials at the rejecting group PASS',
 				'HWTEST CASE task controls reject all four same-device binds and skip the global root PASS',
 				'HWTEST CASE ordinary UID read its namespace root task count, limit, peak and denials PASS',
+					'HWTEST CASE ordinary UID read its namespace root descendant groups PASS',
 					'HWTEST CASE two consecutive batches of 1000 count, identity, task, OOM and disk-stat reads kept all slab classes flat PASS',
 					'HWTEST CASE the repeated read batches included pressure snapshots with peak charged memory PASS',
+					'HWTEST CASE the repeated read batches included cgroup topology PASS',
 					'HWTEST PASS process-counts']
 				ending:       .poweroff
 				timeout:      120

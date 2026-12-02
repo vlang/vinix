@@ -2372,6 +2372,9 @@ activity.groups.cpu_system_time
 activity.groups.cpu_throttle_time
 Запланированное время ограничения ЦП
 -----
+activity.groups.descendants
+Вложенные группы
+-----
 activity.groups.cpu_quota
 Квота ЦП
 -----
