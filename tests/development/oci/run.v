@@ -24,9 +24,11 @@ fn run() ! {
 	pids := enabled('VINIX_OCI_PIDS')!
 	memory := enabled('VINIX_OCI_MEMORY')!
 	cpu := enabled('VINIX_OCI_CPU')!
+	namespaces := enabled('VINIX_OCI_NAMESPACES')!
 	if rootless && pids { return error('VINIX_OCI_PIDS requires the rootful fixture') }
 	if memory && (rootless || pids) { return error('VINIX_OCI_MEMORY cannot be combined with VINIX_OCI_ROOTLESS or VINIX_OCI_PIDS') }
 	if cpu && (rootless || pids || memory) { return error('VINIX_OCI_CPU cannot be combined with another OCI profile') }
+	if namespaces && (rootless || pids || memory || cpu) { return error('VINIX_OCI_NAMESPACES cannot be combined with another OCI profile') }
 	kernel := os.real_path(os.args[1])
 	overlay := os.real_path(os.args[2])
 	if !os.is_file(kernel) || !os.is_file(overlay + '/usr/bin/crun')
@@ -48,6 +50,7 @@ fn run() ! {
 	if pids { compile << ['-d', 'oci_pids'] }
 	if memory { compile << ['-d', 'oci_memory'] }
 	if cpu { compile << ['-d', 'oci_cpu'] }
+	if namespaces { compile << ['-d', 'oci_namespaces'] }
 	compile << ['-o', generated, source + '/guest.v']
 	checked(compile, state + '/generate.log')!
 	compiler := os.getenv_opt('OCI_${arch.to_upper()}_CC') or { '${arch}-linux-musl-gcc' }
@@ -82,6 +85,7 @@ fn run() ! {
 	if pids { required << ['OCI PIDS CREATED PASS', 'OCI PIDS PASS', 'OCI PIDS CLEANUP PASS'] }
 	if memory { required << ['OCI MEMORY CREATED PASS', 'OCI MEMORY PASS', 'OCI MEMORY CLEANUP PASS'] }
 	if cpu { required << ['OCI CPU CREATED PASS', 'OCI CPU PASS', 'OCI CPU CLEANUP PASS'] }
+	if namespaces { required << ['OCI NETWORK NAMESPACE PASS', 'OCI IPC NAMESPACE PASS', 'OCI NAMESPACES OUTER PASS'] }
 	if rootless {
 		etc := stage + '/etc'
 		os.mkdir_all(etc)!

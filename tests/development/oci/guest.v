@@ -7,10 +7,13 @@ import time
 
 #include <fcntl.h>
 #include <grp.h>
+#include <mqueue.h>
 #include <signal.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/mount.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
 fn C.mount(&char, &char, &char, usize, voidptr) int
@@ -27,6 +30,25 @@ fn C.getegid() int
 fn C.chown(&char, int, int) int
 fn C.WIFSIGNALED(int) int
 fn C.WTERMSIG(int) int
+fn C.socket(int, int, int) int
+fn C.bind(int, voidptr, u32) int
+fn C.sendto(int, voidptr, u64, int, voidptr, u32) i64
+fn C.mq_open(&char, int, ...) int
+fn C.mq_close(int) int
+fn C.mq_unlink(&char) int
+fn C.mq_send(int, &char, u64, u32) int
+fn C.mq_receive(int, &char, u64, voidptr) i64
+
+struct C.sockaddr_un {
+mut:
+	sun_family u16
+	sun_path [108]char
+}
+
+struct C.mq_attr {
+	mq_maxmsg i64
+	mq_msgsize i64
+}
 
 struct State {
 	status string
@@ -37,6 +59,10 @@ const limit_group = '/sys/fs/cgroup/vinix-oci-limit'
 const mib = u64(1024 * 1024)
 const memory_limit = 64 * mib
 const cpu_quota = ['16000', '80000']
+const socket_name = 'vinix-oci-net'
+const socket_address_size = u32(sizeof(u16)) + 1 + u32(socket_name.len)
+const queue_payload_size = 32
+const queue_name = '/vinix-oci-ipc'
 
 fn wait_child(pid int) ! {
 	mut status := i32(0)
@@ -165,6 +191,120 @@ fn verify_cpu_limit() ! {
 	println('OCI CPU PASS wall_usec=${wall_usec} usage_usec=${usage} periods=${periods} throttles=${throttles} throttled_usec=${throttled_usec} checksum=${checksum}')
 }
 
+fn make_namespace_socket() !int {
+	fd := C.socket(C.AF_UNIX, C.SOCK_DGRAM | C.SOCK_CLOEXEC | C.SOCK_NONBLOCK, 0)
+	if fd < 0 { return error('abstract socket creation failed: errno ${C.errno}') }
+	return fd
+}
+
+fn namespace_address() C.sockaddr_un {
+	mut address := C.sockaddr_un{sun_family: u16(C.AF_UNIX)}
+	unsafe { C.memcpy(&address.sun_path[1], socket_name.str, socket_name.len) }
+	return address
+}
+
+fn bind_namespace_socket(fd int) ! {
+	address := namespace_address()
+	if unsafe { C.bind(fd, voidptr(&address), socket_address_size) } != 0 {
+		return error('abstract socket bind failed: errno ${C.errno}')
+	}
+}
+
+fn send_namespace_datagram(fd int, message string) i64 {
+	address := namespace_address()
+	return unsafe { C.sendto(fd, voidptr(message.str), u64(message.len), 0,
+		voidptr(&address), socket_address_size) }
+}
+
+fn exchange_namespace_datagram(sender int, receiver int, message string) ! {
+	if send_namespace_datagram(sender, message) != i64(message.len) {
+		return error('abstract socket send failed: errno ${C.errno}')
+	}
+	mut buffer := [32]u8{}
+	length := unsafe { C.read(receiver, &buffer[0], buffer.len) }
+	if length != i64(message.len) || unsafe { C.memcmp(&buffer[0], message.str, message.len) } != 0 {
+		return error('abstract socket datagram mismatch')
+	}
+}
+
+fn make_namespace_queue() !int {
+	attr := C.mq_attr{mq_maxmsg: 2, mq_msgsize: queue_payload_size}
+	fd := unsafe { C.mq_open(queue_name.str, C.O_CREAT | C.O_EXCL | C.O_RDWR | C.O_CLOEXEC | C.O_NONBLOCK,
+		0o600, &attr) }
+	if fd < 0 { return error('message queue creation failed: errno ${C.errno}') }
+	return fd
+}
+
+fn send_namespace_message(fd int, message string) ! {
+	if C.mq_send(fd, message.str, u64(message.len), 0) != 0 {
+		return error('message queue send failed: errno ${C.errno}')
+	}
+}
+
+fn expect_only_namespace_message(fd int, message string) ! {
+	mut buffer := [queue_payload_size]char{}
+	length := unsafe { C.mq_receive(fd, &buffer[0], buffer.len, nil) }
+	if length != i64(message.len) || unsafe { C.memcmp(&buffer[0], message.str, message.len) } != 0 {
+		return error('message queue contents mismatch')
+	}
+	if unsafe { C.mq_receive(fd, &buffer[0], buffer.len, nil) } >= 0 || C.errno != C.EAGAIN {
+		return error('message queue did not contain exactly one message')
+	}
+}
+
+fn verify_namespaces() ! {
+	sender := make_namespace_socket()!
+	defer { C.close(sender) }
+	if send_namespace_datagram(sender, 'cross-netns') >= 0 {
+		return error('outer abstract socket accepted a datagram from the container')
+	}
+	if C.errno != C.ECONNREFUSED {
+		return error('outer abstract socket did not return ECONNREFUSED: errno ${C.errno}')
+	}
+	receiver := make_namespace_socket()!
+	defer { C.close(receiver) }
+	bind_namespace_socket(receiver)!
+	exchange_namespace_datagram(sender, receiver, 'container-datagram')!
+	println('OCI NETWORK NAMESPACE PASS outer=ECONNREFUSED local=roundtrip')
+
+	outer := C.mq_open(queue_name.str, C.O_RDONLY | C.O_CLOEXEC | C.O_NONBLOCK)
+	if outer >= 0 {
+		C.mq_close(outer)
+		return error('outer message queue is visible in the container')
+	}
+	if C.errno != C.ENOENT { return error('outer queue did not return ENOENT: errno ${C.errno}') }
+	queue := make_namespace_queue()!
+	defer { C.mq_close(queue) }
+	send_namespace_message(queue, 'container-message')!
+	expect_only_namespace_message(queue, 'container-message')!
+	if C.mq_unlink(queue_name.str) != 0 { return error('container message queue unlink failed') }
+	println('OCI IPC NAMESPACE PASS outer=ENOENT local=roundtrip unlink=success')
+}
+
+fn run_with_namespace_controls() ! {
+	receiver := make_namespace_socket()!
+	defer { C.close(receiver) }
+	bind_namespace_socket(receiver)!
+	sender := make_namespace_socket()!
+	defer { C.close(sender) }
+	exchange_namespace_datagram(sender, receiver, 'outer-before')!
+	queue := make_namespace_queue()!
+	defer {
+		C.mq_unlink(queue_name.str)
+		C.mq_close(queue)
+	}
+	send_namespace_message(queue, 'outer-message')!
+
+	container_lifecycle()!
+
+	exchange_namespace_datagram(sender, receiver, 'outer-after')!
+	retained := C.mq_open(queue_name.str, C.O_RDONLY | C.O_CLOEXEC | C.O_NONBLOCK)
+	if retained < 0 { return error('the outer queue name disappeared after container exit') }
+	defer { C.mq_close(retained) }
+	expect_only_namespace_message(retained, 'outer-message')!
+	println('OCI NAMESPACES OUTER PASS abstract_socket=retained queue=unchanged')
+}
+
 fn verify_namespace() ! {
 	mut hostname := [64]char{}
 	if unsafe { C.gethostname(&hostname[0], hostname.len) } != 0 {
@@ -195,6 +335,7 @@ fn verify_namespace() ! {
 	$if oci_pids ? { verify_pid_limit()! }
 	$if oci_memory ? { verify_memory_limit()! }
 	$if oci_cpu ? { verify_cpu_limit()! }
+	$if oci_namespaces ? { verify_namespaces()! }
 	println('OCI PROBE PASS pid=1 hostname=${name} host_file=absent root=EROFS')
 }
 
@@ -270,6 +411,14 @@ fn launch() ! {
 	if C.sethostname(c'vinix-oci-host', 'vinix-oci-host'.len) != 0 {
 		return error('could not name the outer test guest, errno ${C.errno}')
 	}
+	$if oci_namespaces ? {
+		run_with_namespace_controls()!
+	} $else {
+		container_lifecycle()!
+	}
+}
+
+fn container_lifecycle() ! {
 	$if oci_rootless ? { become_developer()! }
 	root := '/oci/state'
 	version := crun(root, ['--version'])!

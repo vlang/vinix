@@ -31,8 +31,8 @@ cgroup v2 for runtime discovery and selects `--cgroup-manager=disabled` for
 this bundle without resource limits. The bundle requests separate mount, PID,
 UTS, IPC and network namespaces. The payload independently observed PID 1,
 the container hostname, absence of an outer-guest file, and `EROFS` when
-creating a file under the container root. IPC and network namespace behavior
-still need independent probes. [crun options](https://github.com/containers/crun/blob/1.31/crun.1.md)
+creating a file under the container root. The [namespace profile](#network-and-ipc-namespace-qualification)
+checks abstract Unix sockets and POSIX queues independently. [crun options](https://github.com/containers/crun/blob/1.31/crun.1.md)
 
 On both kernels, `create` returned success, `state` reported `created`, and
 explicit `delete --force` removed the created state directory. `run` executed
@@ -232,3 +232,37 @@ inputs based on `4288f8ecdcefc3fe0a2853fe1a08841f87b716b7`. All 42 files
 passed checksum verification. The manifest SHA-256 is
 `3b31c82daff126b6a17acdceaec4f545e5ef8e277c25290184506c23d1a0a949`.
 CPU weights, delegation and rootless execution remain open.
+
+## Network and IPC namespace qualification
+
+Set `VINIX_OCI_NAMESPACES=1` to exercise both namespaces in the standard
+[rootful bundle](oci/config.json). The offline outer guest binds an abstract
+Unix datagram socket and primes a named POSIX message queue. The container
+must get `ECONNREFUSED` sending to the outer socket and `ENOENT` opening the
+outer queue. Its PID 1 can then bind the same abstract name, create the same
+queue name, exchange data using both, and unlink its queue. After crun
+retires its state, the outer guest can still receive through its original
+socket and verifies the exact single message in its original queue.
+[Linux network namespaces](https://www.kernel.org/pub/linux/docs/man-pages/book/man-pages-6.13.pdf#page=3497) · [Linux IPC namespaces](https://www.kernel.org/pub/linux/docs/man-pages/book/man-pages-6.11.pdf#page=3417)
+
+On 2 December 2026 this profile passed on AArch64 Vinix under HVF and
+x86-64 Vinix under TCG using the signed Alpine `crun` 1.31 above. The
+identical AArch64 runtime, config and probe passed on Ubuntu Linux
+`6.8.0-147-generic` from ext4. One Linux control omitted the network
+namespace and the outer socket accepted the datagram. The other omitted
+the IPC namespace and the container could open the outer queue. Both
+controls failed at their corresponding probe.
+
+Readback from the two Vinix boot images and all three Linux disks
+confirmed the pinned runtime, init, probe and intended config bytes.
+The no-limit lifecycle passed on both Vinix architectures. The AArch64
+CPU and x86-64 memory profiles passed their replays. All 14 hardware
+harness test files passed.
+
+The evidence at
+`/Users/alex/.local/state/vinix/section17-crun-namespaces-20261202`
+retains exact boot media, Linux control disks, transcripts and fixture
+sources based on `bba172627e56acd25659eb67f3cf6e859d3ed68e`. All 48 files
+passed checksum verification. The manifest SHA-256 is
+`034fafc369e87a3fa05236ef49b4f5ddcc15d7ffcbc06b6f530464d05f0f5c57`.
+The private IPv4/IPv6 stack and veth paths remain open.
