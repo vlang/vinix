@@ -268,3 +268,35 @@ The 37-entry `native-baseline-SHA256SUMS` verified with SHA-256
 `d4d154110efa732b153b34327abb69a5d4d0e9d94928f876784723c1e9b58b35`.
 It pins the separately verified package and control manifest
 `input-control-SHA256SUMS`.
+
+#### Early-console replay
+
+A second fresh installation used the same signed QEMU binaries and the
+Alpine media staged with `--early-console`. The ordinary account provisioned
+the qcow2 in 57 seconds and reached QMP readiness. Linux 6.12.51-0-virt
+enabled its UART boot console and ran `/init`. Alpine Init 3.12.0-r0 found
+the 64 MiB VirtIO disk at `/dev/vda` and the VirtIO SCSI CD-ROM at
+`/dev/sr0`. It finished loading boot drivers and reached
+`Mounting boot media...` at kernel time 626.798003 seconds.
+
+The serial transcript was unchanged in the 17-minute, 19-minute and
+final readbacks. The 1,200-second login bound expired and the fixture
+sent a successful QMP quit. QEMU recorded exit code zero. The stopped
+Vinix disk readback matched the staged ISO and native QEMU inputs byte
+for byte. The extracted qcow2 was byte-identical to the baseline qcow2,
+passed host `qemu-img check` and had a zeroed marker sector. The completed
+media mount, Alpine login and cold marker persistence remain open.
+
+| Early-console artifact | SHA-256 |
+| --- | --- |
+| Transformed Alpine optical ISO | `f69efe034080355da9e4c6bb859406daab7f5dcc7ae8f00cb7c21eeda2480cd7` |
+| Nested serial transcript | `7a0f5e81e6041b3c8a675283f2f4043a3cf0bd8d29dce4752affe3acae83504c` |
+
+The 48-entry `native-early-console-SHA256SUMS` in the same state
+directory verified with SHA-256
+`c3547dbd380636886a944c99e9dc9d66af81828dff336cb981845448ba2b6d27`.
+It includes the serial snapshots, stopped disk and readback. All seven
+VM core host test files passed. The ARM64 fixture cross-compiled and
+read back its earlier stopped VJFS disk. The x86-64 host readback
+rejected the incomplete baseline because its first nested media receipt
+was missing.
