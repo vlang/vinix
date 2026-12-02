@@ -5,7 +5,7 @@ import desktop.activitygroupio
 import ui2
 
 const activity_group_top = 38
-const activity_group_height = 672
+const activity_group_height = 712
 const activity_group_empty_height = 22
 const activity_group_read_limit = 4096
 const activity_group_mount_limit = 32768
@@ -24,6 +24,7 @@ struct ActivityGroupCounts {
 struct ActivityGroupAccounting {
 	counts       ActivityGroupCounts
 	descendants  ?u64
+	topology     activitygroupio.TopologyLimits
 	cpu_ns       ?u64
 	cpu_user_ns  ?u64
 	cpu_system_ns ?u64
@@ -54,6 +55,8 @@ mut:
 	rss_bytes       ?u64 = u64(0)
 	count_text      string
 	descendants_text string = '—'
+	descendant_limit_text string = '—'
+	depth_limit_text string = '—'
 	cpu_text        string
 	cpu_user_text   string = '—'
 	cpu_system_text string = '—'
@@ -239,6 +242,7 @@ fn activity_group_read_accounting(path string, identity ActivityGroupIdentity, r
 	return ActivityGroupAccounting{
 		counts: counts
 		descendants: if siblings_verified { activitygroupio.descendant_groups(directory, identity.device, buffer) } else { none }
+		topology: if siblings_verified { activitygroupio.topology_limits(directory, identity.device, buffer) } else { activitygroupio.TopologyLimits{} }
 		cpu_ns: cpu.usage_ns
 		cpu_user_ns: cpu.user_ns
 		cpu_system_ns: cpu.system_ns
@@ -366,6 +370,10 @@ fn (mut groups ActivityGroups) sample(monitor &ActivityMonitor, proc_root string
 			subtree := live.counts.subtree.str()
 			row.count_text = '${direct} / ${subtree}'
 			if descendants := live.descendants { row.descendants_text = descendants.str() }
+			descendant_limit := live.topology.max_descendants or { u64(max_u64) }
+			if descendant_limit != max_u64 { row.descendant_limit_text = descendant_limit.str() }
+			depth_limit := live.topology.max_depth or { u64(max_u64) }
+			if depth_limit != max_u64 { row.depth_limit_text = depth_limit.str() }
 			if cpu_ns := live.cpu_ns { cpu_time = cpu_ns }
 			row.cpu_user_text = activity_group_precise_time(live.cpu_user_ns)
 			row.cpu_system_text = activity_group_precise_time(live.cpu_system_ns)
@@ -424,6 +432,8 @@ fn (mut groups ActivityGroups) clear() {
 			row.path.free()
 			row.count_text.free()
 			row.descendants_text.free()
+			row.descendant_limit_text.free()
+			row.depth_limit_text.free()
 			row.cpu_text.free()
 			row.cpu_user_text.free()
 			row.cpu_system_text.free()
@@ -496,7 +506,7 @@ fn (row &ActivityGroupRow) cpu_quota_label() string {
 	return if limit.quota_us == none { tr('activity.groups.unlimited') } else { row.cpu_quota_text }
 }
 
-fn activity_group_memory_limit_label(value ?u64, formatted string) string {
+fn activity_group_u64_limit_label(value ?u64, formatted string) string {
 	limit := value or { return formatted }
 	return if limit == max_u64 { tr('activity.groups.unlimited') } else { formatted }
 }
@@ -520,7 +530,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 	}
 	last := (scroll + viewport - activity_group_top) / activity_group_height + 1
 	end := if last < groups.rows.len { last } else { groups.rows.len }
-	mut children := frame_elements(2 + if end > first { (end - first) * 70 } else { 0 })
+	mut children := frame_elements(2 + if end > first { (end - first) * 74 } else { 0 })
 	if scroll < activity_group_top {
 		if groups.skipped > 0 {
 			count := groups.skipped.str()
@@ -593,15 +603,18 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 		}
 		memory := if live := row.live { live.memory } else { activitygroupio.MemoryControls{} }
 		swap_limit := if live := row.live { live.swap.max_bytes } else { none }
+		topology := if live := row.live { live.topology } else { activitygroupio.TopologyLimits{} }
 		control_values := [
 			row.cpu_quota_label(), row.cpu_period_text,
-			activity_group_memory_limit_label(memory.high_bytes, row.memory_high_text),
-			activity_group_memory_limit_label(memory.max_bytes, row.memory_limit_text),
+			activity_group_u64_limit_label(memory.high_bytes, row.memory_high_text),
+			activity_group_u64_limit_label(memory.max_bytes, row.memory_limit_text),
 			row.memory_high_events_text, row.memory_limit_events_text,
 			row.memory_oom_events_text, row.memory_oom_targets_text,
 			row.memory_oom_policy_label(), row.swap_text,
-			activity_group_memory_limit_label(swap_limit, row.swap_limit_text), row.swap_limit_events_text,
-			row.tasks_text, row.task_limit_label(), row.task_peak_text, row.task_denials_text]!
+			activity_group_u64_limit_label(swap_limit, row.swap_limit_text), row.swap_limit_events_text,
+			row.tasks_text, row.task_limit_label(), row.task_peak_text, row.task_denials_text,
+			activity_group_u64_limit_label(topology.max_descendants, row.descendant_limit_text),
+			activity_group_u64_limit_label(topology.max_depth, row.depth_limit_text)]!
 		for metric, title in ['activity.groups.cpu_quota', 'activity.groups.cpu_period',
 			'activity.groups.memory_high', 'activity.groups.memory_limit',
 			'activity.groups.memory_high_events', 'activity.groups.memory_limit_events',
@@ -609,7 +622,8 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 			'activity.groups.memory_oom_policy', 'activity.groups.swap',
 			'activity.groups.swap_limit', 'activity.groups.swap_limit_events',
 			'activity.groups.tasks', 'activity.groups.task_limit',
-			'activity.groups.task_peak', 'activity.groups.task_denials']! {
+			'activity.groups.task_peak', 'activity.groups.task_denials',
+			'activity.groups.descendant_limit', 'activity.groups.depth_limit']! {
 			span := inner / 2
 			x := pad + (metric % 2) * span
 			top := y + 340 + (metric / 2) * 40

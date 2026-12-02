@@ -2375,6 +2375,12 @@ Tiempo de limitación de CPU previsto
 activity.groups.descendants
 Grupos descendientes
 -----
+activity.groups.descendant_limit
+Límite de subgrupos
+-----
+activity.groups.depth_limit
+Límite de profundidad
+-----
 activity.groups.cpu_quota
 Cuota de CPU
 -----

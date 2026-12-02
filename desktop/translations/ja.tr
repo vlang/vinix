@@ -2374,6 +2374,12 @@ CPU 制限予定時間
 activity.groups.descendants
 下位グループ
 -----
+activity.groups.descendant_limit
+下位グループ上限
+-----
+activity.groups.depth_limit
+階層の深さ上限
+-----
 activity.groups.cpu_quota
 CPU 使用上限
 -----

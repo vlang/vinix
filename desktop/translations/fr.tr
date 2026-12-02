@@ -2374,6 +2374,12 @@ Durée de bridage CPU prévue
 activity.groups.descendants
 Groupes descendants
 -----
+activity.groups.descendant_limit
+Limite de sous-groupes
+-----
+activity.groups.depth_limit
+Profondeur maximale
+-----
 activity.groups.cpu_quota
 Quota CPU
 -----

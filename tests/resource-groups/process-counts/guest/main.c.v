@@ -175,6 +175,78 @@ fn check_group_descendants() ! {
 	report('HWTEST CASE verified descendant groups through creation, removal and same-device bind refusal PASS')
 }
 
+fn expect_topology_limits(directory i32, device u64, buffer &u8, descendants u64, depth u64) ! {
+	limits := activitygroupio.topology_limits(directory, device, buffer)
+	if limits.max_descendants != ?u64(descendants) || limits.max_depth != ?u64(depth) {
+		return error('group topology limits ${limits}, expected descendants ${descendants} and depth ${depth}')
+	}
+}
+
+fn expect_group_creation_denied(path string) ! {
+	if C.mkdir(&char(path.str), 0o755) != -1 || last_error() != C.ENOSPC {
+		return error('creating ${path} did not fail with ENOSPC')
+	}
+}
+
+fn check_group_topology_limits() ! {
+	root := open_group(hierarchy)!
+	defer { C.close(root) }
+	ancestor := open_group(parent)!
+	defer { C.close(ancestor) }
+	descendant := open_group(leaf)!
+	defer { C.close(descendant) }
+	device := u64(os.stat(parent + counts_name)!.dev)
+	mut data := [32]u8{}
+	expect_topology_limits(root, device, &data[0], max_u64, max_u64)!
+	expect_topology_limits(ancestor, device, &data[0], max_u64, max_u64)!
+	expect_topology_limits(descendant, device, &data[0], max_u64, max_u64)!
+	candidate := leaf + '/limited'
+	leaf_descendants := leaf + '/cgroup.max.descendants'
+	leaf_depth := leaf + '/cgroup.max.depth'
+	parent_descendants := parent + '/cgroup.max.descendants'
+	parent_depth := parent + '/cgroup.max.depth'
+	write_control(leaf_descendants, '0', 0)!
+	expect_topology_limits(descendant, device, &data[0], 0, max_u64)!
+	expect_group_creation_denied(candidate)!
+	write_control(leaf_descendants, 'max', 0)!
+	write_control(leaf_depth, '0', 0)!
+	expect_topology_limits(descendant, device, &data[0], max_u64, 0)!
+	expect_group_creation_denied(candidate)!
+	write_control(leaf_depth, 'max', 0)!
+	write_control(parent_descendants, '4', 0)!
+	expect_topology_limits(ancestor, device, &data[0], 4, max_u64)!
+	expect_topology_limits(descendant, device, &data[0], max_u64, max_u64)!
+	expect_group_creation_denied(candidate)!
+	write_control(parent_descendants, '5', 0)!
+	os.mkdir(candidate)!
+	os.rmdir(candidate)!
+	write_control(parent_depth, '2', 0)!
+	expect_topology_limits(ancestor, device, &data[0], 5, 2)!
+	expect_group_creation_denied(candidate)!
+	write_control(parent_depth, '3', 0)!
+	os.mkdir(candidate)!
+	os.rmdir(candidate)!
+	for file in ['cgroup.max.descendants', 'cgroup.max.depth']! {
+		source := parent + '/' + file
+		target := leaf + '/' + file
+		if C.mount(&char(source.str), &char(target.str), unsafe { nil }, u64(C.MS_BIND), unsafe { nil }) != 0 {
+			return error('bind ${file}: errno ${last_error()}')
+		}
+		mounted := activitygroupio.topology_limits(descendant, device, &data[0])
+		if C.umount2(&char(target.str), 0) != 0 { return error('unmount ${file}: errno ${last_error()}') }
+		expected := if file == 'cgroup.max.depth' {
+			activitygroupio.TopologyLimits{ max_descendants: u64(max_u64) }
+		} else {
+			activitygroupio.TopologyLimits{ max_depth: u64(max_u64) }
+		}
+		if mounted != expected { return error('mounted topology limit replaced its verified group value') }
+	}
+	expect_topology_limits(descendant, device, &data[0], max_u64, max_u64)!
+	write_control(parent_descendants, 'max', 0)!
+	write_control(parent_depth, 'max', 0)!
+	report('HWTEST CASE verified zero, finite and unlimited topology limits, with enforcement and bind refusal PASS')
+}
+
 fn group_pressure(directory i32, device u64, buffer &u8) !activitygroupio.PressureSummary {
 	snapshot := activitygroupio.pressure_snapshot(directory, device, buffer) or {
 		return error('could not read verified group pressure')
@@ -873,6 +945,7 @@ fn check_child_namespace(group_fd i32, ancestor_fd i32, outside_identity i32, pa
 	}
 	expect_group_tasks(parent, true, 2, activitygroupio.unlimited_tasks)!
 	expect_descendant_groups(directory, device, &data[0], 4)!
+	expect_topology_limits(directory, device, &data[0], 9, 4)!
 	tasks := read_group_tasks(parent, true)!
 	peak := tasks.peak or { return error('ordinary namespace member could not read its task peak') }
 	denials := tasks.denials or { return error('ordinary namespace member could not read its task denials') }
@@ -891,6 +964,8 @@ fn check_child_namespace(group_fd i32, ancestor_fd i32, outside_identity i32, pa
 fn check_namespaces(group_fd i32, ancestor_fd i32) ! {
 	write_control(parent + '/memory.oom.group', '1', 0)!
 	defer { write_control(parent + '/memory.oom.group', '0', 0) or {} }
+	write_control(parent + '/cgroup.max.descendants', '9', 0)!
+	write_control(parent + '/cgroup.max.depth', '4', 0)!
 	outside := i32(C.fork())
 	if outside < 0 { return error('outside process fork failed') }
 	if outside == 0 {
@@ -932,6 +1007,7 @@ fn check_namespaces(group_fd i32, ancestor_fd i32) ! {
 	report('HWTEST CASE ordinary UID read its namespace root configured disk limit devices PASS')
 	report('HWTEST CASE ordinary UID read its namespace root task count, limit, peak and denials PASS')
 	report('HWTEST CASE ordinary UID read its namespace root descendant groups PASS')
+	report('HWTEST CASE ordinary UID read its namespace root topology limits PASS')
 	report('HWTEST CASE caller PID and cgroup namespaces guard inherited count and identity descriptors PASS')
 }
 
@@ -940,6 +1016,10 @@ fn check_retention(fd i32) ! {
 	defer { C.close(identity_fd) }
 	topology_fd := open_read(parent + '/cgroup.stat')!
 	defer { C.close(topology_fd) }
+	descendants_limit_fd := open_read(parent + '/cgroup.max.descendants')!
+	defer { C.close(descendants_limit_fd) }
+	depth_limit_fd := open_read(parent + '/cgroup.max.depth')!
+	defer { C.close(depth_limit_fd) }
 	disk_fd := open_read(parent + '/io.stat')!
 	defer { C.close(disk_fd) }
 	disk_limit_fd := open_read(parent + '/io.max')!
@@ -968,6 +1048,8 @@ fn check_retention(fd i32) ! {
 		if C.pread(fd, unsafe { &buffer[0] }, 64, 0) != 19
 			|| C.pread(identity_fd, unsafe { &buffer[0] }, 64, 0) <= 0
 			|| C.pread(topology_fd, unsafe { &buffer[0] }, 64, 0) <= 0
+			|| C.pread(descendants_limit_fd, unsafe { &buffer[0] }, 64, 0) != 4
+			|| C.pread(depth_limit_fd, unsafe { &buffer[0] }, 64, 0) != 4
 			|| C.pread(tasks_fd, unsafe { &buffer[0] }, 64, 0) != 2
 			|| C.pread(task_limit_fd, unsafe { &buffer[0] }, 64, 0) != 4
 			|| C.pread(task_peak_fd, unsafe { &buffer[0] }, 64, 0) < 2
@@ -989,6 +1071,8 @@ fn check_retention(fd i32) ! {
 			if C.pread(fd, unsafe { &buffer[0] }, 64, 0) != 19
 				|| C.pread(identity_fd, unsafe { &buffer[0] }, 64, 0) <= 0
 				|| C.pread(topology_fd, unsafe { &buffer[0] }, 64, 0) <= 0
+				|| C.pread(descendants_limit_fd, unsafe { &buffer[0] }, 64, 0) != 4
+				|| C.pread(depth_limit_fd, unsafe { &buffer[0] }, 64, 0) != 4
 				|| C.pread(tasks_fd, unsafe { &buffer[0] }, 64, 0) != 2
 				|| C.pread(task_limit_fd, unsafe { &buffer[0] }, 64, 0) != 4
 				|| C.pread(task_peak_fd, unsafe { &buffer[0] }, 64, 0) < 2
@@ -1008,7 +1092,7 @@ fn check_retention(fd i32) ! {
 			if consecutive == 2 {
 				report('HWTEST CASE two consecutive batches of 1000 count, identity, task, OOM and disk-stat reads kept all slab classes flat PASS')
 				report('HWTEST CASE the repeated read batches included pressure snapshots with peak charged memory PASS')
-				report('HWTEST CASE the repeated read batches included cgroup topology PASS')
+				report('HWTEST CASE the repeated read batches included cgroup topology and limits PASS')
 				return
 			}
 		} else {
@@ -1030,6 +1114,7 @@ fn run() ! {
 		expect_counts(group, 0, 0)!
 	}
 	check_group_descendants()!
+	check_group_topology_limits()!
 	{
 		descendant := open_group(leaf)!
 		defer { C.close(descendant) }

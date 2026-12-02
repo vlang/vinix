@@ -2375,6 +2375,12 @@ Scheduled CPU throttle time
 activity.groups.descendants
 Descendant groups
 -----
+activity.groups.descendant_limit
+Descendant limit
+-----
+activity.groups.depth_limit
+Depth limit
+-----
 activity.groups.cpu_quota
 CPU quota
 -----

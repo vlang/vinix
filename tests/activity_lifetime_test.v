@@ -131,6 +131,8 @@ fn test_activity_group_sampling_and_scrolled_frames_release_their_buffers() ! {
 		os.write_file(counts_dir + '/pids.peak', '21\n')!
 		os.write_file(counts_dir + '/pids.events', 'max 3\n')!
 		os.write_file(counts_dir + '/cgroup.stat', 'nr_descendants ${pid % 2}\nnr_dying_descendants 0\n')!
+		os.write_file(counts_dir + '/cgroup.max.descendants', if pid % 2 == 0 { '7\n' } else { 'max\n' })!
+		os.write_file(counts_dir + '/cgroup.max.depth', '0\n')!
 		info := os.stat(count_file)!
 		os.write_file(path + '/cgroup_identity', '${pid} ${info.dev} ${info.inode}\n0::/services/${pid}\n')!
 		monitor.rows << ActivityRow{ pid: pid, pid_text: pid.str(), accounting_id: u64(pid) }
@@ -139,6 +141,8 @@ fn test_activity_group_sampling_and_scrolled_frames_release_their_buffers() ! {
 	groups.sample(unsafe { &monitor }, proc_root)
 	assert groups.rows[0].count_text == '2 / 4'
 	assert groups.rows[0].descendants_text == '0' && groups.rows[1].descendants_text == '1'
+	assert groups.rows[0].descendant_limit_text == '7' && groups.rows[0].depth_limit_text == '0'
+	assert groups.rows[1].live?.topology.max_descendants == ?u64(max_u64)
 	assert groups.rows[0].cpu_text == '3.25 s'
 	assert groups.rows[0].cpu_user_text == '3.24 s' && groups.rows[0].cpu_system_text == '7 µs'
 	assert groups.rows[0].live?.memory_bytes? == 4194304

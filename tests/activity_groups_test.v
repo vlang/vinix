@@ -59,6 +59,7 @@ fn test_activity_groups_match_full_path_and_sample_identity() ! {
 	b := &app.groups.rows[2]
 	assert b.path == '/team-b/worker' && b.count == 1
 	assert b.descendants_text == '—'
+	assert b.descendant_limit_text == '—' && b.depth_limit_text == '—'
 	assert b.gpu_ns == none && b.gpu_text == '—'
 	assert b.disk_read_text == '—' && b.disk_write_text == '—'
 	assert b.disk_read_ops_text == '—' && b.disk_write_ops_text == '—'
@@ -108,6 +109,8 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	activity_groups_test_process(proc_root, '22', '6', '0::/batch\n')!
 	count_file := hierarchy + '/batch/' + activity_group_count_file
 	topology_file := hierarchy + '/batch/cgroup.stat'
+	descendant_limit_file := hierarchy + '/batch/cgroup.max.descendants'
+	depth_limit_file := hierarchy + '/batch/cgroup.max.depth'
 	cpu_file := hierarchy + '/batch/cpu.stat'
 	cpu_limit_file := hierarchy + '/batch/cpu.max'
 	memory_file := hierarchy + '/batch/resource.pressure'
@@ -123,6 +126,8 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	denials_file := hierarchy + '/batch/pids.events'
 	os.write_file(count_file, 'direct 12\nsubtree 16\n')!
 	os.write_file(topology_file, 'nr_descendants 6\nnr_dying_descendants 9\n')!
+	os.write_file(descendant_limit_file, '17\n')!
+	os.write_file(depth_limit_file, '3\n')!
 	os.write_file(cpu_file, 'usage_usec 9250000\nuser_usec 9000000\nsystem_usec 250000\nnr_periods 29\nthrottled_usec 1750000\n')!
 	os.write_file(cpu_limit_file, '25000 100000\n')!
 	pressure_snapshot := 'level warning\ngeneration 4\nmemory_current 4194304\nmemory_max 18446744073709551615\nmemory_high 2097152\nmemory_max_events 0\nmemory_high_events 7\ncpu_throttled_events 42\nio_throttled_events 0\nmemory_peak 6291456\nswap_max_events 27\n'
@@ -140,6 +145,8 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	os.write_file(denials_file, 'max 13\n')!
 	os.write_file(misleading + '/batch/' + activity_group_count_file, 'direct 88\nsubtree 99\n')!
 	os.write_file(misleading + '/batch/cgroup.stat', 'nr_descendants 82\nnr_dying_descendants 0\n')!
+	os.write_file(misleading + '/batch/cgroup.max.descendants', 'max\n')!
+	os.write_file(misleading + '/batch/cgroup.max.depth', '0\n')!
 	os.write_file(misleading + '/batch/cpu.stat', 'usage_usec 222\n')!
 	os.write_file(misleading + '/batch/cpu.max', '9000 9000\n')!
 	os.write_file(misleading + '/batch/resource.pressure', 'memory_current 123456\nmemory_peak 9876543\nswap_max_events 789\n')!
@@ -166,6 +173,7 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	live := app.groups.rows[0].live?
 	assert live.counts == ActivityGroupCounts{12, 16}
 	assert live.descendants? == 6 && app.groups.rows[0].descendants_text == '6'
+	assert live.topology.max_descendants? == 17 && live.topology.max_depth? == 3
 	assert live.cpu_ns? == 9_250_000_000
 	assert live.cpu_user_ns? == 9_000_000_000 && live.cpu_system_ns? == 250_000_000
 	assert live.cpu_throttled_ns? == 1_750_000_000
@@ -286,7 +294,42 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 		&& it.frame.y == oom_top + 58 && it.frame.x + it.frame.width <= 220)
 	assert narrow.children.any(it.text == tr('activity.groups.swap_limit_events')
 		&& it.frame.y == oom_top + 80 && it.frame.x >= 220 && it.frame.x + it.frame.width <= 440)
+	topology_top := f64(activity_group_top + 660)
+	assert narrow.children.any(it.text == tr('activity.groups.descendant_limit')
+		&& it.frame.y == topology_top && it.frame.x + it.frame.width <= 220)
+	assert narrow.children.any(it.text == tr('activity.groups.depth_limit')
+		&& it.frame.y == topology_top && it.frame.x >= 220 && it.frame.x + it.frame.width <= 440)
+	assert narrow.children.any(it.text == '17' && it.frame.y == topology_top + 18 && it.frame.x < 220)
+	assert narrow.children.any(it.text == '3' && it.frame.y == topology_top + 18 && it.frame.x >= 220)
 	free_tree(narrow)
+
+	os.write_file(descendant_limit_file, '0\n')!
+	os.write_file(depth_limit_file, 'max\n')!
+	app.groups.sample(&app.monitor, proc_root)
+	assert app.groups.rows[0].live?.topology.max_descendants == ?u64(0)
+	assert app.groups.rows[0].live?.topology.max_depth == ?u64(max_u64)
+	begin_frame_elements()
+	limits := app.groups.build(440, app.groups.content_height(), 420, 320)
+	assert limits.children.any(it.text == '0' && it.frame.y == topology_top + 18 && it.frame.x < 220)
+	assert limits.children.any(it.text == tr('activity.groups.unlimited')
+		&& it.frame.y == topology_top + 18 && it.frame.x >= 220)
+	free_tree(limits)
+	for invalid in ['', '-1\n', 'max', '4', '4\n5\n', '18446744073709551616\n', '3'.repeat(32)] {
+		os.write_file(descendant_limit_file, invalid)!
+		app.groups.sample(&app.monitor, proc_root)
+		assert app.groups.rows[0].live?.topology.max_descendants == none
+		assert app.groups.rows[0].descendant_limit_text == '—'
+		assert app.groups.rows[0].live?.topology.max_depth == ?u64(max_u64)
+	}
+	os.rm(descendant_limit_file)!
+	app.groups.sample(&app.monitor, proc_root)
+	assert app.groups.rows[0].live?.topology.max_descendants == none
+	os.write_file(descendant_limit_file, '12\n')!
+	os.rm(depth_limit_file)!
+	os.symlink(misleading + '/batch/cgroup.max.depth', depth_limit_file)!
+	app.groups.sample(&app.monitor, proc_root)
+	assert app.groups.rows[0].live?.topology.max_depth == none && app.groups.rows[0].depth_limit_text == '—'
+	assert app.groups.rows[0].live?.topology.max_descendants == ?u64(12)
 
 	os.write_file(topology_file, 'nr_descendants 0\nnr_dying_descendants 9\n')!
 	app.groups.sample(&app.monitor, proc_root)
@@ -669,6 +712,7 @@ fn test_activity_group_labels_are_available_in_each_desktop_language() {
 			'activity.groups.memory_pressure', 'activity.groups.cpu_throttles', 'activity.groups.cpu_throttle_time',
 			'activity.groups.cpu_quota', 'activity.groups.cpu_period', 'activity.groups.cpu_periods_elapsed',
 			'activity.groups.io_throttles', 'activity.groups.descendants',
+			'activity.groups.descendant_limit', 'activity.groups.depth_limit',
 			'activity.groups.memory_high', 'activity.groups.memory_limit', 'activity.groups.memory_high_events',
 			'activity.groups.memory_limit_events', 'activity.groups.unlimited',
 			'activity.groups.memory_oom_events', 'activity.groups.memory_oom_targets',
@@ -687,7 +731,8 @@ fn test_activity_group_labels_are_available_in_each_desktop_language() {
 			assert text.contains('{0}') == (key == 'activity.groups.skipped')
 			if key in ['activity.groups.disk_limit_devices', 'activity.groups.cpu_user_time', 'activity.groups.cpu_system_time',
 				'activity.groups.memory_peak', 'activity.groups.cpu_periods_elapsed',
-				'activity.groups.swap_limit_events', 'activity.groups.descendants']! {
+				'activity.groups.swap_limit_events', 'activity.groups.descendants',
+				'activity.groups.descendant_limit', 'activity.groups.depth_limit']! {
 				for face in fonts {
 					if face.size == 11 && face.raster_scale == 1 && !face.bold && !face.mono {
 						assert face.text_width(text) <= 208, '${language.code()} ${key}: label exceeds its column'

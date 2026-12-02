@@ -31,6 +31,12 @@ group, including empty groups at any depth. Creating or removing a group
 updates the count. A verified zero displays as `0`, and an unavailable
 count displays as a dash.
 
+**Descendant limit** and **Depth limit** display the group's configured
+`cgroup.max.descendants` and `cgroup.max.depth`. A configured zero prevents
+creation below that group. **Unlimited** means there is no configured limit
+for that control at the displayed group. Ancestor settings and the absolute
+depth limit still apply. An unavailable value displays as a dash.
+
 | Control | Enforcement and accounting |
 | --- | --- |
 | `pids.max` | Atomic admission counts threads, including concurrent clones and `CLONE_INTO_CGROUP`, through every ancestor. Exec transfers its task reservation, so it succeeds at the ceiling. Exit releases the task reservation. |

@@ -2375,6 +2375,12 @@ activity.groups.cpu_throttle_time
 activity.groups.descendants
 Вложенные группы
 -----
+activity.groups.descendant_limit
+Лимит вложенных групп
+-----
+activity.groups.depth_limit
+Лимит глубины
+-----
 activity.groups.cpu_quota
 Квота ЦП
 -----

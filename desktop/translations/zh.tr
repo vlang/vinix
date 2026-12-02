@@ -2374,6 +2374,12 @@ CPU 预计限流时间
 activity.groups.descendants
 下级组
 -----
+activity.groups.descendant_limit
+下级组上限
+-----
+activity.groups.depth_limit
+深度上限
+-----
 activity.groups.cpu_quota
 CPU 时间上限
 -----

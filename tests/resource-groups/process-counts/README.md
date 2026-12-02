@@ -24,6 +24,12 @@ fixture checks ordinary access at a cgroup namespace root and refusal of a
 same-device bind over `cgroup.stat`. The repeated kernel slab tests include
 reads of the topology file.
 
+The fixture verifies zero, finite and unlimited topology controls. It checks
+that stricter limits at a leaf or ancestor block directory creation and that
+relaxing the limit admits it. UID 1000 reads both settings at its group
+namespace root. A same-device bind over either control leaves the verified
+sibling readable, and repeated slab checks include both controls.
+
 The Activity Monitor task reader follows hierarchical counts through migration
 and thread exit. The checks cover finite, zero and unlimited configured
 limits, peak retention after migration and exit, and quota denials charged

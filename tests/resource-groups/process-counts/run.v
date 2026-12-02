@@ -37,6 +37,7 @@ fn main() {
 				}]
 				required:     ['HWTEST START process-counts', 'HWTEST GROUP DISK I/O PASS inclusive bytes and operations after exit',
 					'HWTEST CASE verified descendant groups through creation, removal and same-device bind refusal PASS',
+					'HWTEST CASE verified zero, finite and unlimited topology limits, with enforcement and bind refusal PASS',
 					'HWTEST CASE verified split CPU time after exit',
 					'HWTEST CASE group pressure reported CPU throttle events',
 					'HWTEST CASE verified scheduled CPU throttle time',
@@ -71,9 +72,10 @@ fn main() {
 				'HWTEST CASE task controls reject all four same-device binds and skip the global root PASS',
 				'HWTEST CASE ordinary UID read its namespace root task count, limit, peak and denials PASS',
 					'HWTEST CASE ordinary UID read its namespace root descendant groups PASS',
+					'HWTEST CASE ordinary UID read its namespace root topology limits PASS',
 					'HWTEST CASE two consecutive batches of 1000 count, identity, task, OOM and disk-stat reads kept all slab classes flat PASS',
 					'HWTEST CASE the repeated read batches included pressure snapshots with peak charged memory PASS',
-					'HWTEST CASE the repeated read batches included cgroup topology PASS',
+					'HWTEST CASE the repeated read batches included cgroup topology and limits PASS',
 					'HWTEST PASS process-counts']
 				ending:       .poweroff
 				timeout:      120
