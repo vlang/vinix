@@ -37,8 +37,9 @@ still need independent probes. [crun options](https://github.com/containers/crun
 On both kernels, `create` returned success, `state` reported `created`, and
 explicit `delete --force` removed the created state directory. `run` executed
 the probe to completion and retired its own state. A subsequent `state` query
-failed and the path was absent. Resource limits, rootless execution, additional
-security policy and orchestration remain separate qualification gates.
+failed and the path was absent. The [PID limit profile](#cgroup-v2-pid-limit-qualification)
+exercises the cgroupfs manager. Rootless execution, additional security policy
+and orchestration remain separate qualification gates.
 
 The Vinix kernel was built from `2d8498bed484a49c0c51db36a5b56cbceb31c758`
 with SHA-256 `11f43c9d5b68a5f0a85076d40484e15d8056690c1f86ce09fe6a3c731ea6a735`.
@@ -114,3 +115,36 @@ retains signed packages, both boot inputs, fixture sources and transcripts.
 Image readback matched the signed `crun`, probe, init and OCI configuration
 on both guests. `SHA256SUMS` passed in full with manifest SHA-256
 `83994002e3fe89a318349cd9d6d0c53f66abe511df39a7dd7bbd384c019cee66`.
+
+## Cgroup v2 PID limit qualification
+
+Set `VINIX_OCI_PIDS=1` on the command above to select the rootful
+[PID limit bundle](oci/pids-config.json). The bundle sets
+`linux.resources.pids.limit` to two tasks under `/vinix-oci-limit`. Crun
+uses its standard `cgroupfs` manager to create, configure and remove the
+group. [OCI PID limit specification](https://github.com/opencontainers/runtime-spec/blob/v1.1.0/config-linux.md#pids) · [crun options](https://github.com/containers/crun/blob/1.31/crun.1.md)
+
+After `create`, the guest checks `pids.max=2`, `pids.current=1` and that
+`cgroup.procs` contains exactly the container PID from `crun state`.
+During `run`, the PID 1 payload holds its first child alive, observes
+`EAGAIN` on the next fork, then successfully forks again after the first
+child exits. The guest verifies cgroup cleanup after both explicit deletion
+and automatic retirement, alongside the existing isolation checks.
+
+On 2 December 2026 the PID limit profile passed with the signed Alpine
+`crun` 1.31 above, using AArch64 HVF and x86-64 TCG on QEMU 11.1.3.
+The exact AArch64 runtime, probe and configuration also passed on Ubuntu
+Linux `6.8.0-147-generic` with an ext4 root. Readback from both Vinix boot
+images and the Linux disk verified the tested fixture bytes. Both Vinix
+no-limit profiles passed, and the AArch64 rootless replay reproduced the
+memory-file re-execution failure. All 14 hardware harness test files passed.
+
+The 307 verified files under
+`/Users/alex/.local/state/vinix/section17-crun-pids-20261202` include
+the boot media, Linux control disk, signed APKs and verification logs,
+guest serial transcripts and pinned source. The runner source base was
+`2fd671bcdb76767f9607163575dcd3809682bc7c` with the recorded fixture
+changes. The `SHA256SUMS` manifest has SHA-256
+`b9add61cc16bccdf42111b5e6ac019704b7186cbae18158f5a75c5d642eff3c6`.
+Other OCI resource controllers and runtime delegation remain separate
+qualification gates.

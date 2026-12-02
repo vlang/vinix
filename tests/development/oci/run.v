@@ -14,9 +14,13 @@ fn run() ! {
 	if os.args.len != 4 { return error('usage: run.v KERNEL CRUN_OVERLAY FRESH_STATE') }
 	arch := os.getenv_opt('VINIX_OCI_ARCH') or { 'aarch64' }
 	if arch !in ['aarch64', 'x86_64'] { return error('VINIX_OCI_ARCH must be aarch64 or x86_64') }
-	mode := os.getenv('VINIX_OCI_ROOTLESS')
-	if mode !in ['', '0', '1'] { return error('VINIX_OCI_ROOTLESS must be 0 or 1') }
-	rootless := mode == '1'
+	rootless_option := os.getenv('VINIX_OCI_ROOTLESS')
+	pids_option := os.getenv('VINIX_OCI_PIDS')
+	if rootless_option !in ['', '0', '1'] { return error('VINIX_OCI_ROOTLESS must be 0 or 1') }
+	if pids_option !in ['', '0', '1'] { return error('VINIX_OCI_PIDS must be 0 or 1') }
+	rootless := rootless_option == '1'
+	pids := pids_option == '1'
+	if rootless && pids { return error('VINIX_OCI_PIDS requires the rootful fixture') }
 	kernel := os.real_path(os.args[1])
 	overlay := os.real_path(os.args[2])
 	if !os.is_file(kernel) || !os.is_file(overlay + '/usr/bin/crun')
@@ -35,6 +39,7 @@ fn run() ! {
 	mut compile := [host.v, '-os', 'linux', '-arch', v_arch, '-gc', 'none', '-d', 'no_backtrace',
 		'-d', 'no_segfault_handler']
 	if rootless { compile << ['-d', 'oci_rootless'] }
+	if pids { compile << ['-d', 'oci_pids'] }
 	compile << ['-o', generated, source + '/guest.v']
 	checked(compile, state + '/generate.log')!
 	compiler := os.getenv_opt('OCI_${arch.to_upper()}_CC') or { '${arch}-linux-musl-gcc' }
@@ -50,11 +55,18 @@ fn run() ! {
 	for directory in [bundle + '/rootfs/proc', bundle + '/rootfs/dev', stage + '/oci/state'] {
 		os.mkdir_all(directory)!
 	}
-	config := if rootless { 'rootless-config.json' } else { 'config.json' }
+	config := if rootless {
+		'rootless-config.json'
+	} else if pids {
+		'pids-config.json'
+	} else {
+		'config.json'
+	}
 	os.cp(source + '/' + config, bundle + '/config.json')!
 	os.cp(init, bundle + '/rootfs/probe')!
 	os.chmod(bundle + '/rootfs/probe', 0o755)!
 	mut required := ['HWTEST START oci-crun', 'OCI PROBE PASS', 'OCI LIFECYCLE PASS', 'HWTEST END oci-crun']
+	if pids { required << ['OCI PIDS CREATED PASS', 'OCI PIDS PASS', 'OCI PIDS CLEANUP PASS'] }
 	if rootless {
 		etc := stage + '/etc'
 		os.mkdir_all(etc)!

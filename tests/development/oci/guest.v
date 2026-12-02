@@ -8,6 +8,7 @@ import time
 #include <fcntl.h>
 #include <grp.h>
 #include <sys/mount.h>
+#include <sys/wait.h>
 #include <unistd.h>
 fn C.mount(&char, &char, &char, usize, voidptr) int
 fn C.sethostname(&char, usize) int
@@ -24,6 +25,45 @@ fn C.chown(&char, int, int) int
 
 struct State {
 	status string
+	pid    int
+}
+
+const limit_group = '/sys/fs/cgroup/vinix-oci-limit'
+
+fn wait_child(pid int) ! {
+	mut status := i32(0)
+	if C.waitpid(pid, &status, 0) != pid || status != 0 {
+		return error('could not reap the limit probe child')
+	}
+}
+
+fn verify_pid_limit() ! {
+	mut channel := [2]i32{}
+	if unsafe { C.pipe(&channel[0]) } != 0 { return error('limit probe pipe failed') }
+	child := C.fork()
+	if child == 0 {
+		C.close(channel[1])
+		mut byte := u8(0)
+		n := C.read(channel[0], &byte, 1)
+		C._exit(if n == 0 { 0 } else { 1 })
+	}
+	C.close(channel[0])
+	if child < 0 {
+		C.close(channel[1])
+		return error('first container fork failed')
+	}
+	blocked := C.fork()
+	denied := blocked < 0 && C.errno == C.EAGAIN
+	if blocked == 0 { C._exit(0) }
+	C.close(channel[1])
+	wait_child(child)!
+	if blocked > 0 { wait_child(blocked)! }
+	if !denied { return error('fork at the container PID ceiling did not return EAGAIN') }
+	after_exit := C.fork()
+	if after_exit == 0 { C._exit(0) }
+	if after_exit < 0 { return error('fork after child exit failed') }
+	wait_child(after_exit)!
+	println('OCI PIDS PASS first=fork ceiling=EAGAIN after_exit=fork')
 }
 
 fn verify_namespace() ! {
@@ -53,12 +93,14 @@ fn verify_namespace() ! {
 		}
 		println('OCI ROOTLESS MAPS PASS uid=0 gid=0 host_ids=1000 count=1')
 	}
+	$if oci_pids ? { verify_pid_limit()! }
 	println('OCI PROBE PASS pid=1 hostname=${name} host_file=absent root=EROFS')
 }
 
 fn crun(root string, arguments []string) !os.Result {
+	manager := $if oci_pids ? { 'cgroupfs' } $else { 'disabled' }
 	argv := ['/usr/bin/crun', '--debug', '--root', root,
-		'--cgroup-manager=disabled', ...arguments]
+		'--cgroup-manager=' + manager, ...arguments]
 	println('OCI COMMAND ${argv.join(' ')}')
 	mut process := os.new_process(argv[0])
 	defer { process.close() }
@@ -134,12 +176,25 @@ fn launch() ! {
 		if version.exit_code != 0 { return error('crun version failed') }
 	}
 	state := crun(root, ['state', 'vinix-create'])!
-	if state.exit_code != 0 || json2.decode[State](state.output)!.status != 'created' {
+	if state.exit_code != 0 { return error('crun state did not report the created container') }
+	created := json2.decode[State](state.output)!
+	if created.status != 'created' {
 		return error('crun create did not publish created state')
+	}
+	$if oci_pids ? {
+		if created.pid <= 0 || os.read_file(limit_group + '/pids.max')!.trim_space() != '2'
+			|| os.read_file(limit_group + '/pids.current')!.trim_space() != '1'
+			|| os.read_file(limit_group + '/cgroup.procs')!.fields() != [created.pid.str()] {
+			return error('runtime did not assign the created process and PID limit')
+		}
+		println('OCI PIDS CREATED PASS pids.max=2 pids.current=1 member=container')
 	}
 	if crun(root, ['delete', '--force', 'vinix-create'])!.exit_code != 0
 		|| os.exists(root + '/vinix-create') {
 		return error('crun delete did not retire created state')
+	}
+	$if oci_pids ? {
+		if os.exists(limit_group) { return error('crun left its PID cgroup after delete') }
 	}
 	result := crun(root, ['run', '--bundle', '/oci/bundle', 'vinix-run'])!
 	if result.exit_code != 0 || !result.output.contains('OCI PROBE PASS') {
@@ -147,6 +202,10 @@ fn launch() ! {
 	}
 	if crun(root, ['state', 'vinix-run'])!.exit_code == 0 || os.exists(root + '/vinix-run') {
 		return error('crun run left container state')
+	}
+	$if oci_pids ? {
+		if os.exists(limit_group) { return error('crun left its PID cgroup after run') }
+		println('OCI PIDS CLEANUP PASS delete=absent run=absent')
 	}
 	println('OCI LIFECYCLE PASS create state delete run')
 }
