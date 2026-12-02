@@ -733,11 +733,21 @@ uptime, and denied access to the root-owned system scope.
 
 All 13 native manual-free journal tests and the four diagnostics test files
 passed. The journal fixture checked invalid and interrupted rows, limits,
-and 100 repeated tail reads under heap accounting. The Vinix guest fixture
-and its runner passed source checks. The execution evidence covers native
-tests.
+and 100 repeated tail reads under heap accounting.
 
 The executable, source patch, test logs and tool identity are retained in
 `~/.local/state/vinix/section18-journal-tail.KoOa0B`. The verified sibling
 `.inventory.json` has SHA-256
 `18deb1025dfd41e6da10c5686730635c233498b510808c5b195233beaf89affb`.
+
+The x86-64 TCG `diagnostics` scenario passed with the retained `14021c7db`
+kernel. It compared the system tail with the final four records from `show`
+across both retained files, then verified session filtering and system-scope
+refusal as UID 1000. QEMU recorded a guest-initiated shutdown.
+
+The runner used checkout `f4d899948` with the event declarations from
+`f324c62f0` and the in-progress `ssh-check` registration. The source hashes,
+local patches, generated and linked guest programs, input pins and logs are
+in `~/.local/state/vinix/section18-journal-tail-x86.slWbmi`. The verified
+sibling `.inventory.json` has SHA-256
+`0bbaa1a5533e551e9eac7b9107fa837f445dd37c667c7ea3581a77ab0dbd6885`.
