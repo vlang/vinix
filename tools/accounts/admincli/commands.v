@@ -51,6 +51,7 @@ pub const commands = [
 	Command{'storage', 'review-remove', ['DEVICE'], '/usr/sbin/vinix-volume', ['review-remove'], false},
 	Command{'storage', 'apply-remove', ['DEVICE', 'FINGERPRINT'], auth, ['run', 'storage-remove-apply'], false},
 	Command{'network', 'status', [], '', ['/proc/net/dev'], false},
+	Command{'network', 'interfaces', [], '/usr/sbin/vinix-system', ['interfaces'], false},
 	Command{'network', 'hostname', ['NAME'], auth, ['run', 'hostname-set'], false},
 	Command{'network', 'ipv4-gateway', [], '/usr/sbin/vinix-system', ['ipv4', 'gateway'], false},
 	Command{'network', 'ipv4-gateway-review', ['ADDRESS'], '/usr/sbin/vinix-system', ['ipv4', 'gateway-review'], false},

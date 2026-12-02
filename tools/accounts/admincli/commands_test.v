@@ -18,7 +18,7 @@ fn test_only_a_discoverable_command_with_the_right_arity_is_admitted() ! {
 		['storage', 'create', '/dev/vda'], ['network', 'hostname', 'a', 'b'],
 		['diagnostics', 'watch-boot'], ['diagnostics', 'inspect'], ['diagnostics', 'inspect', '1', '2'],
 		['diagnostics', 'follow'], ['diagnostics', 'follow', '1', '--system'],
-		['diagnostics', 'desktop-health', '1000'],
+		['diagnostics', 'desktop-health', '1000'], ['network', 'interfaces', 'eth0'],
 		['diagnostics', 'observe', '1'], ['diagnostics', 'observe', '1', '2', '3'],
 		['diagnostics', 'stack'], ['diagnostics', 'stack', '1', '--thread', '2'],
 		['diagnostics', 'failures', '--system'], ['diagnostics', 'crashes', '42'],
@@ -57,6 +57,12 @@ fn test_desktop_health_runs_in_the_callers_session() ! {
 	command := find(['diagnostics', 'desktop-health'])!
 	assert command.program == '/usr/bin/vinix-session'
 	assert command.argv([], false) == ['--desktop-health']
+}
+
+fn test_network_interface_inventory_runs_with_the_callers_credentials() ! {
+	command := find(['network', 'interfaces'])!
+	assert command.program == '/usr/sbin/vinix-system'
+	assert command.argv([], false) == ['interfaces']
 }
 
 fn test_service_lifecycle_uses_named_own_account_authentication_actions() ! {

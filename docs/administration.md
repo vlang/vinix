@@ -12,7 +12,7 @@ session, use `ssh -t` when a command needs an interactive password prompt.
 | `services` | `audit-status` shows the background collector's state and progress. `audit-flush` saves the current kernel security snapshot | Administrator password or root through `vinix-authd` |
 | `users` | `list`, `check`, `add`, `remove`, `rename`, `password`, `lock`, `admin` | Administrator password or root through `vinix-authd` |
 | `storage` | `mounts`, `status DEVICE`, `health DEVICE`, and reviewed mapping creation, growth and removal | Read access follows the device permissions. Applying a reviewed change requires an administrator password or root |
-| `network` | `status` reads interface traffic counters. `hostname NAME` changes and saves the hostname. `hosts` manages local mappings. `dns` shows the active resolver profile. The `hosts-*` and `dns-*` commands review and apply changes | Counter, mapping and profile reads are public. Changes require an administrator password or root |
+| `network` | `status` reads interface traffic counters. `interfaces` lists current links and addresses. `hostname NAME` changes and saves the hostname. `hosts` manages local mappings. `dns` shows the active resolver profile. The `hosts-*` and `dns-*` commands review and apply changes | Counter, interface, mapping and profile reads are public. Changes require an administrator password or root |
 | `updates` | `status` shows the installed image and any cached release notice. `list`, `review-upgrade`, `apply-upgrade FINGERPRINT` manage application updates | Package service read permissions. Applying a reviewed change requires an administrator password or root |
 | `updates` | `trial-receipt CHALLENGE` records the release and selected file digests from a [live trial boot](system-update-review.md#verify-the-live-trial-boot) | Read access to the trial guest's RAM root |
 | `policy` | `show`, `review FILE`, `apply FINGERPRINT FILE` manage application policy | Package service read permissions. Applying a reviewed change requires an administrator password or root |
@@ -73,6 +73,10 @@ for a live `/dev/mapper/vinixN` mapping. Follow the matching `storage apply-grow
 or `storage apply-remove` arguments with the review fingerprint. These named
 actions also record the calling account and outcome.
 [Reviewed logical volume growth and removal](storage-volumes.md#reviewed-logical-volume-growth-and-removal)
+
+`vinix-admin network interfaces` reports the current links and addresses
+as JSON, including links that have yet to acquire an IPv4 address.
+[Network interface inventory](network-interface-inventory.md)
 
 `vinix-admin diagnostics inspect PID` prints one JSON snapshot of the process.
 Use `vinix-diagnostics inspect PID --thread TID` to inspect a specific thread.
