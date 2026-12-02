@@ -290,21 +290,6 @@ The decoded archive matched every source workspace entry and its metadata.
 The compressed SHA-256 is
 `c4b7089f0825819c4f692ddde90f6cf6cb39c78d152d3476d603f1eb06f30190`.
 
-### Task observation qualification
-
-Revision `2d19db05c` passed `diagnostics` and `process-diagnostics` on
-AArch64 HVF and x86-64 TCG with the retained `85ad0193e` kernels. Both
-guests sampled an ordinary user's blocked process and thread, rejected
-a foreign process, and exited without a partial report when the target
-disabled dumpability during collection. Aggregate export matched before and
-after. Four native test files passed, including duration and arity checks.
-
-The complete runner workspaces, source patch, test logs and kernel digests are
-in `~/.local/state/vinix/section18-task-observation/task-observation.tar.zst`.
-Its SHA-256 is `2cfb730c2d6358826c3397fd482c1b42807058af143eeef2355237452951aba0`.
-The decoded archive matched the workspace's paths, file bytes, modes, types
-and link targets.
-
 The desktop's app-process integration fixture also has an
 `--app-diagnostics-integration` mode. It launches real children that die,
 fail or stop communicating at selected points. It checks that a successful
@@ -367,3 +352,24 @@ that baseline, and host comparison logs, are under `~/.local/state/vinix`.
 | --- | --- | --- |
 | AArch64 | `section18-app-diagnostics-arm64-qualified` | `10588f5c3cc641e5c7ac425c08f742e74144df2ba0c8a35487d3174199dce3a5` |
 | x86_64 | `section18-app-diagnostics-amd64-qualified` | `ba7152ed8acf4aacc88ac285527be511ed07a332545a303b41c38f5f05887f91` |
+
+### Task observation qualification
+
+Revision `2d19db05c` passed `diagnostics` and `process-diagnostics` on
+AArch64 HVF and x86-64 TCG with the retained `85ad0193e` kernels. Both
+guests sampled an ordinary user's blocked process and thread, rejected
+a foreign process, and exited without a partial report when the target
+disabled dumpability during collection. Aggregate export matched before and
+after. Four native test files passed, including duration and arity checks.
+
+The complete runner workspaces, source patch, test logs and kernel digests are
+in `~/.local/state/vinix/section18-task-observation/task-observation.tar.zst`.
+Its SHA-256 is `2cfb730c2d6358826c3397fd482c1b42807058af143eeef2355237452951aba0`.
+The decoded archive matched the workspace's paths, file bytes, modes, types
+and link targets.
+
+The standard desktop service builder also staged static diagnostics binaries
+for both architectures and installed the boot alias. Its full build outputs,
+staged files and checksums are in `desktop-service-staging.tar.zst` beside the
+guest archive. Its SHA-256 is
+`857a90e6da1b16054b82ed7f5dcb1765608b7e21241aefb57569774ace41fb21`.
