@@ -68,6 +68,7 @@ pub const commands = [
 	Command{'network', 'ipv4-profile-apply', ['FINGERPRINT', 'ADDRESS/PREFIX,GATEWAY'], auth, ['run', 'network-ipv4-profile'], false},
 	Command{'network', 'ipv4-profile-trial', ['FINGERPRINT', 'ADDRESS/PREFIX,GATEWAY', 'SECONDS'], auth, ['run', 'network-ipv4-profile-trial'], false},
 	Command{'network', 'ipv4-profile-trial-status', [], auth, ['run', 'network-ipv4-profile-trial-status'], false},
+	Command{'network', 'ipv4-profile-trial-status-json', [], auth, ['run', 'network-ipv4-profile-trial-status-json'], false},
 	Command{'network', 'ipv4-profile-confirm', ['FINGERPRINT'], auth, ['run', 'network-ipv4-profile-confirm'], false},
 	Command{'network', 'ipv4-profile-cancel', ['FINGERPRINT'], auth, ['run', 'network-ipv4-profile-cancel'], false},
 	Command{'network', 'dns', [], '/usr/sbin/vinix-system', ['dns', 'status'], false},

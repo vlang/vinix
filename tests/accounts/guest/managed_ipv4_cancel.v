@@ -1,8 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 module main
 
+import json2
+
 #include <sys/socket.h>
 #include <sys/un.h>
+
+struct TrialStatusJson {
+	version           int
+	state             string
+	remaining_seconds int
+	fingerprint       string
+}
 
 fn start_cancel_fixture() !string {
 	fingerprint := trial_review(replacement_ipv4_profile)!
@@ -37,12 +46,17 @@ fn qualify_managed_ipv4_cancel(mut t Test) ! {
 	direct := ['/usr/sbin/vinix-system', 'ipv4', 'profile-cancel']
 	command := [...trial_cli, 'ipv4-profile-cancel']
 	status := [...trial_cli, 'ipv4-profile-trial-status']
+	status_json := [...trial_cli, 'ipv4-profile-trial-status-json']
 	direct_status := ['/usr/sbin/vinix-system', 'ipv4', 'profile-trial-status']
 	help := run([admin_program, 'help', 'network'], '', none, none)
 	inactive := run(status, '', none, none)
 	t.check(help.status == 0 && help.output.split_into_lines().contains('  network ipv4-profile-trial-status')
 		&& inactive.status == 0 && inactive.output == 'state\tinactive\n',
 		'inactive IPv4 trial status is discoverable through administrative help')
+	inactive_json := run(status_json, '', none, none)
+	t.check(help.output.split_into_lines().contains('  network ipv4-profile-trial-status-json')
+		&& inactive_json.status == 0 && inactive_json.output == '{"version":1,"state":"inactive"}\n',
+		'JSON status reports no active trial before the supervisor starts')
 	fingerprint := start_cancel_fixture()!
 	require_trial_profile('10.0.2.22/29', '10.0.2.18')!
 	gateway_transfer_from('10.0.2.22')!
@@ -54,6 +68,14 @@ fn qualify_managed_ipv4_cancel(mut t Test) ! {
 		&& denied_status_wire.status == 0
 		&& !denied_status.output.contains(fingerprint) && !unprivileged_status.output.contains(fingerprint),
 		'only an authorized administrator can inspect the active trial')
+	denied_json := run(status_json, sam_password + '\n', db, sam)
+	direct_json := run(['/usr/sbin/vinix-system', 'ipv4', 'profile-trial-status-json'], '', db, alex)
+	denied_json_wire := run(['/sbin/init', 'trial-status-json-wire-denial'], '', db, sam)
+	t.check(denied_json.status != 0 && denied_json.output.contains('not permitted')
+		&& direct_json.status != 0 && direct_json.output.contains('only root')
+		&& denied_json_wire.status == 0
+		&& !denied_json.output.contains(fingerprint) && !direct_json.output.contains(fingerprint),
+		'JSON status protects the active trial fingerprint in the CLI, system tool and auth daemon')
 	send_trial_record('status\n')!
 	active_status := run(status, alex_password + '\n', db, alex)
 	// The fixture merges the authorization notice with the command's output.
@@ -67,6 +89,16 @@ fn qualify_managed_ipv4_cancel(mut t Test) ! {
 	if seconds < 1 || seconds > 45 || fields[1] != 'remaining-seconds\t${seconds}' {
 		return error('active trial did not report its remaining interval')
 	}
+	active_json := run(status_json, alex_password + '\n', db, alex)
+	json_rows := active_json.output.split_into_lines().filter(it.starts_with('{'))
+	if active_json.status != 0 || json_rows.len != 1 {
+		return error('authorized IPv4 trial status did not print one JSON object')
+	}
+	active_record := json2.decode[TrialStatusJson](json_rows[0])!
+	t.check(active_record.version == 1 && active_record.state == 'active'
+		&& active_record.fingerprint == fingerprint && active_record.remaining_seconds >= 1
+		&& active_record.remaining_seconds <= seconds,
+		'JSON reports the active fingerprint and remaining trial time')
 	no_root := run([...direct, fingerprint], '', db, alex)
 	no_admin := run([...command, fingerprint], sam_password + '\n', db, sam)
 	no_wire := run(['/sbin/init', 'trial-cancel-wire-denial', fingerprint], '', db, sam)
@@ -86,6 +118,9 @@ fn qualify_managed_ipv4_cancel(mut t Test) ! {
 	finished := run(status, '', none, none)
 	t.check(finished.status == 0 && finished.output == 'state\tinactive\n',
 		'completed cancellation returns no active trial fingerprint')
+	finished_json := run(status_json, '', none, none)
+	t.check(finished_json.status == 0 && finished_json.output == '{"version":1,"state":"inactive"}\n',
+		'JSON reports no active trial once restoration is confirmed')
 	gateway_transfer_from('10.0.2.6')!
 	replay := run([...direct, fingerprint], '', none, none)
 	t.check(replay.status != 0, 'an already cancelled trial cannot be replayed')
@@ -101,6 +136,9 @@ fn qualify_managed_ipv4_cancel(mut t Test) ! {
 	superseded := run(status, '', none, none)
 	t.check(superseded.status == 0 && superseded.output == 'state\tsuperseded\n',
 		'superseded trial status omits the stale fingerprint')
+	superseded_json := run(status_json, '', none, none)
+	t.check(superseded_json.status == 0 && superseded_json.output == '{"version":1,"state":"superseded"}\n',
+		'JSON reports supersession without the stale confirmation fields')
 	refused := run([...direct, active], '', none, none)
 	if refused.status == 0 { return error('cancellation acknowledged a superseded trial') }
 	wait_for_trial_result(512)!
@@ -117,6 +155,8 @@ fn qualify_managed_ipv4_cancel(mut t Test) ! {
 		'authentication audit records successful and denied cancellation with caller identity')
 	t.check(audit.contains('uid=${alex.uid} run network-ipv4-profile-trial-status as alex: exit 0')
 		&& audit.contains('uid=${sam.uid} run network-ipv4-profile-trial-status: denied')
+		&& audit.contains('uid=${alex.uid} run network-ipv4-profile-trial-status-json as alex: exit 0')
+		&& audit.contains('uid=${sam.uid} run network-ipv4-profile-trial-status-json: denied')
 		&& !audit.contains(fingerprint), 'status authorization audit records the caller without the fingerprint')
 	t.info('a disconnected requester still rolled back and a superseding profile survived cancellation')
 }

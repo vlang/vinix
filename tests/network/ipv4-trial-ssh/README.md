@@ -9,13 +9,14 @@ login UID, the destination reported by `SSH_CONNECTION`, and the active
 network profile.
 
 The fixture applies a new address through an authenticated administrator
-action and reconnects at the new address. It checks that a direct status
+action and reconnects at the new address. It checks that a direct JSON status
 request requires administrator authorization, then retrieves the fingerprint
-and remaining time through the authorized command. It confirms with the
+and remaining time through the authorized JSON command. It confirms with the
 recovered fingerprint. A separate trial in the opposite direction expires.
-After reconnecting to the restored address, the fixture checks that status
-is inactive. The guest independently checks that the authorization audit
-attributed two trials, two status reads and one confirmation to the login UID.
+After reconnecting to the restored address, the fixture checks the exact
+inactive JSON response. The guest independently checks that the authorization
+audit attributed two trials, two JSON status reads and one confirmation to
+the login UID.
 
 ```sh
 v -cc clang -path '@vlib|@vmodules|.|tests/hardware-platform' \
@@ -27,9 +28,9 @@ v -cc clang -path '@vlib|@vmodules|.|tests/hardware-platform' \
 Use matching architecture inputs and two distinct unused loopback ports.
 `PACKAGED_SSH_ROOT` is a staged root containing the packaged BusyBox,
 OpenSSH server with PAM, account files, and its shared libraries.
-`TRIAL_ELF_BUILD` is the `guest` build directory from the account trial
-qualification. It supplies the admin, account, auth, auth daemon, and
-system executables from the retained `program-N` build directories.
+`TRIAL_ELF_BUILD` is the `guest` build directory from a current account trial
+run. It supplies the admin, account, auth, auth daemon, and system executables
+from the retained `program-N` build directories.
 [Account trial fixture](../../../docs/managed-ipv4.md#live-static-ipv4-trial-qualification)
 
 The fixture uses its own accounts and keys inside the disposable VM.

@@ -126,6 +126,12 @@ vinix-admin network ipv4-profile-trial-status
 vinix-admin network ipv4-profile-confirm FINGERPRINT
 ```
 
+Scripts can run `vinix-admin network ipv4-profile-trial-status-json` through
+the same audited administrator path. It emits one JSON object with `version`
+set to `1` and `state` set to `active`, `superseded`, or `inactive`. Only an
+active trial includes `remaining_seconds` and `fingerprint`. The confirmation
+and cancellation commands still take that fingerprint in a separate request.
+
 To restore the previous profile before the deadline, run the separately
 authorized cancellation command with the same fingerprint.
 

@@ -35,7 +35,6 @@ fn C._exit(int)
 
 const trial_directory = '/run/vinix-ipv4-trial'
 const trial_socket = trial_directory + '/confirm.sock'
-const trial_fingerprint_len = 64
 const trial_cancel_prefix = 'cancel '
 const trial_status_request = 'status'
 
@@ -148,11 +147,11 @@ fn (trial Trial) restore(control int) TrialResult {
 fn (trial Trial) status_record(control int, deadline i64) !string {
 	current := read_live_ipv4(control)!
 	remaining := deadline - time.sys_mono_now()
-	if remaining <= 0 { return 'state\tinactive\n' }
-	if current != trial.after { return 'state\tsuperseded\n' }
+	if remaining <= 0 { return inactive_trial_record }
+	if current != trial.after { return superseded_trial_record }
 	// Round positive fractions up so an active trial always reports time left.
 	seconds := (remaining + time.second - 1) / time.second
-	return 'state\tactive\nremaining-seconds\t${seconds}\nfingerprint\t${trial.fingerprint}\n'
+	return '${active_trial_prefix}${seconds}\n${trial_fingerprint_prefix}${trial.fingerprint}\n'
 }
 
 fn (trial Trial) finish_request(listener int, control int, deadline i64) ?TrialResult {
@@ -229,8 +228,8 @@ fn start_profile_trial(control int, before GatewayState, fingerprint string, raw
 	before.check_profile(profile)!
 	check_profile_review(before, profile, fingerprint)!
 	seconds := duration.int()
-	if seconds < 5 || seconds > 120 || duration != seconds.str() {
-		return error('use a whole IPv4 trial duration from 5 through 120 seconds')
+	if seconds < 5 || seconds > max_trial_seconds || duration != seconds.str() {
+		return error('use a whole IPv4 trial duration from 5 through ${max_trial_seconds} seconds')
 	}
 	dir := open_trial_directory(true)!
 	defer { C.close(dir) }
@@ -294,10 +293,20 @@ fn connect_trial() !int {
 	return fd
 }
 
-fn profile_trial_status() ! {
+fn print_trial_status(record string, json_output bool) ! {
+	if json_output {
+		line := trial_status_json(record)!
+		defer { unsafe { line.free() } }
+		println(line)
+		return
+	}
+	print(record)
+}
+
+fn profile_trial_status(json_output bool) ! {
 	fd := connect_trial() or {
 		if err.code() in [C.ENOENT, C.ECONNREFUSED] {
-			println('state\tinactive')
+			print_trial_status(inactive_trial_record, json_output)!
 			return
 		}
 		return err
@@ -312,12 +321,11 @@ fn profile_trial_status() ! {
 	if count <= 0 || count == response.len {
 		return error('the IPv4 trial supervisor returned no complete status')
 	}
-	print(unsafe { tos(&response[0], count) })
+	print_trial_status(unsafe { tos(&response[0], count) }, json_output)!
 }
 
 fn finish_profile_trial(fingerprint string, cancel bool) ! {
-	if fingerprint.len != trial_fingerprint_len || fingerprint.bytes().any(!(it >= `0` && it <= `9`)
-		&& !(it >= `a` && it <= `f`)) {
+	if !valid_trial_fingerprint(fingerprint) {
 		return error('use the exact 64-digit IPv4 profile review fingerprint')
 	}
 	fd := connect_trial() or {

@@ -89,7 +89,7 @@ fn watch_trials(uid int, mut sshd os.Process) ! {
 			log := os.read_file('/var/log/vinix/auth.log')!
 			if log.count('uid=${uid} run network-ipv4-profile-trial as ${user}: exit 0') != 2
 				|| log.count('uid=${uid} run network-ipv4-profile-confirm as ${user}: exit 0') != 1
-				|| log.count('uid=${uid} run network-ipv4-profile-trial-status as ${user}: exit 0') != 2 {
+				|| log.count('uid=${uid} run network-ipv4-profile-trial-status-json as ${user}: exit 0') != 2 {
 				return error('incorrect audited trial, status or confirmation outcomes')
 			}
 			marker('IPV4 SSH AUDITED uid=${uid} trials=2 status=2 confirmed=1 restored=1')

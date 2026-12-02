@@ -85,9 +85,9 @@ fn test_shipped_actions_parse() ! {
 				[ParamKind.text]
 			}
 		}
-		if name == 'network-ipv4-profile-trial-status' {
+		if name in ['network-ipv4-profile-trial-status', 'network-ipv4-profile-trial-status-json'] {
 			assert action.exec == '/usr/sbin/vinix-system' && action.auth == .admin && !action.input
-			assert action.args == ['ipv4', 'profile-trial-status'] && action.params.len == 0
+			assert action.args == ['ipv4', name.all_after('network-ipv4-')] && action.params.len == 0
 		}
 		if name.starts_with('system-ssh-') {
 			verb := name.all_after('system-ssh-')
