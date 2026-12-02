@@ -64,6 +64,13 @@ cancellation and count-only export. Automatic cleanup preserved the
 counts. The transport regression passed on both guest architectures.
 [Transfer cancellation journal qualification](remote-screen-sharing.md#transfer-cancellation-journal-qualification)
 
+The compositor records a private journal event when it finishes writing a
+file response to the viewer socket or saves an incoming file at the local
+destination. The headless cases checked one event per successful transfer
+and verified that filenames and payloads stayed out of the journal. Both
+architectures passed the packaged OpenSSH transfer regression.
+[File transfer outcome qualification](remote-screen-sharing.md#file-transfer-outcome-qualification)
+
 The outbound file offer also passed through packaged OpenSSH on AArch64
 and x86-64. The ordinary account that owned the share downloaded the exact
 binary once with curl. OpenSSH reported filesystem permission denial for the
@@ -291,6 +298,12 @@ Activity Monitor fixture checked live labels and the sampled fallback.
 The host suite passed 81 integration and 16 lifetime cases, and the
 AArch64 app built and published through the standard hook.
 [Activity Monitor group CPU qualification](../tests/activity-monitor/README.md#group-cpu-time-qualification)
+
+The Groups view also reports user and system CPU time from the same
+verified `cpu.stat` snapshot. Both guest architectures verified that the
+leaf and its ancestor retain both counters after the worker exits and that
+an ordinary account can read the values at its cgroup namespace root.
+[Activity Monitor user and system CPU time qualification](../tests/activity-monitor/README.md#group-user-and-system-cpu-time-qualification)
 
 The verified Groups view also shows scheduled CPU throttle time from
 `cpu.stat`. AArch64 and x86-64 guests exhausted a group quota and verified
@@ -820,6 +833,12 @@ permissions. Both guests checked exact output, same-day numbering,
 channel separation and unavailable input. Signed update review uses the
 same parser.
 [Release status qualification](release-management.md#release-status-qualification)
+
+The desktop preserves the boot cache after showing its update notice. In
+both guests an ordinary account claimed the notice once per boot, another
+account had its own claim, and release status returned the same cached tag
+afterward.
+[Retained release cache qualification](release-management.md#retained-boot-release-cache-qualification)
 
 Both ISO builders produced matching SHA-256 digests from two assemblies
 with identical kernel, initramfs and pinned Limine bytes. The fixture varied

@@ -365,3 +365,22 @@ staging receipts and logs are in
 `~/.local/state/vinix/section18-release-status.RM850D`. The verified
 sibling `.inventory.json` has SHA-256
 `0743cf56f76039a93aab66a24283cdeb707c177157abcf9d7b7539ccf6c4e3a3`.
+
+### Retained boot release cache qualification
+
+Revision `768e3f4f7` passed the headless compositor's `version_check` suite
+and three native marker and session runtime test files. The compositor
+checks kept the cache byte-for-byte after the notice opened and after
+reload suppressed it. The marker tests checked reuse on the same boot,
+renewal for a new boot and refusal of unsafe files and links.
+
+AArch64 HVF and x86-64 TCG passed the `update-status` scenario with the
+production-staged account tools. Each guest used the compositor's marker code
+under two ordinary accounts. It checked the second claim in the same boot,
+account isolation and identical `vinix-admin updates status-json` output
+after claiming the notice.
+
+The source patch, guest workspaces, commands and logs are in
+`~/.local/state/vinix/section18-release-cache.eXzqu8`. The verified sibling
+`.inventory.json` has SHA-256
+`4eec7b488fee18fd68fcc7bdef188a57239fbdb4200ad04588eecaf81a0c9425`.
