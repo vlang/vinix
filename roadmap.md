@@ -2966,11 +2966,13 @@ records the native workflows and the remaining acceptance gates.
   the desktop inside Vinix. [Native ARM64 kernel builds](tests/development/native-kernel.md#reproducible-builds-with-the-staged-compiler)
   produced byte-identical ELFs in two ordinary-account workspaces. Both
   originals booted with their debug information intact.
-  An [installed ARM64 build](tests/development/installed-system.md) compiled
-  and tested the shipped `lscpu` as UID/GID 1000 and ran the same executable
-  after a second boot from the installed disk.
+  [Installed-system builds](tests/development/installed-system.md) compiled
+  and tested the shipped `lscpu` as UID/GID 1000 on both architectures.
+  Each system ran its persisted executable after a second disk-only boot.
 - [ ] Qualify C/C++/V, Python, JavaScript/TypeScript, Rust, Go, Java and other
   reference toolchains, package managers, debuggers, IDEs and build systems.
+  [Native x86-64 C and C++](tests/development/c-cpp.md#2-december-2026-qualification)
+  compiled and ran both threaded projects as UID/GID 1000.
   [Native Node.js, TypeScript and offline npm](tests/development/node.md)
   passed on both architectures. [Native Rust and offline Cargo](tests/development/rust.md)
   passed in two fresh ordinary-account workspaces per architecture with
