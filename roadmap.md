@@ -3032,7 +3032,10 @@ records the native workflows and the remaining acceptance gates.
   and rebooted the AArch64 guest from its provisioned disk. An ordinary account
   on [AArch64 Vinix](tools/development/virtual-machines.md#vinix-hosted-aarch64-installer)
   also installed Alpine under native QEMU TCG and verified file persistence
-  across two cold boots from the managed qcow2 disk. The
+  across two cold boots from the managed qcow2 disk. A
+  [disk-installed ARM64 Vinix host](tests/development/vm-installed-host.md#qualification-on-2-december-2026)
+  installed Alpine as UID/GID 1000 and reused the same managed disk across
+  two cold boots of the Vinix host. The
   [Alpine guest integration check](tools/development/virtual-machines.md#alpine-guest-integration-check)
   passed read-only 9p, guest-agent queries and authenticated loopback SSH on
   both guest architectures in macOS-hosted QEMU. The
