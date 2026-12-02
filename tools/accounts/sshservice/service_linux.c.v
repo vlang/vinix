@@ -25,6 +25,7 @@ fn C.pipe(&i32) int
 fn C._exit(int)
 fn C.waitpid(int, &i32, int) int
 fn C.execv(&char, &&char) int
+fn C.setenv(&char, &char, int) int
 fn C.kill(int, int) int
 fn C.prctl(int, ...) int
 fn C.getppid() int
@@ -42,7 +43,9 @@ fn C.umask(u32) u32
 const daemon = '/usr/sbin/sshd'
 const service_dir = '/run/vinix'
 const socket_path = service_dir + '/ssh-service.sock'
+const notify_path = service_dir + '/ssh-service-notify.sock'
 const lock_path = service_dir + '/ssh-service.lock'
+const startup_timeout_ms = 5000
 const status_request = u8(1)
 const stop_request = u8(2)
 const reload_request = u8(3)
@@ -63,9 +66,9 @@ mut:
 	revents i16
 }
 
-fn address() SocketAddress {
+fn address(path string) SocketAddress {
 	mut result := SocketAddress{ family: u16(C.AF_UNIX) }
-	unsafe { vmemcpy(&result.path[0], socket_path.str, socket_path.len) }
+	unsafe { vmemcpy(&result.path[0], path.str, path.len) }
 	return result
 }
 
@@ -88,22 +91,31 @@ fn lock() !int {
 	return fd
 }
 
-fn listen() !int {
-	if info := os.lstat(socket_path) {
+fn bind_socket(path string, kind int) !int {
+	if info := os.lstat(path) {
 		if info.get_filetype() != .socket || info.uid != 0 {
 			return error('unexpected file at the SSH service socket')
 		}
-		os.rm(socket_path)!
+		os.rm(path)!
 	}
-	fd := C.socket(C.AF_UNIX, C.SOCK_STREAM | C.SOCK_CLOEXEC | C.SOCK_NONBLOCK, 0)
+	fd := C.socket(C.AF_UNIX, kind | C.SOCK_CLOEXEC | C.SOCK_NONBLOCK, 0)
 	if fd < 0 { return error('cannot create the SSH service socket') }
-	local := address()
+	local := address(path)
 	mask := C.umask(0o177)
 	bound := C.bind(fd, unsafe { &local }, u32(sizeof(SocketAddress)))
 	C.umask(mask)
-	if bound != 0 || C.listen(fd, 8) != 0 {
+	if bound != 0 {
 		C.close(fd)
-		if bound == 0 { os.rm(socket_path) or {} }
+		return error('cannot bind the SSH service socket')
+	}
+	return fd
+}
+
+fn listen() !int {
+	fd := bind_socket(socket_path, C.SOCK_STREAM)!
+	if C.listen(fd, 8) != 0 {
+		C.close(fd)
+		os.rm(socket_path) or {}
 		return error('cannot listen on the SSH service socket')
 	}
 	return fd
@@ -128,7 +140,7 @@ fn request(operation u8) !bool {
 	fd := C.socket(C.AF_UNIX, C.SOCK_STREAM | C.SOCK_CLOEXEC | C.SOCK_NONBLOCK, 0)
 	if fd < 0 { return error('cannot connect to the SSH service') }
 	defer { C.close(fd) }
-	local := address()
+	local := address(socket_path)
 	if C.connect(fd, unsafe { &local }, u32(sizeof(SocketAddress))) != 0 {
 		if C.errno in [C.ENOENT, C.ECONNREFUSED] { return false }
 		return error('SSH service control is unavailable')
@@ -146,7 +158,7 @@ fn request(operation u8) !bool {
 }
 
 fn verify_configuration(quiet bool) ! {
-	pid := launch_sshd(c'-t', quiet)
+	pid := launch_sshd(c'-t', quiet, '')
 	if pid <= 0 { return error(configuration_error) }
 	// Keep validation within the control client's deadline, including a blocked
 	// read of a root-configured Include or HostKey file.
@@ -170,7 +182,7 @@ fn null_stdio() bool {
 	return C.dup2(fd, 0) == 0 && C.dup2(fd, 1) == 1 && C.dup2(fd, 2) == 2
 }
 
-fn launch_sshd(option &char, quiet bool) int {
+fn launch_sshd(option &char, quiet bool, notification string) int {
 	parent := os.getpid()
 	mut argv := [&char(daemon.str), option, c'-o', c'PidFile=none', &char(unsafe { nil })]!
 	pid := C.fork()
@@ -182,6 +194,9 @@ fn launch_sshd(option &char, quiet bool) int {
 		}
 		// A standalone check reports fixed diagnostics through the auth action.
 		if quiet && !null_stdio() { C._exit(126) }
+		if notification != '' && C.setenv(c'NOTIFY_SOCKET', &char(notification.str), 1) != 0 {
+			C._exit(126)
+		}
 		C.execv(argv[0], &argv[0])
 		C._exit(127)
 	}
@@ -237,14 +252,17 @@ fn reload_daemon(pid int) u8 {
 }
 
 fn serve(listener int, ready int) {
+	notifier := notification_socket() or { return }
+	defer {
+		C.close(notifier)
+		os.rm(notify_path) or {}
+	}
 	// Run a foreground listener. Keep ownership of its process identity until
 	// waitpid reaps it, so signals never select a process from a stale PID file.
-	pid := launch_sshd(c'-D', false)
+	pid := launch_sshd(c'-D', false, notify_path)
 	if pid <= 0 { return }
-	// Give immediate startup errors such as a busy port time to exit.
-	time.sleep(400 * time.millisecond)
-	result, status := wait_daemon(pid, C.WNOHANG)
-	mut startup := [if result == 0 { u8(1) } else { u8(0) }, u8(status >> 8)]!
+	result, status := wait_for_ready(notifier, pid)
+	mut startup := [if result == 0 { u8(1) } else if result == pid { u8(2) } else { u8(0) }, u8(status >> 8)]!
 	acknowledged := C.write(ready, &startup[0], startup.len) == startup.len
 	if result != 0 { return }
 	if !acknowledged {
@@ -254,7 +272,7 @@ fn serve(listener int, ready int) {
 	C.close(ready)
 	report_lifecycle(.service_started, pid, 0)
 	for observe_daemon(pid, C.WNOHANG) {
-		if !readable(listener, 250) { continue }
+		if !control_ready(listener, notifier) { continue }
 		connection := C.accept(listener, unsafe { nil }, unsafe { nil })
 		if connection < 0 { continue }
 		if C.fcntl(connection, C.F_SETFD, C.FD_CLOEXEC) != 0 {
@@ -318,11 +336,16 @@ fn start(boot bool) ! {
 		return error('cannot start the SSH service supervisor')
 	}
 	mut startup := [2]u8{}
-	if !readable(channel[0], 3000) || C.read(channel[0], &startup[0], startup.len) != startup.len {
+	if !readable(channel[0], startup_timeout_ms + 1000) || C.read(channel[0], &startup[0], startup.len) != startup.len {
 		// Closing the read end makes a delayed startup fail its acknowledgement.
 		return error('the SSH service failed to report startup')
 	}
-	if startup[0] == 0 { return error('OpenSSH exited during startup (status ${startup[1]})') }
+	if startup[0] != 1 {
+		// The worker cleans up both socket paths before the next start may run.
+		wait_daemon(worker, 0)
+		if startup[0] == 2 { return error('OpenSSH exited during startup (status ${startup[1]})') }
+		return error('OpenSSH did not report listener readiness')
+	}
 }
 
 pub fn run(args []string) ! {

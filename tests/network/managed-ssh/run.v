@@ -60,6 +60,8 @@ fn run() ! {
 			'-device', 'virtio-blk-device,drive=state']
 		qemu_x86_64: ['-drive', 'if=ide,format=raw,file={state}/ssh-state.img']
 		required:  ['HWTEST START managed-ssh', 'SSH preflight verified without changing listener or profile',
+			'Delayed OpenSSH startup refused the occupied port and ignored the unrelated notification',
+			'OpenSSH readiness covered both IPv4 and IPv6 listeners',
 			'SSH preflight journal recorded fixed outcomes and aggregate counts',
 			'SSH reload preserved an authenticated session',
 			'SSH persistence saved before reboot', 'SSH persistence kept the identity and settings after reboot',

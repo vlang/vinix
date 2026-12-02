@@ -6,6 +6,14 @@ files. It uses the packaged OpenSSH client and PAM server on loopback, generates
 disposable host and client keys, and checks the OpenSSH protocol identification.
 It checks idempotent start and stop, missing keys, an occupied listen port,
 refusal of an ordinary account through both entry points, and audit outcomes.
+For the occupied port, the fixture delays execution of packaged `sshd` beyond
+the previous startup grace period and sends a readiness packet from another
+root PID. The real listener reports its exit and the service removes both
+control sockets. Successful startup and reload are checked on IPv4 and IPv6.
+The supervisor accepts OpenSSH's Unix datagram readiness notification only
+from the child it launched. OpenSSH sends it after opening its listeners.
+[OpenSSH listener startup](https://github.com/openssh/openssh-portable/blob/V_9_9_P2/sshd.c#L1624-L1636)
+
 Reload refuses a stopped listener and invalid configuration, and bounds a
 blocked host key read. The valid reload moves the listener to a new port under
 the same PID. One authenticated session exchanges data before and after that

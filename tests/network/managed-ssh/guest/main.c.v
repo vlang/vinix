@@ -9,6 +9,8 @@ import time
 
 #include <fcntl.h>
 #include <signal.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <unistd.h>
 #include <sys/wait.h>
 #include <sys/mount.h>
@@ -23,14 +25,29 @@ fn C.dup2(int, int) int
 fn C.kill(int, int) int
 fn C.mount(&char, &char, &char, u64, voidptr) int
 fn C.reboot(int) int
+fn C.execv(&char, &&char) int
+fn C._exit(int)
+fn C.socket(int, int, int) int
+fn C.connect(int, voidptr, u32) int
+
+struct C.sockaddr_un {
+mut:
+	sun_family u16
+	sun_path   [108]char
+}
 
 const admin = '/usr/bin/vinix-admin'
 const system = '/usr/sbin/vinix-system'
 const diagnostics = '/usr/bin/vinix-diagnostics'
 const endpoint = '127.0.0.1:22244'
 const reloaded_endpoint = '127.0.0.1:22245'
+const endpoint_v6 = '[::1]:22244'
+const reloaded_endpoint_v6 = '[::1]:22245'
 const config_path = '/etc/ssh/sshd_config'
-const listener_config = 'ListenAddress 127.0.0.1\nPerSourcePenalties no\nInclude /etc/ssh/sshd_config.d/*.conf\n'
+const common_config = 'PerSourcePenalties no\nInclude /etc/ssh/sshd_config.d/*.conf\n'
+const listener_config = 'ListenAddress 127.0.0.1\nListenAddress ::1\n' + common_config
+const sshd_path = '/usr/sbin/sshd'
+const notify_path = '/run/vinix/ssh-service-notify.sock'
 const ssh_dropin = '/etc/ssh/sshd_config.d/90-vinix.conf'
 const host_key = '/etc/ssh/ssh_host_ed25519_key'
 const ssh_profile = '/root/.vinix-ssh.json'
@@ -77,6 +94,53 @@ fn require_closed(address string) ! {
 		client.close() or {}
 		return error('${address} still accepts connections')
 	}
+}
+
+fn send_wrong_sender_ready() bool {
+	fd := C.socket(C.AF_UNIX, C.SOCK_DGRAM, 0)
+	if fd < 0 { return false }
+	defer { C.close(fd) }
+	mut address := C.sockaddr_un{ sun_family: u16(C.AF_UNIX) }
+	unsafe { vmemcpy(&address.sun_path[0], notify_path.str, notify_path.len) }
+	return C.connect(fd, &address, sizeof(address)) == 0
+		&& C.send(fd, c'READY=1', 7, C.MSG_NOSIGNAL) == 7
+}
+
+fn run_delayed_sshd() {
+	if os.args[1] == '-D' {
+		if os.getenv('NOTIFY_SOCKET') != '' {
+			child := C.fork()
+			if child == 0 { C._exit(if send_wrong_sender_ready() { 0 } else { 1 }) }
+			mut status := i32(0)
+			if child < 0 || C.waitpid(child, &status, 0) != child || status != 0 { C._exit(126) }
+		}
+		time.sleep(time.second)
+	}
+	mut argv := []&char{cap: os.args.len + 1}
+	for arg in os.args { argv << &char(arg.str) }
+	argv << &char(unsafe { nil })
+	C.execv(c'/usr/sbin/sshd.pam', &argv[0])
+	C._exit(127)
+}
+
+fn check_occupied_listener() ! {
+	os.write_file(config_path, 'ListenAddress 127.0.0.1:22243\n' + common_config)!
+	mut occupied := net.listen_tcp(.ip, '127.0.0.1:22243', net.ListenOptions{})!
+	defer { occupied.close() or {} }
+	os.rm(sshd_path)!
+	defer {
+		os.rm(sshd_path) or {}
+		os.symlink('sshd.pam', sshd_path) or {}
+	}
+	os.symlink('/sbin/init', sshd_path)!
+	failed := capture([admin, 'services', 'ssh-start'])
+	if failed.exit_code != 1 || !failed.output.contains('OpenSSH exited during startup (status 255)') {
+		return error('delayed OpenSSH startup on an occupied port did not report its exit: ${failed.output}')
+	}
+	if os.exists(notify_path) || os.exists('/run/vinix/ssh-service.sock') {
+		return error('refused startup retained a service socket')
+	}
+	println('Delayed OpenSSH startup refused the occupied port and ignored the unrelated notification')
 }
 
 fn check_ordinary_denial() ! {
@@ -254,7 +318,9 @@ fn check_reload() ! {
 		break
 	}
 	require_openssh(reloaded_endpoint)!
+	require_openssh(reloaded_endpoint_v6)!
 	require_closed(endpoint)!
+	require_closed(endpoint_v6)!
 	if live_listener_pid(1)! != pid { return error('reload changed the listener PID') }
 	if !client.is_alive() { return error('the authenticated SSH session ended during reload') }
 	client.stdin_write('after-reload\n')
@@ -348,11 +414,7 @@ fn exercise() ! {
 	if os.exists('/run/vinix/ssh-service.sock') || os.exists(ssh_profile) {
 		return error('standalone validation created listener state or a saved profile')
 	}
-	os.write_file(config_path, 'Port 22243\n' + listener_config)!
-	mut occupied := net.listen_tcp(.ip, '127.0.0.1:22243', net.ListenOptions{})!
-	blocked := capture([admin, 'services', 'ssh-start'])
-	occupied.close()!
-	if blocked.exit_code == 0 { return error('startup accepted an occupied listen port') }
+	check_occupied_listener()!
 	state('status', 'stopped')!
 	stopped := capture([admin, 'services', 'ssh-reload'])
 	if stopped.exit_code == 0 || !stopped.output.contains('listener is stopped') {
@@ -368,6 +430,8 @@ fn exercise() ! {
 	check_ordinary_denial()!
 	check_configuration_records(initial_checks)!
 	require_openssh(endpoint)!
+	require_openssh(endpoint_v6)!
+	println('OpenSSH readiness covered both IPv4 and IPv6 listeners')
 	check_reload()!
 	state('stop', 'stopped')!
 	state('stop', 'stopped')!
@@ -440,6 +504,7 @@ fn check_after_reboot() ! {
 	}
 	checked([system, 'ssh', 'boot'])!
 	require_openssh(reloaded_endpoint)!
+	require_openssh(reloaded_endpoint_v6)!
 	require_closed(endpoint)!
 	if os.read_file(host_key + '.pub')! != os.read_file('/root/ssh-expected-host.pub')!
 		|| os.lstat(host_key)!.mode & 0o777 != 0o600
@@ -467,6 +532,7 @@ fn qualify() ! {
 }
 
 fn main() {
+	if os.args.len >= 2 && os.args[0] == sshd_path { run_delayed_sshd() }
 	if os.args.len == 2 && os.args[1] == 'ssh-reload-checkpoint' {
 		println('before-reload')
 		flush_stdout()
