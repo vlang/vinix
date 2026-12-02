@@ -6,7 +6,7 @@ import os
 import tools.development.devcore
 import tools.development.vmcore
 
-const usage = 'Usage: installed-x86-stage VERIFIED_APKS APK_TREE_SHA256 ALPINE_VIRT_ISO ISO_SHA256 OVMF_CODE CODE_SHA256 OVMF_VARS VARS_SHA256 NEW_STATE [--early-console]'
+const usage = 'Usage: installed-x86-stage VERIFIED_APKS APK_TREE_SHA256 ALPINE_VIRT_ISO ISO_SHA256 OVMF_CODE CODE_SHA256 OVMF_VARS VARS_SHA256 NEW_STATE [--early-console [--debug-init]]'
 
 fn checked(args []string, log string) ! {
 	result := os.exec(args)
@@ -41,7 +41,10 @@ fn copy_runtime(packages string, source string, target string) ! {
 }
 
 fn stage(args []string) ! {
-	if args.len != 9 && (args.len != 10 || args[9] != '--early-console') { return error(usage) }
+	if args.len < 9 || args[9..] !in [[]string{}, ['--early-console'],
+		['--early-console', '--debug-init']] {
+		return error(usage)
+	}
 	apks := devcore.Pin{os.real_path(args[0]), args[1]}
 	alpine := devcore.Pin{os.real_path(args[2]), args[3]}
 	code := devcore.Pin{os.real_path(args[4]), args[5]}
@@ -86,8 +89,9 @@ fn stage(args []string) ! {
 	}
 	// Native x86 installer media needs an explicit serial console under UEFI.
 	grub := state + '/grub.cfg'
-	kernel_log := if args.len == 10 { 'earlycon=uart8250,io,0x3f8,115200n8' } else { 'quiet' }
-	os.write_file(grub, 'serial --unit=0 --speed=115200\nterminal_input serial\nterminal_output serial\nset timeout=0\nmenuentry "Alpine virt" {\n linux /boot/vmlinuz-virt modules=loop,squashfs,sd-mod,sr_mod,virtio_blk,virtio_scsi console=ttyS0,115200 ${kernel_log}\n initrd /boot/initramfs-virt\n}\n')!
+	kernel_log := if args.len >= 10 { 'earlycon=uart8250,io,0x3f8,115200n8' } else { 'quiet' }
+	discovery := if args.len == 11 { ' debug_init' } else { '' }
+	os.write_file(grub, 'serial --unit=0 --speed=115200\nterminal_input serial\nterminal_output serial\nset timeout=0\nmenuentry "Alpine virt" {\n linux /boot/vmlinuz-virt modules=loop,squashfs,sd-mod,sr_mod,virtio_blk,virtio_scsi console=ttyS0,115200 ${kernel_log}${discovery}\n initrd /boot/initramfs-virt\n}\n')!
 	iso := '/opt/installer.iso'
 	checked(['xorriso', '-return_with', 'FAILURE', '32', '-indev', alpine.path, '-outdev', root + iso,
 		'-map', grub, '/boot/grub/grub.cfg', '-boot_image', 'any', 'replay'],

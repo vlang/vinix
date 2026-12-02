@@ -214,7 +214,9 @@ launching the pinned emulator. The manager creates and starts the VM as
 UID/GID 1000 without changing this mount policy. The fixture allows up to
 1,200 seconds for each nested boot's serial login prompt. Append
 `--early-console` to the stager command to enable Linux UART early output
-and remove `quiet` from the kernel command line.
+and remove `quiet` from the kernel command line. Add `--debug-init`
+after `--early-console` to trace Alpine's boot-media discovery, including
+the `nlplug-findfs` device scan. [Alpine mkinitfs 3.12.0](https://github.com/alpinelinux/mkinitfs/blob/3.12.0/initramfs-init.in#L762-L774)
 
 Use `--readback STOPPED_STATE --x86-media` for a separate host readback
 after both media markers have been recorded and the Vinix host has shut
@@ -300,3 +302,19 @@ VM core host test files passed. The ARM64 fixture cross-compiled and
 read back its earlier stopped VJFS disk. The x86-64 host readback
 rejected the incomplete baseline because its first nested media receipt
 was missing.
+
+#### Direct optical controls
+
+Five direct macOS QEMU 11.1.3 TCG controls used the manager's x86-64
+Q35 machine settings, OVMF inputs and VirtIO disk. Each waited for
+the login prompt in the serial log before connecting. The original,
+baseline and early-console ISOs passed with VirtIO SCSI. The
+`--early-console --debug-init` ISO passed first with the same VirtIO
+SCSI device and then with a SATA CD-ROM. Both diagnostic controls
+recorded the device scan and completed Alpine's boot-media mount.
+All five verified the read-only optical mount and wrote a marker
+independently read from the checked qcow2.
+
+The 65-entry `direct-optical-SHA256SUMS` in the same state directory
+verified with SHA-256
+`a0ab51b35d974c56bf27ea00edb89487ce317fbb7c9cc29b1d68dfee2ce53804`.
