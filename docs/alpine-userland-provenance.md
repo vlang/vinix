@@ -230,6 +230,35 @@ then builds an ISO with the interpreter and a deliberately replaced library.
 It verifies the matching-file list and repeats capture to check identical
 manifest output.
 
+## Chromium runtime
+
+The AArch64 Chromium builder records every selected Alpine APK, including
+Chromium, SwiftShader and the runtime dependencies, in
+`/usr/share/vinix/provenance/alpine-chromium.json`. It keeps the selection in
+`packages` beside the download directory for receipt replay. The ISO
+manifest's optional `alpine_chromium` field records the receipt SHA-256 and
+lists the installed regular files whose paths and bytes match the archives.
+The desktop builder rewrites the browser's ELF interpreter and copies its
+private libraries to a separate directory. The rewritten executable and
+relocated library paths fall outside the byte matches. The Vinix launcher
+and policy have separate origins. Earlier image inventories still verify.
+
+Rebuild the layer with `./scripts/build-chromium-aarch64.sh` and pass
+`--with-chromium` to the AArch64 desktop builder to include the receipt.
+
+```sh
+v -cc clang -path '@vlib|@vmodules|.|build-support|tools/accounts' \
+  -o /tmp/vinix-image-manifest build-support/isoboot/imagemanifest/main.v
+v -cc clang -path '@vlib|@vmodules|build-support' \
+  run tests/iso-chromium-provenance /tmp/vinix-image-manifest \
+  build-aarch64-chromium/staging /path/to/new-state
+```
+
+The fixture verifies the executable and resource pack against their staged
+APK receipt, then applies the desktop interpreter rewrite in a test ISO.
+The manifest inventories the patched executable and matches the resource
+pack to its APK.
+
 ## Verification
 
 Both userland build scripts completed with development tools enabled. The

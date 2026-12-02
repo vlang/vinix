@@ -37,8 +37,12 @@ CACHE_ARGS=(
     --source "$SCRIPT_DIR/build-support/alpine-resolve.v"
     --source "$SCRIPT_DIR/build-support/alpinecore/main.v"
     --source "$SCRIPT_DIR/build-support/alpinecore/parse.v"
+    --source "$SCRIPT_DIR/build-support/alpine-provenance.v"
+    --source "$SCRIPT_DIR/build-support/apkprovenance"
+    --source "$SCRIPT_DIR/build-support/tarstream"
     --source "$SCRIPT_DIR/build-support/chromium"
     --source "$SCRIPT_DIR/tests/browsers/chromium-smoke.html"
+    --required usr/share/vinix/provenance/alpine-chromium.json
     --executable usr/lib/chromium/chrome --executable usr/bin/run-chromium
 )
 if "$SCRIPT_DIR/build-support/staging-cache" check "${CACHE_ARGS[@]}"; then
@@ -75,17 +79,18 @@ ROOT_PACKAGES=(
 
 echo "=== resolving chromium for Vinix/$ALPINE_ARCH ($ALPINE_BRANCH) ==="
 "$SCRIPT_DIR/build-support/alpine-resolve" \
-    --index main "$DOWNLOADS/main_APKINDEX" \
-    --index community "$DOWNLOADS/community_APKINDEX" \
+    --index main "$DOWNLOADS/${BRANCH_KEY}_main_APKINDEX" \
+    --index community "$DOWNLOADS/${BRANCH_KEY}_community_APKINDEX" \
     "${ROOT_PACKAGES[@]}" > "$BUILD_DIR/packages"
 
 while IFS=$'\t' read -r repository filename; do
     [ -n "$filename" ] || continue
     archive="$DOWNLOADS/$filename"
-    if [ ! -f "$archive" ]; then
+    if [ ! -s "$archive" ]; then
         echo "  downloading $filename"
-        curl -fL --retry 3 -o "$archive" \
+        curl -fL --retry 3 -o "$archive.tmp" \
             "$ALPINE_MIRROR/$repository/$ALPINE_ARCH/$filename"
+        mv "$archive.tmp" "$archive"
     fi
     echo "  extracting $filename"
     # APK signature, metadata and payload are concatenated tar streams. The
@@ -131,6 +136,9 @@ if [ ! -e "$STAGING/usr/bin/chromium" ] \
     echo "ERROR: the staged package has no Chromium launcher" >&2
     exit 1
 fi
+
+"$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/alpine-provenance.v" \
+    stage chromium "$STAGING" "$ALPINE_ARCH" "$ALPINE_MIRROR" "$BUILD_DIR/packages" "$DOWNLOADS"
 
 echo
 echo "staged packages: $(wc -l < "$BUILD_DIR/packages" | tr -d ' ')"
