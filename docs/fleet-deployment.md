@@ -172,3 +172,21 @@ retained under `~/.local/state/vinix/section18-fleet-guest-final`. Both
 compressed workspace archives matched their complete input trees. The verified
 adjacent `.inventory.json` has SHA-256
 `cbf24546e43e1c88d0c7aea9d208048a4d6e598ecf9eaeccdf5598861c480aca`.
+
+### Saved fleet coverage verification
+
+Revision `80bdeeae5` passed with two AArch64 HVF guests and two x86-64 TCG
+guests under QEMU 11.1.3. Each run saved and inspected coverage before apply,
+after applying to one host, and after applying to both. Every report covered
+the requested package and its locked dependency. A changed lock on the second
+host prevented publication after the first host replied. Each guest verified
+the installed dependency and the unrelated baseline package.
+
+The stand-in fixture passed the local lock, omission, version, overwrite,
+and digest checks. Three native SSH-directory test files passed, and the
+fleet CLI linked as a static Linux executable for both architectures.
+
+The source patch, binaries, guest logs, and saved reports are retained in
+`~/.local/state/vinix/section18-fleet-audit.Tf7fVa`. Its verified sibling
+`.inventory.json` has SHA-256
+`396b8262188a55f24f349ada1bc09623f859717f591ab1853aba1f55c25c6b8c`.
