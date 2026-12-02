@@ -147,13 +147,24 @@ host or incomplete report prevents publication.
 /tmp/vinix-fleet inspect-audit nightly-coverage editor-lock.json "$audit_sha256"
 ```
 
-Save `audit_sha256` from the first command alongside the reviewed digest.
+Use `audit-save-all` after a rollout to save coverage for the whole approved
+review. It checks every reviewed host against the current inventory before
+connecting, then visits those hosts in ascending alias order. Additional hosts
+in the inventory are outside the review. A missing or changed reviewed entry
+stops the command before the first connection.
+
+```sh
+/tmp/vinix-fleet audit-save-all inventory.tsv nightly-review "$approved_receipt_sha256" \
+    editor-lock.json nightly-full-coverage
+```
+
+Save `audit_sha256` from the coverage command alongside the reviewed digest.
 `inspect-audit` works offline. It checks the lock and every row again, then
 prints the audit and review digests, the pinned hosts, and their complete
 reports. Supply the saved audit digest to detect edits. The optional digest
 can be omitted to see the digest of a structurally valid record.
 
-Both commands return 0 for a complete match, 3 for complete coverage with
+These commands return 0 for a complete match, 3 for complete coverage with
 drift, and 1 on failure. The recorded generations and package rows describe
 installed metadata at the time each host was checked.
 
@@ -189,10 +200,13 @@ invalid inventory entries, atomic publication after all reviews, changed pins,
 receipt mismatch, apply refusal outside a terminal, lost completion, and
 per-host audit results. The saved audit checks also cover omitted dependencies,
 wrong expected versions, tampered records, and refusal to publish after a later
-host fails. Rollout checks cover alias ordering, terminal approval, receipt and
-inventory preflight, an unreviewed inventory entry and stop on the first
-unconfirmed host. Proposal comparison checks use a path without SSH and
-verify exact approval, package changes and deterministic output.
+host fails. Full coverage checks verify reviewed aliases in order, refusal of a
+missing or changed reviewed inventory entry before SSH, all package rows, and
+publication for both complete match and drift outcomes. Rollout checks cover
+alias ordering, terminal approval, receipt and inventory preflight, an
+unreviewed inventory entry and stop on the first unconfirmed host. Proposal
+comparison checks use a path without SSH and verify exact approval, package
+changes and deterministic output.
 
 ```sh
 v -cc cc -path '@vlib|@vmodules|.' -o /tmp/fleet-fixture tests/fleet/run.c.v

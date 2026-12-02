@@ -16,7 +16,7 @@ fn C.isatty(int) int
 const remote_tool = '/usr/bin/vinix-package'
 const ssh_report_limit = 512 * 1024
 const receipt_limit = 8 * 1024 * 1024
-const usage = 'Usage\n  vinix-fleet review INVENTORY LOCK NEW_RECEIPT_DIR HOST [HOST ...]\n  vinix-fleet inspect RECEIPT_DIR\n  vinix-fleet compare-reviews PREVIOUS_DIR PREVIOUS_SHA256 CURRENT_DIR CURRENT_SHA256 LOCK\n  vinix-fleet audit INVENTORY RECEIPT_DIR SHA256 HOST [HOST ...]\n  vinix-fleet audit-save INVENTORY RECEIPT_DIR SHA256 LOCK NEW_AUDIT_DIR HOST [HOST ...]\n  vinix-fleet inspect-audit AUDIT_DIR LOCK [AUDIT_SHA256]\n  vinix-fleet compare-audit PREVIOUS_AUDIT_DIR PREVIOUS_SHA256 CURRENT_AUDIT_DIR CURRENT_SHA256 LOCK\n  vinix-fleet apply INVENTORY RECEIPT_DIR SHA256 HOST\n  vinix-fleet apply-all INVENTORY RECEIPT_DIR SHA256\n'
+const usage = 'Usage\n  vinix-fleet review INVENTORY LOCK NEW_RECEIPT_DIR HOST [HOST ...]\n  vinix-fleet inspect RECEIPT_DIR\n  vinix-fleet compare-reviews PREVIOUS_DIR PREVIOUS_SHA256 CURRENT_DIR CURRENT_SHA256 LOCK\n  vinix-fleet audit INVENTORY RECEIPT_DIR SHA256 HOST [HOST ...]\n  vinix-fleet audit-save INVENTORY RECEIPT_DIR SHA256 LOCK NEW_AUDIT_DIR HOST [HOST ...]\n  vinix-fleet audit-save-all INVENTORY RECEIPT_DIR SHA256 LOCK NEW_AUDIT_DIR\n  vinix-fleet inspect-audit AUDIT_DIR LOCK [AUDIT_SHA256]\n  vinix-fleet compare-audit PREVIOUS_AUDIT_DIR PREVIOUS_SHA256 CURRENT_AUDIT_DIR CURRENT_SHA256 LOCK\n  vinix-fleet apply INVENTORY RECEIPT_DIR SHA256 HOST\n  vinix-fleet apply-all INVENTORY RECEIPT_DIR SHA256\n'
 
 fn read_ssh(args []string) !sourcecommand.Output {
 	return sourcecommand.capture(args, os.environ(), 120, ssh_report_limit, unsafe { nil })
@@ -131,7 +131,16 @@ fn load_approved_receipt(directory string, approved string) !Receipt {
 	return receipt
 }
 
-fn checked_inventory(inventory string, receipt Receipt, names []string) ![]fleetcore.Host {
+fn approved_hosts(inventory string, directory string, approved string, selection []string) !(Receipt, []fleetcore.Host) {
+	receipt := load_approved_receipt(directory, approved)!
+	// The full-set commands omit the explicit alias selection.
+	names := if selection.len == 0 {
+		mut aliases := receipt.entries.map(it.host.name)
+		aliases.sort()
+		aliases
+	} else {
+		selection
+	}
 	hosts := fleetcore.select_hosts(receipt.entries.map(it.host), names)!
 	current := fleetcore.select_hosts(fleetcore.read_inventory(inventory)!, names)!
 	for index, host in hosts {
@@ -139,12 +148,7 @@ fn checked_inventory(inventory string, receipt Receipt, names []string) ![]fleet
 			return error('${host.name} differs from the reviewed inventory entry')
 		}
 	}
-	return hosts
-}
-
-fn approved_hosts(inventory string, directory string, approved string, names []string) !(Receipt, []fleetcore.Host) {
-	receipt := load_approved_receipt(directory, approved)!
-	return receipt, checked_inventory(inventory, receipt, names)!
+	return receipt, hosts
 }
 
 fn apply_summary(hosts []fleetcore.Host, confirmed int) {
@@ -169,15 +173,7 @@ fn apply_all(ssh string, pins string, receipt Receipt, hosts []fleetcore.Host, a
 }
 
 fn read_operation(operation string, args []string) !int {
-	receipt := load_approved_receipt(args[1], args[2])!
-	names := if operation == 'apply-all' {
-		mut aliases := receipt.entries.map(it.host.name)
-		aliases.sort()
-		aliases
-	} else {
-		args[3..]
-	}
-	hosts := checked_inventory(args[0], receipt, names)!
+	receipt, hosts := approved_hosts(args[0], args[1], args[2], args[3..])!
 	if operation != 'audit' && (C.isatty(0) != 1 || C.isatty(1) != 1) {
 		return error('${operation} requires an interactive terminal for Vinix administrator approval')
 	}
@@ -223,6 +219,10 @@ fn run(args []string) !int {
 		}
 		'audit-save' {
 			if args.len < 7 { return error(usage) }
+			return save_audit(args[1..])
+		}
+		'audit-save-all' {
+			if args.len != 6 { return error(usage) }
 			return save_audit(args[1..])
 		}
 		'inspect-audit' {

@@ -131,7 +131,7 @@ fn check_audit_rows(result sourcecommand.Output, lines []string, digest string, 
 
 fn (fixture &Fixture) saved_audit(arguments []string, label string, lock_digest string, matches []bool) ! {
 	output := fixture.work + '/audit-' + label
-	result := fixture.command('save ${label} coverage', ['audit-save', ...arguments[..4], output, ...arguments[4..]])!
+	result := fixture.command('save ${label} coverage', ['audit-save-all', ...arguments, output])!
 	data := os.read_file(output + '/audit.tsv')!
 	digest := sha256.hexhash(data)
 	status := if matches.all(it) { 0 } else { 3 }
@@ -164,14 +164,14 @@ fn (fixture &Fixture) deploy(first &Target, second &Target) ! {
 	lock_digest := sha256.hexhash(bytes)
 	inventory := work + '/inventory.tsv'
 	receipt := work + '/receipt'
-	review := ['review', inventory, deployment_path, receipt, first.name, second.name]
-	os.write_file(inventory, first.inventory(second.key) + second.inventory(first.key))!
+	review := ['review', inventory, deployment_path, receipt, second.name, first.name]
+	os.write_file(inventory, second.inventory(first.key) + first.inventory(second.key))!
 	wrong_key := fixture.command('review with swapped host pins', review)!
-	if wrong_key.status != 1 || os.exists(receipt) || !wrong_key.stderr.contains('first returned status 255')
+	if wrong_key.status != 1 || os.exists(receipt) || !wrong_key.stderr.contains('second returned status 255')
 		|| !wrong_key.stderr.contains('REMOTE HOST IDENTIFICATION HAS CHANGED') {
 		return error('review did not refuse the wrong Ed25519 host pin: ${wrong_key.stderr}')
 	}
-	os.write_file(inventory, first.inventory(first.key) + second.inventory(second.key))!
+	os.write_file(inventory, second.inventory(second.key) + first.inventory(first.key))!
 	require_status(fixture.command('review two guests', review)!, 0, ['Captured 2 host reviews.'])!
 	digest := sha256.hexhash(os.read_file(receipt + '/review.tsv')!)
 	inspected := fixture.command('inspect receipt', ['inspect', receipt])!
@@ -189,7 +189,7 @@ fn (fixture &Fixture) deploy(first &Target, second &Target) ! {
 		}
 	}
 	audit := ['audit', inventory, receipt, digest, first.name, second.name]
-	saved_audit := [inventory, receipt, digest, deployment_path, first.name, second.name]
+	saved_audit := [inventory, receipt, digest, deployment_path]
 	apply_first := ['apply', inventory, receipt, digest, first.name]
 	rollout := ['apply-all', inventory, receipt, digest]
 	fixture.audit(audit, lock_digest, [false, false])!
@@ -201,8 +201,8 @@ fn (fixture &Fixture) deploy(first &Target, second &Target) ! {
 	os.write_file(changed, bytes + ' ')!
 	second.stage_lock(work, env, changed)!
 	partial := work + '/audit-partial'
-	require_status(fixture.command('refuse partial coverage', ['audit-save', inventory, receipt, digest,
-		deployment_path, partial, first.name, second.name])!, 1, ['second returned status', 'SHA-256 differs'])!
+	require_status(fixture.command('refuse partial coverage', ['audit-save-all', ...saved_audit, partial])!,
+		1, ['second returned status', 'SHA-256 differs'])!
 	if os.exists(partial) { return error('second host failure published a partial audit') }
 	second.stage_lock(work, env, deployment_path)!
 	first.stage_lock(work, env, changed)!

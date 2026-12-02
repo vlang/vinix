@@ -114,7 +114,7 @@ fn fake_ssh(args []string) !int {
 		if command == ['--json', 'deployment-add-audit', lock_location, digest] {
 			if mode == 'failed-audit' && name == 'first' { return 255 }
 			if mode == 'failed-save' && name == 'second' { return 255 }
-			drift := name == 'second'
+			drift := name == 'second' && mode != 'all-match'
 			println(json2.encode(audit_reply(if mode == 'wrong-audit' {
 				'e'.repeat(64)
 			} else {
@@ -459,6 +459,56 @@ fn qualify_saved_audit(fleet string, work string, approved string, log string, m
 	os.write_file(path, text)!
 }
 
+fn qualify_audit_save_all(fleet string, work string, inventory string, log string, mut env map[string]string) ! {
+	config := work + '/inventory.tsv'
+	deployment := work + '/lock.json'
+	receipt := work + '/all-audit-review'
+	output := work + '/saved-audit-all'
+	check(capture(fleet, ['review', config, deployment, receipt, 'second', 'first'], env)!.status == 0,
+		'could not review both coverage targets in reverse order')!
+	approved := sha256.hexhash(os.read_file(receipt + '/review.tsv')!)
+	args := ['audit-save-all', config, receipt, approved, deployment, output]
+	initial := calls(log)!
+	check(capture(fleet, [...args, 'first'], env)!.status == 1, 'full coverage accepted an alias override')!
+	check(capture(fleet, ['audit-save', ...args[1..]], env)!.status == 1,
+		'explicit coverage accepted an empty alias list')!
+	lines := inventory.split_into_lines()
+	for changed in [inventory.replace(public_key(`b`), public_key(`c`)), lines[0] + '\n'] {
+		os.write_file(config, changed)!
+		refused := capture(fleet, args, env)!
+		check(refused.status == 1 && refused.stdout == '' && refused.stderr.contains('second')
+			&& calls(log)! == initial && !os.exists(output), 'a changed or missing later host reached SSH')!
+	}
+	os.write_file(config, lines[1] + '\n' + lines[0] + '\n' +
+		'unreviewed\t127.0.0.3\t2203\talex\t${public_key(`c`)}\t${lock_location}\n')!
+	for index, mode in ['failed-save', '', 'all-match'] {
+		env['VINIX_FLEET_FIXTURE_MODE'] = mode
+		directory := if index == 2 { output + '-matched' } else { output }
+		start := calls(log)!
+		result := capture(fleet, [...args[..5], directory], env)!
+		attempted := os.read_lines(log)![start..]
+		check(attempted.len == 2 && attempted[0].contains('HostKeyAlias=vinix-fleet-first')
+			&& attempted[1].contains('HostKeyAlias=vinix-fleet-second'), 'full coverage used a different host set or order')!
+		if index == 0 {
+			check(result.status == 1 && result.stdout == '' && result.stderr.contains('second returned status')
+				&& !os.exists(directory), 'a later SSH failure published partial coverage')!
+			continue
+		}
+		status := if index == 1 { 3 } else { 0 }
+		text := os.read_file(directory + '/audit.tsv')!
+		digest := sha256.hexhash(text)
+		check(result.status == status && result.stdout.contains('Captured 2 host audits. Audit SHA-256 ${digest}')
+			&& os.stat(directory)!.mode & 0o777 == 0o700, 'full coverage lost the audit status, digest or private mode')!
+		seen := capture(fleet, ['inspect-audit', directory, deployment, digest], env)!
+		check(seen.status == status && seen.stdout.contains('Approved fleet receipt SHA-256 ${approved}')
+			&& seen.stdout.contains('first match') && seen.stdout.contains(if index == 1 { 'second drift' } else { 'second match' })
+			&& seen.stdout.count('"id":"runtime"') == 2 && calls(log)! == start + 2,
+			'full coverage did not retain all host and dependency rows')!
+	}
+	os.write_file(config, inventory)!
+	env['VINIX_FLEET_FIXTURE_MODE'] = ''
+}
+
 fn qualify_apply_all(fleet string, work string, inventory string, log string, mut env map[string]string) ! {
 	config := work + '/inventory.tsv'
 	receipt := work + '/rollout'
@@ -595,9 +645,10 @@ fn qualify(fleet string, work string) ! {
 		'audit accepted a different lock digest')!
 	qualify_saved_audit(fleet, work, digest, log, mut env)!
 	qualify_audit_comparison(fleet, work, digest, log, env)!
+	qualify_audit_save_all(fleet, work, inventory, log, mut env)!
 	qualify_apply_all(fleet, work, inventory, log, mut env)!
 	qualify_review_comparison(fleet, work, log, env)!
-	println('FLEET PASS review, inspect, terminal apply, route pinning, retry audit, saved coverage, pinned offline comparison, ordered rollout and proposal comparison')
+	println('FLEET PASS review, inspect, terminal apply, route pinning, retry audit, saved coverage, full reviewed coverage, pinned offline comparison, ordered rollout and proposal comparison')
 }
 
 fn main() {
