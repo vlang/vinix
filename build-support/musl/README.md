@@ -76,3 +76,9 @@ The vendored Alpine patches keep their upstream author notices and come from
 Alpine's MIT-licensed musl package. [COPYRIGHT](COPYRIGHT) preserves musl's
 MIT license, contributor attribution and compatible third-party terms; the
 builder also installs this notice in `/usr/share/licenses/musl/COPYRIGHT`.
+
+Staging checks the notice against the selected upstream source and writes
+`/usr/share/vinix/provenance/musl.json` with the pinned source, ordered patch
+digests, build policy and exact staged loader digest. The release inventory
+checks the loader, notice and runtime symlink against this receipt.
+[Release image verification](../../docs/release-management.md#rebuilt-musl-loader)

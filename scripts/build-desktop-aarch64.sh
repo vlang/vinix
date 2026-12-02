@@ -2088,6 +2088,7 @@ CONTENT_KEY_INPUTS=(
     "$SCRIPT_DIR/build-support/musl/alpine"
     "$SCRIPT_DIR/build-support/musl/alpine-1.2.6"
     "$STAGING/usr/share/vinix/musl-build.json"
+    "$STAGING/usr/share/vinix/provenance/musl.json"
     "$STAGING/usr/bin/run-ios"
     "$STAGING/usr/bin/run-ios-gles"
     "$STAGING/usr/lib/vinix/ios-gles"

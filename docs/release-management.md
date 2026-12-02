@@ -114,6 +114,18 @@ boot symlink against the qualified overlay. It includes the archived Vinix
 and ui2 source revisions and license digests, the build epoch and toolchain
 input digests. [Prepare and verify a native desktop receipt](reproducible-native-desktop.md#bind-a-qualification-to-a-release-image)
 
+### Rebuilt musl loader
+
+The native musl stager installs `/usr/share/vinix/provenance/musl.json` with
+the rebuilt loader. It records the pinned upstream source archive and
+copyright notice, the Alpine recipe version, the ordered patch names and
+digests, the allocation retention setting and the optional linker page
+size. The image manifest's `musl` field includes the receipt and its digest.
+The verifier checks the architecture, the full loader and notice digests,
+and the `libc.musl-ARCH.so.1` symlink target in the boot archive. Earlier
+inventories without this field still verify.
+[Native musl build](../build-support/musl/README.md)
+
 ### Limine bootloader source and licenses
 
 Both ISO builders ship Limine's BSD-2-Clause license and its complete

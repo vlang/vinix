@@ -6,6 +6,7 @@ import crypto.sha256
 import hosttest
 import json2
 import muslnative
+import muslnative.muslprovenance
 import os
 import tarcore
 
@@ -40,7 +41,7 @@ fn cached_fixture(work string) ! {
 	os.write_file_array(build + '/objects/lib/libc.so', rebuilt)!
 	os.write_file(build + '/objects/lib/libc.a', 'rebuilt controlled archive')!
 	os.write_file(build + '/musl-1.2.5/include/malloc.h', 'int malloc_trim(size_t);')!
-	os.write_file(build + '/musl-1.2.5/COPYRIGHT', 'controlled license')!
+	os.cp(hosttest.root() + '/build-support/musl/COPYRIGHT', build + '/musl-1.2.5/COPYRIGHT')!
 	mut manifest := plan.manifest.clone()
 	manifest['libc_so_sha256'] = muslnative.digest(build + '/objects/lib/libc.so')!
 	manifest['libc_a_sha256'] = muslnative.digest(build + '/objects/lib/libc.a')!
@@ -53,7 +54,14 @@ fn cached_fixture(work string) ! {
 	assert os.readlink(options.stage + '/usr/lib/libc.so')! == '../../lib/ld-musl-x86_64.so.1'
 	assert os.readlink(options.stage + '/lib/libc.musl-x86_64.so.1')! == 'ld-musl-x86_64.so.1'
 	assert hosttest.decode_json(os.read_file(options.stage + '/usr/share/vinix/musl-build.json')!)!.as_map() == manifest
+	receipt := os.read_file(options.stage + muslprovenance.receipt_path)!
+	source := muslprovenance.pinned_source('1.2.5')!
+	assert muslprovenance.match_image(receipt, 'x86_64', {
+		muslprovenance.loader_path('x86_64'): sha256.sum(rebuilt).hex()
+		muslprovenance.copyright_path: source.copyright_sha256
+	}, {muslprovenance.alias_path('x86_64'): 'ld-musl-x86_64.so.1'})!.receipt.source == source
 	muslnative.publish(plan)!
+	assert os.read_file(options.stage + muslprovenance.receipt_path)! == receipt
 	assert os.ls(options.cache)! == ['build.lock', 'x86_64'] || os.ls(options.cache)! == [
 		'x86_64',
 		'build.lock',

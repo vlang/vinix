@@ -2,8 +2,10 @@
 module muslnative
 
 import cachecli
+import crypto.sha256
 import hosttest
 import json2
+import muslnative.muslprovenance
 import os
 import tarstream
 import time
@@ -117,19 +119,20 @@ pub fn publish(plan Plan) ! {
 			return error('cached musl build inputs do not match: ' + key)
 		}
 	}
-	for name, field in {
-		'libc.so': 'libc_so_sha256'
-		'libc.a':  'libc_a_sha256'
-	} {
-		path := objects + '/lib/' + name
-		if digest(path)! != (cached[field] or { json2.Any('') }).str() {
-			return error('cached musl library checksum mismatch: ' + path)
-		}
+	loader_output := objects + '/lib/libc.so'
+	loader_bytes := os.read_bytes(loader_output)!
+	loader_digest := sha256.sum(loader_bytes).hex()
+	if loader_digest != (cached['libc_so_sha256'] or { json2.Any('') }).str() {
+		return error('cached musl library checksum mismatch: ' + loader_output)
+	}
+	archive_output := objects + '/lib/libc.a'
+	if digest(archive_output)! != (cached['libc_a_sha256'] or { json2.Any('') }).str() {
+		return error('cached musl library checksum mismatch: ' + archive_output)
 	}
 	readelf := captured([...plan.cc, '-print-prog-name=readelf'])!.trim_space()
-	loader := plan.options.stage + '/lib/ld-musl-' + plan.options.arch + '.so.1'
+	loader := plan.options.stage + muslprovenance.loader_path(plan.options.arch)
 	existing := exports(captured([readelf, '--dyn-syms', '--wide', loader])!)
-	rebuilt := exports(captured([readelf, '--dyn-syms', '--wide', objects + '/lib/libc.so'])!)
+	rebuilt := exports(captured([readelf, '--dyn-syms', '--wide', loader_output])!)
 	missing := existing.filter(it !in rebuilt)
 	if missing.len > 0 {
 		return error('rebuilt libc would remove existing exports: ' + missing.join(', '))
@@ -141,14 +144,30 @@ pub fn publish(plan Plan) ! {
 	if required.len > 0 {
 		return error('rebuilt libc lacks required runtime exports: ' + required.join(', '))
 	}
-	install(objects + '/lib/libc.so', loader, 0o755)!
-	replace_link(plan.options.stage + '/lib/libc.musl-' + plan.options.arch + '.so.1', 'ld-musl-' + plan.options.arch + '.so.1')!
+	source := muslprovenance.pinned_source(plan.version)!
+	copyright_bytes := os.read_bytes(build + '/musl-' + plan.version + '/COPYRIGHT')!
+	if sha256.sum(copyright_bytes).hex() != source.copyright_sha256 {
+		return error('cached musl copyright notice differs from the pinned release')
+	}
+	receipt := muslprovenance.encode(muslprovenance.Receipt{
+		format: 1
+		architecture: plan.options.arch
+		source: source
+		patches: plan.patches.map(muslprovenance.Patch{it.name, sha256.sum(it.data).hex()})
+		retention: plan.retain == '1'
+		max_page_size: plan.options.max_page_size
+		loader_sha256: loader_digest
+	})!
+	install_bytes(loader_bytes, loader, 0o755)!
+	replace_link(plan.options.stage + muslprovenance.alias_path(plan.options.arch),
+		muslprovenance.loader_name(plan.options.arch))!
 	if os.is_file(plan.options.stage + '/usr/include/stdlib.h') {
-		install(objects + '/lib/libc.a', plan.options.stage + '/usr/lib/libc.a', 0o644)!
+		install(archive_output, plan.options.stage + '/usr/lib/libc.a', 0o644)!
 		install(build + '/musl-' + plan.version + '/include/malloc.h', plan.options.stage + '/usr/include/malloc.h', 0o644)!
 		replace_link(plan.options.stage + '/usr/lib/libc.so', '../../lib/ld-musl-' + plan.options.arch + '.so.1')!
 	}
 	install(published, plan.options.stage + '/usr/share/vinix/musl-build.json', 0o644)!
-	install(build + '/musl-' + plan.version + '/COPYRIGHT', plan.options.stage + '/usr/share/licenses/musl/COPYRIGHT', 0o644)!
+	install_bytes(copyright_bytes, plan.options.stage + muslprovenance.copyright_path, 0o644)!
+	install_bytes(receipt.bytes(), plan.options.stage + muslprovenance.receipt_path, 0o644)!
 	println('    staged Vinix musl ' + plan.version + ' (' + plan.options.arch + ', retention=' + plan.retain + ', ' + plan.key[..12] + ')')
 }

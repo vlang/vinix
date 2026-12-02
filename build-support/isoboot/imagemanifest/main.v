@@ -5,6 +5,7 @@ import apkprovenance
 import crypto.sha256
 import json2
 import limineprovenance
+import muslnative.muslprovenance
 import nativedesktopprovenance
 import os
 import tarstream
@@ -69,6 +70,7 @@ struct Image {
 	alpine_java            ?apkprovenance.Layer           @[omitempty]
 	limine                 ?limineprovenance.Layer       @[omitempty]
 	native_desktop         ?nativedesktopprovenance.Layer @[omitempty]
+	musl                   ?muslprovenance.Layer          @[omitempty]
 	members                []Member
 }
 
@@ -160,6 +162,21 @@ fn alpine_layer(layers map[string]apkprovenance.Layer, path string) ?apkprovenan
 	return layers[path] or { return none }
 }
 
+fn archive_musl(text string, architecture string, members []Member) !muslprovenance.Layer {
+	loader := muslprovenance.loader_path(architecture)
+	alias := muslprovenance.alias_path(architecture)
+	mut files := map[string]string{}
+	mut links := map[string]string{}
+	for member in members {
+		if member.type == 'file' && (member.path == loader || member.path == muslprovenance.copyright_path) {
+			files[member.path] = member.sha256
+		} else if member.type == 'symlink' && member.path == alias {
+			links[alias] = member.target
+		}
+	}
+	return muslprovenance.match_image(text, architecture, files, links)!
+}
+
 fn capture_archive(path string, iso Artifact, architecture string, receipt ?Artifact) !Image {
 	initramfs := artifact(path)!
 	mut reader := tarstream.open_boot_ustar(path)!
@@ -171,6 +188,7 @@ fn capture_archive(path string, iso Artifact, architecture string, receipt ?Arti
 	mut installed_release := ''
 	mut alpine_receipts := map[string]string{}
 	mut native_receipt := ''
+	mut musl_receipt := ''
 	mut buffer := []u8{len: 64 * 1024}
 	for {
 		item := reader.next() or {
@@ -190,11 +208,15 @@ fn capture_archive(path string, iso Artifact, architecture string, receipt ?Arti
 		mut digest := ''
 		is_alpine_receipt := name in alpine_receipt_paths
 		is_native_receipt := name == nativedesktopprovenance.receipt_path
+		is_musl_receipt := name == muslprovenance.receipt_path
 		if is_alpine_receipt && (!item.regular() || item.size == 0 || item.size > apkprovenance.max_receipt_bytes) {
 			return error('invalid Alpine provenance member: ${name}')
 		}
 		if is_native_receipt && (!item.regular() || item.size == 0 || item.size > nativedesktopprovenance.max_receipt_bytes) {
 			return error('invalid native desktop provenance member: ${name}')
+		}
+		if is_musl_receipt && (!item.regular() || item.size == 0 || item.size > muslprovenance.max_receipt_bytes) {
+			return error('invalid musl provenance member: ${name}')
 		}
 		if item.regular() {
 			mut receipt_bytes := []u8{}
@@ -209,7 +231,7 @@ fn capture_archive(path string, iso Artifact, architecture string, receipt ?Arti
 					break
 				}
 				hash.write(buffer[..n])!
-				if is_alpine_receipt || is_native_receipt { receipt_bytes << buffer[..n] }
+				if is_alpine_receipt || is_native_receipt || is_musl_receipt { receipt_bytes << buffer[..n] }
 				if is_marker {
 					value := buffer[..n].bytestr()
 					if name == '/etc/alpine-release' {
@@ -225,6 +247,9 @@ fn capture_archive(path string, iso Artifact, architecture string, receipt ?Arti
 			}
 			if is_native_receipt {
 				native_receipt = receipt_bytes.bytestr()
+			}
+			if is_musl_receipt {
+				musl_receipt = receipt_bytes.bytestr()
 			}
 			if name.starts_with('/usr/share/licenses/') {
 				notice_paths << name
@@ -291,6 +316,10 @@ fn capture_archive(path string, iso Artifact, architecture string, receipt ?Arti
 		}
 		native_desktop = nativedesktopprovenance.match_image(native_receipt, architecture, files)!
 	}
+	mut musl := ?muslprovenance.Layer(none)
+	if musl_receipt != '' {
+		musl = archive_musl(musl_receipt, architecture, members)!
+	}
 	return Image{
 		iso:                    iso
 		initramfs:              initramfs
@@ -308,6 +337,7 @@ fn capture_archive(path string, iso Artifact, architecture string, receipt ?Arti
 		alpine_go:              alpine_layer(alpine_layers, apkprovenance.go_receipt_path)
 		alpine_java:            alpine_layer(alpine_layers, apkprovenance.java_receipt_path)
 		native_desktop:         native_desktop
+		musl:                   musl
 		members:                members
 	}
 }

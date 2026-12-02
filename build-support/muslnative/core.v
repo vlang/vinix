@@ -7,6 +7,7 @@ import crypto.sha256
 import crypto.sha512
 import hosttest
 import json2
+import muslnative.muslprovenance
 import os
 import sourcecommand
 import time
@@ -90,12 +91,17 @@ fn replace_file(source string, target string) ! {
 }
 
 pub fn install(source string, target string, mode int) ! {
-	if os.is_file(target) && !os.is_link(target) && digest(target)! == digest(source)! && os.stat(target)!.mode & 0o777 == mode {
+	install_bytes(os.read_bytes(source)!, target, mode)!
+}
+
+fn install_bytes(data []u8, target string, mode int) ! {
+	if os.is_file(target) && !os.is_link(target) && os.stat(target)!.mode & 0o777 == mode
+		&& digest(target)! == sha256.sum(data).hex() {
 		return
 	}
 	path := temporary(target)!
 	defer { os.rm(path) or {} }
-	os.write_file_array(path, os.read_bytes(source)!)!
+	os.write_file_array(path, data)!
 	os.chmod(path, mode)!
 	replace_file(path, target)!
 }
@@ -163,14 +169,11 @@ pub fn plan(raw Options, retain string) !Plan {
 	} else {
 		versions[0]
 	}
-	package := if version == '1.2.5' { 'musl-1.2.5-r11' } else { 'musl-1.2.6-r2' }
+	source := muslprovenance.pinned_source(version)!
+	package := source.alpine_package
 	patch_dir := if version == '1.2.5' { 'alpine' } else { 'alpine-1.2.6' }
-	source_sha := if version == '1.2.5' {
-		'a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4'
-	} else {
-		'd585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a'
-	}
-	source_url := 'https://musl.libc.org/releases/musl-' + version + '.tar.gz'
+	source_sha := source.archive_sha256
+	source_url := source.archive_url
 	mut cc := cachekey.shell_words(if options.cc != '' {
 		options.cc
 	} else {

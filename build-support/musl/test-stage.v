@@ -78,7 +78,7 @@ fn seed(plan muslnative.Plan) ! {
 	muslnative.parents(build + '/musl-' + plan.version + '/include')!
 	os.write_file_array(build + '/objects/lib/libc.so', loader(62, plan.version))!
 	os.write_file(build + '/objects/lib/libc.a', 'controlled static archive')!
-	os.write_file(build + '/musl-' + plan.version + '/COPYRIGHT', 'controlled license')!
+	os.cp(hosttest.root() + '/build-support/musl/COPYRIGHT', build + '/musl-' + plan.version + '/COPYRIGHT')!
 	os.write_file(build + '/musl-' + plan.version + '/include/malloc.h', 'controlled header')!
 	mut manifest := plan.manifest.clone()
 	manifest['libc_so_sha256'] = muslnative.digest(build + '/objects/lib/libc.so')!
@@ -226,6 +226,10 @@ fn cases(tool string, work string) ! {
 	hosttest.write_json(manifest_path, bad_manifest)!
 	assert invoke(command, os.environ())!.status == 1
 	os.write_file(manifest_path, original_manifest)!
+	license := build + '/musl-' + plan.version + '/COPYRIGHT'
+	os.write_file(license, 'changed copyright notice')!
+	assert invoke(command, os.environ())!.stderr.contains('copyright notice differs')
+	os.cp(hosttest.root() + '/build-support/musl/COPYRIGHT', license)!
 	os.write_file(build + '/objects/lib/libc.a', 'changed archive')!
 	assert invoke(command, os.environ())!.status == 1
 	seed(plan)!
