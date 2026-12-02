@@ -116,3 +116,21 @@ guests, the signed test images, original disks, firmware and serial
 transcripts. Its sibling `section18-installed-health.f8DEBY.inventory.json`
 has SHA-256
 `41f6d9ba4633b1be673b37a6c5ebee2df1d8a150febc47f4c3026e510c8af480`.
+
+## Private service log qualification
+
+Revision `febe9ca0e` passed the native service, selector, admin dispatch
+and heap tests. One hundred log tail requests retained zero bytes. The
+native checks also covered byte-limited output, partially written lines,
+foreign peer credentials, symbolic links and hard links.
+
+The AArch64 HVF and x86-64 TCG guests used production static service
+binaries and the production admin CLI. As UID 1000, each guest read the
+expected escaped tail from an actual service, refused a permissive file
+mode and rejected the service after removal while its log remained on
+disk. The absent-broker check verified read-only runtime lookup.
+
+The binaries, source revision and patch, kernel pins and console logs
+are in `~/.local/state/vinix/svc-logs.sEBn2d`. The verified sibling
+inventory has SHA-256
+`f2022b520b3fc10ad9c964713fbab63e92c79b5221dad90b6947dfb05642982e`.
