@@ -16,7 +16,29 @@ ARCHIVE="alpine-minirootfs-${ALPINE_VERSION}-x86_64.tar.gz"
 ARCHIVE_PATH="$BUILD_DIR/$ARCHIVE"
 STAGING="$BUILD_DIR/staging"
 INITRAMFS="${VINIX_AMD64_INITRAMFS:-$BUILD_DIR/initramfs.tar}"
+ALPINE_ARCHIVE="${VINIX_AMD64_ALPINE_ARCHIVE:-}"
 REPOSITORY_ROOT="$ALPINE_MIRROR/$ALPINE_BRANCH"
+
+ALPINE_ONLY=0
+if [ "$#" -gt 0 ]; then
+    if [ "$#" -ne 1 ] || [ "$1" != --alpine-only ]; then
+        echo "usage: $0 [--alpine-only]" >&2
+        exit 2
+    fi
+    ALPINE_ONLY=1
+    ALPINE_ARCHIVE="${ALPINE_ARCHIVE:-$BUILD_DIR/alpine-base.tar}"
+fi
+if [ -n "$ALPINE_ARCHIVE" ]; then
+    if [ "${SOURCE_DATE_EPOCH+x}" != x ]; then
+        echo "ERROR: an AMD64 Alpine archive requires SOURCE_DATE_EPOCH" >&2
+        exit 2
+    fi
+    if [ "$ALPINE_ONLY" = 0 ] && [ "$ALPINE_ARCHIVE" = "$INITRAMFS" ]; then
+        echo "ERROR: the Alpine archive and initramfs require distinct destinations" >&2
+        exit 2
+    fi
+    umask 022
+fi
 
 case "$BUILD_DIR" in
     ''|/|"$SCRIPT_DIR")
@@ -146,6 +168,20 @@ fi
 if [ "$ALPINE_DEVTOOLS" = 1 ] && [ ! -x "$STAGING/usr/bin/gcc" ]; then
     echo "ERROR: Alpine build-base did not provide /usr/bin/gcc" >&2
     exit 1
+fi
+
+if [ -n "$ALPINE_ARCHIVE" ]; then
+    mkdir -p "$(dirname "$ALPINE_ARCHIVE")"
+    ALPINE_TMP="$(mktemp "$(dirname "$ALPINE_ARCHIVE")/.alpine-base.tar.XXXXXX")"
+    trap 'rm -f "$ALPINE_TMP"' EXIT
+    "$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/pack-devtools.v" \
+        "$STAGING" "$ALPINE_TMP"
+    mv -f "$ALPINE_TMP" "$ALPINE_ARCHIVE"
+    trap - EXIT
+    echo "    $ALPINE_ARCHIVE"
+fi
+if [ "$ALPINE_ONLY" = 1 ]; then
+    exit 0
 fi
 
 "$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/stage-codex.v" \
