@@ -1568,9 +1568,12 @@ fn test_clock_and_build_stamp_stay_visible_at_m1_200_percent_scale() {
 	stamp := utility_element_named(root, 'desktop.build') or { panic('missing wallpaper build stamp') }
 	build_time := utility_element_named(stamp, 'build.time') or { panic('missing build time') }
 	build_date := utility_element_named(stamp, 'build.date') or { panic('missing build date') }
-	embedded_epoch := i64($d('vinix_build_epoch', 0))
-	epoch := if embedded_epoch > 0 { embedded_epoch } else { os.file_last_mod_unix(os.executable()) }
-	assert epoch > 0
+	epoch := $if vinix_build_epoch ? {
+		i64($d('vinix_build_epoch', 0))
+	} $else {
+		os.file_last_mod_unix(os.executable())
+	}
+	assert epoch >= 0
 	expected_time, expected_date := desktop.taskbar_build_strings_at(epoch, desktop_gpu_driver_enabled())
 	assert build_time.text == expected_time
 	assert build_date.text == expected_date

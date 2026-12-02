@@ -9,9 +9,11 @@
 # and for the options below ./scripts/build-python-amd64.sh and
 # ./scripts/build-v-amd64.sh.
 #
-# Usage: ./scripts/build-desktop-amd64.sh [--no-iso] [--with-firefox] [--with-x11]
+# Usage: ./scripts/build-desktop-amd64.sh [--no-iso|--no-initramfs] [--with-firefox] [--with-x11]
 #            [--with-python] [--with-v] [--with-oh-my-zsh] [--with-vendetta]
 #
+#   --no-initramfs build the desktop and its services only. Use the existing
+#                   development sysroot at VINIX_AMD64_SYSROOT.
 #   --with-firefox  also stage Firefox and its GTK/media runtime from
 #                   ./scripts/build-firefox-amd64.sh; otherwise the first-run
 #                   app page offers the browser through pkg (implies --with-x11)
@@ -24,6 +26,7 @@
 #   --with-oh-my-zsh  keep Oh My Zsh for root's shell; otherwise root's
 #                   .zshrc is build-support/zshrc
 #   --with-vendetta build Vendetta with the native Vinix window backend
+# SOURCE_DATE_EPOCH sets the desktop's embedded build time.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -33,6 +36,7 @@ SYSROOT="${VINIX_AMD64_SYSROOT:-$USERLAND_DIR/staging}"
 KERNEL_BUILD_DIR="${VINIX_AMD64_BUILD_DIR:-$SCRIPT_DIR/build-amd64-kernel}"
 OUTPUT_ISO="${VINIX_AMD64_DESKTOP_ISO:-$SCRIPT_DIR/vinix-desktop-amd64.iso}"
 MAKE_ISO=1
+MAKE_INITRAMFS=1
 WITH_FIREFOX=0
 WITH_X11=0
 WITH_PYTHON=0
@@ -44,6 +48,7 @@ X11_BUNDLE="${VINIX_AMD64_X11_BUNDLE:-}"
 for arg in "$@"; do
     case "$arg" in
         --no-iso) MAKE_ISO=0 ;;
+        --no-initramfs) MAKE_INITRAMFS=0 ;;
         --with-firefox) WITH_FIREFOX=1; WITH_X11=1 ;;
         --with-x11) WITH_X11=1 ;;
         --with-python) WITH_PYTHON=1 ;;
@@ -63,6 +68,15 @@ done
 
 V="${V:-}"
 . "$SCRIPT_DIR/build-support/find-v.sh"
+
+DESKTOP_BUILD_EPOCH=""
+DESKTOP_C_FLAGS=(-D_GNU_SOURCE)
+if [ "${SOURCE_DATE_EPOCH+x}" = x ]; then
+    DESKTOP_BUILD_EPOCH="$("$SCRIPT_DIR/build-support/run-v-tool.sh" \
+        "$SCRIPT_DIR/build-support/desktop-build-epoch.v")"
+    DESKTOP_C_FLAGS+=("-ffile-prefix-map=$SCRIPT_DIR=/usr/src/vinix"
+        "-ffile-prefix-map=$BUILD_DIR=/usr/src/vinix/build")
+fi
 
 if [ -n "${VINIX_UI2_SOURCE:-}" ]; then
     UI2_SOURCE="$VINIX_UI2_SOURCE"
@@ -96,17 +110,19 @@ fi
 if [ "$WITH_FIREFOX" -eq 1 ]; then
     LAYERS+=("$FIREFOX_STAGING:scripts/build-firefox-amd64.sh")
 fi
-for layer in "${LAYERS[@]}"; do
-    if [ ! -d "${layer%%:*}/usr" ]; then
-        echo "ERROR: missing package layer ${layer%%:*}; run ./${layer##*:} first" >&2
+if [ "$MAKE_INITRAMFS" -eq 1 ]; then
+    for layer in "${LAYERS[@]}"; do
+        if [ ! -d "${layer%%:*}/usr" ]; then
+            echo "ERROR: missing package layer ${layer%%:*}; run ./${layer##*:} first" >&2
+            exit 1
+        fi
+    done
+    if [ ! -x "$NETWORK_TOOLS_STAGING/usr/sbin/sshd" ] ||
+       [ ! -x "$NETWORK_TOOLS_STAGING/usr/lib/ssh/sshd-session.pam" ] ||
+       [ ! -s "$NETWORK_TOOLS_STAGING/etc/pam.d/vinix-sshd" ]; then
+        echo "ERROR: network tools need the PAM-enabled OpenSSH server; run ./scripts/build-network-tools-amd64.sh first" >&2
         exit 1
     fi
-done
-if [ ! -x "$NETWORK_TOOLS_STAGING/usr/sbin/sshd" ] ||
-   [ ! -x "$NETWORK_TOOLS_STAGING/usr/lib/ssh/sshd-session.pam" ] ||
-   [ ! -s "$NETWORK_TOOLS_STAGING/etc/pam.d/vinix-sshd" ]; then
-    echo "ERROR: network tools need the PAM-enabled OpenSSH server; run ./scripts/build-network-tools-amd64.sh first" >&2
-    exit 1
 fi
 
 case "$BUILD_DIR" in
@@ -143,9 +159,11 @@ if [ ! -f "$UI2_SOURCE/ui/vml_compiled.v" ] || \
     exit 1
 fi
 
-echo "==> Staging Alpine's prebuilt amd64 userland and toolchain..."
-VINIX_AMD64_USERLAND_BUILD_DIR="$USERLAND_DIR" VINIX_ALPINE_DEVTOOLS=1 \
-    "$SCRIPT_DIR/scripts/build-userland-amd64.sh"
+if [ "$MAKE_INITRAMFS" -eq 1 ]; then
+    echo "==> Staging Alpine's prebuilt amd64 userland and toolchain..."
+    VINIX_AMD64_USERLAND_BUILD_DIR="$USERLAND_DIR" VINIX_ALPINE_DEVTOOLS=1 \
+        "$SCRIPT_DIR/scripts/build-userland-amd64.sh"
+fi
 # Existing/custom sysroots must use the optimized allocator for the static desktop.
 "$SCRIPT_DIR/build-support/musl/stage" --arch x86_64 --staging "$SYSROOT"
 if [ ! -f "$SYSROOT/usr/lib/libc.a" ] || [ ! -d "$SYSROOT/usr/include" ]; then
@@ -180,11 +198,15 @@ rm -f "$APP_SRC/gpu_present.h"
 "$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/stage-v-runtime.v" "$BUILD_DIR/v-runtime"
 
 echo "==> Translating the amd64 desktop to C..."
-BUILD_STAMP="${VINIX_BUILD_STAMP:-$(date '+%m-%d %H:%M')}"
-"$V" -os linux -arch x64 \
+if [ -n "$DESKTOP_BUILD_EPOCH" ]; then
+    BUILD_TIME_FLAG="vinix_build_epoch=$DESKTOP_BUILD_EPOCH"
+else
+    BUILD_TIME_FLAG="vinix_build_stamp=${VINIX_BUILD_STAMP:-$(date '+%m-%d %H:%M')}"
+fi
+"$V" -no-memory-limit -os linux -arch x64 \
     -gc none -d glibc -manualfree -enable-globals -prod \
     -d ui2_headless \
-    -d "vinix_build_stamp=$BUILD_STAMP" \
+    -d "$BUILD_TIME_FLAG" \
     -path "@vlib|$UI2_MODULES|@vmodules|$SCRIPT_DIR|$SCRIPT_DIR/third_party|$SCRIPT_DIR/tools/accounts" \
     -o "$BUILD_DIR/desktop.c" "$APP_SRC"
 
@@ -192,7 +214,7 @@ echo "==> Compiling for x86_64-linux-musl..."
 "$CLANG" --target=x86_64-linux-musl -static -nostdinc -nostdlib \
     -isystem "$GCCLIB/include" -isystem "$SYSROOT/usr/include" \
     -I "$APP_SRC" -I "$BUILD_DIR/v-runtime" \
-    -D_GNU_SOURCE -O2 -fno-stack-protector -w \
+    "${DESKTOP_C_FLAGS[@]}" -O2 -fno-stack-protector -w \
     "$SYSROOT/usr/lib/crt1.o" "$SYSROOT/usr/lib/crti.o" "$GCCLIB/crtbeginT.o" \
     "$BUILD_DIR/desktop.c" "$BUILD_DIR/execinfo.c" "$BUILD_DIR/gpu-present-soft.c" \
     "$BUILD_DIR/v-runtime/segfault_handler_nix.c" \
@@ -205,6 +227,10 @@ echo "==> Compiling for x86_64-linux-musl..."
 
 VFLAGS="${VFLAGS:-} -nocache" V="$V" "$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/desktop/tools/build-services.v" \
     --arch=amd64 --sysroot="$SYSROOT" --output="$BUILD_DIR/services"
+
+if [ "$MAKE_INITRAMFS" -eq 0 ]; then
+    exit 0
+fi
 
 echo "==> Staging the amd64 desktop initramfs..."
 STAGING="$BUILD_DIR/initramfs-root"

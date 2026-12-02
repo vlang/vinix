@@ -2,6 +2,7 @@
 module stagehost
 
 import json2
+import os
 
 const subdirs_pattern = '\\bsubdirs\\s*:\\s*\\[([^]]*)\\]'
 const entries_pattern = '[\'"]([^\'"]+)[\'"]'
@@ -20,6 +21,13 @@ pub fn staged_source(name string, source string) !json2.Any {
 	if name == 'key_modifiers_default.c.v' {
 		// There is no Sokol input state in a Vinix headless client.
 		return json2.Any(read(source, '')!.replace('return g_key_modifiers', 'return KeyModifiers{}').bytes().hex())
+	}
+	if name == 'ui_font.v' && os.getenv('SOURCE_DATE_EPOCH') != '' {
+		// Guest builds may ship the ui2 assets with the editable source tree.
+		// A release binary must look there instead of its host checkout.
+		text := read(source, '')!.replace("os.join_path(@VMODROOT, 'assets', 'fonts')",
+			"'/usr/share/vinix/desktop-dev/vmodules/ui2/assets/fonts'")
+		return json2.Any(text.bytes().hex())
 	}
 	if name in ['monitor_linux.v', 'monitor_nix.v'] {
 		// The compositor has fbdev outputs, not an X11 connection. ui2 uses

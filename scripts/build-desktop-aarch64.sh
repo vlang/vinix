@@ -369,6 +369,7 @@ for arg in "$@"; do
             echo "  --n1-firmware stages a tools/apple-n1/firmware output, the Wi-Fi firmware of an M5"
             echo "  VINIX_REFRESH_DESKTOP_STAGING=1 discards the cached assembled layers"
             echo "  VINIX_AARCH64_APP_CACHE changes the persistent desktop binary cache"
+            echo "  SOURCE_DATE_EPOCH sets the desktop's embedded build time"
             exit 0
             ;;
         *)
@@ -377,6 +378,15 @@ for arg in "$@"; do
             ;;
     esac
 done
+
+DESKTOP_BUILD_EPOCH=""
+DESKTOP_C_FLAGS=(-D_GNU_SOURCE)
+if [ "${SOURCE_DATE_EPOCH+x}" = x ]; then
+    DESKTOP_BUILD_EPOCH="$("$SCRIPT_DIR/build-support/run-v-tool.sh" \
+        "$SCRIPT_DIR/build-support/desktop-build-epoch.v")"
+    DESKTOP_C_FLAGS+=("-ffile-prefix-map=$SCRIPT_DIR=/usr/src/vinix"
+        "-ffile-prefix-map=$BUILD_DIR=/usr/src/vinix/build")
+fi
 
 # M1 desktop deployments consume the compact image, just like arm64 ISOs.
 WITH_VENDETTA="${WITH_VENDETTA:-$COMPACT_INITRAMFS}"
@@ -657,6 +667,7 @@ if [ -f "$ASAHI_STAGING/usr/lib/libEGL.so" ] &&
     ASAHI_MESA_AVAILABLE=1
 fi
 DESKTOP_CACHE_ARGS+=(--value gfx-presentation --value "startup-trace=$DESKTOP_STARTUP_TRACE")
+DESKTOP_CACHE_ARGS+=(--value "build-epoch=${DESKTOP_BUILD_EPOCH:-local-clock}")
 MESA_DESKTOP=0
 if [ "$ASAHI_MESA_AVAILABLE" -eq 1 ] && [ "$WITH_ASAHI_GPU" -eq 1 ]; then
     MESA_DESKTOP=1
@@ -686,7 +697,7 @@ if [ "$DESKTOP_CACHE_HIT" -eq 0 ]; then
     "$V" -no-memory-limit -os linux -arch arm64 -gc none -manualfree -enable-globals -prod \
         -d glibc \
         -d ui2_headless \
-        -d "vinix_build_epoch=$(date +%s)" \
+        -d "vinix_build_epoch=${DESKTOP_BUILD_EPOCH:-$(date +%s)}" \
         -path "@vlib|$UI2_MODULES|@vmodules|$SCRIPT_DIR|$SCRIPT_DIR/third_party|$SCRIPT_DIR/tools/accounts" \
         -o "$BUILD_DIR/desktop.c" "$APP_SRC"
 
@@ -696,7 +707,7 @@ if [ "$DESKTOP_CACHE_HIT" -eq 0 ]; then
         -isystem "$CC_SHIM" \
         -isystem "$GCCLIB/include" -isystem "$SYSROOT/usr/include" \
         -I "$APP_SRC" -I "$BUILD_DIR/v-runtime" \
-        -D_GNU_SOURCE -O2 -fno-stack-protector -w \
+        "${DESKTOP_C_FLAGS[@]}" -O2 -fno-stack-protector -w \
         "$SYSROOT/usr/lib/crt1.o" "$SYSROOT/usr/lib/crti.o" "$GCCLIB/crtbeginT.o" \
         "$BUILD_DIR/desktop.c" "$BUILD_DIR/execinfo.c" "$BUILD_DIR/gpu-present-soft.c" \
         "$BUILD_DIR/v-runtime/segfault_handler_nix.c" \
@@ -727,7 +738,7 @@ if [ "$MESA_DESKTOP" -eq 1 ]; then
         "$V" -no-memory-limit -os linux -arch arm64 -gc none -manualfree -enable-globals -prod \
             -d glibc \
             -d ui2_headless -d gfx_mesa \
-            -d "vinix_build_epoch=$(date +%s)" \
+            -d "vinix_build_epoch=${DESKTOP_BUILD_EPOCH:-$(date +%s)}" \
             -path "@vlib|$UI2_MODULES|@vmodules|$SCRIPT_DIR|$SCRIPT_DIR/third_party|$SCRIPT_DIR/tools/accounts" \
             -o "$BUILD_DIR/desktop-mesa.c" "$APP_SRC"
         # A fixed-address executable: as PIE it would have thousands of relative
@@ -736,7 +747,7 @@ if [ "$MESA_DESKTOP" -eq 1 ]; then
             --sysroot="$GPU_SYSROOT" --gcc-install-dir="$GCCLIB" -static-libgcc \
             -isystem "$CC_SHIM" \
             -I "$APP_SRC" -I "$BUILD_DIR/v-runtime" -I "$ASAHI_STAGING/usr/include" \
-            -DEGL_NO_X11 -D_GNU_SOURCE -O2 -fno-pie -no-pie -fno-stack-protector -w \
+            -DEGL_NO_X11 "${DESKTOP_C_FLAGS[@]}" -O2 -fno-pie -no-pie -fno-stack-protector -w \
             "$BUILD_DIR/desktop-mesa.c" "$BUILD_DIR/execinfo.c" "$BUILD_DIR/gpu-present-soft.c" \
             "$BUILD_DIR/v-runtime/segfault_handler_nix.c" \
             "$BUILD_DIR/v-runtime/execute_capture_nix.c" \

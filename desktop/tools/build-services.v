@@ -142,6 +142,11 @@ fn main() {
 	if os.is_dir(compiler) { compiler += '/v' }
 	if !compiler.contains('/') { compiler = os.find_abs_path_of_executable(compiler)! }
 	os.mkdir_all(output)!
+	mut c_flags := ['-D_GNU_SOURCE']
+	if os.getenv('SOURCE_DATE_EPOCH') != '' {
+		c_flags << '-ffile-prefix-map=${root}=/usr/src/vinix'
+		c_flags << '-ffile-prefix-map=${output}=/usr/src/vinix/build/services'
+	}
 	if arch != 'native' && sysroot == '' {
 		eprintln('cross builds require --sysroot')
 		exit(2)
@@ -191,6 +196,7 @@ fn main() {
 		}
 	}
 	inputs << sha256.sum(os.read_bytes(@FILE)!).hex()
+	inputs << c_flags
 	for path in [compiler, if arch == 'native' { clang } else { sysroot + '/usr/lib/libc.a' }] {
 		info := os.stat(path)!
 		inputs << '${info.size}:${info.mtime}'
@@ -211,7 +217,7 @@ fn main() {
 			triple := if arch == 'arm64' { 'aarch64' } else { 'x86_64' }
 			run(clang, ['--target=' + triple + '-linux-musl', '-static', '-nostdinc', '-nostdlib',
 				'-isystem', gcc + '/include', '-isystem', sysroot + '/usr/include', '-isystem',
-				root + '/build-support/aarch64-cc-shim', '-D_GNU_SOURCE', '-O2', '-fno-stack-protector',
+				root + '/build-support/aarch64-cc-shim', ...c_flags, '-O2', '-fno-stack-protector',
 				'-w', sysroot + '/usr/lib/crt1.o', sysroot + '/usr/lib/crti.o', gcc + '/crtbeginT.o',
 				generated, ...runtime_sources, '-L' + sysroot + '/usr/lib', '-L' + gcc, '-lgcc_eh', '-lc', '-lgcc',
 				'-lm', '-lpthread', gcc + '/crtend.o', sysroot + '/usr/lib/crtn.o', '-fuse-ld=lld',

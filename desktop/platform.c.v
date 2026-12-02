@@ -239,10 +239,9 @@ fn desktop_realtime() (i64, i64) {
 
 fn desktop_build_epoch() i64 {
 	// The boot archive's unpacker does not preserve file modification times.
-	// ARM64 packages carry their own timestamp, including when reused from cache.
-	epoch := i64($d('vinix_build_epoch', 0))
-	if epoch > 0 {
-		return epoch
+	// Packages with an embedded build date retain it when reused from cache.
+	$if vinix_build_epoch ? {
+		return i64($d('vinix_build_epoch', 0))
 	}
 	executable := platform_os.executable()
 	defer {
