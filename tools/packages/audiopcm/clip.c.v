@@ -17,7 +17,7 @@ $if linux {
 	struct C.vinix_pcm_clip_sigset {}
 	struct C.vinix_pcm_clip_sigaction {
 	mut:
-		sa_handler fn (int)
+		sa_handler fn (i32)
 		sa_mask C.vinix_pcm_clip_sigset
 		sa_flags int
 	}
