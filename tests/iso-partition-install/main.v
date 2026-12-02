@@ -82,8 +82,8 @@ fn check(arch string, iso string, qmp string, state string, volumes []string, de
 			boot(arch, '', qmp, state, disk, 'disk-verify', dev_marker + ' PASS', false)!
 			for name in ['disk-build', 'disk-verify'] {
 				log := os.read_file(os.join_path(state, '${name}.log'))!
-				if !log.contains('sysdisk: running from the installed SSD partition') {
-					return error('no installed SSD root reported in ${name}')
+				if !log.contains(dev_marker + ' MOUNT /dev/root / ext2 ') {
+					return error('no installed root mount reported in ${name}')
 				}
 			}
 		} else {
@@ -192,7 +192,8 @@ fn boot(arch string, iso string, qmp string, state string, disk string, name str
 			time.sleep(250 * time.millisecond)
 		}
 	}
-	timeout := if development { 900 * time.second } else { 240 * time.second }
+	development_installer := !arm && expected.starts_with(dev_marker)
+	timeout := if development || development_installer { 900 * time.second } else { 240 * time.second }
 	wait_for(mut vm, log, expected, false, timeout)!
 	for _ in 0 .. 100 {
 		if !vm.is_alive() { return }

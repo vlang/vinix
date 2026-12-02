@@ -8,7 +8,7 @@ import tools.development.devcore
 
 const guest_fixture = '/usr/share/vinix-installed-development'
 const guest_output = '/home/developer/lscpu-build'
-const usage = 'Usage: development-installed-main BASE_ISO ISO_SHA256 SDK_ARCHIVE SDK_SHA256 SOURCE_REVISION QMP_CLIENT NEW_STATE'
+const usage = 'Usage: development-installed-main [--arch arm64|amd64] BASE_ISO ISO_SHA256 SDK_ARCHIVE SDK_SHA256 SOURCE_REVISION QMP_CLIENT NEW_STATE'
 
 fn command(argv []string, log string) ! {
 	result := os.exec(argv)
@@ -61,7 +61,7 @@ fn write_plan(root string) !devcore.BuildPlan {
 	return plan
 }
 
-fn prepare(args []string, state string, repo string, v string) !devcore.BuildPlan {
+fn prepare(args []string, state string, repo string, v string, arch string) !devcore.BuildPlan {
 	iso := os.real_path(args[0])
 	sdk := os.real_path(args[2])
 	for input in [devcore.Pin{iso, args[1]}, devcore.Pin{sdk, args[3]}] {
@@ -69,7 +69,7 @@ fn prepare(args []string, state string, repo string, v string) !devcore.BuildPla
 	}
 	root := state + '/rootfs'
 	os.mkdir(root)!
-	command(['bsdtar', '-xpzf', sdk, '-C', root, '--exclude=./source', '--exclude=./source.sha256',
+	command(['bsdtar', '-xpf', sdk, '-C', root, '--exclude=./source', '--exclude=./source.sha256',
 		'--exclude=./sbin/init'], state + '/extract-sdk.log')!
 	project := root + guest_fixture + '/lscpu'
 	os.mkdir_all(project)!
@@ -87,9 +87,14 @@ fn prepare(args []string, state string, repo string, v string) !devcore.BuildPla
 
 	init_source := repo + '/tests/development/installedguest/main.v'
 	init_c := state + '/init.c'
-	cc := executable('aarch64-linux-musl-gcc', 'CC_AARCH64')!
-	command([v, '-os', 'linux', '-arch', 'arm64', '-gc', 'none', '-d', 'no_backtrace', '-d',
-		'no_segfault_handler', '-o', init_c, init_source], state + '/generate-init.log')!
+	cc := if arch == 'amd64' {
+		executable('x86_64-linux-musl-gcc', 'CC_AMD64')!
+	} else {
+		executable('aarch64-linux-musl-gcc', 'CC_AARCH64')!
+	}
+	command([v, '-os', 'linux', '-arch', arch, '-path', '@vlib|@vmodules|' + repo +
+		'/tests/kernel-gaps', '-gc', 'none', '-d', 'no_backtrace', '-d', 'no_segfault_handler',
+		'-o', init_c, init_source], state + '/generate-init.log')!
 	init := root + '/sbin/init'
 	runtime := os.dir(os.real_path(v)) + '/vlib/os/execute_capture_nix.c'
 	objects := if os.is_file(runtime) { [init_c, runtime] } else { [init_c] }
@@ -106,6 +111,7 @@ fn prepare(args []string, state string, repo string, v string) !devcore.BuildPla
 		'replay'], state + '/build-iso.log')!
 	qmp := os.real_path(args[5])
 	os.write_file(state + '/inputs.json', json2.encode({
+		'architecture':                arch
 		'source_revision':             args[4]
 		'base_iso_sha256':             args[1]
 		'sdk_sha256':                  args[3]
@@ -135,7 +141,7 @@ fn prepare_debugfs_view(partition string) ! {
 	file.write([u8(0x53), 0xef])!
 }
 
-fn export_evidence(state string, plan devcore.BuildPlan) ! {
+fn export_evidence(state string, plan devcore.BuildPlan, arch string) ! {
 	vm := state + '/vm'
 	evidence := state + '/evidence'
 	for character in ['"', '\\', '\n', '\r'] {
@@ -187,27 +193,31 @@ fn export_evidence(state string, plan devcore.BuildPlan) ! {
 	mut elf := os.open(evidence + '/lscpu')!
 	defer { elf.close() }
 	header := elf.read_bytes_at(20, 0)
+	machine := if arch == 'amd64' { u8(62) } else { u8(183) }
 	if header.len != 20 || header[..6] != [u8(0x7f), `E`, `L`, `F`, 2, 1]
-		|| header[18..20] != [u8(183), 0] {
-		return error('installed build output is not an AArch64 ELF')
+		|| header[18..20] != [machine, 0] {
+		return error('installed build output does not have the expected ${arch} ELF header')
 	}
 }
 
-fn qualify(args []string) ! {
+fn qualify(arguments []string) ! {
+	explicit_arch := arguments.len == 9 && arguments[0] == '--arch'
+	arch := if explicit_arch { arguments[1] } else { 'arm64' }
+	if arch !in ['arm64', 'amd64'] { return error(usage) }
+	args := if explicit_arch { arguments[2..] } else { arguments }
 	if args.len != 7 { return error(usage) }
 	state := os.abs_path(args[6])
 	devcore.fresh_directory(state)!
 	repo := os.dir(os.dir(os.dir(@FILE)))
 	v := executable('v', 'VEXE')!
 	println('Preparing the installation fixture in ${state}')
-	plan := prepare(args, state, repo, v)!
+	plan := prepare(args, state, repo, v, arch)!
 	runner := state + '/partition-runner'
 	command([v, '-cc', 'cc', '-o', runner, repo + '/tests/iso-partition-install/main.v'],
 		state + '/build-runner.log')!
 	println('Installing Vinix and starting the two cold disk boots')
-	command([runner, 'arm64', state + '/fixture.iso', os.real_path(args[5]), state + '/vm',
-		'--development'], state + '/run.log')!
-	export_evidence(state, plan)!
+	command([runner, arch, state + '/fixture.iso', os.real_path(args[5]), state + '/vm', '--development'], state + '/run.log')!
+	export_evidence(state, plan, arch)!
 	println('Installed V compiled and tested lscpu as UID/GID 1000. The output survived a cold boot.')
 }
 

@@ -3,6 +3,7 @@ module main
 
 import crypto.sha256
 import os
+import serialcore as _
 
 #include <grp.h>
 #include <sys/reboot.h>
@@ -45,7 +46,9 @@ fn check_output(device u64) !string {
 	tests := os.read_file(output + '/test.log')!
 	require(tests.contains('4 passed, 4 total'), 'lscpu parser tests did not report all four passes')!
 	probe := os.exec_opt([binary])!
-	require(probe.exit_code == 0 && probe.output.contains('CPU Count:        2\n')
+	architecture := $if amd64 { 'x86_64' } $else { 'aarch64' }
+	require(probe.exit_code == 0 && probe.output.contains('Architecture:     ${architecture}\n')
+		&& probe.output.contains('CPU Count:        2\n')
 		&& probe.output == os.read_file(output + '/run.log')!, 'lscpu output differs from the build run: ' +
 		probe.output)!
 	println(probe.output.trim_space())
@@ -82,9 +85,12 @@ fn developer(device u64, verify bool) ! {
 fn run() !string {
 	require(os.uname().sysname == 'Vinix', 'expected a Vinix guest')!
 	mounts := os.read_file('/proc/mounts')!
-	if !mounts.split_into_lines().any(it.starts_with('/dev/root / ext2 ')) {
+	roots := mounts.split_into_lines().filter(it.starts_with('/dev/root / ext2 '))
+	if roots.len == 0 {
 		return 'REFUSED LIVE ROOT'
 	}
+	require(roots.len == 1, 'ambiguous installed root mount')!
+	println('${prefix} MOUNT ${roots[0]}')
 	device := (os.stat('/')!).dev
 	for path in ['/sbin/init', '/usr/bin/gcc', '/usr/lib/vlang/v', '/usr/bin/vinix-build',
 		fixture + '/lscpu/main.v', fixture + '/plan.json'] {
