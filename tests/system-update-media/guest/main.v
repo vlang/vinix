@@ -3,6 +3,7 @@ module main
 
 import os
 
+#include <errno.h>
 #include <fcntl.h>
 #include <sys/reboot.h>
 #include <sys/wait.h>
@@ -15,7 +16,11 @@ fn C.setgid(u32) int
 fn C.setuid(u32) int
 
 fn capture() ! {
-	serial := C.open(c'/dev/com1', C.O_RDWR)
+	serial := $if arm64 {
+		C.open(c'/dev/console', C.O_RDWR)
+	} $else {
+		C.open(c'/dev/com1', C.O_RDWR)
+	}
 	if serial < 0 { return error('cannot open the trial guest serial port') }
 	defer { C.close(serial) }
 	ready := 'TRIAL RECEIPT READY\n'
@@ -23,9 +28,15 @@ fn capture() ! {
 		return error('cannot announce the trial boot receipt')
 	}
 	mut nonce := [65]u8{}
-	if C.read(serial, unsafe { &nonce[0] }, 64) != 64 {
-		return error('cannot read the trial boot challenge')
+	mut offset := 0
+	for offset < nonce.len {
+		count := C.read(serial, unsafe { &nonce[offset] }, u32(nonce.len - offset))
+		if count < 0 && C.errno == C.EINTR { continue }
+		if count <= 0 { return error('cannot read the trial boot challenge') }
+		offset += int(count)
 	}
+	if nonce[64] != `\n` { return error('invalid trial boot challenge frame') }
+	nonce[64] = 0
 	path := c'/usr/bin/vinix-admin'
 	pid := C.fork()
 	if pid < 0 { return os.error_posix() }

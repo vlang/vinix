@@ -24,6 +24,7 @@ struct ReviewPlan {
 
 struct Generation {
 	tag         string
+	arch        string
 	fingerprint string
 	image       string
 	digest      string
@@ -46,6 +47,45 @@ fn checked(argv []string, timeout f64) !sourcecommand.Output {
 	return output
 }
 
+fn assemble_iso(host hwhost.Host, kernel string, initramfs string, state string) !string {
+	if host.arch == 'x86_64' {
+		return hwhost.boot_media(host, kernel, initramfs, '', state)!.last()
+	}
+	iso := os.join_path(state, 'test.iso')
+	build := os.join_path(state, 'iso')
+	private_cache := os.join_path(build, 'limine')
+	os.mkdir_all(private_cache)!
+	// Reuse the cached Limine release archive when available. The ARM ISO
+	// builder verifies the archive before extracting it into the private build.
+	cache := os.getenv_opt('VINIX_AMD64_LIMINE_DIR') or {
+		hwhost.shared_path(host.root, 'build-amd64-iso/limine')
+	}
+	if os.is_dir(cache) {
+		for name in os.ls(cache)! {
+			if name.starts_with('limine-binary-') && name.ends_with('.tar.gz') {
+				os.cp(os.join_path(cache, name), os.join_path(private_cache, name))!
+			}
+		}
+	}
+	mut env := os.environ()
+	env['VINIX_AARCH64_KERNEL'] = kernel
+	env['VINIX_AARCH64_INITRAMFS'] = initramfs
+	env['VINIX_AARCH64_ISO'] = iso
+	env['VINIX_AARCH64_ISO_BUILD_DIR'] = build
+	if env['VINIX_AARCH64_ISO_EFI'] == '' {
+		loader := os.getenv_opt('VINIX_LIMINE_BOOTAA64') or {
+			hwhost.shared_path(host.root, 'boot-image/limine-bin/BOOTAA64.EFI')
+		}
+		env['VINIX_AARCH64_ISO_EFI'] = loader
+	}
+	log := os.join_path(state, 'iso-assembly.log')
+	result := sourcecommand.capture([os.join_path(host.root, 'build-support/build-aarch64-iso.sh')],
+		env, 300, pkgcore.max_metadata, unsafe { nil })!
+	os.write_file(log, result.stdout + result.stderr)!
+	if result.status != 0 { return error('AArch64 ISO assembly failed. See ${log}') }
+	return iso
+}
+
 fn stage_generation(host hwhost.Host, state string, bank string, guest string, admin string, kernel string,
 	tool string, manifest_tool string, signer_tool string, signers string, key string, commit string,
 	checkout string, tag string) !Generation {
@@ -57,19 +97,22 @@ fn stage_generation(host hwhost.Host, state string, bank string, guest string, a
 	os.chmod(os.join_path(extras, 'usr', 'bin', 'vinix-admin'), 0o755)!
 	os.write_file(os.join_path(extras, 'etc', 'vinix-release'), tag + '\n')!
 	initramfs := hwhost.build_initramfs(guest, 'update-media', assembly, extras)!
-	args := hwhost.boot_media(host, kernel, initramfs, '', assembly)!
+	iso := assemble_iso(host, kernel, initramfs, assembly)!
 	bundle := os.join_path(assembly, 'bundle')
 	os.mkdir(bundle, mode: 0o700)!
-	image := os.join_path(bundle, 'vinix-amd64.iso')
-	os.rename(args.last(), image)!
-	manifest := os.join_path(bundle, 'vinix-image-amd64.json')
+	suffix := if host.arch == 'aarch64' { 'arm64' } else { 'amd64' }
+	image_name := 'vinix-${suffix}.iso'
+	manifest_name := 'vinix-image-${suffix}.json'
+	image := os.join_path(bundle, image_name)
+	os.rename(iso, image)!
+	manifest := os.join_path(bundle, manifest_name)
 	inventory := checked([manifest_tool, 'record', image, host.arch, tag, 'preview', project,
 		checkout, commit, os.join_path(state, 'no-ui2'), host.v], 120)!
 	os.write_file(manifest, inventory.stdout)!
 	checksums := os.join_path(bundle, 'SHA256SUMS')
 	signature := os.join_path(bundle, releasesignature.signature_name)
 	digest := pkgcore.hash_file(image)!
-	text := '${digest}  vinix-amd64.iso\n${pkgcore.hash_file(manifest)!}  vinix-image-amd64.json\n'
+	text := '${digest}  ${image_name}\n${pkgcore.hash_file(manifest)!}  ${manifest_name}\n'
 	os.write_file(checksums, text)!
 	checked([signer_tool, 'sign', project, tag, commit, checksums, key, signature], 60)!
 	os.write_file(checksums, text + '${sha256.hexhash(os.read_file(signature)!)}  ${releasesignature.signature_name}\n')!
@@ -84,12 +127,12 @@ fn stage_generation(host hwhost.Host, state string, bank string, guest string, a
 	staged := checked([tool, 'stage', parsed.fingerprint, ...arguments, cache], 120)!.stdout
 	if staged != review { return error('staged media review differs') }
 	os.rename(bundle, os.join_path(assembly, 'offline-original'))!
-	return Generation{tag, parsed.fingerprint, os.join_path(cache, 'vinix-amd64.iso'), digest}
+	return Generation{tag, host.arch, parsed.fingerprint, os.join_path(cache, image_name), digest}
 }
 
 fn select_generation(tool string, state string, name string, bank string, signers string,
 	commit string, generation Generation) ! {
-	result := checked([tool, 'select-media', generation.fingerprint, bank, signers, 'x86_64', base_tag,
+	result := checked([tool, 'select-media', generation.fingerprint, bank, signers, generation.arch, base_tag,
 		generation.tag, commit], 120)!
 	os.write_file(os.join_path(state, 'selection-${name}.json'), result.stdout)!
 	boot := os.join_path(bank, 'boot.iso')
@@ -114,7 +157,7 @@ fn observe_trial_console(pid int, context voidptr) ! {
 	defer { connection.close() or {} }
 	connection.set_read_timeout(50 * time.millisecond)
 	connection.set_write_timeout(time.second)
-	ready := 'TRIAL RECEIPT READY\n'
+	ready := 'TRIAL RECEIPT READY'
 	mut buffer := []u8{len: 4096}
 	mut pending := ''
 	mut sent := false
@@ -130,13 +173,14 @@ fn observe_trial_console(pid int, context voidptr) ! {
 		}
 		if sent { continue }
 		pending += buffer[..count].bytestr()
-		if pending.contains(ready) {
-			if connection.write_string(proof.challenge)! != proof.challenge.len {
+		if pending.contains(ready + '\n') || pending.contains(ready + '\r\n') {
+			request := proof.challenge + '\n'
+			if connection.write_string(request)! != request.len {
 				return error('trial boot challenge was only partly sent')
 			}
 			sent = true
 		}
-		if pending.len > ready.len { pending = pending[pending.len - ready.len..] }
+		if pending.len > ready.len + 2 { pending = pending[pending.len - ready.len - 2..] }
 	}
 	return error('trial guest did not power off after reporting its receipt')
 }
@@ -147,10 +191,19 @@ fn boot_selection(host hwhost.Host, state string, name string, bank string, chal
 	context := TrialConsole{os.join_path(work, 'serial.sock'), challenge}
 	serial := os.join_path(state, 'serial-${name}.log')
 	console := 'socket,id=trial,path=${context.socket.replace(',', ',,')},server=on,wait=on,logfile=${serial.replace(',', ',,')}'
-	argv := [host.qemu, '-machine', 'q35,smm=off', ...host.accelerator(), '-m', '1024', '-drive',
-		'if=pflash,format=raw,unit=0,readonly=on,file=' + host.firmware, '-cdrom',
-		os.join_path(bank, 'boot.iso'), '-boot', 'order=d', '-display', 'none', '-chardev', console,
-		'-serial', 'chardev:trial', '-monitor', 'none', '-nic', 'none']
+	image := os.join_path(bank, 'boot.iso')
+	mut argv := [host.qemu, ...host.accelerator(), '-m', '1024', '-display', 'none',
+		'-chardev', console, '-serial', 'chardev:trial', '-monitor', 'none', '-nic', 'none']
+	if host.arch == 'aarch64' {
+		argv << ['-machine', 'virt,gic-version=3', '-bios', host.firmware, '-device',
+			'virtio-scsi-pci,id=trial-scsi', '-drive',
+			'if=none,id=trial-iso,media=cdrom,format=raw,readonly=on,file=${image.replace(',', ',,')}',
+			'-device', 'scsi-cd,bus=trial-scsi.0,drive=trial-iso,bootindex=1']
+	} else {
+		argv << ['-machine', 'q35,smm=off', '-drive',
+			'if=pflash,format=raw,unit=0,readonly=on,file=' + host.firmware.replace(',', ',,'),
+			'-cdrom', image, '-boot', 'order=d']
+	}
 	os.write_file(os.join_path(state, 'qemu-${name}.argv.json'), json2.encode(argv) + '\n')!
 	log := os.join_path(state, 'qemu-${name}.log')
 	output := sourcecommand.run_logged_owned(argv, os.environ(), unsafe { nil }, log, false, '',
@@ -165,7 +218,7 @@ fn boot_selection(host hwhost.Host, state string, name string, bank string, chal
 
 fn confirm_boot(tool string, state string, name string, bank string, signers string, commit string,
 	generation Generation, challenge string, receipt_path string, expected_error string) ! {
-	argv := [tool, 'check-boot', generation.fingerprint, bank, signers, 'x86_64', base_tag,
+	argv := [tool, 'check-boot', generation.fingerprint, bank, signers, generation.arch, base_tag,
 		generation.tag, commit, challenge, receipt_path]
 	output := invoke(argv, 120)!
 	os.write_file(os.join_path(state, 'check-boot-${name}.log'), output.stdout + output.stderr)!
@@ -176,10 +229,10 @@ fn confirm_boot(tool string, state string, name string, bank string, signers str
 	}
 }
 
-fn qualify(tool string, manifest_tool string, signer_tool string, kernel string, state string) ! {
+fn qualify(tool string, manifest_tool string, signer_tool string, kernel string, state string, arch string) ! {
 	os.mkdir(state, mode: 0o700)!
 	root := hwhost.find_root(@FILE)!
-	host := hwhost.find_host(root, 'x86_64', '')!
+	host := hwhost.find_host(root, arch, '')!
 	key_work := sourcecommand.temporary('vinix-trial-sign')!
 	defer { os.rmdir_all(key_work) or {} }
 	// A separate checkout pins release provenance across both assemblies
@@ -238,11 +291,13 @@ fn qualify(tool string, manifest_tool string, signer_tool string, kernel string,
 }
 
 fn main() {
-	if os.args.len != 6 {
-		eprintln('usage: system-update-media SYSTEM_UPDATE IMAGE_MANIFEST RELEASE_SIGNATURE KERNEL NEW_STATE_DIR')
+	args := os.args[1..]
+	if args.len != 5 && !(args.len == 7 && args[5] == '--arch' && args[6] in ['x86_64', 'aarch64']) {
+		eprintln('usage: system-update-media SYSTEM_UPDATE IMAGE_MANIFEST RELEASE_SIGNATURE KERNEL NEW_STATE_DIR [--arch x86_64|aarch64]')
 		exit(2)
 	}
-	qualify(os.args[1], os.args[2], os.args[3], os.args[4], os.args[5]) or {
+	arch := if args.len == 7 { args[6] } else { 'x86_64' }
+	qualify(args[0], args[1], args[2], args[3], args[4], arch) or {
 		eprintln(err)
 		exit(1)
 	}
