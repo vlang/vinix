@@ -58,6 +58,30 @@ fn enrollment_snapshot(status string) !string {
 	return snapshot
 }
 
+fn organization_snapshot_batch(authority string, pin string, status string, options []string,
+	identity string) ! {
+	account := '/usr/sbin/vinix-account'
+	account_with_input(['add', 'org-second'], '/dev/null')!
+	incomplete := os.exec([account, 'ssh-snapshot-batch', 'org-test', 'org-second'])
+	if incomplete.exit_code != 1 || !incomplete.output.contains('org-second: account has no organization SSH enrollment')
+		|| incomplete.output.contains('vinix-ssh-enrollment\t') {
+		return error('the installed account tool emitted a partial enrollment batch')
+	}
+	account_with_input(['ssh-enroll', 'org-second', 'second@example.org', pin], authority)!
+	second := checked([account, 'ssh-snapshot', 'org-second'])!
+	batch := checked([account, 'ssh-snapshot-batch', 'org-second', 'org-test'])!
+	if batch != second + enrollment_snapshot(status)! {
+		return error('the installed account tool changed the snapshot format, order or identity')
+	}
+	ordinary := os.exec(['/usr/bin/ssh', ...options, '-i', identity, 'org-test@127.0.0.1',
+		'/usr/sbin/vinix-account ssh-snapshot-batch org-second org-test'])
+	if ordinary.exit_code != 1 || !ordinary.output.contains('only root may')
+		|| ordinary.output.contains('vinix-ssh-enrollment\t') {
+		return error('an ordinary SSH login bypassed the batch snapshot privilege boundary')
+	}
+	println('VINIX HOST SSH BATCH SNAPSHOT: PASS')
+}
+
 fn reviewed_revocation(work string, options []string, identity string, enrollment []string, authority string, status string) ! {
 	account := '/usr/sbin/vinix-account'
 	personal := work + '/personal'
@@ -239,6 +263,7 @@ fn organization_smoke(work string, common []string) ! {
 	}
 	organization_denied(options, identity, 'certificate for a revoked enrollment accepted')!
 	account_with_input(enrollment, authority + '.pub')!
+	organization_snapshot_batch(authority + '.pub', ca_report[1], status, options, identity)!
 	reviewed_revocation(work, options, identity, enrollment, authority + '.pub', status)!
 	account_with_input(enrollment, authority + '.pub')!
 	checked([account, 'remove', '--remove-home', 'org-test'])!

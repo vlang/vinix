@@ -21,6 +21,7 @@
 //	                                     the SSH authority public key on standard input
 //	vinix-account ssh-status NAME
 //	vinix-account ssh-snapshot NAME
+//	vinix-account ssh-snapshot-batch NAME [NAME ...]
 //	vinix-account ssh-check-certificate NAME < USER-cert.pub
 //	vinix-account ssh-revoke NAME
 //	vinix-account ssh-revoke-reviewed NAME < DIRECTORY-ABSENCE.tsv
@@ -67,6 +68,7 @@ fn usage() {
 	eprintln('       vinix-account [--root DIR] ssh-enroll NAME PRINCIPAL SHA256:FINGERPRINT < AUTHORITY.pub')
 	eprintln('       vinix-account [--root DIR] ssh-status NAME | ssh-revoke NAME')
 	eprintln('       vinix-account [--root DIR] ssh-snapshot NAME')
+	eprintln('       vinix-account [--root DIR] ssh-snapshot-batch NAME [NAME ...]')
 	eprintln('       vinix-account [--root DIR] ssh-revoke-reviewed NAME < DIRECTORY-ABSENCE.tsv')
 	eprintln('       vinix-account [--root DIR] ssh-check-certificate NAME < USER-cert.pub')
 	exit(2)
@@ -290,6 +292,36 @@ fn (t Tool) list() ! {
 	}
 }
 
+fn (t Tool) organization_ssh_snapshot_batch(names []string) !string {
+	if names.len < 1 || names.len > accountcore.max_ssh_reconciliation_batch {
+		return error('expected 1 to ${accountcore.max_ssh_reconciliation_batch} account names')
+	}
+	mut seen := map[string]bool{}
+	for name in names {
+		if !accountcore.valid_name(name) {
+			return error('invalid Vinix account name')
+		}
+		if name in seen {
+			return error('account ${name} is named twice')
+		}
+		seen[name] = true
+	}
+	held := t.store.lock(false)!
+	defer { held.release() }
+	mut db := t.store.load()!
+	defer { db.close() }
+	mut rows := []string{cap: names.len}
+	for name in names {
+		user := db.user(name) or { return error('no user ${name}') }
+		snapshot := t.store.organization_ssh_snapshot(user) or { return error('${name}: ${err.msg()}') }
+		if !accountcore.valid_ssh_directory_principal(snapshot.principal) {
+			return error('enrollment for ${name} must have a directory mail principal')
+		}
+		rows << snapshot.encode()
+	}
+	return rows.join('')
+}
+
 fn (t Tool) organization_ssh(command string, args []string) ! {
 	if args.len != (if command == 'ssh-enroll' { 3 } else { 1 }) {
 		usage()
@@ -429,6 +461,13 @@ fn main() {
 		'check' {
 			tool.store.load() or { fail(err.msg()) }
 			println('vinix-account: the account database is consistent')
+		}
+		'ssh-snapshot-batch' {
+			output := tool.organization_ssh_snapshot_batch(rest) or {
+				fail(err.msg())
+				return
+			}
+			print(output)
 		}
 		'ssh-enroll', 'ssh-status', 'ssh-revoke', 'ssh-snapshot', 'ssh-revoke-reviewed', 'ssh-check-certificate' {
 			tool.organization_ssh(command, rest) or { fail(err.msg()) }

@@ -76,7 +76,12 @@ fn exercise_reconciliation(f Fixture) ! {
 	mut passwd := 'root:x:0:0:root:/root:/bin/sh\n'
 	mut group := 'root:x:0:\nwheel:x:10:deprovisioned\n'
 	mut shadow := 'root:!:::::::\n'
-	for index, name in ['alice', 'deprovisioned', 'duplicate', 'first', 'multiple', 'missing', 'case', 'oldalice', 'bob'] {
+	mut names := ['alice', 'deprovisioned', 'duplicate', 'first', 'multiple', 'missing', 'case',
+		'oldalice', 'bob', 'unenrolled', 'local-only']
+	for index in 0 .. 16 {
+		names << 'capture-${index}'
+	}
+	for index, name in names {
 		uid := 1000 + index
 		passwd += '${name}:x:${uid}:${uid}:Fixture:/home/${name}:/bin/sh\n'
 		group += '${name}:x:${uid}:\n'

@@ -113,14 +113,22 @@ review, even when the principal and authority stay the same.
 
 ### Review a batch of existing enrollments
 
-Combine the snapshots for up to 16 distinct accounts from the same Vinix
-host. The workstation checks every snapshot with the same directory server,
-trust bundle and search base. A successful batch contains one complete
+On the Vinix host, nominate up to 16 distinct accounts in one capture. The
+account tool reads their enrollments under the same shared account lock and
+writes one snapshot line per account in the order supplied. An unknown or
+unenrolled account, an invalid or repeated name, or an enrollment without
+a valid directory mail principal aborts capture before any rows are written.
+
+```sh
+sudo /usr/sbin/vinix-account ssh-snapshot-batch alice bob > enrollments.tsv
+```
+
+Transfer the file to the workstation. It checks every snapshot with the
+same directory server, trust bundle and search base, then emits one complete
 review per account in input order. Any invalid snapshot, ambiguous match
 or LDAP failure aborts the batch before it writes a report.
 
 ```sh
-cat alice.enrollment.tsv bob.enrollment.tsv > enrollments.tsv
 /tmp/vinix-ssh-directory --reconcile-batch directory.example.org 636 ldap-ca.pem \
     'ou=people,dc=example,dc=org' < enrollments.tsv > batch.review.tsv
 /tmp/vinix-ssh-directory --select-review alice < batch.review.tsv > alice.review.tsv
@@ -327,9 +335,12 @@ They check that stale or misaddressed reports leave enrollments intact and
 that a reviewed revocation preserves local account data and neighboring
 enrollments.
 
-The batch cases check match, drift and absence together, an ambiguous lookup
-after an earlier absence, inconsistent or truncated reports, and application
-of a selected review through the same local UID and generation check.
+The batch cases compare host capture with individual snapshots in nomination
+order and check the 16-account limit and empty output on validation errors.
+The captured rows feed a live lookup with match, drift and absence together.
+The fixture also checks an ambiguous lookup after an earlier absence,
+inconsistent or truncated reports, and application of a selected review
+through the same local UID and generation check.
 
 The ten live cases passed on macOS with the packaged OpenLDAP server using
 revision `65103efd1`. Four parser checks passed with AddressSanitizer and

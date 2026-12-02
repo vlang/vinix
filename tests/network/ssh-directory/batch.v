@@ -18,11 +18,53 @@ fn refuse_batch(name string, output sourcecommand.Output) ! {
 	}
 }
 
+fn exercise_snapshot_capture(f Fixture, expected string) !string {
+	mixed := f.account_command('capture-mixed', ['ssh-snapshot-batch', 'alice', 'bob',
+		'deprovisioned'], '')!
+	if mixed.status != 0 || mixed.stdout != expected {
+		return error('host batch did not match the individual snapshots in nomination order')
+	}
+	println('PASS host-snapshot-order-and-identity')
+
+	f.enrolled('capture-local-only', 'local-only', 'local-principal')!
+	for label, names in {
+		'empty':      []string{}
+		'duplicate':  ['alice', 'alice']
+		'invalid':    ['alice', 'name/invalid']
+		'unknown':    ['alice', 'unknown-account']
+		'unenrolled': ['alice', 'unenrolled']
+		'non-person': ['alice', 'root']
+		'non-mail':   ['alice', 'local-only']
+	} {
+		result := f.account_command('capture-refuse-${label}', ['ssh-snapshot-batch', ...names], '')!
+		if result.status == 0 || result.stdout != '' {
+			return error('host snapshot emitted rows for ${label} nominations')
+		}
+	}
+	println('PASS host-snapshot-invalid-batch-emits-nothing')
+
+	mut names := []string{cap: 16}
+	mut expected_limit := ''
+	for index in 0 .. 16 {
+		name := 'capture-${index}'
+		names << name
+		expected_limit += f.enrolled(name, name, '${name}@example.test')!
+	}
+	at_limit := f.account_command('capture-limit', ['ssh-snapshot-batch', ...names], '')!
+	over_limit := f.account_command('capture-over-limit', ['ssh-snapshot-batch', ...names, 'alice'], '')!
+	if at_limit.status != 0 || at_limit.stdout != expected_limit || over_limit.status == 0
+		|| over_limit.stdout != '' || !over_limit.stderr.contains('1 to 16 account names') {
+		return error('host snapshot failed the 16-account boundary')
+	}
+	println('PASS host-snapshot-maximum-cardinality')
+	return mixed.stdout
+}
+
 fn exercise_batch(f Fixture, absent string, expected_absence string) !string {
 	alice := f.enrolled('batch-match', 'alice', 'Alice.Cert@example.test')!
 	bob := f.enrolled('batch-drift', 'bob', 'previous.bob@example.test')!
 	duplicate := f.snapshot('batch-duplicate', 'duplicate')!
-	inputs := alice + bob + absent
+	inputs := exercise_snapshot_capture(f, alice + bob + absent)!
 	batch := f.batch_command('mixed', inputs, 'ca.pem')!
 	if batch.status != 0 || !batch.stdout.starts_with('vinix-ssh-reconciliation-batch\t1\t3\n') {
 		return error('mixed batch failed')

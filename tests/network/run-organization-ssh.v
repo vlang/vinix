@@ -91,7 +91,8 @@ fn run() ! {
 	os.cp(repository + '/build-support/sshd/vinix.conf',
 		stage + '/etc/ssh/sshd_config.d/90-vinix.conf')!
 	os.cp(repository + '/build-support/sshd/vinix-sshd.pam', stage + '/etc/pam.d/vinix-sshd')!
-	mut required := ['VINIX ORGANIZATION SSH: PASS', 'VINIX REVIEWED SSH RECONCILIATION: PASS']
+	mut required := ['VINIX ORGANIZATION SSH: PASS', 'VINIX REVIEWED SSH RECONCILIATION: PASS',
+		'VINIX HOST SSH BATCH SNAPSHOT: PASS']
 	if os.args.len == 7 {
 		issuer := os.abs_path(os.args[6])
 		if !os.is_executable(issuer) { return error('supply the compiled vinix-ssh-issue command') }
