@@ -313,6 +313,35 @@ The ISO fixture checks both AArch64 executables and the original X11 library
 against their APKs. It replaces the shared library to exercise the final
 match list and checks the copied firmware's image digest.
 
+## TinyCC in the V compiler layer
+
+The AArch64 and amd64 V compiler stages record their four pinned Alpine v3.24
+APKs in `/usr/share/vinix/provenance/alpine-tcc.json`. Each record includes
+the selected version, archive SHA-256, declared license and available Alpine
+recipe metadata. The builders retain the selection as `tcc-packages` beside
+the downloaded APKs for receipt replay.
+
+The image manifest's optional `alpine_tcc` field binds the receipt and lists
+regular files at their original paths whose bytes match the APKs. Vinix
+patches the packaged `stddef.h` for musl compatibility, so the changed header
+appears in the regular image inventory outside the APK match list. The V
+compiler is built separately from its selected V source revision.
+
+Rebuild the V layer with `./scripts/build-v-aarch64.sh` or
+`./scripts/build-v-amd64.sh`, then include it in the desktop build. Earlier
+images and manifests verify with the field absent. The fixture uses the
+staged executable, libraries, and both an unchanged and a patched header.
+
+```sh
+v -cc clang -path '@vlib|@vmodules|.|build-support|tools/accounts' \
+  -o /tmp/vinix-image-manifest build-support/isoboot/imagemanifest/main.v
+v -cc clang -path '@vlib|@vmodules|build-support' \
+  run tests/iso-tcc-provenance /tmp/vinix-image-manifest \
+  aarch64 build-aarch64-v/staging /path/to/new-state
+```
+
+Use `x86_64` and `build-amd64-v/staging` for the amd64 layer.
+
 ## Verification
 
 Both userland build scripts completed with development tools enabled. The

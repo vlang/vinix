@@ -152,6 +152,7 @@ fetch_alpine_tcc_package "$TCC_PACKAGE" "$TCC_PACKAGE_SHA256"
 fetch_alpine_tcc_package "$TCC_DEV_PACKAGE" "$TCC_DEV_PACKAGE_SHA256"
 fetch_alpine_tcc_package "$TCC_LIBS_PACKAGE" "$TCC_LIBS_PACKAGE_SHA256"
 fetch_alpine_tcc_package "$TCC_STATIC_PACKAGE" "$TCC_STATIC_PACKAGE_SHA256"
+TCC_PACKAGES=("$TCC_PACKAGE" "$TCC_DEV_PACKAGE" "$TCC_LIBS_PACKAGE" "$TCC_STATIC_PACKAGE")
 
 echo "==> Translating V $V_COMMIT for $VINIX_ARCH-linux-musl..."
 # The compiler itself uses the mature hosted Linux/musl runtime. The installed
@@ -241,7 +242,7 @@ install -m644 "$SOURCE_DIR/v.mod" "$STAGING/usr/lib/vlang/v.mod"
 # the Mach-O compatibility path and never return. Replace those host-generated
 # artifacts with Alpine's native TCC packages below.
 rm -rf "$STAGING/usr/lib/vlang/thirdparty/tcc"
-for package in "$TCC_PACKAGE" "$TCC_DEV_PACKAGE" "$TCC_LIBS_PACKAGE" "$TCC_STATIC_PACKAGE"; do
+for package in "${TCC_PACKAGES[@]}"; do
     tar xzf "$DOWNLOADS/$package" -C "$STAGING"
 done
 rm -f "$STAGING/.PKGINFO" "$STAGING/.SIGN"*
@@ -279,6 +280,16 @@ if [ ! -f "$STAGING/usr/lib/libtcc.so" ] || \
     echo "ERROR: native TCC or V self-host sources are incomplete" >&2
     exit 1
 fi
+
+printf 'community\t%s\n' "${TCC_PACKAGES[@]}" > "$BUILD_DIR/tcc-packages"
+# A custom download location may not have Alpine's mirror layout.
+tcc_repository="${TCC_ALPINE_REPOSITORY%/}"
+tcc_mirror=
+case "$tcc_repository" in
+    */community/"$VINIX_ARCH") tcc_mirror="${tcc_repository%/community/$VINIX_ARCH}" ;;
+esac
+"$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/alpine-provenance.v" \
+    stage tcc "$STAGING" "$VINIX_ARCH" "$tcc_mirror" "$BUILD_DIR/tcc-packages" "$DOWNLOADS"
 
 echo "    compiler: $(du -h "$STAGING/usr/lib/vlang/v" | cut -f1)"
 echo "    layer:    $(du -sh "$STAGING" | cut -f1)"
