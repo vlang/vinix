@@ -182,3 +182,47 @@ staged file. If a check fails, the original boot order remains the
 fallback. Shut down the VM before attaching a working copy of the
 staged file for its next cold boot.
 [Health-gated promotion qualification](../tests/installed-health-ssh/README.md)
+
+### Select a retained template for the next launch
+
+Keep one private template directory per VM. Seed it with the frozen
+original VARS file and the source SHA-256 from its reviewed firmware
+plan. The initial expected selection is `none`.
+
+```sh
+mkdir -m 700 "$template_bank"
+/tmp/vinix-uefi-boot-once select-template "$template_bank" none \
+    "$frozen_vars" "$frozen_sha" "$current_esp"
+```
+
+After a successful health-gated promotion, use its `firmware.sha256` as
+`promoted_sha`. The old digest identifies the selection you approve
+replacing. The tool checks the digest and default EFI partition before
+atomically switching `boot-vars.fd` to the new retained template.
+`selected-template` reports the checked selection.
+
+```sh
+/tmp/vinix-uefi-boot-once select-template "$template_bank" "$frozen_sha" \
+    "$promoted_vars" "$promoted_sha" "$candidate_esp"
+/tmp/vinix-uefi-boot-once selected-template "$template_bank"
+/tmp/vinix-uefi-boot-once prepare-template "$template_bank" "$promoted_sha" \
+    "$new_working_vars"
+```
+
+The directory holds read-only templates named by their SHA-256. Attach
+the new private writable copy as the VARS drive when launching the VM.
+Use a fresh output name for every prepared copy. An outdated selection
+approval or a missing or modified template produces an error.
+
+To restore the old order after a failed trial, select the retained
+original with the promoted digest as the expected current selection.
+Prepare a writable copy of the restored template before relaunching.
+
+```sh
+/tmp/vinix-uefi-boot-once select-template "$template_bank" "$promoted_sha" \
+    "$template_bank/vars-${frozen_sha}.fd" "$frozen_sha" "$current_esp"
+/tmp/vinix-uefi-boot-once prepare-template "$template_bank" "$frozen_sha" \
+    "$new_restored_vars"
+```
+
+[Template selection and recovery qualification](../tests/installed-health-ssh/README.md#template-selection-and-recovery-qualification)

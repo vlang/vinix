@@ -49,6 +49,19 @@ first-frame receipts against the signed image and expected EFI slot.
     "$new_state_dir/promote.stdout" "$cold_boot_state_dir"
 ```
 
+Pass the compiled OVMF tool after the state directory to exercise the
+template selector. The runner selects the retained original, switches to
+the promoted template and boots its prepared working copy twice. Then it
+restores the archived original, prepares another copy and verifies a fresh
+signed receipt from the original slot.
+
+```sh
+/tmp/vinix-slot-test --boot-health-staged /tmp/vinix-system-update \
+    "$signed_slot_workspace" "$healthy_trial_workspace" \
+    "$new_state_dir/promote.stdout" "$new_cold_boot_state_dir" \
+    /tmp/vinix-uefi-boot-once
+```
+
 ## Qualification
 
 Revision `d58a1e242` passed the native update reviewer tests and two runs

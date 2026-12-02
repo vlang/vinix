@@ -20,6 +20,14 @@ pub:
 	fingerprint string
 }
 
+fn default_esp(vars Variables) !string {
+	if vars.order.len == 0 {
+		return error('firmware has no persistent BootOrder')
+	}
+	entry := vars.boots[le16(vars.order, 0)] or { return error('first BootOrder entry is missing') }
+	return esp_uuid(entry) or { return error('first BootOrder entry is not an active Vinix GPT loader') }
+}
+
 fn select_slots(image []u8, current string, next string) !(Selection, Variables) {
 	current_esp := normalize_uuid(current)!
 	next_esp := normalize_uuid(next)!
@@ -27,17 +35,12 @@ fn select_slots(image []u8, current string, next string) !(Selection, Variables)
 		return error('current and next EFI partitions must differ')
 	}
 	vars := read_variables(image)!
-	if vars.order.len == 0 {
-		return error('firmware has no persistent BootOrder')
+	if default_esp(vars)! != current_esp {
+		return error('first BootOrder entry names a different EFI partition')
 	}
 	mut order := []u16{cap: vars.order.len / 2}
 	for i := 0; i < vars.order.len; i += 2 {
 		order << le16(vars.order, i)
-	}
-	default := vars.boots[order[0]] or { return error('first BootOrder entry is missing') }
-	default_esp := esp_uuid(default) or { return error('first BootOrder entry is not an active Vinix GPT loader') }
-	if default_esp != current_esp {
-		return error('first BootOrder entry names a different EFI partition')
 	}
 	mut candidates := []u16{}
 	for id, entry in vars.boots {

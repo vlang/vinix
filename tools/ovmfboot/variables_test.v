@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 module ovmfboot
 
+import crypto.sha256
 import encoding.hex
 import os
 import rand
@@ -245,4 +246,104 @@ fn test_promotion_refuses_stale_or_wrong_operation_approval_and_never_replaces_o
 		assert err.msg().contains('output path already exists')
 	}
 	assert os.read_file(output)! == 'keep me'
+}
+
+fn test_firmware_templates_select_prepare_and_restore() ! {
+	work := os.join_path(os.temp_dir(), 'vinix-template-' + rand.uuid_v4())
+	os.mkdir(work, mode: 0o700)!
+	defer { os.rmdir_all(work) or {} }
+	bank := os.join_path(work, 'bank')
+	os.mkdir(bank, mode: 0o700)!
+	original := os.join_path(work, 'original.fd')
+	promoted := os.join_path(work, 'promoted.fd')
+	data := options_with_order(1, [u8(1), 0, 42, 0, 10, 0, 0, 0])
+	original_sha := sha256.hexhash(data.bytestr())
+	os.write_file_array(original, data)!
+	plan := review_promotion(original, current_uuid, alternate_uuid)!
+	promotion := stage_promotion(plan.fingerprint, original, current_uuid, alternate_uuid, promoted)!
+	if _ := selected_template(bank) { return error('reported a selection in an empty bank') }
+	if _ := select_template(bank, 'none', original, original_sha, alternate_uuid) {
+		return error('accepted a different default ESP')
+	}
+	first := select_template(bank, 'none', original, original_sha, current_uuid)!
+	assert first.previous_sha256 == ''
+	assert first.selected == selected_template(bank)!
+	assert os.stat(os.join_path(bank, first.selected.name))!.mode & 0o777 == 0o400
+
+	if _ := select_template(bank, 'none', promoted, promotion.sha256, alternate_uuid) {
+		return error('accepted a stale selection')
+	}
+	changed := select_template(bank, original_sha, promoted, promotion.sha256, alternate_uuid)!
+	assert changed.previous_sha256 == original_sha
+	assert changed.selected == selected_template(bank)!
+	assert changed.selected.default_esp == alternate_uuid
+	working := os.join_path(work, 'working.fd')
+	if _ := prepare_template(bank, original_sha, working) { return error('copied a stale selection') }
+	assert !os.exists(working)
+	prepare_template(bank, promotion.sha256, working)!
+	assert os.stat(working)!.mode & 0o777 == 0o600
+	assert os.read_bytes(working)! == os.read_bytes(promoted)!
+	if _ := prepare_template(bank, promotion.sha256, working) { return error('replaced a working image') }
+	os.write_file(working, 'simulated firmware changes')!
+	assert selected_template(bank)! == changed.selected
+
+	retained := os.join_path(bank, first.selected.name)
+	restored := select_template(bank, promotion.sha256, retained, original_sha, current_uuid)!
+	assert restored.selected == first.selected
+	assert restored.previous_sha256 == promotion.sha256
+	assert os.read_bytes(retained)! == data
+}
+
+fn test_firmware_template_rejects_unsafe_selector_targets_and_busy_bank() ! {
+	work := os.join_path(os.temp_dir(), 'vinix-template-safety-' + rand.uuid_v4())
+	os.mkdir(work, mode: 0o700)!
+	defer { os.rmdir_all(work) or {} }
+	bank := os.join_path(work, 'bank')
+	os.mkdir(bank, mode: 0o700)!
+	source := os.join_path(work, 'original.fd')
+	data := options_with_order(1, [u8(1), 0, 42, 0, 10, 0, 0, 0])
+	sha := sha256.hexhash(data.bytestr())
+	os.write_file_array(source, data)!
+	selector := os.join_path(bank, template_link_name)
+	os.symlink(source, selector)!
+	if _ := select_template(bank, 'none', source, sha, current_uuid) {
+		return error('accepted a selector outside its bank')
+	}
+	os.rm(selector)!
+	os.write_file(selector, 'keep this file')!
+	if _ := select_template(bank, 'none', source, sha, current_uuid) {
+		return error('accepted a regular selector file')
+	}
+	assert os.read_file(selector)! == 'keep this file'
+	os.rm(selector)!
+	busy := open_template_bank(bank, C.LOCK_EX)!
+	defer { C.close(busy.fd) }
+	if _ := select_template(bank, 'none', source, sha, current_uuid) {
+		return error('accepted a concurrent selection against a locked bank')
+	}
+	assert os.ls(bank)!.len == 0
+}
+
+fn test_firmware_template_detects_modified_archives() ! {
+	work := os.join_path(os.temp_dir(), 'vinix-template-replaced-' + rand.uuid_v4())
+	os.mkdir(work, mode: 0o700)!
+	defer { os.rmdir_all(work) or {} }
+	bank := os.join_path(work, 'bank')
+	os.mkdir(bank, mode: 0o700)!
+	source := os.join_path(work, 'source.fd')
+	mut data := options_with_order(1, [u8(1), 0, 42, 0, 10, 0, 0, 0])
+	sha := sha256.hexhash(data.bytestr())
+	os.write_file_array(source, data)!
+	selected := select_template(bank, 'none', source, sha, current_uuid)!
+	retained := os.join_path(bank, selected.selected.name)
+	os.chmod(retained, 0o600)!
+	data[variable_region_end] ^= 1
+	os.write_file_array(retained, data)!
+	os.chmod(retained, 0o400)!
+	output := os.join_path(work, 'copy.fd')
+	if _ := prepare_template(bank, sha, output) { return error('copied a changed selected template') }
+	if _ := select_template(bank, sha, source, sha, current_uuid) {
+		return error('reused an existing generation with incorrect bytes')
+	}
+	assert !os.exists(output)
 }
