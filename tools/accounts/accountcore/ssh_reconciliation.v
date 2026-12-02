@@ -50,7 +50,7 @@ fn valid_sha256_hex(value string) bool {
 		&& (it < `a` || it > `f`))
 }
 
-fn valid_ssh_authority_fingerprint(value string) bool {
+pub fn valid_ssh_authority_fingerprint(value string) bool {
 	return value.len == 50 && value.starts_with('SHA256:')
 		&& !value[7..].bytes().any((it < `a` || it > `z`) && (it < `A` || it > `Z`)
 		&& (it < `0` || it > `9`) && it != `+` && it != `/`)
@@ -85,13 +85,10 @@ pub fn parse_ssh_enrollment_snapshot(text string) !SshEnrollmentSnapshot {
 pub fn parse_ssh_directory_review(text string) !SshDirectoryReview {
 	lines := text.split('\n')
 	if lines.len != 8 || lines[0] != ssh_directory_review_header || lines[7] != ''
-		|| !valid_review_field(lines[1], 'server\t', 259)
-		|| !lines[2].starts_with('trust-sha256\t')
-		|| !valid_sha256_hex(lines[2]['trust-sha256\t'.len..])
-		|| !valid_review_field(lines[3], 'base\t', 512)
 		|| !lines[4].starts_with('result\t') || !lines[5].starts_with('directory-principal\t') {
 		return error('expected one SSH directory review')
 	}
+	source := parse_ssh_directory_source(lines[1..4])!
 	snapshot := parse_ssh_enrollment_snapshot(lines[6] + '\n')!
 	result := lines[4]['result\t'.len..]
 	principal := lines[5]['directory-principal\t'.len..]
@@ -105,14 +102,24 @@ pub fn parse_ssh_directory_review(text string) !SshDirectoryReview {
 		return error('SSH directory result and principal disagree')
 	}
 	return SshDirectoryReview{
-		source:    SshDirectorySource{
-			server:       lines[1]['server\t'.len..]
-			trust_digest: lines[2]['trust-sha256\t'.len..]
-			base:         lines[3]['base\t'.len..]
-		}
+		source:    source
 		result:    result
 		principal: principal
 		snapshot:  snapshot
+	}
+}
+
+pub fn parse_ssh_directory_source(lines []string) !SshDirectorySource {
+	if lines.len != 3 || !valid_review_field(lines[0], 'server\t', 259)
+		|| !lines[1].starts_with('trust-sha256\t')
+		|| !valid_sha256_hex(lines[1]['trust-sha256\t'.len..])
+		|| !valid_review_field(lines[2], 'base\t', 512) {
+		return error('invalid SSH directory source')
+	}
+	return SshDirectorySource{
+		server:       lines[0]['server\t'.len..]
+		trust_digest: lines[1]['trust-sha256\t'.len..]
+		base:         lines[2]['base\t'.len..]
 	}
 }
 

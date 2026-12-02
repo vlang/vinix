@@ -15,7 +15,7 @@ import time
 
 fn C.fstat(int, &C.stat) int
 
-const usage = 'Usage\n  vinix-ssh-directory HOST PORT TRUST_PEM BASE_DN ACCOUNT\n  vinix-ssh-directory --reconcile HOST PORT TRUST_PEM BASE_DN < ENROLLMENT.tsv\n  vinix-ssh-directory --reconcile-batch HOST PORT TRUST_PEM BASE_DN < ENROLLMENTS.tsv\n  vinix-ssh-directory --select-review ACCOUNT < BATCH.tsv\n'
+const usage = 'Usage\n  vinix-ssh-directory HOST PORT TRUST_PEM BASE_DN ACCOUNT\n  vinix-ssh-directory --reconcile HOST PORT TRUST_PEM BASE_DN < ENROLLMENT.tsv\n  vinix-ssh-directory --reconcile-batch HOST PORT TRUST_PEM BASE_DN < ENROLLMENTS.tsv\n  vinix-ssh-directory --select-review ACCOUNT < BATCH.tsv\n  vinix-ssh-directory --review-fleet INVENTORY NEW_RECEIPT_DIR AUTHORITY HOST PORT TRUST_PEM BASE_DN HOST_ALIAS [HOST_ALIAS ...]\n  vinix-ssh-directory --inspect-fleet RECEIPT_DIR\n  vinix-ssh-directory --select-fleet-review INVENTORY RECEIPT_DIR SHA256 HOST_ALIAS ACCOUNT\n'
 const ca_limit = 128 * 1024
 const wire_timeout = 10 * time.second
 
@@ -108,20 +108,7 @@ fn (directory Directory) reconcile(snapshot accountcore.SshEnrollmentSnapshot) !
 	}
 }
 
-fn run(arguments []string) ! {
-	if arguments.len == 0 || arguments == ['--help'] || arguments == ['help'] {
-		print(usage)
-		return
-	}
-	if arguments[0] == '--select-review' {
-		if arguments.len != 2 || !accountcore.valid_name(arguments[1]) { return error(usage) }
-		print(select_review(accountcore.read_ssh_reconciliation_batch_fd(0)!, arguments[1])!)
-		return
-	}
-	batch := arguments[0] == '--reconcile-batch'
-	reconcile := batch || arguments[0] == '--reconcile'
-	args := if reconcile { arguments[1..] } else { arguments }
-	if args.len != (if reconcile { 4 } else { 5 }) { return error(usage) }
+fn directory_settings(args []string) !Directory {
 	host, port, trust, base := args[0], directory_port(args[1])!, args[2], args[3]
 	if !valid_host(host) { return error('expected a DNS name or IPv4 address for the LDAP server') }
 	if !valid_base(base) { return error('invalid LDAP search base') }
@@ -131,20 +118,54 @@ fn run(arguments []string) ! {
 		trust_digest: sha256.hexhash(pem)
 		base:         base
 	}
+	return Directory{host, port, pem, source}
+}
+
+fn run(arguments []string) ! {
+	if arguments.len == 0 || arguments == ['--help'] || arguments == ['help'] {
+		print(usage)
+		return
+	}
+	match arguments[0] {
+		'--review-fleet' {
+			if arguments.len < 9 { return error(usage) }
+			return review_fleet(arguments[1..])
+		}
+		'--inspect-fleet' {
+			if arguments.len != 2 { return error(usage) }
+			return inspect_fleet(arguments[1])
+		}
+		'--select-fleet-review' {
+			if arguments.len != 6 { return error(usage) }
+			return select_fleet_review(arguments[1..])
+		}
+		'--select-review' {
+			if arguments.len != 2 || !accountcore.valid_name(arguments[1]) { return error(usage) }
+			print(select_review(accountcore.read_ssh_reconciliation_batch_fd(0)!, arguments[1])!)
+			return
+		}
+		else {}
+	}
+	batch := arguments[0] == '--reconcile-batch'
+	reconcile := batch || arguments[0] == '--reconcile'
+	args := if reconcile { arguments[1..] } else { arguments }
+	if args.len != (if reconcile { 4 } else { 5 }) { return error(usage) }
+	directory := directory_settings(args[..4])!
 	if batch {
-		print(review_batch(Directory{host, port, pem, source}, accountcore.read_ssh_reconciliation_batch_fd(0)!)!)
+		snapshots := parse_snapshot_batch(accountcore.read_ssh_reconciliation_batch_fd(0)!)!
+		print(review_batch(directory, snapshots)!)
 		return
 	}
 	if reconcile {
 		snapshot := accountcore.parse_ssh_enrollment_snapshot(accountcore.read_ssh_reconciliation_fd(0)!)!
-		print(Directory{host, port, pem, source}.reconcile(snapshot)!.encode())
+		print(directory.reconcile(snapshot)!.encode())
 		return
 	}
 	account := args[4]
 	if !accountcore.valid_name(account) { return error('invalid Vinix account name') }
-	found, review := lookup(host, port, pem, base, account, '')!
+	found, review := lookup(directory.host, directory.port, directory.pem, directory.source.base, account, '')!
 	if !found { return error('directory match not found') }
-	println('vinix-ssh-directory\t1\n${source.encode()}\naccount\t${review.account}\nprincipal\t${review.principal}')
+	println('vinix-ssh-directory\t1\n${directory.source.encode()}\naccount\t${review.account}\nprincipal\t${review.principal}')
 }
 
 fn main() {

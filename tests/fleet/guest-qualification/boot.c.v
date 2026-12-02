@@ -52,7 +52,7 @@ fn build_repository(arch string, state string, stage string) ! {
 	}) + '\n')!
 }
 
-fn stage_guest(host hwhost.Host, input string, state string, client_public string) !(string, string) {
+fn stage_guest(host hwhost.Host, input string, state string, client_public string, with_directory bool) !(string, string) {
 	stage := state + '/stage'
 	for name in ['bin', 'etc/pam.d', 'etc/ssh', 'etc/vinix', 'etc/vinix-packages', 'home', 'lib',
 		'root/fleet-fixture', 'run/user', 'usr/bin', 'usr/sbin', 'usr/lib/security', 'usr/lib/ssh',
@@ -88,6 +88,12 @@ fn stage_guest(host hwhost.Host, input string, state string, client_public strin
 		directory := if name == 'auth' { 'bin' } else { 'sbin' }
 		os.cp(binary, stage + '/usr/${directory}/vinix-${name}')!
 	}
+	if with_directory {
+		binary := hwhost.build_program_with_flags(host, host.root + '/tools/accounts/admin.v', build,
+			'vinix-admin', ['.', 'tools/accounts'], ['-manualfree', '-enable-globals'])!
+		os.cp(binary, stage + '/usr/bin/vinix-admin')!
+		os.cp(host.root + '/tools/accounts/actions/account-ssh-inventory', stage + '/usr/share/vinix/actions/account-ssh-inventory')!
+	}
 	package_binary := hwhost.build_program_with_flags(host, host.root + '/tools/packages/main.v', build,
 		'vinix-package', ['.', 'tools/accounts'], ['-manualfree', '-enable-globals'])!
 	os.cp(package_binary, stage + '/usr/bin/vinix-package')!
@@ -116,6 +122,7 @@ fn start_target(host hwhost.Host, name string, port int, state string, kernel st
 	os.cp(key_file, stage_key)!
 	defer { os.rm(stage_key) or {} }
 	os.chmod(stage_key, 0o600)!
+	os.write_file(stage + '/root/fleet-fixture/host-name', name)!
 	initramfs := hwhost.build_initramfs(guest, 'fleet-packaged-ssh', state, stage)!
 	media := hwhost.boot_media(host, kernel, initramfs, '', state)!
 	mut command := [host.qemu]

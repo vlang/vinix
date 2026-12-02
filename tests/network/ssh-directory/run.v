@@ -32,6 +32,7 @@ struct Fixture {
 	results string
 	backend u16
 	front   u16
+	fleet   []string
 }
 
 fn checked(args []string, output string) ! {
@@ -171,6 +172,15 @@ fn exercise(pid int, context voidptr) ! {
 	if f.account != '' {
 		exercise_reconciliation(f)!
 	}
+	if f.fleet.len > 0 {
+		result := sourcecommand.capture([ ...f.fleet, f.front.str(), f.work + '/ca.pem'],
+			os.environ(), 420, 128 * 1024, unsafe { nil })!
+		os.write_file(f.results + '/fleet-guest.log', result.stdout + result.stderr)!
+		if result.status != 0 || !result.stdout.contains('FLEET DIRECTORY PASS') {
+			return error('fleet directory guest qualification failed, see ${f.results}/fleet-guest.log')
+		}
+		print(result.stdout)
+	}
 	// The SDK retains and reaps the owned PID after the callback.
 	if C.kill(pid, C.SIGTERM) != 0 { return os.error_posix() }
 }
@@ -184,11 +194,15 @@ fn run_proxy(pid int, context voidptr) ! {
 	if C.kill(pid, C.SIGTERM) != 0 { return os.error_posix() }
 }
 
-fn fixture(args []string) ! {
+fn fixture(arguments []string) ! {
+	separator := arguments.index('--fleet')
+	args := if separator >= 0 { arguments[..separator] } else { arguments }
+	fleet := if separator >= 0 { arguments[separator + 1..] } else { []string{} }
 	if args.len !in [5, 6] {
-		return error('expected DIRECTORY_COMMAND SLAPD SLAPADD SCHEMA_DIR NEW_STATE_DIR [ACCOUNT_COMMAND]')
+		return error('expected DIRECTORY_COMMAND SLAPD SLAPADD SCHEMA_DIR NEW_STATE_DIR [ACCOUNT_COMMAND] [--fleet FLEET_GUEST ARCH KERNEL NETWORK_ROOT FLEET_BINARY FLEET_STATE PORT1 PORT2]')
 	}
 	lookup, slapd, slapadd, schema, results := os.abs_path(args[0]), os.abs_path(args[1]), os.abs_path(args[2]), os.abs_path(args[3]), os.abs_path(args[4])
+	if separator >= 0 && fleet.len != 8 { return error('expected the fleet guest launcher and seven arguments') }
 	account := if args.len == 6 { os.abs_path(args[5]) } else { '' }
 	os.mkdir(results, mode: 0o700)!
 	work := sourcecommand.temporary('vinix-ssh-directory')!
@@ -228,7 +242,8 @@ fn fixture(args []string) ! {
 	backend := vacant_port()!
 	mut frontend := vacant_port()!
 	for frontend == backend { frontend = vacant_port()! }
-	f := Fixture{lookup, account, slapd, work, results, backend, frontend}
+	fleet_command := if fleet.len > 0 { [os.abs_path(fleet[0]), ...fleet[1..], lookup] } else { []string{} }
+	f := Fixture{lookup, account, slapd, work, results, backend, frontend, fleet_command}
 	_ = sourcecommand.run_logged_owned([f.slapd, '-d', '1', '-f', '${work}/slapd.conf', '-h',
 		'ldap://127.0.0.1:${backend}/'], {}, unsafe { nil }, '${results}/slapd.log', false, work, run_proxy,
 		unsafe { &f }, 0.5)!

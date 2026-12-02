@@ -3,6 +3,7 @@ module main
 
 import crypto.sha256
 import os
+import tools.fleet.fleetcore
 import tools.packages.pkgcore
 import tools.packages.pkgprotocol
 import tools.sourcecommand
@@ -17,34 +18,11 @@ const ssh_report_limit = 512 * 1024
 const receipt_limit = 8 * 1024 * 1024
 const usage = 'Usage\n  vinix-fleet review INVENTORY LOCK NEW_RECEIPT_DIR HOST [HOST ...]\n  vinix-fleet inspect RECEIPT_DIR\n  vinix-fleet audit INVENTORY RECEIPT_DIR SHA256 HOST [HOST ...]\n  vinix-fleet apply INVENTORY RECEIPT_DIR SHA256 HOST\n'
 
-fn ssh_arguments(ssh string, pins string, host Host, terminal bool, command []string) []string {
-	mut args := [ssh, '-F', '/dev/null', '-S', 'none', '-p', host.port.str(), '-l', host.user,
-		'-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'HostKeyAlgorithms=ssh-ed25519',
-		'-o', 'HostKeyAlias=${host.alias()}', '-o', 'UserKnownHostsFile="${pins}"', '-o',
-		'GlobalKnownHostsFile=none', '-o', 'CheckHostIP=no', '-o', 'UpdateHostKeys=no', '-o',
-		'ClearAllForwardings=yes', '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o',
-		'ConnectTimeout=8', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=2']
-	args << if terminal { ['-t'] } else { ['-T', '-n'] }
-	args << ['--', host.address, remote_tool]
-	args << command
-	return args
-}
-
-fn ssh_pins(work string, hosts []Host) !string {
-	path := os.abs_path(os.join_path(work, 'known_hosts'))
-	// OpenSSH expands percent and environment tokens even in quoted settings.
-	if path.bytes().any(it < 32 || it == 127 || it in [u8(`%`), `$`, `"`, `\\`]) {
-		return error('temporary directory path is incompatible with OpenSSH host pinning')
-	}
-	os.write_file(path, hosts.map('${it.alias()} ssh-ed25519 ${it.key}\n').join(''))!
-	return path
-}
-
 fn read_ssh(args []string) !sourcecommand.Output {
 	return sourcecommand.capture(args, os.environ(), 120, ssh_report_limit, unsafe { nil })
 }
 
-fn failed_ssh(host Host, result sourcecommand.Output) IError {
+fn failed_ssh(host fleetcore.Host, result sourcecommand.Output) IError {
 	mut detail := []u8{cap: 512}
 	for byte in result.stderr {
 		if detail.len == 512 { break }
@@ -54,7 +32,7 @@ fn failed_ssh(host Host, result sourcecommand.Output) IError {
 }
 
 fn review_fleet(args []string) ! {
-	hosts := select_hosts(read_inventory(args[0])!, args[3..])!
+	hosts := fleetcore.select_hosts(fleetcore.read_inventory(args[0])!, args[3..])!
 	lock_body := pkgcore.read_metadata(args[1])!
 	mut document := pkgprotocol.decode_deployment_document(lock_body)!
 	defer { document.close() }
@@ -70,10 +48,10 @@ fn review_fleet(args []string) ! {
 	ssh := os.find_abs_path_of_executable('ssh')!
 	work := sourcecommand.temporary('vinix-fleet')!
 	defer { os.rmdir_all(work) or {} }
-	pins := ssh_pins(work, hosts)!
+	pins := fleetcore.ssh_pins(work, hosts)!
 	mut entries := []Entry{cap: hosts.len}
 	for host in hosts {
-		result := read_ssh(ssh_arguments(ssh, pins, host, false, ['--json', 'deployment-add-review',
+		result := read_ssh(fleetcore.ssh_arguments(ssh, pins, host, .disabled, [remote_tool, '--json', 'deployment-add-review',
 			host.lock_path, digest])) or { return error('${host.name} review failed: ${err}') }
 		if result.status != 0 { return failed_ssh(host, result) }
 		mut review := checked_review(host, result.stdout.trim_space(), document.architecture, names)!
@@ -90,14 +68,14 @@ fn review_fleet(args []string) ! {
 		names:        names
 		entries:      entries
 	})!
-	write_receipt(args[2], text)!
+	fleetcore.write_receipt(args[2], text)!
 	println('Captured ${entries.len} host reviews. Receipt SHA-256 ${sha256.hexhash(text)}')
 }
 
-fn audit_fleet(ssh string, pins string, receipt Receipt, hosts []Host) int {
+fn audit_fleet(ssh string, pins string, receipt Receipt, hosts []fleetcore.Host) int {
 	mut code := 0
 	for host in hosts {
-		result := read_ssh(ssh_arguments(ssh, pins, host, false, ['--json', 'deployment-add-audit',
+		result := read_ssh(fleetcore.ssh_arguments(ssh, pins, host, .disabled, [remote_tool, '--json', 'deployment-add-audit',
 			host.lock_path, receipt.lock_sha256])) or {
 			eprintln('${host.name} audit unavailable: ${err}')
 			code = 1
@@ -126,13 +104,13 @@ fn audit_fleet(ssh string, pins string, receipt Receipt, hosts []Host) int {
 	return code
 }
 
-fn apply_host(ssh string, pins string, receipt Receipt, host Host) ! {
+fn apply_host(ssh string, pins string, receipt Receipt, host fleetcore.Host) ! {
 	entry := receipt.entries.filter(it.host.name == host.name)[0]
 	mut review := pkgprotocol.decode_review(entry.report)!
 	defer { review.close() }
 	println('Applying the reviewed additions on ${host.name} (${host.user}@${host.address}:${host.port})')
 	flush_stdout()
-	argv := ssh_arguments(ssh, pins, host, true, ['admin', 'deployment-add-apply', review.fingerprint,
+	argv := fleetcore.ssh_arguments(ssh, pins, host, .terminal, [remote_tool, 'admin', 'deployment-add-apply', review.fingerprint,
 		host.lock_path, receipt.lock_sha256])
 	// Inherit the current terminal and foreground process group. The remote
 	// package client owns the administrator password prompt and its receipt.
@@ -152,8 +130,8 @@ fn read_operation(operation string, args []string) !int {
 	}
 	receipt, digest := load_receipt(args[1])!
 	if digest != args[2] { return error('the receipt differs from the approved SHA-256') }
-	hosts := select_hosts(receipt.entries.map(it.host), args[3..])!
-	current := select_hosts(read_inventory(args[0])!, args[3..])!
+	hosts := fleetcore.select_hosts(receipt.entries.map(it.host), args[3..])!
+	current := fleetcore.select_hosts(fleetcore.read_inventory(args[0])!, args[3..])!
 	for index, host in hosts {
 		if host != current[index] {
 			return error('${host.name} differs from the reviewed inventory entry')
@@ -165,7 +143,7 @@ fn read_operation(operation string, args []string) !int {
 	ssh := os.find_abs_path_of_executable('ssh')!
 	work := sourcecommand.temporary('vinix-fleet')!
 	defer { os.rmdir_all(work) or {} }
-	pins := ssh_pins(work, hosts)!
+	pins := fleetcore.ssh_pins(work, hosts)!
 	if operation == 'audit' { return audit_fleet(ssh, pins, receipt, hosts) }
 	apply_host(ssh, pins, receipt, hosts[0])!
 	return 0

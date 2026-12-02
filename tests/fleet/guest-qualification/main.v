@@ -184,15 +184,13 @@ fn (fixture &Fixture) deploy(first &Target, second &Target) ! {
 	require_status(fixture.apply(['apply', inventory, receipt, digest, second.name], test_password)!, 0,
 		['second apply confirmed'])!
 	fixture.audit(audit, lock_digest, [true, true])!
-	for target in [first, second] {
-		target.remote(work, ['/bin/busybox', 'touch', '/home/fleet-admin/finish'], env)!
-	}
 }
 
 fn run() ! {
-	if os.args.len != 8 || os.args[1] !in ['aarch64', 'x86_64']! {
-		return error('usage: fleet-guest ARCH KERNEL PACKAGED_NETWORK_ROOT FLEET_BINARY NEW_STATE_DIR PORT1 PORT2')
+	if os.args.len !in [8, 11] || os.args[1] !in ['aarch64', 'x86_64']! {
+		return error('usage: fleet-guest ARCH KERNEL PACKAGED_NETWORK_ROOT FLEET_BINARY NEW_STATE_DIR PORT1 PORT2 [DIRECTORY_BINARY LDAP_PORT LDAP_TRUST_PEM]')
 	}
+	directory := os.args.len == 11
 	hwhost.watch_interrupts()
 	host := hwhost.find_host(hwhost.find_root(@FILE)!, os.args[1], '')!
 	kernel, input, fleet, work := os.abs_path(os.args[2]), os.abs_path(os.args[3]), os.abs_path(os.args[4]), os.abs_path(os.args[5])
@@ -205,7 +203,7 @@ fn run() ! {
 	client := work + '/client'
 	checked(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', client], {})!
 	defer { os.rm(client) or {} }
-	stage, guest := stage_guest(host, input, work, client + '.pub')!
+	stage, guest := stage_guest(host, input, work, client + '.pub', directory)!
 	socket := work + '/agent.sock'
 	mut agent := hwhost.start_child(['ssh-agent', '-D', '-a', socket], {}, work + '/agent.log')!
 	defer { agent.stop() }
@@ -225,6 +223,12 @@ fn run() ! {
 	os.write_file(work + '/known_hosts', 'fixture-first ssh-ed25519 ${first.key}\nfixture-second ssh-ed25519 ${second.key}\n')!
 	fixture := Fixture{ fleet: fleet, work: work, environment: env }
 	fixture.deploy(&first, &second)!
+	if directory {
+		fixture.review_directory(&first, &second, os.abs_path(os.args[8]), os.args[9], os.abs_path(os.args[10]))!
+	}
+	for target in [&first, &second] {
+		target.remote(work, ['/bin/busybox', 'touch', '/home/fleet-admin/finish'], env)!
+	}
 	first.wait_serial('HWTEST PASS fleet-packaged-ssh', 20)!
 	second.wait_serial('HWTEST PASS fleet-packaged-ssh', 20)!
 	println('FLEET QEMU PASS two pinned OpenSSH hosts, SFTP, reviewed PTY apply, individual audit and package integrity')

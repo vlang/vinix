@@ -16,6 +16,8 @@ const account = '/usr/sbin/vinix-account'
 const package_tool = '/usr/bin/vinix-package'
 const auth_socket = '/run/vinix/auth.sock'
 const home = '/home/fleet-admin'
+const authority = 'SHA256:17l6/d0eYT4dFTS7ILvmeQB1U2/CoGfBn24IwpCKDiU'
+const authority_key = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPxrTfNmMulh28wJPHCbaKjF2/O+n8YBFXthnpOo2hJp\n'
 
 fn checked(argv []string, input string) !string {
 	mut command := os.new_process(argv[0])
@@ -59,6 +61,9 @@ fn setup_account() !u32 {
 	checked([account, 'init'], '')!
 	password := '/root/fleet-fixture/password'
 	checked([account, 'add', user, 'Fleet fixture administrator', 'admin'], password)!
+	if os.exists('/usr/bin/vinix-admin') {
+		setup_directory(password)!
+	}
 	os.rm(password)!
 	uid := checked(['/bin/busybox', 'id', '-u', user], '')!.trim_space().u32()
 	if uid < 1000 { return error('fixture SSH account requires an ordinary UID') }
@@ -74,6 +79,17 @@ fn setup_account() !u32 {
 	os.mkdir(runtime, mode: 0o700)!
 	os.chown(runtime, int(uid), int(uid))!
 	return uid
+}
+
+fn setup_directory(password string) ! {
+	name := os.read_file('/root/fleet-fixture/host-name')!
+	public := '/root/fleet-fixture/authority.pub'
+	os.write_file(public, authority_key)!
+	for key in ['alice', 'retired'] {
+		checked([account, 'add', key, 'Enrollment fixture', 'standard'], password)!
+		principal := if key == 'alice' && name == 'first' { 'Alice.Cert@example.test' } else { '${key}.${name}@example.test' }
+		checked([account, 'ssh-enroll', key, principal, authority], public)!
+	}
 }
 
 fn setup_packages() ! {
@@ -105,6 +121,7 @@ fn verify_packages(uid u32) ! {
 fn qualify() ! {
 	os.chmod('/root', 0o700)!
 	os.chmod('/etc/shadow', 0o600)!
+	os.chmod('/var/log/vinix', 0o700)!
 	uid := setup_account()!
 	setup_packages()!
 	checked(['/bin/busybox', 'ip', 'link', 'set', 'lo', 'up'], '')!
@@ -128,6 +145,16 @@ fn qualify() ! {
 	defer { stop(mut sshd) }
 	wait_path(home + '/finish', 180, mut sshd)!
 	verify_packages(uid)!
+	if os.exists('/usr/bin/vinix-admin') {
+		audit := os.read_file('/var/log/vinix/auth.log')!
+		if !audit.contains('uid=${uid} run account-ssh-inventory as ${user}: exit 0') {
+			return error('missing SSH inventory administrator audit')
+		}
+		for key in ['alice', 'retired'] {
+			checked([account, 'ssh-snapshot', key], '')!
+		}
+		println('FLEET DIRECTORY uid=${uid} audited inventory and retained both local enrollments')
+	}
 }
 
 fn main() {

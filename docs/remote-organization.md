@@ -163,6 +163,53 @@ Keep the exported inventory under administrator control. Applying a
 withdrawal still requires selecting one reviewed absence and asking the
 original Vinix host to recheck that account's enrollment.
 
+### Review SSH enrollment across pinned hosts
+
+Use `vinix-ssh-directory` on a macOS or Linux workstation with the
+[six-field fleet inventory](fleet-deployment.md#prepare-the-inventory-and-lock).
+The directory review uses the named administrator, address, port and pinned
+Ed25519 SSH server key from each selected row. The deployment lock path is
+required by the shared inventory format. Use `/unused` for a host without
+a package deployment lock.
+
+Select up to eight distinct host aliases and one SSH user authority
+fingerprint. Enter the Vinix administrator password separately for each
+named host at a foreground terminal. The client passes each password to the
+fixed `vinix-admin users ssh-inventory` command after OpenSSH authenticates
+the pinned server and logs in with a public-key identity. Each host supplies
+up to 16 snapshots from one account lock. The LDAP client verifies the
+directory's TLS certificate and hostname and looks up each enrollment.
+
+```sh
+/tmp/vinix-ssh-directory --review-fleet inventory.tsv nightly-ssh-review \
+    "$ssh_user_ca_fingerprint" directory.example.org 636 ldap-ca.pem \
+    'dc=example,dc=org' lab-one lab-two
+/tmp/vinix-ssh-directory --inspect-fleet nightly-ssh-review
+```
+
+The command creates the private receipt directory only after all the
+selected hosts return valid inventories and all required LDAP searches
+succeed. A host with no enrollments for the specified authority is listed
+with an empty inventory and requires no LDAP query. Inspect the directory
+source, authority, host identity and individual results before using a
+receipt. Collection takes place independently on each host.
+
+Select an `absent` result for exactly one host and account using the
+approved SHA-256 printed by `--inspect-fleet`. The current inventory must
+match the reviewed row. The selector prints the destination and its pin
+on standard error and writes the single report to standard output.
+
+```sh
+/tmp/vinix-ssh-directory --select-fleet-review inventory.tsv nightly-ssh-review \
+    "$approved_receipt_sha256" lab-two alice > alice.lab-two.review.tsv
+```
+
+Transfer the selected report to that verified host through the existing
+administrative channel. Run `sudo /usr/sbin/vinix-account ssh-revoke-reviewed
+alice < alice.lab-two.review.tsv` there only after approving the absence
+finding. The host checks that the enrolled account and its revision still
+match. Fleet collection and selection leave each host's enrollment intact.
+
 ## Check and renew a user certificate
 
 To check a candidate Ed25519 user certificate against the current enrollment,
@@ -345,6 +392,12 @@ v -cc cc -path '@vlib|@vmodules|.' -o /tmp/vinix-directory-fixture \
     /path/to/slapd /path/to/slapadd /path/to/schema /path/to/new-state-dir \
     /tmp/vinix-account
 ```
+
+The same fixture can pass its live LDAP listener to two disposable Vinix
+guests. Build the [fleet workstation tool and QEMU launcher](fleet-deployment.md#packaged-openssh-in-qemu)
+and append `--fleet` followed by the same launcher command and seven
+arguments shown there. The LDAP fixture supplies the listener port and
+certificate path. Run once per architecture with its packaged SSH root.
 
 The fixture checks an exact lookup and refusal for an untrusted CA, a
 certificate name mismatch, an absent search base, a case-folded account

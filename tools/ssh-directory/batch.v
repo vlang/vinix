@@ -24,7 +24,7 @@ fn validate_snapshot_batch(snapshots []accountcore.SshEnrollmentSnapshot) ! {
 	}
 }
 
-fn review_batch(directory Directory, text string) !string {
+fn parse_snapshot_batch(text string) ![]accountcore.SshEnrollmentSnapshot {
 	lines := text.split('\n')
 	if lines.len < 2 || lines.len > accountcore.max_ssh_reconciliation_batch + 1
 		|| lines.last() != '' {
@@ -35,6 +35,10 @@ fn review_batch(directory Directory, text string) !string {
 		snapshots << accountcore.parse_ssh_enrollment_snapshot(line + '\n')!
 	}
 	validate_snapshot_batch(snapshots)!
+	return snapshots
+}
+
+fn review_batch(directory Directory, snapshots []accountcore.SshEnrollmentSnapshot) !string {
 	mut result := ['${batch_review_header}${snapshots.len}\n']
 	for snapshot in snapshots {
 		review := directory.reconcile(snapshot) or { return error('${snapshot.account}: ${err.msg()}') }
@@ -43,7 +47,7 @@ fn review_batch(directory Directory, text string) !string {
 	return result.join('')
 }
 
-fn select_review(text string, account string) !string {
+fn parse_review_batch(text string) ![]accountcore.SshDirectoryReview {
 	lines := text.split('\n')
 	if lines.len < 2 || !lines[0].starts_with(batch_review_header) || lines.last() != '' {
 		return error('expected a complete versioned LDAP review batch')
@@ -54,9 +58,8 @@ fn select_review(text string, account string) !string {
 		|| lines.len != count * review_line_count + 2 {
 		return error('LDAP review batch count does not match its reports')
 	}
-	mut snapshots := []accountcore.SshEnrollmentSnapshot{cap: count}
+	mut reviews := []accountcore.SshDirectoryReview{cap: count}
 	mut source := accountcore.SshDirectorySource{}
-	mut selected := ''
 	for index in 0 .. count {
 		start := 1 + index * review_line_count
 		review := accountcore.parse_ssh_directory_review(lines[start..start + review_line_count].join('\n') + '\n')!
@@ -65,14 +68,15 @@ fn select_review(text string, account string) !string {
 		} else if source != review.source {
 			return error('LDAP review batch mixes directory sources')
 		}
-		snapshots << review.snapshot
-		if review.snapshot.account == account {
-			selected = review.encode()
-		}
+		reviews << review
 	}
-	validate_snapshot_batch(snapshots)!
-	if selected == '' {
-		return error('the LDAP review batch has no report for ${account}')
+	validate_snapshot_batch(reviews.map(it.snapshot))!
+	return reviews
+}
+
+fn select_review(text string, account string) !string {
+	for review in parse_review_batch(text)! {
+		if review.snapshot.account == account { return review.encode() }
 	}
-	return selected
+	return error('the LDAP review batch has no report for ${account}')
 }
