@@ -5,6 +5,7 @@ import apkprovenance
 import crypto.sha256
 import json2
 import limineprovenance
+import nativedesktopprovenance
 import os
 import tarstream
 import tools.packages.pkgcore
@@ -65,6 +66,7 @@ struct Image {
 	alpine_ruby            ?apkprovenance.Layer           @[omitempty]
 	alpine_go              ?apkprovenance.Layer           @[omitempty]
 	limine                 ?limineprovenance.Layer       @[omitempty]
+	native_desktop         ?nativedesktopprovenance.Layer @[omitempty]
 	members                []Member
 }
 
@@ -166,6 +168,7 @@ fn capture_archive(path string, iso Artifact, architecture string, receipt ?Arti
 	mut alpine_release := ''
 	mut installed_release := ''
 	mut alpine_receipts := map[string]string{}
+	mut native_receipt := ''
 	mut buffer := []u8{len: 64 * 1024}
 	for {
 		item := reader.next() or {
@@ -184,8 +187,12 @@ fn capture_archive(path string, iso Artifact, architecture string, receipt ?Arti
 		names[name] = true
 		mut digest := ''
 		is_alpine_receipt := name in alpine_receipt_paths
+		is_native_receipt := name == nativedesktopprovenance.receipt_path
 		if is_alpine_receipt && (!item.regular() || item.size == 0 || item.size > apkprovenance.max_receipt_bytes) {
 			return error('invalid Alpine provenance member: ${name}')
+		}
+		if is_native_receipt && (!item.regular() || item.size == 0 || item.size > nativedesktopprovenance.max_receipt_bytes) {
+			return error('invalid native desktop provenance member: ${name}')
 		}
 		if item.regular() {
 			mut receipt_bytes := []u8{}
@@ -200,7 +207,7 @@ fn capture_archive(path string, iso Artifact, architecture string, receipt ?Arti
 					break
 				}
 				hash.write(buffer[..n])!
-				if is_alpine_receipt { receipt_bytes << buffer[..n] }
+				if is_alpine_receipt || is_native_receipt { receipt_bytes << buffer[..n] }
 				if is_marker {
 					value := buffer[..n].bytestr()
 					if name == '/etc/alpine-release' {
@@ -213,6 +220,9 @@ fn capture_archive(path string, iso Artifact, architecture string, receipt ?Arti
 			digest = hash.sum([]u8{}).hex()
 			if is_alpine_receipt {
 				alpine_receipts[name] = receipt_bytes.bytestr()
+			}
+			if is_native_receipt {
+				native_receipt = receipt_bytes.bytestr()
 			}
 			if name.starts_with('/usr/share/licenses/') {
 				notice_paths << name
@@ -262,6 +272,23 @@ fn capture_archive(path string, iso Artifact, architecture string, receipt ?Arti
 			}
 		}
 	}
+	mut native_desktop := ?nativedesktopprovenance.Layer(none)
+	if native_receipt != '' {
+		mut files := map[string]nativedesktopprovenance.File{}
+		for member in members {
+			if member.path in nativedesktopprovenance.executable_paths || member.path == nativedesktopprovenance.boot_link {
+				files[member.path] = nativedesktopprovenance.File{
+					path: member.path
+					kind: member.type
+					mode: if member.type == 'symlink' { 0 } else { member.mode }
+					bytes: member.bytes
+					sha256: member.sha256
+					target: member.target
+				}
+			}
+		}
+		native_desktop = nativedesktopprovenance.match_image(native_receipt, architecture, files)!
+	}
 	return Image{
 		iso:                    iso
 		initramfs:              initramfs
@@ -277,6 +304,7 @@ fn capture_archive(path string, iso Artifact, architecture string, receipt ?Arti
 		alpine_x11_legacy_glx:  alpine_layer(alpine_layers, apkprovenance.x11_legacy_glx_receipt_path)
 		alpine_ruby:            alpine_layer(alpine_layers, apkprovenance.ruby_receipt_path)
 		alpine_go:              alpine_layer(alpine_layers, apkprovenance.go_receipt_path)
+		native_desktop:         native_desktop
 		members:                members
 	}
 }
@@ -404,7 +432,11 @@ fn run() ! {
 	if os.args.len == 4 && os.args[1] == 'check-checksums' {
 		return check_checksums(os.args[2], os.args[3])
 	}
-	return error('usage: image-manifest record ISO ARCH TAG CHANNEL REPO CHECKOUT COMMIT UI2 V [PACKAGE_RECEIPT]\n       image-manifest verify ISO MANIFEST [PACKAGE_RECEIPT]\n       image-manifest check-checksums MANIFEST SHA256SUMS')
+	if os.args.len == 4 && os.args[1] == 'native-receipt' {
+		print(nativedesktopprovenance.record(os.args[2], os.args[3])!)
+		return
+	}
+	return error('usage: image-manifest record ISO ARCH TAG CHANNEL REPO CHECKOUT COMMIT UI2 V [PACKAGE_RECEIPT]\n       image-manifest verify ISO MANIFEST [PACKAGE_RECEIPT]\n       image-manifest check-checksums MANIFEST SHA256SUMS\n       image-manifest native-receipt ARCH QUALIFICATION_PROOF')
 }
 
 fn main() {

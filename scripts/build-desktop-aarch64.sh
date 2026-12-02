@@ -2177,6 +2177,15 @@ fi
 if [ -x "$STAGING/usr/bin/vox" ]; then
     CONTENT_KEY_INPUTS+=("$STAGING/usr/bin/vox" "$STAGING/usr/libexec/vinix-vox")
 fi
+NATIVE_DESKTOP_PROVENANCE="$STAGING/usr/share/vinix/provenance/native-desktop.json"
+if [ -n "${VINIX_AARCH64_NATIVE_DESKTOP_RECEIPT:-}" ]; then
+    mkdir -p "$(dirname "$NATIVE_DESKTOP_PROVENANCE")"
+    install -m644 "$VINIX_AARCH64_NATIVE_DESKTOP_RECEIPT" "$NATIVE_DESKTOP_PROVENANCE"
+    CONTENT_KEY_INPUTS+=("$NATIVE_DESKTOP_PROVENANCE")
+else
+    # A reused staging tree may still carry a receipt from an earlier build.
+    rm -f "$NATIVE_DESKTOP_PROVENANCE"
+fi
 "$SCRIPT_DIR/build-support/content-key" \
     "${CONTENT_KEY_INPUTS[@]}" > "$CONTENT_KEY_EXPECTED"
 if [ "$WITH_STEAM" -eq 1 ]; then

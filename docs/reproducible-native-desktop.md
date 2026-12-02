@@ -44,6 +44,58 @@ these native executables and their staged overlay. The full initramfs also
 contains base userland and separately staged package and application layers.
 [Fixed-input ISO assembly checks](reproducible-iso-assembly.md)
 
+## Bind a qualification to a release image
+
+Build the image manifest tool, then generate a receipt from each architecture's
+qualification proof directory.
+
+```sh
+vinix_repo="$PWD"
+v -cc cc -path "@vlib|@vmodules|$vinix_repo|$vinix_repo/build-support|$vinix_repo/tools/accounts" \
+    -o /tmp/vinix-image-manifest build-support/isoboot/imagemanifest/main.v
+/tmp/vinix-image-manifest native-receipt x86_64 /path/to/amd64-state/proof > /tmp/native-desktop-amd64.json
+/tmp/vinix-image-manifest native-receipt aarch64 /path/to/aarch64-state/proof > /tmp/native-desktop-aarch64.json
+```
+
+The tool checks both overlay archives for identical SHA-256 digests and
+compares the four input archives to the proof's `inputs/SHA256SUMS`. The
+receipt identifies the Vinix and ui2 Git archive commits and records each
+archive's `LICENSE` SHA-256. It records the epoch, sysroot, V runtime, native
+compiler, linker, strip tool, host C compiler and the qualified overlay by
+SHA-256 where applicable. Keep the qualification bundle as the source of the
+build logs, license texts and archived inputs.
+
+Set `VINIX_AMD64_NATIVE_DESKTOP_RECEIPT` and
+`VINIX_AARCH64_NATIVE_DESKTOP_RECEIPT` to the corresponding absolute receipt
+paths for `scripts/deploy-iso.sh` or the desktop builders. Use the same source,
+sysroot, compiler installation and `SOURCE_DATE_EPOCH` as the qualification.
+The builders install the selected receipt at
+`/usr/share/vinix/provenance/native-desktop.json`. The normal image manifest
+`record` and `verify` commands check the installed executable types, byte
+lengths, modes and SHA-256 digests. They also check the diagnostic boot link's
+type and target. When all match, `image.native_desktop` includes the complete
+receipt and its SHA-256. Images built without the receipt retain their existing
+manifest format.
+
+Generate receipts from trusted qualification evidence. For a published image,
+verify the release checksum signature to authenticate the image and manifest,
+then verify that the final initramfs matches the embedded receipt. A staged
+receipt from an older build fails this check when any covered file changes.
+Source license hashes describe the Vinix and ui2 source archives. The
+qualification procedure controls build inputs for the five native executables.
+[Verify a signed release](release-management.md#verify-a-signed-release)
+
+To exercise manifest recording and verification without building a release,
+run the fixture with the tool and the two existing proof directories on the
+same filesystem as the new state path. It packages the qualified executables
+in small ISO fixtures and retains the receipts and verification logs.
+
+```sh
+v -cc cc -path '@vlib|@vmodules|.|build-support|tools/accounts' \
+    run tests/native-desktop-release/main.v /path/to/new-state /tmp/vinix-image-manifest \
+    "$PWD" /path/to/ui2 "$(command -v v)" /path/to/amd64-state/proof /path/to/aarch64-state/proof
+```
+
 ## Qualification result
 
 On December 2, 2026, both cold builds per architecture passed on Apple Silicon
@@ -71,3 +123,18 @@ with SHA-256
 `b4ad363030d487bbdb9bd51b3bfbc3be08bf252f73c610b59e9e8ee6d8d69795`.
 The read-back check verified the complete archive root’s bytes, paths,
 file types, modes and link targets. Use `zstd --long=27` to decode the bundle.
+
+The release receipt fixture reused those qualified executables for both
+architectures. It recorded and verified each fixture ISO and refused the
+changed diagnostics link and wrong-architecture proof. The image manifest
+tests also covered changed executable bytes and modes, missing and hardlinked
+members, duplicate and malformed receipts, and images without native desktop
+receipts. The AArch64 content key changed when the receipt was added or replaced.
+
+The fixture manifests used release metadata from checkout
+`efeebdae635b6f80b95dabfc674fd20d365ae690`. The native source revisions are
+the fixed inputs listed above. Read-back verified the receipts, fixture image
+manifests and logs retained at
+`~/.local/state/vinix/section18-native-receipt/native-desktop-release-receipts.tar.gz`
+with SHA-256
+`4a0a39816166e9cd24f3d0a2fc95ef8836979f26d7f51952809ce0ba3800682e`.

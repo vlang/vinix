@@ -106,6 +106,14 @@ coverage of remaining prebuilt layers, and external toolchain and layer pins
 remain open.
 [Alpine userland provenance](alpine-userland-provenance.md)
 
+### Native desktop source and licenses
+
+Desktop builders can embed a receipt from two matching fixed-input builds.
+The image manifest verifies the compositor, four services and diagnostics
+boot symlink against the qualified overlay. It includes the archived Vinix
+and ui2 source revisions and license digests, the build epoch and toolchain
+input digests. [Prepare and verify a native desktop receipt](reproducible-native-desktop.md#bind-a-qualification-to-a-release-image)
+
 ### Limine bootloader source and licenses
 
 Both ISO builders ship Limine's BSD-2-Clause license and its complete

@@ -513,6 +513,11 @@ if [ "$WITH_VENDETTA" -eq 1 ]; then
         x86_64 "$V" "$CLANG" "$SYSROOT" \
         "${VINIX_VENDETTA_CACHE:-$BUILD_DIR/vendetta-cache}" "$STAGING"
 fi
+if [ -n "${VINIX_AMD64_NATIVE_DESKTOP_RECEIPT:-}" ]; then
+    mkdir -p "$STAGING/usr/share/vinix/provenance"
+    install -m644 "$VINIX_AMD64_NATIVE_DESKTOP_RECEIPT" \
+        "$STAGING/usr/share/vinix/provenance/native-desktop.json"
+fi
 INITRAMFS_TMP="$(mktemp "$BUILD_DIR/.initramfs-desktop.tar.XXXXXX")"
 trap 'rm -f "$INITRAMFS_TMP"' EXIT
 tar --format=ustar -cf "$INITRAMFS_TMP" -C "$STAGING" .
