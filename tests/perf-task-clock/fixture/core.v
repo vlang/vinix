@@ -9,6 +9,7 @@ module fixture
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mount.h>
+#include <sys/resource.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -20,6 +21,7 @@ struct C.pthread_t {}
 @[typedef]
 struct C.pthread_barrier_t {}
 struct C.timespec { tv_sec i64 tv_nsec i64 }
+struct C.rusage { ru_nvcsw i64 ru_nivcsw i64 }
 
 fn C.syscall(i64, ...) i64
 fn C.fcntl(i32, i32, ...) i32
@@ -44,6 +46,7 @@ fn C.pthread_barrier_init(&C.pthread_barrier_t, voidptr, u32) i32
 fn C.pthread_barrier_wait(&C.pthread_barrier_t) i32
 fn C.pthread_barrier_destroy(&C.pthread_barrier_t) i32
 fn C.clock_gettime(i32, &C.timespec) i32
+fn C.getrusage(i32, &C.rusage) i32
 fn C.usleep(u32) i32
 fn C.setgroups(u32, voidptr) i32
 fn C.setgid(u32) i32
@@ -67,9 +70,11 @@ const format_running = u64(1 << 1)
 const format_id = u64(1 << 2)
 const format_group = u64(1 << 3)
 const format_lost = u64(1 << 4)
+const count_context_switches = u64(3)
 const cloexec = u64(1 << 3)
 const continuation_fd = i32(40)
 const discarded_fd = i32(41)
+const switch_continuation_fd = i32(42)
 const replaced_fd = i32(55)
 const replacements = 400
 const slab_classes = 18
@@ -93,6 +98,12 @@ mut:
 	live  [slab_classes]u64
 }
 
+struct ContextSample {
+	count   u64
+	enabled u64
+	running u64
+}
+
 struct ReplaceContext {
 	fallback i32
 mut:
@@ -109,7 +120,7 @@ fn fail(stage i32) {
 	}
 }
 
-fn open_clock(attr &Attr, pid i32, cpu i32, group i32, flags u64) i32 {
+fn open_event(attr &Attr, pid i32, cpu i32, group i32, flags u64) i32 {
 	return i32(C.syscall(C.SYS_perf_event_open, attr, i64(pid), i64(cpu), i64(group), flags))
 }
 
@@ -145,20 +156,20 @@ fn wait_ok(pid i32) bool {
 
 fn counter_abi(linux bool) {
 	mut attr := Attr{}
-	if sizeof(Attr) != 128 || open_clock(unsafe { nil }, 0, -1, -1, 0) != -1 || errno() != C.EFAULT { fail(5) }
+	if sizeof(Attr) != 128 || open_event(unsafe { nil }, 0, -1, -1, 0) != -1 || errno() != C.EFAULT { fail(5) }
 	attr.size = 8
-	if open_clock(unsafe { &attr }, 0, -1, -1, 0) != -1 || errno() != C.E2BIG || attr.size < 64 { fail(6) }
+	if open_event(unsafe { &attr }, 0, -1, -1, 0) != -1 || errno() != C.E2BIG || attr.size < 64 { fail(6) }
 	attr.size = 0 // Original ABI shorthand.
-	fd := open_clock(unsafe { &attr }, 0, -1, -1, cloexec)
+	fd := open_event(unsafe { &attr }, 0, -1, -1, cloexec)
 	if fd < 0 || C.fcntl(fd, C.F_GETFD) != C.FD_CLOEXEC || read_count(fd) != 0 { fail(7) }
 	mut scratch := u64(0)
 	if unsafe { C.read(fd, &scratch, 7) } != -1 || errno() != C.ENOSPC { fail(8) }
 	if C.ioctl(fd, 0x24ff, u64(0)) != -1 || errno() != C.ENOTTY { fail(9) }
-	if open_clock(unsafe { &attr }, 0, -1, -1, 1 << 20) != -1 || errno() != C.EINVAL { fail(10) }
+	if open_event(unsafe { &attr }, 0, -1, -1, 1 << 20) != -1 || errno() != C.EINVAL { fail(10) }
 	if !linux {
-		if open_clock(unsafe { &attr }, C.getppid(), -1, -1, 0) != -1 || errno() != C.EACCES { fail(11) }
+		if open_event(unsafe { &attr }, C.getppid(), -1, -1, 0) != -1 || errno() != C.EACCES { fail(11) }
 		attr.period = 1
-		if open_clock(unsafe { &attr }, 0, -1, -1, 0) != -1 || errno() != C.EOPNOTSUPP { fail(12) }
+		if open_event(unsafe { &attr }, 0, -1, -1, 0) != -1 || errno() != C.EOPNOTSUPP { fail(12) }
 	}
 	duplicate := C.dup(fd)
 	if duplicate < 0 || C.fcntl(duplicate, C.F_GETFD) != 0 || C.close(fd) != 0 { fail(13) }
@@ -193,7 +204,7 @@ fn counter_metadata(linux bool) {
 		format := u64(flags)
 		if format & format_group != 0 { continue }
 		attr := Attr{read_format: format}
-		fd := open_clock(unsafe { &attr }, 0, -1, -1, 0)
+		fd := open_event(unsafe { &attr }, 0, -1, -1, 0)
 		if fd < 0 { fail(60) }
 		mut id := u64(0)
 		if unsafe { C.ioctl(fd, ioc_id, &id) } != 0 || id == 0 || id == previous_id { fail(61) }
@@ -220,11 +231,11 @@ fn counter_metadata(linux bool) {
 	if !linux {
 		group := Attr{read_format: format_group}
 		unknown := Attr{read_format: u64(1) << 63}
-		if open_clock(unsafe { &group }, 0, -1, -1, 0) != -1 || errno() != C.EOPNOTSUPP
-			|| open_clock(unsafe { &unknown }, 0, -1, -1, 0) != -1 || errno() != C.EOPNOTSUPP { fail(66) }
+		if open_event(unsafe { &group }, 0, -1, -1, 0) != -1 || errno() != C.EOPNOTSUPP
+			|| open_event(unsafe { &unknown }, 0, -1, -1, 0) != -1 || errno() != C.EOPNOTSUPP { fail(66) }
 	}
 	attr := Attr{read_format: format_enabled | format_running | format_id | format_lost}
-	fd := open_clock(unsafe { &attr }, 0, -1, -1, 0)
+	fd := open_event(unsafe { &attr }, 0, -1, -1, 0)
 	duplicate := C.dup(fd)
 	if fd < 0 || duplicate < 0 { fail(67) }
 	mut id := u64(0)
@@ -256,7 +267,7 @@ fn counter_metadata(linux bool) {
 fn worker(context voidptr) voidptr {
 	attr := Attr{flags: 0}
 	tid := i32(C.syscall(C.SYS_gettid))
-	fd := open_clock(unsafe { &attr }, tid, -1, -1, cloexec)
+	fd := open_event(unsafe { &attr }, tid, -1, -1, cloexec)
 	if fd < 0 { fail(21) }
 	burn()
 	unsafe { *&i32(context) = fd }
@@ -274,11 +285,94 @@ fn final_count() {
 	if read_count(fd) != 0 || C.close(fd) != 0 { fail(24) }
 }
 
+fn sleep_for_switches(times int) {
+	for _ in 0 .. times {
+		if C.usleep(5000) != 0 { fail(91) }
+	}
+}
+
+fn thread_switches() u64 {
+	mut usage := C.rusage{}
+	if unsafe { C.getrusage(1, &usage) } != 0 { fail(73) } // Linux RUSAGE_THREAD.
+	return u64(usage.ru_nvcsw) + u64(usage.ru_nivcsw)
+}
+
+fn read_switches(fd i32) ContextSample {
+	mut sample := ContextSample{}
+	if unsafe { C.read(fd, &sample, sizeof(ContextSample)) } != i64(sizeof(ContextSample)) { fail(74) }
+	return sample
+}
+
+fn context_switch_counter() {
+	attr := Attr{config: count_context_switches, read_format: format_enabled | format_running}
+	fd := open_event(unsafe { &attr }, 0, -1, -1, 0)
+	if fd < 0 { fail(75) }
+	duplicate := C.dup(fd)
+	if duplicate < 0 { fail(76) }
+	sleep_for_switches(4)
+	initial := read_switches(duplicate)
+	if initial.count != 0 || initial.enabled != 0 || initial.running != 0 { fail(77) }
+	do_ioctl(duplicate, ioc_enable)
+	before := thread_switches()
+	sleep_for_switches(8)
+	switches := thread_switches() - before
+	do_ioctl(fd, ioc_disable)
+	stopped := read_switches(fd)
+	if switches < 8 || stopped.count < switches || stopped.count > switches + 8
+		|| stopped.enabled == 0 || stopped.enabled != stopped.running { fail(78) }
+	sleep_for_switches(4)
+	if read_switches(duplicate) != stopped { fail(79) }
+	child := C.fork()
+	if child < 0 { fail(80) }
+	if child == 0 {
+		sleep_for_switches(3)
+		if read_switches(duplicate) != stopped { fail(81) }
+		do_ioctl(duplicate, ioc_reset)
+		C._exit(0)
+	}
+	if !wait_ok(child) { fail(82) }
+	reset := read_switches(fd)
+	if reset.count != 0 || reset.enabled != stopped.enabled || reset.running != stopped.running { fail(83) }
+	do_ioctl(fd, ioc_enable)
+	sleep_for_switches(5)
+	do_ioctl(duplicate, ioc_disable)
+	restarted := read_switches(fd)
+	if restarted.count < 5 || restarted.enabled <= stopped.enabled
+		|| restarted.enabled != restarted.running || C.close(duplicate) != 0 || C.close(fd) != 0 { fail(84) }
+}
+
+fn context_worker(context voidptr) voidptr {
+	attr := Attr{config: count_context_switches, flags: 0}
+	tid := i32(C.syscall(C.SYS_gettid))
+	fd := open_event(unsafe { &attr }, tid, -1, -1, cloexec)
+	if fd < 0 { fail(85) }
+	sleep_for_switches(8)
+	unsafe { *&i32(context) = fd }
+	return unsafe { nil }
+}
+
+fn final_switch_count() {
+	mut fd := i32(-1)
+	mut worker_id := C.pthread_t{}
+	if unsafe { C.pthread_create(&worker_id, nil, context_worker, &fd) != 0
+		|| C.pthread_join(worker_id, nil) != 0 } || fd < 0 { fail(86) }
+	final := read_count(fd)
+	sleep_for_switches(4)
+	if final < 8 || read_count(fd) != final { fail(87) }
+	do_ioctl(fd, ioc_reset)
+	if read_count(fd) != 0 || C.close(fd) != 0 { fail(88) }
+}
+
 fn exec_with_clock() {
 	attr := Attr{flags: 0}
-	fd := open_clock(unsafe { &attr }, 0, -1, -1, 0)
+	fd := open_event(unsafe { &attr }, 0, -1, -1, 0)
 	if fd < 0 || C.dup2(fd, continuation_fd) != continuation_fd
 		|| C.fcntl(fd, C.F_DUPFD_CLOEXEC, discarded_fd) != discarded_fd || C.close(fd) != 0 { fail(26) }
+	switch_attr := Attr{config: count_context_switches, flags: 0}
+	switch_fd := open_event(unsafe { &switch_attr }, 0, -1, -1, 0)
+	if switch_fd < 0 || C.dup2(switch_fd, switch_continuation_fd) != switch_continuation_fd
+		|| C.close(switch_fd) != 0 { fail(89) }
+	sleep_for_switches(4)
 	unsafe {
 		argv := [c'/sbin/init', c'--perf-exec', &char(nil)]!
 		C.execv(c'/sbin/init', voidptr(&argv[0]))
@@ -312,7 +406,7 @@ fn replacing_worker(argument voidptr) voidptr {
 	mut context := unsafe { &ReplaceContext(argument) }
 	attr := Attr{}
 	for _ in 0 .. replacements {
-		fd := open_clock(unsafe { &attr }, 0, -1, -1, 0)
+		fd := open_event(unsafe { &attr }, 0, -1, -1, 0)
 		if fd < 0 { fail(37) }
 		replace_fd(fd)
 		if C.close(fd) != 0 { fail(38) }
@@ -375,9 +469,10 @@ fn slab_snapshot() SlabCounts {
 }
 
 fn churn(count int) {
-	attr := Attr{}
-	for _ in 0 .. count {
-		fd := open_clock(unsafe { &attr }, 0, -1, -1, 0)
+	mut attr := Attr{}
+	for i in 0 .. count {
+		attr.config = if i & 1 == 0 { u64(1) } else { count_context_switches }
+		fd := open_event(unsafe { &attr }, 0, -1, -1, 0)
 		if fd < 0 { fail(49) }
 		duplicate := C.dup(fd)
 		if duplicate < 0 { fail(50) }
@@ -415,8 +510,11 @@ pub fn run(argc i32, argv &&char) i32 {
 	if argc == 2 && unsafe { C.strcmp(argv[1], c'--perf-exec') == 0 } {
 		if C.fcntl(discarded_fd, C.F_GETFD) != -1 || errno() != C.EBADF { fail(31) }
 		before := read_count(continuation_fd)
+		switches := read_count(switch_continuation_fd)
 		burn()
 		if read_count(continuation_fd) < before + 15000000 { fail(32) }
+		sleep_for_switches(6)
+		if switches < 4 || read_count(switch_continuation_fd) < switches + 6 { fail(90) }
 		return 0
 	}
 	linux := argc == 2 && unsafe { C.strcmp(argv[1], c'--linux-control') == 0 }
@@ -429,8 +527,11 @@ pub fn run(argc i32, argv &&char) i32 {
 		counter_abi(linux)
 		counter_metadata(linux)
 		final_count()
+		context_switch_counter()
+		final_switch_count()
 		exec_counter(false)
 		exec_counter(true)
+		C.puts(c'PERF SOFTWARE EVENTS: PASS CONTEXT SWITCHES')
 		if !linux {
 			concurrent_replace()
 			measure_churn()

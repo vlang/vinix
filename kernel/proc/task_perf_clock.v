@@ -2,6 +2,7 @@
 @[has_globals]
 module proc
 
+import katomic
 import kbudget
 import klock
 
@@ -12,12 +13,18 @@ import klock
 // lock. Live reads take the accounting lock after the task-clock lock.
 __global task_perf_lock klock.Lock
 
+pub struct TaskPerfSample {
+pub:
+	elapsed_ns u64
+	switches   u64
+}
+
 pub struct TaskPerfClock {
 mut:
 	task       &Thread = unsafe { nil }
 	references u64
 	paused     bool
-	final_ns   u64
+	final      TaskPerfSample
 	charge     kbudget.Charge
 }
 
@@ -47,13 +54,20 @@ pub fn (mut clock TaskPerfClock) release() {
 	unsafe { free(voidptr(clock)) }
 }
 
-pub fn (clock &TaskPerfClock) elapsed_ns() u64 {
+fn task_perf_sample(task &Thread, elapsed_ns u64) TaskPerfSample {
+	return TaskPerfSample{
+		elapsed_ns: elapsed_ns
+		switches: katomic.load(&task.usage.voluntary_switches) + katomic.load(&task.usage.involuntary_switches)
+	}
+}
+
+pub fn (clock &TaskPerfClock) sample() TaskPerfSample {
 	task_perf_lock.acquire()
 	defer { task_perf_lock.release() }
-	if clock.task == unsafe { nil } || clock.paused { return clock.final_ns }
+	if clock.task == unsafe { nil } || clock.paused { return clock.final }
 	// thread_cpu_time also serializes the current scheduled slice against
 	// IRQ accounting. Exec pauses here before changing the task's owner.
-	return thread_cpu_time(clock.task, 0)
+	return task_perf_sample(clock.task, thread_cpu_time(clock.task, 0))
 }
 
 pub fn pause_task_perf_clock_for_exec(mut task Thread) {
@@ -67,7 +81,7 @@ pub fn pause_task_perf_clock_for_exec(mut task Thread) {
 	owner.cpu_lock.acquire()
 	charge_cpu_locked(mut task, cpu_time_now_ns())
 	task.scheduled_at_ns = 0
-	task.perf_clock.final_ns = task.cpu_time_ns
+	task.perf_clock.final = task_perf_sample(task, task.cpu_time_ns)
 	task.perf_clock.paused = true
 	owner.cpu_lock.release()
 }
@@ -84,13 +98,13 @@ pub fn transfer_task_perf_clock(mut old_task Thread, mut new_task Thread) {
 }
 
 // Called before the exiting task changes Process, or after a sibling has
-// stopped it on all CPUs. Future reads retain only a scalar count.
+// stopped it on all CPUs. Future reads retain only the final sample.
 pub fn retire_task_perf_clock(mut task Thread) {
 	task_perf_lock.acquire()
 	defer { task_perf_lock.release() }
 	mut clock := task.perf_clock
 	if clock == unsafe { nil } { return }
-	if !clock.paused { clock.final_ns = thread_cpu_time(task, 0) }
+	if !clock.paused { clock.final = task_perf_sample(task, thread_cpu_time(task, 0)) }
 	clock.task = unsafe { nil }
 	task.perf_clock = unsafe { nil }
 }

@@ -1,12 +1,14 @@
-# Software task-clock qualification
+# Per-thread software perf event qualification
 
-An ordinary process can open a Linux `PERF_TYPE_SOFTWARE` event for
-`PERF_COUNT_SW_TASK_CLOCK` on the calling thread. Use `pid=0` or the caller's
-TID, `cpu=-1`, `group_fd=-1`, and optional `PERF_FLAG_FD_CLOEXEC`.
+An ordinary process can open a Linux `PERF_TYPE_SOFTWARE` event on the calling
+thread. `PERF_COUNT_SW_TASK_CLOCK` counts user and system CPU time in
+nanoseconds. `PERF_COUNT_SW_CONTEXT_SWITCHES` counts the task's voluntary and
+involuntary switches away from a CPU. Use `pid=0` or the caller's TID, `cpu=-1`,
+`group_fd=-1`, and optional `PERF_FLAG_FD_CLOEXEC`.
 `attr.disabled` controls the initial state. The default read format returns a
-single native `u64` count in nanoseconds. Enable, disable and reset operate on
-the shared event across `dup` and `fork`. The clock follows the calling task
-through exec and retains its final value after exit.
+single native `u64` count. Enable, disable and reset operate on the shared event
+across `dup` and `fork`. Each event follows the calling task through exec and
+retains its final value after exit.
 
 Select `PERF_FORMAT_TOTAL_TIME_ENABLED`, `PERF_FORMAT_TOTAL_TIME_RUNNING`,
 `PERF_FORMAT_ID` and `PERF_FORMAT_LOST` in `attr.read_format` to append the
@@ -17,23 +19,30 @@ event ID with `PERF_EVENT_IOC_ID`, even when `PERF_FORMAT_ID` is absent from
 the read format. Counting mode reports zero lost samples. See the
 [Linux perf UAPI](https://github.com/torvalds/linux/blob/v6.8/include/uapi/linux/perf_event.h).
 
-The kernel uses its per-thread user and system CPU accounting. Sleeping
-contributes no CPU time. CPU-wide or foreign-task monitoring, filters, event
-groups, exit notifications, sampling, and hardware counters remain open.
+Sleeping leaves the task clock unchanged while switching out to sleep adds to
+the context-switch count. The switch counter uses the same task accounting as
+`getrusage(RUSAGE_THREAD)`. CPU-wide or foreign-task monitoring, filters,
+event groups, exit notifications, sampling, and hardware counters remain open.
 
 ## Run
 
 Build matching kernels in separate worktrees. Run the fixture with the
 repository's native guest runner and retain the outputs in fresh directories.
+Set `VINIX_AARCH64_SYSROOT` if the ARM64 musl SDK is outside the repository's
+default build directory. To share the exact ARM64 ELF with Linux for the
+control below, follow the archive's fixture build commands and pass that ELF
+with `--prebuilt-init` in place of `--source`.
 
 ```sh
 tests/kernel-gaps/run-native --arch aarch64 --no-network \
   --kernel-dir /path/to/arm64/kernel --state-dir /path/to/arm64-results \
   --source tests/perf-task-clock/fixture/core.v \
+  --expect 'PERF SOFTWARE EVENTS: PASS CONTEXT SWITCHES' \
   --expect 'PERF TASK CLOCK: PASS UID/GID 1000' --fail 'FAIL: perf task clock'
 tests/kernel-gaps/run-native --arch x86_64 --no-network \
   --kernel-dir /path/to/x86/kernel --state-dir /path/to/x86-results \
   --source tests/perf-task-clock/fixture/core.v \
+  --expect 'PERF SOFTWARE EVENTS: PASS CONTEXT SWITCHES' \
   --expect 'PERF TASK CLOCK: PASS UID/GID 1000' --fail 'FAIL: perf task clock'
 ```
 
@@ -106,3 +115,33 @@ generated code, commands, and 39 verified SHA-256 entries.
 
 - Archive `/Users/alex/.local/state/vinix/section17-perf-read-format-20261202/qualification.tar.zst`
 - SHA-256 `e3cde647f0eb7d5d90ff1b4853d6b5e289cadec3b916ee0dc04d59e7bc7dd6fd`
+
+## Context-switch qualification
+
+On 2 December 2026, the context-switch event passed on AArch64 Vinix under
+QEMU HVF, x86-64 Vinix under QEMU TCG, and Ubuntu Linux AArch64
+6.8.0-147-generic under QEMU HVF. Each fixture ran as UID/GID 1000. The
+AArch64 Vinix and Linux guests ran the same fixture ELF. Independent
+readback matched the fixture and kernel in each Vinix ISO and the fixture
+on the Linux ext4 disk.
+
+The fixture compared the new counter with per-thread `getrusage` during
+eight blocking sleeps. It checked disabled intervals, shared reset across
+`dup` and `fork`, preservation of CPU time metadata, and a frozen count
+after the opening thread exited. Leader and worker exec each retained
+enabled task-clock and context-switch events across image replacement.
+
+The prior task-clock checks also passed. Both Vinix guests showed zero live
+slab growth across 512 mixed counter cycles after warm-up, including all 18
+AArch64 and all 14 x86-64 classes. The allocation scanner reported the same
+161 existing violations and the same per-architecture site counts in clean
+and candidate builds. The generated dispatch inventory check and all eight
+coverage test files passed.
+
+The evidence uses source base `3d167c1a4` and the archived scoped patch.
+The archive contains both Vinix ISOs, the Linux ext4 disk, generated code,
+commands, logs, pinned references to the reused Linux boot inputs, and 33
+verified SHA-256 entries. Use a sparse-capable volume for ISO staging.
+
+- Archive `/Users/alex/.local/state/vinix/section17-perf-context-switches-20261202/qualification.tar.zst`
+- SHA-256 `55e66e1a0ee7b73566a3543ac63d38342b6cee707671e8e1081e4c7c695bb35f`
