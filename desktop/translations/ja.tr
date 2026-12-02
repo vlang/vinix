@@ -2362,6 +2362,18 @@ CPU 制限回数
 activity.groups.io_throttles
 ディスク制限回数
 -----
+activity.groups.memory_high
+メモリの高しきい値
+-----
+activity.groups.memory_limit
+メモリ上限
+-----
+activity.groups.memory_high_events
+高しきい値の回数
+-----
+activity.groups.memory_limit_events
+メモリ上限の回数
+-----
 activity.groups.tasks
 配下のタスク数
 -----
@@ -2374,7 +2386,7 @@ activity.groups.task_peak
 activity.groups.task_denials
 上限による拒否
 -----
-activity.groups.tasks_unlimited
+activity.groups.unlimited
 無制限
 -----
 activity.startup.launch_ms

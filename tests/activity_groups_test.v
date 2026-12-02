@@ -60,6 +60,8 @@ fn test_activity_groups_match_full_path_and_sample_identity() ! {
 	assert b.gpu_ns == none && b.gpu_text == '—'
 	assert b.disk_read_text == '—' && b.disk_write_text == '—'
 	assert b.pressure_text() == '—' && b.cpu_throttles_text == '—' && b.io_throttles_text == '—'
+	assert b.memory_high_text == '—' && b.memory_limit_text == '—'
+	assert b.memory_high_events_text == '—' && b.memory_limit_events_text == '—'
 	assert b.tasks_text == '—' && b.task_limit_label() == '—'
 	assert b.task_peak_text == '—' && b.task_denials_text == '—'
 	begin_frame_elements()
@@ -101,7 +103,7 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	denials_file := hierarchy + '/batch/pids.events'
 	os.write_file(count_file, 'direct 12\nsubtree 16\n')!
 	os.write_file(cpu_file, 'usage_usec 9250000\nuser_usec 9000000\nsystem_usec 250000\n')!
-	pressure_snapshot := 'level warning\ngeneration 4\nmemory_current 4194304\nmemory_max 18446744073709551615\ncpu_throttled_events 42\nio_throttled_events 0\n'
+	pressure_snapshot := 'level warning\ngeneration 4\nmemory_current 4194304\nmemory_max 18446744073709551615\nmemory_high 2097152\nmemory_max_events 0\nmemory_high_events 7\ncpu_throttled_events 42\nio_throttled_events 0\n'
 	os.write_file(memory_file, pressure_snapshot)!
 	os.write_file(disk_file, '8:0 rbytes=0 wbytes=2048 rios=0 wios=1\n8:16 rbytes=4096 wbytes=6144 rios=1 wios=1\n')!
 	os.write_file(tasks_file, '87\n')!
@@ -130,6 +132,8 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	assert live.counts == ActivityGroupCounts{12, 16}
 	assert live.cpu_ns? == 9_250_000_000
 	assert live.memory_bytes? == 4194304
+	assert live.memory.high_bytes? == 2097152 && live.memory.max_bytes? == max_u64
+	assert live.memory.high_events? == 7 && live.memory.max_events? == 0
 	assert live.disk_bytes?.read == 4096 && live.disk_bytes?.write == 8192
 	assert live.pressure?.memory == .warning
 	assert live.pressure?.cpu_throttles == 42 && live.pressure?.io_throttles == 0
@@ -151,6 +155,12 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	assert body.children.any(it.text == tr('activity.groups.memory_pressure'))
 	assert body.children.any(it.text == tr('activity.groups.cpu_throttles'))
 	assert body.children.any(it.text == tr('activity.groups.io_throttles'))
+	assert body.children.any(it.text == tr('activity.groups.memory_high'))
+	assert body.children.any(it.text == tr('activity.groups.memory_limit'))
+	assert body.children.any(it.text == tr('activity.groups.memory_high_events'))
+	assert body.children.any(it.text == tr('activity.groups.memory_limit_events'))
+	assert body.children.any(it.text == human_size(2097152)) && body.children.any(it.text == '7')
+	assert body.children.any(it.text == tr('activity.groups.unlimited'))
 	assert body.children.any(it.text == tr('activity.groups.tasks'))
 	assert body.children.any(it.text == tr('activity.groups.task_limit'))
 	assert body.children.any(it.text == tr('activity.groups.task_peak'))
@@ -166,7 +176,7 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	os.write_file(limit_file, 'max\n')!
 	app.groups.sample(&app.monitor, proc_root)
 	assert app.groups.rows[0].tasks_text == '0'
-	assert app.groups.rows[0].task_limit_label() == tr('activity.groups.tasks_unlimited')
+	assert app.groups.rows[0].task_limit_label() == tr('activity.groups.unlimited')
 	os.write_file(limit_file, '0\n')!
 	app.groups.sample(&app.monitor, proc_root)
 	assert app.groups.rows[0].task_limit_label() == '0'
@@ -227,6 +237,22 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	app.groups.sample(&app.monitor, proc_root)
 	assert app.groups.rows[0].pressure_text() == tr('activity.resources.pressure.critical')
 	assert app.groups.rows[0].cpu_throttles_text == '42' && app.groups.rows[0].io_throttles_text == '0'
+	for invalid in ['memory_max -1\n', 'memory_max  5\n', 'memory_max 18446744073709551616\n',
+		'memory_max 5\nmemory_max 6\n', '']! {
+		os.write_file(memory_file, pressure_snapshot.replace('memory_max 18446744073709551615\n',
+			invalid))!
+		app.groups.sample(&app.monitor, proc_root)
+		assert app.groups.rows[0].live?.memory.max_bytes == none
+		assert app.groups.rows[0].memory_limit_text == '—'
+		assert app.groups.rows[0].memory_high_text == human_size(2097152)
+		assert app.groups.rows[0].memory_high_events_text == '7'
+		assert app.groups.rows[0].memory_limit_events_text == '0'
+	}
+	os.write_file(memory_file, pressure_snapshot.replace('memory_max 18446744073709551615\n',
+		'memory_max 8388608\n').replace('memory_high_events 7\n', ''))!
+	app.groups.sample(&app.monitor, proc_root)
+	assert app.groups.rows[0].memory_limit_text == human_size(8388608)
+	assert app.groups.rows[0].memory_high_events_text == '—'
 
 	for invalid in ['user_usec 5\n', 'usage_usec -5\n', 'usage_usec 7', 'usage_usec 7 extra\n',
 		'usage_usec 18446744073709552\n', 'usage_usec 18446744073709551616\n']! {
@@ -270,6 +296,10 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	app.groups.sample(&app.monitor, proc_root)
 	assert app.groups.rows[0].live?.memory_bytes == none
 	assert app.groups.rows[0].live?.pressure == none
+	assert app.groups.rows[0].live?.memory.high_bytes == none
+	assert app.groups.rows[0].live?.memory.max_bytes == none
+	assert app.groups.rows[0].live?.memory.high_events == none
+	assert app.groups.rows[0].live?.memory.max_events == none
 	assert app.groups.rows[0].count_text == '12 / 16'
 	os.rename(cpu_file, cpu_file + '.moved')!
 	os.symlink(cpu_file + '.moved', cpu_file)!
@@ -343,7 +373,9 @@ fn test_activity_group_labels_are_available_in_each_desktop_language() {
 			'activity.groups.rss', 'activity.groups.live_count', 'activity.groups.sampled_count',
 			'activity.groups.live_cpu', 'activity.groups.sampled_cpu', 'activity.groups.live_memory',
 			'activity.groups.memory_pressure', 'activity.groups.cpu_throttles', 'activity.groups.io_throttles',
-			'activity.groups.tasks', 'activity.groups.task_limit', 'activity.groups.tasks_unlimited',
+			'activity.groups.memory_high', 'activity.groups.memory_limit', 'activity.groups.memory_high_events',
+			'activity.groups.memory_limit_events', 'activity.groups.unlimited',
+			'activity.groups.tasks', 'activity.groups.task_limit',
 			'activity.groups.task_peak', 'activity.groups.task_denials',
 			'activity.resources.pressure.normal', 'activity.resources.pressure.high',
 			'activity.resources.pressure.critical',

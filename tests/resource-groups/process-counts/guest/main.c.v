@@ -135,6 +135,25 @@ fn group_pressure(directory i32, device u64, buffer &u8) !activitygroupio.Pressu
 	return snapshot.summary or { error('incomplete group pressure snapshot') }
 }
 
+struct MemoryControlCheck {
+	high_bytes u64
+	max_bytes u64
+	high_events u64
+	max_events u64
+}
+
+fn group_memory_controls(directory i32, device u64, buffer &u8) !MemoryControlCheck {
+	snapshot := activitygroupio.pressure_snapshot(directory, device, buffer) or {
+		return error('could not read verified group memory controls')
+	}
+	return MemoryControlCheck{
+		high_bytes: snapshot.memory.high_bytes or { return error('missing memory.high threshold') }
+		max_bytes: snapshot.memory.max_bytes or { return error('missing memory.max limit') }
+		high_events: snapshot.memory.high_events or { return error('missing memory.high events') }
+		max_events: snapshot.memory.max_events or { return error('missing memory.max events') }
+	}
+}
+
 fn check_group_cpu() ! {
 	ancestor := open_group(hierarchy)!
 	defer { C.close(ancestor) }
@@ -238,6 +257,19 @@ fn check_group_memory() ! {
 	}
 	parent_before := await_memory_charge(ancestor, device, 0, max_u64, &data[0])!
 	leaf_before := await_memory_charge(descendant, device, 0, max_u64, &data[0])!
+	if group_pressure(descendant, device, &data[0])!.memory != .normal {
+		return error('unlimited group did not show normal memory pressure')
+	}
+	cap := parent_before + 64 * 1024 * 1024
+	high := leaf_before + memory_workload / 2
+	write_control(parent + '/memory.max', cap.str(), 0)!
+	write_control(leaf + '/memory.high', high.str(), 0)!
+	initial := group_memory_controls(descendant, device, &data[0])!
+	ancestor_start := group_memory_controls(ancestor, device, &data[0])!
+	if ancestor_start.max_bytes != cap || initial.max_bytes != u64(max_u64)
+		|| initial.high_bytes != high || ancestor_start.high_bytes != u64(max_u64) {
+		return error('the memory controls did not report each group\'s own configured thresholds')
+	}
 	mut pipe := [2]i32{}
 	if unsafe { C.pipe(&pipe[0]) } != 0 { return error('could not create memory worker pipe') }
 	pid := i32(C.fork())
@@ -259,26 +291,38 @@ fn check_group_memory() ! {
 	}
 	leaf_active := await_memory_charge(descendant, device, leaf_before + memory_workload, max_u64, &data[0])!
 	parent_active := await_memory_charge(ancestor, device, parent_before + memory_workload, max_u64, &data[0])!
-	if group_pressure(descendant, device, &data[0])!.memory != .normal {
-		return error('unlimited group did not show normal memory pressure')
-	}
-	write_control(leaf + '/memory.high', (leaf_before + memory_workload / 2).str(), 0)!
 	if group_pressure(descendant, device, &data[0])!.memory != .warning {
 		return error('memory charge above memory.high did not show warning pressure')
+	}
+	high_snapshot := group_memory_controls(descendant, device, &data[0])!
+	if high_snapshot.high_events <= initial.high_events || high_snapshot.max_events != initial.max_events {
+		return error('crossing memory.high did not increment the high counter alone')
 	}
 	write_control(leaf + '/memory.high', 'max', 0)!
 	if group_pressure(descendant, device, &data[0])!.memory != .normal {
 		return error('memory pressure did not return to normal after clearing memory.high')
 	}
 	report('HWTEST CASE group memory pressure normal, warning, normal PASS')
-	if C.kill(pid, C.SIGKILL) != 0 { return error('could not stop the memory worker') }
+	write_control(leaf + '/memory.max', '1', 0)!
 	mut status := i32(0)
 	reaped = C.waitpid(pid, &status, 0) == pid
-	if !reaped || status != C.SIGKILL { return error('memory worker exited unexpectedly') }
+	if !reaped || status != C.SIGKILL { return error('memory.max did not stop the fixture worker') }
 	expect_counts(leaf, 0, 0)!
 	leaf_after := await_memory_charge(descendant, device, 0, leaf_active - memory_workload, &data[0])!
 	parent_after := await_memory_charge(ancestor, device, 0, parent_active - memory_workload, &data[0])!
 	report('HWTEST CASE descendant charged memory ${leaf_before} -> ${leaf_active} -> ${leaf_after}, ancestor ${parent_before} -> ${parent_active} -> ${parent_after} PASS')
+	limited := group_memory_controls(descendant, device, &data[0])!
+	if limited.max_events <= initial.max_events || limited.max_bytes != u64(1) || limited.high_events != high_snapshot.high_events
+		|| limited.high_bytes != u64(max_u64) || group_memory_controls(ancestor, device, &data[0])!.max_events != ancestor_start.max_events {
+		return error('lowering memory.max did not preserve the high counter and isolate limit events to the leaf')
+	}
+	write_control(leaf + '/memory.max', 'max', 0)!
+	write_control(parent + '/memory.max', 'max', 0)!
+	reset := group_memory_controls(descendant, device, &data[0])!
+	if reset.max_bytes != u64(max_u64) || reset.max_events != limited.max_events {
+		return error('clearing memory.max lost the cumulative limit events')
+	}
+	report('HWTEST CASE verified configured memory limits and pressure events PASS')
 
 	// The kernel has 128 shared subscription slots. Sequential snapshots
 	// must release their descriptor and make its slot available again.
@@ -436,6 +480,10 @@ fn check_child_namespace(group_fd i32, ancestor_fd i32, outside_identity i32, pa
 		return error('ordinary namespace member could not read its group charge')
 	}
 	group_pressure(directory, device, &data[0])!
+	memory_controls := group_memory_controls(directory, device, &data[0])!
+	if memory_controls.max_bytes != u64(max_u64) || memory_controls.high_bytes != u64(max_u64) {
+		return error('ordinary namespace member could not read its memory limits and events')
+	}
 	expect_group_tasks(parent, true, 2, activitygroupio.unlimited_tasks)!
 	tasks := read_group_tasks(parent, true)!
 	peak := tasks.peak or { return error('ordinary namespace member could not read its task peak') }
@@ -480,6 +528,7 @@ fn check_namespaces(group_fd i32, ancestor_fd i32) ! {
 	expect_at(group_fd, 1, 1)!
 	report('HWTEST CASE ordinary UID read its namespace root memory charge PASS')
 	report('HWTEST CASE ordinary UID read its namespace root pressure PASS')
+	report('HWTEST CASE ordinary UID read its namespace root memory limits and events PASS')
 	report('HWTEST CASE ordinary UID read its namespace root disk totals PASS')
 	report('HWTEST CASE ordinary UID read its namespace root task count, limit, peak and denials PASS')
 	report('HWTEST CASE caller PID and cgroup namespaces guard inherited count and identity descriptors PASS')

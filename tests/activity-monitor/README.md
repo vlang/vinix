@@ -178,6 +178,15 @@ values share the verified `resource.pressure` read with charged memory.
 Without a complete pressure summary they show dashes. A measured zero
 remains visible as zero.
 
+**Memory high threshold** and **Memory limit** show the selected group's
+configured `memory.high` and `memory.max`. The controller's unlimited value
+appears as **Unlimited**. Ancestors may impose tighter thresholds and limits.
+**Memory high events** and **Memory limit events** show the cumulative
+events charged to that group's controller. Each value comes from the same
+verified pressure snapshot as charged memory. Missing or invalid fields show
+their own dash. Reading `memory.peak` currently walks the process table and
+page maps, so recurring Groups sampling uses the maintenance snapshot.
+
 Group sampling runs while the view is active. It requires the process table
 and the procfs status before and after a membership read to agree on a nonzero
 accounting ID. The skipped count covers unavailable identities and records
@@ -193,11 +202,11 @@ Activity Monitor opens `cpu.stat`, `resource.pressure`, `io.stat`,
 the same pinned directory as the verified process-count file. Live
 lookups refuse links and nested mounts.
 Reading the pressure snapshot avoids a fresh walk of process page tables.
-The global cgroup root uses sampled CPU and resident memory and leaves disk,
-pressure and task fields unavailable. Its task count would require a
-process-table scan with the PID lock held. A cgroup namespace rooted in a
-real group can display its verified counters. The view lists groups
-represented in the process snapshot.
+For the global cgroup root, Groups displays sampled CPU and resident memory
+and dashes for disk, memory controls, pressure and tasks. Its task count
+would require a process-table scan with the PID lock held. A cgroup namespace
+rooted in a real group can display its verified counters. The view lists
+groups represented in the process snapshot.
 
 The Activity host test runner includes `tests/activity_groups_test.v` for
 grouping, unavailable data, PID reuse, rendering and view navigation. The

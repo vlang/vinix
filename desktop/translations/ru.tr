@@ -2363,6 +2363,18 @@ activity.groups.cpu_throttles
 activity.groups.io_throttles
 Ограничения диска
 -----
+activity.groups.memory_high
+Порог памяти
+-----
+activity.groups.memory_limit
+Лимит памяти
+-----
+activity.groups.memory_high_events
+События порога
+-----
+activity.groups.memory_limit_events
+События лимита
+-----
 activity.groups.tasks
 Задачи в поддереве
 -----
@@ -2375,7 +2387,7 @@ activity.groups.task_peak
 activity.groups.task_denials
 Отказы по лимиту
 -----
-activity.groups.tasks_unlimited
+activity.groups.unlimited
 Без лимита
 -----
 activity.startup.launch_ms

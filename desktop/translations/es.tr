@@ -2363,6 +2363,18 @@ Límites de CPU
 activity.groups.io_throttles
 Límites de disco
 -----
+activity.groups.memory_high
+Umbral de memoria
+-----
+activity.groups.memory_limit
+Límite de memoria
+-----
+activity.groups.memory_high_events
+Eventos del umbral
+-----
+activity.groups.memory_limit_events
+Eventos del límite
+-----
 activity.groups.tasks
 Tareas del subárbol
 -----
@@ -2375,7 +2387,7 @@ Pico de tareas
 activity.groups.task_denials
 Rechazos por cuota
 -----
-activity.groups.tasks_unlimited
+activity.groups.unlimited
 Sin límite
 -----
 activity.startup.launch_ms

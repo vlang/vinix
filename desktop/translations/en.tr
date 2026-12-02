@@ -2363,6 +2363,18 @@ CPU throttle events
 activity.groups.io_throttles
 Disk throttle events
 -----
+activity.groups.memory_high
+Memory high threshold
+-----
+activity.groups.memory_limit
+Memory limit
+-----
+activity.groups.memory_high_events
+Memory high events
+-----
+activity.groups.memory_limit_events
+Memory limit events
+-----
 activity.groups.tasks
 Subtree tasks
 -----
@@ -2375,7 +2387,7 @@ Peak tasks
 activity.groups.task_denials
 Quota denials
 -----
-activity.groups.tasks_unlimited
+activity.groups.unlimited
 Unlimited
 -----
 activity.startup.launch_ms

@@ -2362,6 +2362,18 @@ CPU 限流次数
 activity.groups.io_throttles
 磁盘限流次数
 -----
+activity.groups.memory_high
+内存高值
+-----
+activity.groups.memory_limit
+内存上限
+-----
+activity.groups.memory_high_events
+高值次数
+-----
+activity.groups.memory_limit_events
+上限次数
+-----
 activity.groups.tasks
 子树任务数
 -----
@@ -2374,7 +2386,7 @@ activity.groups.task_peak
 activity.groups.task_denials
 上限拒绝次数
 -----
-activity.groups.tasks_unlimited
+activity.groups.unlimited
 无限制
 -----
 activity.startup.launch_ms

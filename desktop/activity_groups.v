@@ -5,7 +5,7 @@ import desktop.activitygroupio
 import ui2
 
 const activity_group_top = 38
-const activity_group_height = 232
+const activity_group_height = 312
 const activity_group_read_limit = 4096
 const activity_group_mount_limit = 32768
 const activity_group_count_file = 'cgroup.vinix.processes'
@@ -24,6 +24,7 @@ struct ActivityGroupAccounting {
 	counts       ActivityGroupCounts
 	cpu_ns       ?u64
 	memory_bytes ?u64
+	memory       activitygroupio.MemoryControls
 	disk_bytes   ?activitygroupio.DiskBytes
 	pressure     ?activitygroupio.PressureSummary
 	tasks        activitygroupio.TaskSnapshot
@@ -42,6 +43,10 @@ mut:
 	cpu_text        string
 	gpu_text        string
 	memory_text     string
+	memory_high_text        string = '—'
+	memory_limit_text       string = '—'
+	memory_high_events_text string = '—'
+	memory_limit_events_text string = '—'
 	disk_read_text  string = '—'
 	disk_write_text string = '—'
 	cpu_throttles_text string = '—'
@@ -201,6 +206,7 @@ fn activity_group_read_accounting(path string, identity ActivityGroupIdentity, r
 		counts: counts
 		cpu_ns: if siblings_verified { activitygroupio.cpu_usage_ns(directory, identity.device, root_path, buffer) } else { none }
 		memory_bytes: pressure.memory_bytes
+		memory: pressure.memory
 		disk_bytes: if siblings_verified { activitygroupio.disk_bytes(directory, identity.device, root_path, buffer, activity_group_read_limit) } else { none }
 		pressure: pressure.summary
 		tasks: if siblings_verified { activitygroupio.task_snapshot(directory, identity.device, root_path, buffer) } else { activitygroupio.TaskSnapshot{} }
@@ -303,6 +309,12 @@ fn (mut groups ActivityGroups) sample(monitor &ActivityMonitor, proc_root string
 			row.count_text = '${direct} / ${subtree}'
 			if cpu_ns := live.cpu_ns { cpu_time = cpu_ns }
 			if charged := live.memory_bytes { memory_bytes = charged }
+			high := live.memory.high_bytes or { u64(max_u64) }
+			limit := live.memory.max_bytes or { u64(max_u64) }
+			if high != max_u64 { row.memory_high_text = human_size(high) }
+			if limit != max_u64 { row.memory_limit_text = human_size(limit) }
+			if events := live.memory.high_events { row.memory_high_events_text = events.str() }
+			if events := live.memory.max_events { row.memory_limit_events_text = events.str() }
 			if bytes := live.disk_bytes {
 				row.disk_read_text = human_size(bytes.read)
 				row.disk_write_text = human_size(bytes.write)
@@ -312,8 +324,8 @@ fn (mut groups ActivityGroups) sample(monitor &ActivityMonitor, proc_root string
 				row.io_throttles_text = pressure.io_throttles.str()
 			}
 			if tasks := live.tasks.current { row.tasks_text = tasks.str() }
-			limit := live.tasks.limit or { activitygroupio.unlimited_tasks }
-			if limit != activitygroupio.unlimited_tasks { row.task_limit_text = limit.str() }
+			task_limit := live.tasks.limit or { activitygroupio.unlimited_tasks }
+			if task_limit != activitygroupio.unlimited_tasks { row.task_limit_text = task_limit.str() }
 			if peak := live.tasks.peak { row.task_peak_text = peak.str() }
 			if denials := live.tasks.denials { row.task_denials_text = denials.str() }
 			unsafe {
@@ -337,6 +349,10 @@ fn (mut groups ActivityGroups) clear() {
 			row.cpu_text.free()
 			row.gpu_text.free()
 			row.memory_text.free()
+			row.memory_high_text.free()
+			row.memory_limit_text.free()
+			row.memory_high_events_text.free()
+			row.memory_limit_events_text.free()
 			row.disk_read_text.free()
 			row.disk_write_text.free()
 			row.cpu_throttles_text.free()
@@ -381,7 +397,12 @@ fn (row &ActivityGroupRow) pressure_text() string {
 fn (row &ActivityGroupRow) task_limit_label() string {
 	live := row.live or { return row.task_limit_text }
 	limit := live.tasks.limit or { return row.task_limit_text }
-	return if limit == activitygroupio.unlimited_tasks { tr('activity.groups.tasks_unlimited') } else { row.task_limit_text }
+	return if limit == activitygroupio.unlimited_tasks { tr('activity.groups.unlimited') } else { row.task_limit_text }
+}
+
+fn activity_group_memory_limit_label(value ?u64, formatted string) string {
+	limit := value or { return formatted }
+	return if limit == max_u64 { tr('activity.groups.unlimited') } else { formatted }
 }
 
 fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport int) ui2.Element {
@@ -394,7 +415,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 	}
 	last := (scroll + viewport - activity_group_top) / activity_group_height + 1
 	end := if last < groups.rows.len { last } else { groups.rows.len }
-	mut children := frame_elements(2 + if end > first { (end - first) * 28 } else { 0 })
+	mut children := frame_elements(2 + if end > first { (end - first) * 36 } else { 0 })
 	if scroll < activity_group_top {
 		if groups.skipped > 0 {
 			count := groups.skipped.str()
@@ -456,16 +477,22 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 			children << ui2.label('', pressure_values[metric], ui2.rect(f64(x), f64(y + 118), f64(span), 20),
 				ui2.TextStyle{ color: body_text, size: 12 })
 		}
-		task_values := [row.tasks_text, row.task_limit_label(), row.task_peak_text,
-			row.task_denials_text]!
-		for metric, title in ['activity.groups.tasks', 'activity.groups.task_limit',
+		memory := if live := row.live { live.memory } else { activitygroupio.MemoryControls{} }
+		control_values := [
+			activity_group_memory_limit_label(memory.high_bytes, row.memory_high_text),
+			activity_group_memory_limit_label(memory.max_bytes, row.memory_limit_text),
+			row.memory_high_events_text, row.memory_limit_events_text,
+			row.tasks_text, row.task_limit_label(), row.task_peak_text, row.task_denials_text]!
+		for metric, title in ['activity.groups.memory_high', 'activity.groups.memory_limit',
+			'activity.groups.memory_high_events', 'activity.groups.memory_limit_events',
+			'activity.groups.tasks', 'activity.groups.task_limit',
 			'activity.groups.task_peak', 'activity.groups.task_denials']! {
 			span := inner / 2
 			x := pad + (metric % 2) * span
 			top := y + 140 + (metric / 2) * 40
 			children << ui2.label('', tr(title), ui2.rect(f64(x), f64(top), f64(span), 18),
 				ui2.TextStyle{ color: body_muted, size: 11 })
-			children << ui2.label('', task_values[metric], ui2.rect(f64(x), f64(top + 18), f64(span), 20),
+			children << ui2.label('', control_values[metric], ui2.rect(f64(x), f64(top + 18), f64(span), 20),
 				ui2.TextStyle{ color: body_text, size: 12 })
 		}
 		children << ui2.view('', ui2.rect(f64(pad), f64(y + activity_group_height - 7), f64(inner), 1), ui2.BoxStyle{ bg: body_rule }, [])
