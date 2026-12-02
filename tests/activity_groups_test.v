@@ -60,6 +60,7 @@ fn test_activity_groups_match_full_path_and_sample_identity() ! {
 	assert b.gpu_ns == none && b.gpu_text == '—'
 	assert b.disk_read_text == '—' && b.disk_write_text == '—'
 	assert b.pressure_text() == '—' && b.cpu_throttles_text == '—' && b.io_throttles_text == '—'
+	assert b.tasks_text == '—' && b.task_limit_label() == '—'
 	begin_frame_elements()
 	tree := app.build(ui2.rect(0, 0, 900, 460))!
 	assert activity_views_element(tree, 'activity.view.groups') != none
@@ -93,15 +94,21 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	cpu_file := hierarchy + '/batch/cpu.stat'
 	memory_file := hierarchy + '/batch/resource.pressure'
 	disk_file := hierarchy + '/batch/io.stat'
+	tasks_file := hierarchy + '/batch/pids.current'
+	limit_file := hierarchy + '/batch/pids.max'
 	os.write_file(count_file, 'direct 12\nsubtree 16\n')!
 	os.write_file(cpu_file, 'usage_usec 9250000\nuser_usec 9000000\nsystem_usec 250000\n')!
 	pressure_snapshot := 'level warning\ngeneration 4\nmemory_current 4194304\nmemory_max 18446744073709551615\ncpu_throttled_events 42\nio_throttled_events 0\n'
 	os.write_file(memory_file, pressure_snapshot)!
 	os.write_file(disk_file, '8:0 rbytes=0 wbytes=2048 rios=0 wios=1\n8:16 rbytes=4096 wbytes=6144 rios=1 wios=1\n')!
+	os.write_file(tasks_file, '87\n')!
+	os.write_file(limit_file, '64\n')!
 	os.write_file(misleading + '/batch/' + activity_group_count_file, 'direct 88\nsubtree 99\n')!
 	os.write_file(misleading + '/batch/cpu.stat', 'usage_usec 222\n')!
 	os.write_file(misleading + '/batch/resource.pressure', 'memory_current 123456\n')!
 	os.write_file(misleading + '/batch/io.stat', '8:0 rbytes=1048576 wbytes=0 rios=256 wios=0\n')!
+	os.write_file(misleading + '/batch/pids.current', '99\n')!
+	os.write_file(misleading + '/batch/pids.max', '100\n')!
 	info := os.stat(count_file)!
 	source := proc_root + '/22/cgroup_identity'
 	os.write_file(source, '6 ${info.dev} ${info.inode}\n0::/batch\n')!
@@ -119,6 +126,7 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	assert live.disk_bytes?.read == 4096 && live.disk_bytes?.write == 8192
 	assert live.pressure?.memory == .warning
 	assert live.pressure?.cpu_throttles == 42 && live.pressure?.io_throttles == 0
+	assert live.tasks.current? == 87 && live.tasks.limit? == 64
 	assert app.groups.rows[0].count_text == '12 / 16'
 	assert app.groups.rows[0].cpu_text == '9.25 s'
 	assert app.groups.rows[0].memory_text == human_size(4194304)
@@ -135,10 +143,41 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	assert body.children.any(it.text == tr('activity.groups.memory_pressure'))
 	assert body.children.any(it.text == tr('activity.groups.cpu_throttles'))
 	assert body.children.any(it.text == tr('activity.groups.io_throttles'))
+	assert body.children.any(it.text == tr('activity.groups.tasks'))
+	assert body.children.any(it.text == tr('activity.groups.task_limit'))
+	assert body.children.any(it.text == '87') && body.children.any(it.text == '64')
 	assert body.children.any(it.text == tr('activity.resources.pressure.high'))
 	assert body.children.any(it.text == '42') && body.children.any(it.text == '0')
 	assert body.children.any(it.text == '12 / 16')
 	free_tree(tree)
+
+	os.write_file(tasks_file, '0\n')!
+	os.write_file(limit_file, 'max\n')!
+	app.groups.sample(&app.monitor, proc_root)
+	assert app.groups.rows[0].tasks_text == '0'
+	assert app.groups.rows[0].task_limit_label() == tr('activity.groups.tasks_unlimited')
+	os.write_file(limit_file, '0\n')!
+	app.groups.sample(&app.monitor, proc_root)
+	assert app.groups.rows[0].task_limit_label() == '0'
+	for invalid in [' 1\n', '2', '-1\n', '3\n4\n', '18446744073709551616\n']! {
+		os.write_file(tasks_file, invalid)!
+		app.groups.sample(&app.monitor, proc_root)
+		assert app.groups.rows[0].tasks_text == '—'
+		assert app.groups.rows[0].task_limit_label() == '0'
+	}
+	os.write_file(tasks_file, '1\n')!
+	for invalid in ['max', 'max\n0\n', '9223372036854775808\n', 'x'.repeat(32)] {
+		os.write_file(limit_file, invalid)!
+		app.groups.sample(&app.monitor, proc_root)
+		assert app.groups.rows[0].tasks_text == '1'
+		assert app.groups.rows[0].task_limit_label() == '—'
+	}
+	os.write_file(limit_file, '9223372036854775807\n')!
+	os.rename(tasks_file, tasks_file + '.moved')!
+	os.symlink(tasks_file + '.moved', tasks_file)!
+	app.groups.sample(&app.monitor, proc_root)
+	assert app.groups.rows[0].tasks_text == '—'
+	assert app.groups.rows[0].task_limit_label() == '9223372036854775807'
 
 	for invalid in [pressure_snapshot.replace('warning', 'unknown'), pressure_snapshot + 'level normal\n',
 		pressure_snapshot.replace('io_throttled_events 0\n', ''),
@@ -214,6 +253,7 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	os.write_file(source, '7 ${info.dev} ${info.inode}\n0::/batch\n')!
 	app.groups.sample(&app.monitor, proc_root)
 	assert app.groups.rows[0].live == none && app.groups.rows[0].count_text == '1'
+	assert app.groups.rows[0].task_limit_label() == '—'
 	os.write_file(source, '6 ${info.dev} ${info.inode}\n0::/unrelated\n')!
 	app.groups.sample(&app.monitor, proc_root)
 	assert app.groups.rows[0].live == none
@@ -241,16 +281,21 @@ fn test_activity_groups_distinguish_global_root_from_group_namespace_root() ! {
 	os.write_file(count_file, 'direct 12\nsubtree 16\n')!
 	os.write_file(workspace + '/cpu.stat', 'usage_usec 0\n')!
 	os.write_file(workspace + '/io.stat', '')!
+	os.write_file(workspace + '/pids.current', '42\n')!
 	info := os.stat(count_file)!
 	identity := ActivityGroupIdentity{u64(info.dev), u64(info.inode)}
 	mut buffer := []u8{len: activity_group_read_limit}
 	defer { unsafe { buffer.free() } }
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_ns == none
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.disk_bytes == none
+	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.tasks.current == none
 	os.write_file(workspace + '/cpu.max', 'max 100000\n')!
 	os.write_file(workspace + '/io.max', '')!
+	os.write_file(workspace + '/pids.max', '64\n')!
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_ns? == 0
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.disk_bytes?.read == 0
+	tasks := activity_group_read_accounting(workspace, identity, true, buffer.data)?.tasks
+	assert tasks.current? == 42 && tasks.limit? == 64
 }
 
 fn test_activity_group_labels_are_available_in_each_desktop_language() {
@@ -261,6 +306,7 @@ fn test_activity_group_labels_are_available_in_each_desktop_language() {
 			'activity.groups.rss', 'activity.groups.live_count', 'activity.groups.sampled_count',
 			'activity.groups.live_cpu', 'activity.groups.sampled_cpu', 'activity.groups.live_memory',
 			'activity.groups.memory_pressure', 'activity.groups.cpu_throttles', 'activity.groups.io_throttles',
+			'activity.groups.tasks', 'activity.groups.task_limit', 'activity.groups.tasks_unlimited',
 			'activity.resources.pressure.normal', 'activity.resources.pressure.high',
 			'activity.resources.pressure.critical',
 			'activity.inspector.io.disk_read', 'activity.inspector.io.disk_write']! {

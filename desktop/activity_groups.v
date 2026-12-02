@@ -5,7 +5,7 @@ import desktop.activitygroupio
 import ui2
 
 const activity_group_top = 38
-const activity_group_height = 152
+const activity_group_height = 192
 const activity_group_read_limit = 4096
 const activity_group_mount_limit = 32768
 const activity_group_count_file = 'cgroup.vinix.processes'
@@ -26,6 +26,7 @@ struct ActivityGroupAccounting {
 	memory_bytes ?u64
 	disk_bytes   ?activitygroupio.DiskBytes
 	pressure     ?activitygroupio.PressureSummary
+	tasks        activitygroupio.TaskSnapshot
 }
 
 struct ActivityGroupRow {
@@ -45,6 +46,8 @@ mut:
 	disk_write_text string = '—'
 	cpu_throttles_text string = '—'
 	io_throttles_text  string = '—'
+	tasks_text         string = '—'
+	task_limit_text    string = '—'
 }
 
 struct ActivityGroups {
@@ -198,6 +201,7 @@ fn activity_group_read_accounting(path string, identity ActivityGroupIdentity, r
 		memory_bytes: pressure.memory_bytes
 		disk_bytes: if siblings_verified { activitygroupio.disk_bytes(directory, identity.device, root_path, buffer, activity_group_read_limit) } else { none }
 		pressure: pressure.summary
+		tasks: if siblings_verified { activitygroupio.task_snapshot(directory, identity.device, root_path, buffer) } else { activitygroupio.TaskSnapshot{} }
 	}
 }
 
@@ -305,6 +309,9 @@ fn (mut groups ActivityGroups) sample(monitor &ActivityMonitor, proc_root string
 				row.cpu_throttles_text = pressure.cpu_throttles.str()
 				row.io_throttles_text = pressure.io_throttles.str()
 			}
+			if tasks := live.tasks.current { row.tasks_text = tasks.str() }
+			limit := live.tasks.limit or { activitygroupio.unlimited_tasks }
+			if limit != activitygroupio.unlimited_tasks { row.task_limit_text = limit.str() }
 			unsafe {
 				direct.free()
 				subtree.free()
@@ -330,6 +337,8 @@ fn (mut groups ActivityGroups) clear() {
 			row.disk_write_text.free()
 			row.cpu_throttles_text.free()
 			row.io_throttles_text.free()
+			row.tasks_text.free()
+			row.task_limit_text.free()
 		}
 	}
 	groups.skipped = 0
@@ -363,6 +372,12 @@ fn (row &ActivityGroupRow) pressure_text() string {
 	}
 }
 
+fn (row &ActivityGroupRow) task_limit_label() string {
+	live := row.live or { return row.task_limit_text }
+	limit := live.tasks.limit or { return row.task_limit_text }
+	return if limit == activitygroupio.unlimited_tasks { tr('activity.groups.tasks_unlimited') } else { row.task_limit_text }
+}
+
 fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport int) ui2.Element {
 	pad := 12
 	inner := if width > 2 * pad { width - 2 * pad } else { 1 }
@@ -373,7 +388,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 	}
 	last := (scroll + viewport - activity_group_top) / activity_group_height + 1
 	end := if last < groups.rows.len { last } else { groups.rows.len }
-	mut children := frame_elements(2 + if end > first { (end - first) * 20 } else { 0 })
+	mut children := frame_elements(2 + if end > first { (end - first) * 24 } else { 0 })
 	if scroll < activity_group_top {
 		if groups.skipped > 0 {
 			count := groups.skipped.str()
@@ -435,7 +450,16 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 			children << ui2.label('', pressure_values[metric], ui2.rect(f64(x), f64(y + 118), f64(span), 20),
 				ui2.TextStyle{ color: body_text, size: 12 })
 		}
-		children << ui2.view('', ui2.rect(f64(pad), f64(y + 145), f64(inner), 1), ui2.BoxStyle{ bg: body_rule }, [])
+		task_values := [row.tasks_text, row.task_limit_label()]!
+		for metric, title in ['activity.groups.tasks', 'activity.groups.task_limit']! {
+			span := inner / task_values.len
+			x := pad + metric * span
+			children << ui2.label('', tr(title), ui2.rect(f64(x), f64(y + 140), f64(span), 18),
+				ui2.TextStyle{ color: body_muted, size: 11 })
+			children << ui2.label('', task_values[metric], ui2.rect(f64(x), f64(y + 158), f64(span), 20),
+				ui2.TextStyle{ color: body_text, size: 12 })
+		}
+		children << ui2.view('', ui2.rect(f64(pad), f64(y + 185), f64(inner), 1), ui2.BoxStyle{ bg: body_rule }, [])
 	}
 	return ui2.view('activity.groups', ui2.rect(0, 0, f64(width), f64(height)), ui2.BoxStyle{ bg: app_surface }, children)
 }

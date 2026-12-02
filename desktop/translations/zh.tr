@@ -2362,6 +2362,15 @@ CPU 限流次数
 activity.groups.io_throttles
 磁盘限流次数
 -----
+activity.groups.tasks
+子树任务数
+-----
+activity.groups.task_limit
+组任务上限
+-----
+activity.groups.tasks_unlimited
+无限制
+-----
 activity.startup.launch_ms
 {0} 毫秒
 -----

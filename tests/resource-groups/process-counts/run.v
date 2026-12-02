@@ -12,7 +12,7 @@ fn main() {
 		scenarios:    [
 			hwhost.Scenario{
 				name:         'process-counts'
-				about:        'namespace-filtered process counts and verified group resource totals and pressure'
+				about:        'namespace-filtered process counts and verified group tasks, resource totals and pressure'
 				arches:       ['aarch64', 'x86_64']
 				qemu:         ['-smp', '1']
 				qemu_aarch64: ['-drive', 'if=none,id=groups-read,format=raw,file={state}/group-read.raw',
@@ -41,6 +41,9 @@ fn main() {
 					'HWTEST CASE group memory pressure normal, warning, normal PASS',
 					'HWTEST CASE ordinary UID read its namespace root pressure PASS',
 					'HWTEST CASE ordinary UID read its namespace root disk totals PASS',
+					'HWTEST CASE verified group task count and configured limit PASS',
+					'HWTEST CASE task controls reject same-device binds and skip the global root PASS',
+					'HWTEST CASE ordinary UID read its namespace root task count and limit PASS',
 					'HWTEST PASS process-counts']
 				ending:       .poweroff
 				timeout:      120

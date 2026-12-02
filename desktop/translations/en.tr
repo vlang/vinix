@@ -2363,6 +2363,15 @@ CPU throttle events
 activity.groups.io_throttles
 Disk throttle events
 -----
+activity.groups.tasks
+Subtree tasks
+-----
+activity.groups.task_limit
+Group task limit
+-----
+activity.groups.tasks_unlimited
+Unlimited
+-----
 activity.startup.launch_ms
 {0} ms
 -----

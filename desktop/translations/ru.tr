@@ -2363,6 +2363,15 @@ activity.groups.cpu_throttles
 activity.groups.io_throttles
 Ограничения диска
 -----
+activity.groups.tasks
+Задачи в поддереве
+-----
+activity.groups.task_limit
+Лимит задач группы
+-----
+activity.groups.tasks_unlimited
+Без лимита
+-----
 activity.startup.launch_ms
 {0} мс
 -----

@@ -18,6 +18,12 @@ It matches `/proc/PID/cgroup_identity` against the count file's device and inode
 before and after migration and checks the namespace-relative view and refusal
 for an outside process.
 
+The Activity Monitor task reader follows hierarchical counts through migration
+and thread exit. The checks cover finite, zero and unlimited configured
+limits, the skipped global root and read access at UID 1000's real namespace
+root. A same-device bind over either task control is refused while the
+verified sibling remains readable.
+
 The fixture also exercises Activity Monitor's cgroup CPU reader on the real
 controller files. A workload in a descendant runs and exits. Its measured CPU
 time remains in the ancestor and descendant counters. A cgroup namespace root
@@ -46,4 +52,4 @@ namespace root as UID 1000 and refusal of a same-device bind over `io.stat`.
 
 After warming the read path and waiting for the reader grace period, it requires
 unchanged `/proc/slabinfo` across two consecutive batches of 1,000 count,
-identity and nonempty `io.stat` reads through retained descriptors.
+identity, task control and nonempty `io.stat` reads through retained descriptors.

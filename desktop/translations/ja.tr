@@ -2362,6 +2362,15 @@ CPU 制限回数
 activity.groups.io_throttles
 ディスク制限回数
 -----
+activity.groups.tasks
+配下のタスク数
+-----
+activity.groups.task_limit
+グループのタスク上限
+-----
+activity.groups.tasks_unlimited
+無制限
+-----
 activity.startup.launch_ms
 {0} ms
 -----

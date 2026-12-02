@@ -2363,6 +2363,15 @@ Límites de CPU
 activity.groups.io_throttles
 Límites de disco
 -----
+activity.groups.tasks
+Tareas del subárbol
+-----
+activity.groups.task_limit
+Límite de tareas del grupo
+-----
+activity.groups.tasks_unlimited
+Sin límite
+-----
 activity.startup.launch_ms
 {0} ms
 -----

@@ -161,6 +161,12 @@ include I/O from a group that is absent from the process snapshot. An
 unsupported or unverifiable group displays a dash. A verified idle group
 reports zero.
 
+**Subtree tasks** counts threads in the group and its descendants. **Group
+task limit** shows the limit configured for that group, a measured zero or
+**Unlimited**. Ancestors can impose their own limits. Unavailable or invalid
+controls display a dash. These fields describe the controller and can
+include tasks outside the current process snapshot.
+
 **Memory pressure** shows the kernel's normal, high or critical state for
 the group's memory controller. High corresponds to usage above `memory.high`.
 Critical means usage reached the hard limit. **CPU throttle events** and
@@ -179,12 +185,14 @@ and checks the device and inode on the actual count descriptor against
 accounting ID and the group's path. Older kernels and inaccessible or
 unverified cgroup mounts use sampled counts.
 
-Activity Monitor opens `cpu.stat`, `resource.pressure` and `io.stat` relative to the
-same pinned directory as the verified process-count file. Live lookups refuse
-links and nested mounts. Reading the pressure snapshot avoids a fresh walk of
-process page tables. The global cgroup root uses sampled CPU and resident
-memory and has no group disk or pressure totals. A cgroup namespace rooted
-in a real group can display its verified counters. The view lists groups
+Activity Monitor opens `cpu.stat`, `resource.pressure`, `io.stat`,
+`pids.current` and `pids.max` relative to the same pinned directory as the
+verified process-count file. Live lookups refuse links and nested mounts.
+Reading the pressure snapshot avoids a fresh walk of process page tables.
+The global cgroup root uses sampled CPU and resident memory and leaves disk,
+pressure and task fields unavailable. Its task count would require a
+process-table scan with the PID lock held. A cgroup namespace rooted in a
+real group can display its verified counters. The view lists groups
 represented in the process snapshot.
 
 The Activity host test runner includes `tests/activity_groups_test.v` for

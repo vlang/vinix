@@ -312,13 +312,19 @@ fn check_migration() ! {
 	expect_counts(branch, 0, 1)!
 	expect_counts(leaf, 1, 1)!
 	expect_counts(sibling, 0, 0)!
+	expect_group_tasks(parent, false, 2, activitygroupio.unlimited_tasks)!
+	expect_group_tasks(branch, false, 1, activitygroupio.unlimited_tasks)!
+	expect_group_tasks(leaf, false, 1, activitygroupio.unlimited_tasks)!
 	write_control(blocked + '/pids.max', '0', 0)!
 	write_control(blocked + '/cgroup.procs', pid.str(), C.EAGAIN)!
 	expect_counts(leaf, 1, 1)!
 	expect_counts(blocked, 0, 0)!
+	expect_group_tasks(blocked, false, 0, 0)!
 	write_control(sibling + '/cgroup.procs', pid.str(), 0)!
 	expect_counts(branch, 0, 0)!
 	expect_counts(sibling, 1, 1)!
+	expect_group_tasks(branch, false, 0, activitygroupio.unlimited_tasks)!
+	expect_group_tasks(sibling, false, 1, activitygroupio.unlimited_tasks)!
 	mut info := C.siginfo_t{}
 	if C.kill(pid, C.SIGKILL) != 0 || C.waitid(C.P_PID, u32(pid), &info, C.WEXITED | C.WNOWAIT) != 0 {
 		return error('failed to leave child exiting and unreaped')
@@ -326,6 +332,7 @@ fn check_migration() ! {
 	expect_counts(sibling, 0, 0)!
 	expect_counts(parent, 1, 1)!
 	reap(pid, C.SIGKILL)!
+	expect_group_tasks(parent, false, 1, activitygroupio.unlimited_tasks)!
 	report('HWTEST CASE fork, nested and sibling migration, admission rollback and unreaped exit PASS')
 }
 
@@ -350,12 +357,17 @@ fn check_threads() ! {
 		return error('cannot create companion thread')
 	}
 	expect_counts(parent, 1, 1)!
-	if os.read_file(parent + '/pids.current')! != '2\n' { return error('expected two tasks') }
+	write_control(parent + '/pids.max', '64', 0)!
+	expect_group_tasks(parent, false, 2, 64)!
 	if C.write(pipe[1], c'x', 1) != 1 || C.pthread_join(worker, unsafe { nil }) != 0 {
 		return error('cannot join companion thread')
 	}
 	expect_counts(parent, 1, 1)!
+	expect_group_tasks(parent, false, 1, 64)!
+	write_control(parent + '/pids.max', 'max', 0)!
+	expect_group_tasks(parent, false, 1, activitygroupio.unlimited_tasks)!
 	report('HWTEST CASE one process and two tasks PASS')
+	report('HWTEST CASE verified group task count and configured limit PASS')
 }
 
 fn check_child_namespace(group_fd i32, ancestor_fd i32, outside_identity i32, parent_identity i32) ! {
@@ -410,6 +422,7 @@ fn check_child_namespace(group_fd i32, ancestor_fd i32, outside_identity i32, pa
 		return error('ordinary namespace member could not read its group charge')
 	}
 	group_pressure(directory, device, &data[0])!
+	expect_group_tasks(parent, true, 2, activitygroupio.unlimited_tasks)!
 	mut disk_data := [activitygroupio.disk_stat_read_limit]u8{}
 	bytes := activitygroupio.disk_bytes(directory, device, true, &disk_data[0], disk_data.len) or {
 		return error('ordinary namespace member could not read its group disk totals')
@@ -450,6 +463,7 @@ fn check_namespaces(group_fd i32, ancestor_fd i32) ! {
 	report('HWTEST CASE ordinary UID read its namespace root memory charge PASS')
 	report('HWTEST CASE ordinary UID read its namespace root pressure PASS')
 	report('HWTEST CASE ordinary UID read its namespace root disk totals PASS')
+	report('HWTEST CASE ordinary UID read its namespace root task count and limit PASS')
 	report('HWTEST CASE caller PID and cgroup namespaces guard inherited count and identity descriptors PASS')
 }
 
@@ -458,6 +472,10 @@ fn check_retention(fd i32) ! {
 	defer { C.close(identity_fd) }
 	disk_fd := open_read(parent + '/io.stat')!
 	defer { C.close(disk_fd) }
+	tasks_fd := open_read(parent + '/pids.current')!
+	defer { C.close(tasks_fd) }
+	task_limit_fd := open_read(parent + '/pids.max')!
+	defer { C.close(task_limit_fd) }
 	slab_fd := open_read('/proc/slabinfo')!
 	defer { C.close(slab_fd) }
 	mut buffer := [64]u8{}
@@ -467,6 +485,8 @@ fn check_retention(fd i32) ! {
 	for _ in 0 .. 32 {
 		if C.pread(fd, unsafe { &buffer[0] }, 64, 0) != 19
 			|| C.pread(identity_fd, unsafe { &buffer[0] }, 64, 0) <= 0
+			|| C.pread(tasks_fd, unsafe { &buffer[0] }, 64, 0) != 2
+			|| C.pread(task_limit_fd, unsafe { &buffer[0] }, 64, 0) != 4
 			|| C.pread(disk_fd, unsafe { &disk_data[0] }, disk_data.len, 0) <= 0 {
 			return error('warmup read failed')
 		}
@@ -479,6 +499,8 @@ fn check_retention(fd i32) ! {
 		for _ in 0 .. 1000 {
 			if C.pread(fd, unsafe { &buffer[0] }, 64, 0) != 19
 				|| C.pread(identity_fd, unsafe { &buffer[0] }, 64, 0) <= 0
+				|| C.pread(tasks_fd, unsafe { &buffer[0] }, 64, 0) != 2
+				|| C.pread(task_limit_fd, unsafe { &buffer[0] }, 64, 0) != 4
 				|| C.pread(disk_fd, unsafe { &disk_data[0] }, disk_data.len, 0) <= 0 {
 				return error('repeated read failed')
 			}
@@ -488,7 +510,7 @@ fn check_retention(fd i32) ! {
 		if final == baseline && unsafe { C.memcmp(&before[0], &after[0], usize(baseline)) } == 0 {
 			consecutive++
 			if consecutive == 2 {
-				report('HWTEST CASE two consecutive batches of 1000 count, identity and disk-stat reads kept all slab classes flat PASS')
+				report('HWTEST CASE two consecutive batches of 1000 count, identity, task and disk-stat reads kept all slab classes flat PASS')
 				return
 			}
 		} else {
@@ -525,6 +547,7 @@ fn run() ! {
 	}
 	check_migration()!
 	check_threads()!
+	check_task_control_mounts()!
 	check_group_cpu()!
 	check_group_memory()!
 	check_group_disk_io()!
