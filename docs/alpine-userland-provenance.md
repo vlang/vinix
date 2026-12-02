@@ -611,3 +611,23 @@ The production stages, pinned APKs, replayed receipts, ISO fixtures and
 logs are retained in `~/.local/state/vinix/section18-tcc-provenance.IGMnx3`.
 The verified sibling `.inventory.json` has SHA-256
 `6c84e89f627dc4fbb69f669ed4350dc54b9fea9e120f7b257c402294a6aa8ab3`.
+
+### Hyprland verification
+
+The production AArch64 builder at `a81786b60` staged 147 Alpine edge APKs
+and rebuilt its patched Aquamarine backend. The Hyprland `0.54.3-r0` APK
+declared `BSD-3-Clause` and recorded its Alpine recipe commit. Replaying
+the receipt directly from the downloaded APKs and rerunning the builder
+with those cached archives produced identical receipt bytes.
+[Alpine Hyprland package](https://pkgs.alpinelinux.org/package/edge/community/aarch64/hyprland)
+
+The unbooted ISO fixture matched `Hyprland` and `foot` to their APKs. The
+same inventory recorded the rebuilt Aquamarine binary at its staged digest
+without attributing it to the Alpine APK. Repeat captures returned identical
+manifests. All four native receipt and image manifest test files passed,
+and the verifier accepted earlier AArch64 and x86-64 ISO manifests.
+
+The stage, source archives, compiler logs and ISO evidence are retained in
+`~/.local/state/vinix/section18-hyprland-provenance.obV5vt`. The verified
+sibling `.inventory.json` has SHA-256
+`b2114f13f580805aa601c60efec53034cf5b1fb44974b2e60ea6f41941cccbe9`.
