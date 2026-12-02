@@ -3007,7 +3007,10 @@ records the native workflows and the remaining acceptance gates.
   reset and a retained count across exec and exit. The
   [read format qualification](tests/perf-task-clock/README.md#read-format-and-event-id-qualification)
   verified enabled and running times and stable event IDs on both architectures
-  and on Linux.
+  and on Linux. The
+  [context-switch counter](tests/perf-task-clock/README.md#context-switch-qualification)
+  tracked per-thread scheduler accounting during sleeps and retained its count
+  across exec and exit on both architectures and on Linux.
 - [ ] Finish namespaces, resource groups, overlay storage and security semantics
   needed by OCI containers; qualify a mainstream runtime and rootless workflows.
   Both native architectures passed
@@ -3026,7 +3029,10 @@ records the native workflows and the remaining acceptance gates.
   running on both architectures and Linux. The
   [CPU quota check](tests/development/oci.md#cgroup-v2-cpu-quota-qualification)
   applied the standard OCI quota and verified throttling on both architectures
-  and Linux.
+  and Linux. The
+  [namespace checks](tests/development/oci.md#network-and-ipc-namespace-qualification)
+  verified independent abstract Unix sockets and POSIX message queues on both
+  architectures, with Linux controls that detected each omitted namespace.
   The [AArch64 rootless run](tests/development/oci.md#aarch64-rootless-attempt)
   stopped at libcrun's memory-file re-execution before namespace setup.
   The same rootless bundle passed on Linux.
