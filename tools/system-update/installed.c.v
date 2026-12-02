@@ -115,7 +115,11 @@ fn verify_installed_health(receipt diagnosticlog.DesktopHealthReceipt, ready tri
 	if receipt.boot_id != ready.boot_id {
 		return error('desktop health and installed readiness receipts report different boot UUIDs')
 	}
-	if receipt.state != 'responsive' { return error('desktop health receipt must report responsive') }
+	match receipt.state {
+		'responsive' {}
+		'starting', 'stalled', 'unavailable' { return error('desktop health reported ${receipt.state}') }
+		else { return error('unknown desktop health receipt state') }
+	}
 }
 
 fn check_installed_health(request Request, fingerprint string, challenge string, expected_esp string,

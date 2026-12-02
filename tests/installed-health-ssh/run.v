@@ -1,0 +1,236 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+module main
+
+import desktop.diagnosticlog
+import hwhost
+import json2
+import net
+import os
+import time
+import tools.accounts.trialboot
+import tools.fleet.fleetcore
+import tools.sourcecommand
+
+const probe = '/usr/bin/vinix-admin diagnostics desktop-health-receipt '
+
+struct ReviewFixture {
+	fingerprint string @[required]
+	candidate   CandidateFixture @[required]
+}
+
+struct CandidateFixture {
+	architecture  string @[required]
+	installed_tag string @[required]
+	candidate_tag string @[required]
+	source_commit string @[required]
+}
+
+struct Observation {
+	format  int @[required]
+	source  ObservationSource @[required]
+	samples []Sample @[required]
+}
+
+struct ObservationSource {
+	name    string @[required]
+	address string @[required]
+	port    int @[required]
+	account string @[required]
+	key     string @[required]
+}
+
+struct Sample {
+	requested_ms u64 @[required]
+	received_ms  u64 @[required]
+	receipt      diagnosticlog.DesktopHealthReceipt @[required]
+}
+
+fn require(condition bool, message string) ! {
+	if !condition { return error(message) }
+}
+
+fn controlled_reply(work string) !int {
+	command := os.getenv('SSH_ORIGINAL_COMMAND')
+	if !command.starts_with(probe) { return error('unexpected desktop observer command') }
+	challenge := command[probe.len..]
+	if !diagnosticlog.valid_health_challenge(challenge) { return error('invalid observer challenge') }
+	seen := os.read_lines(work + '/calls')!
+	mut log := os.open_append(work + '/calls')!
+	log.writeln(challenge)!
+	log.close()
+	mode := os.read_file(work + '/mode')!
+	boot_id := os.read_file(work + '/boot_id')!
+	if mode == 'timeout' { time.sleep(15 * time.second) }
+	if mode == 'oversize' {
+		println('x'.repeat(8192))
+		return 0
+	}
+	state := if mode == 'stall' && seen.len > 0 { 'stalled' } else { 'responsive' }
+	println(json2.encode(diagnosticlog.DesktopHealthReceipt{
+		format:    1
+		challenge: if mode == 'replay' && seen.len > 0 { seen[0] } else { challenge }
+		boot_id:   if mode == 'other-boot' { '11111111-2222-4333-8444-555555555555' } else { boot_id }
+		state:     state
+	}))
+	return if state == 'responsive' && mode != 'exit-mismatch' { 0 } else { 1 }
+}
+
+fn tool(argv []string, environment map[string]string) !string {
+	result := sourcecommand.capture(argv, environment, 10, 4096, hwhost.interrupted)!
+	if result.status != 0 { return error('${argv[0]} failed: ${result.stderr}') }
+	return result.stdout
+}
+
+fn key(path string) !string {
+	parts := os.read_file(path)!.fields()
+	if parts.len < 2 || parts[0] != 'ssh-ed25519' { return error('expected an Ed25519 key') }
+	return parts[1]
+}
+
+fn sshd_config(work string, host_key string, client_key string, account string, port int) string {
+	return 'ListenAddress 127.0.0.1\nPort ${port}\nPidFile "${work}/sshd.pid"\n'
+		+ 'HostKey "${host_key}"\nAuthorizedKeysFile "${client_key}"\n'
+		+ 'AllowUsers ${account}\nUsePAM no\nDisableForwarding yes\nPermitTTY no\n'
+		+ 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n'
+		+ 'ForceCommand ${os.quoted_path(os.executable())} reply ${os.quoted_path(work)}\n'
+}
+
+fn observer_args(signed string, live string, inventory string) ![]string {
+	ready_path := live + '/health-candidate.ready.json'
+	ready := json2.decode[trialboot.InstalledReadyReceipt](os.read_file(ready_path)!)!
+	previous := json2.decode[trialboot.InstalledReadyReceipt](os.read_file(live +
+		'/boot-default.ready.json')!)!
+	tag := ready.installed.measurement.release
+	review := json2.decode[ReviewFixture](os.read_file(signed + '/${tag}-review.json')!)!
+	request := review.candidate
+	return ['observe-installed-health', review.fingerprint, signed + '/${tag}-approved',
+		signed + '/allowed-signers', request.architecture, request.installed_tag, request.candidate_tag,
+		request.source_commit, ready.installed.measurement.challenge, ready.installed.slot.esp_guid,
+		previous.boot_id, ready_path, inventory, 'desktop']
+}
+
+fn begin_case(work string, mode string) ! {
+	os.write_file(work + '/mode', mode)!
+	os.write_file(work + '/calls', '')!
+}
+
+fn run_case(work string, mode string, command []string, environment map[string]string) !sourcecommand.Output {
+	begin_case(work, mode)!
+	result := sourcecommand.capture(command, environment, 45, 16 * 1024, hwhost.interrupted)!
+	os.write_file(work + '/${mode}.stdout', result.stdout)!
+	os.write_file(work + '/${mode}.stderr', result.stderr)!
+	os.cp(work + '/calls', work + '/${mode}.challenges')!
+	return result
+}
+
+fn verify_responsive(result sourcecommand.Output, host fleetcore.Host, boot_id string, work string) ! {
+	require(result.status == 0 && result.stderr == '', 'healthy SSH observation failed: ${result.stderr}')!
+	observed := json2.decode[Observation](result.stdout)!
+	source := ObservationSource{host.name, host.address, host.port, host.user, host.key}
+	require(observed.format == 1 && observed.source == source && observed.samples.len == 3,
+		'wrong pinned host or incomplete health observation')!
+	seen := os.read_lines(work + '/responsive.challenges')!
+	require(seen.len == 3 && seen[0] != seen[1] && seen[1] != seen[2] && seen[0] != seen[2],
+		'samples did not use three distinct challenges')!
+	for i, sample in observed.samples {
+		require(sample.requested_ms <= sample.received_ms && sample.receipt.challenge == seen[i]
+			&& sample.receipt.boot_id == boot_id && sample.receipt.state == 'responsive',
+			'sample differs from the requested challenge, boot or successful state')!
+		if i > 0 {
+			require(sample.requested_ms >= observed.samples[i - 1].received_ms + 3000,
+				'SSH samples were requested less than three seconds apart')!
+		}
+	}
+}
+
+fn qualify(update string, signed string, live string, work string) ! {
+	hwhost.watch_interrupts()
+	os.mkdir(work, mode: 0o700)!
+	inventory := work + '/inventory.tsv'
+	arguments := observer_args(signed, live, inventory)!
+	ready := json2.decode[trialboot.InstalledReadyReceipt](os.read_file(arguments[11])!)!
+	os.write_file(work + '/boot_id', ready.boot_id)!
+
+	tmp := sourcecommand.temporary('vih-ssh')!
+	defer { os.rmdir_all(tmp) or {} }
+	client, server := tmp + '/client', tmp + '/server'
+	for file in [client, server] {
+		tool(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', file], os.environ())!
+	}
+	socket := tmp + '/agent.sock'
+	mut agent := hwhost.start_child(['ssh-agent', '-D', '-a', socket], {}, work + '/agent.log')!
+	defer { agent.stop() }
+	for _ in 0 .. 50 {
+		if os.exists(socket) || agent.poll() { break }
+		time.sleep(50 * time.millisecond)
+	}
+	mut environment := os.environ()
+	environment['SSH_AUTH_SOCK'] = socket
+	tool(['ssh-add', client], environment)!
+	os.rm(client)!
+	account := tool(['id', '-un'], environment)!.trim_space()
+	mut listener := net.listen_tcp(.ip, '127.0.0.1:0')!
+	port := listener.addr()!.port()!
+	listener.close()!
+	host := fleetcore.parse_host(['desktop', '127.0.0.1', port.str(), account,
+		key(server + '.pub')!, '/home/desktop/approved.json'])!
+	os.write_file(inventory, host.row() + '\n')!
+	os.cp(client + '.pub', work + '/client.pub')!
+	os.cp(server + '.pub', work + '/server.pub')!
+	os.write_file(work + '/sshd.conf', sshd_config(work, server, work + '/client.pub', account, int(port)))!
+	sshd := os.find_abs_path_of_executable('sshd')!
+	mut daemon := hwhost.start_child([sshd, '-D', '-e', '-f', work + '/sshd.conf'], {}, work + '/sshd.log')!
+	defer { daemon.stop() }
+	for _ in 0 .. 50 {
+		if daemon.poll() { return error('loopback sshd stopped: see ${work}/sshd.log') }
+		mut peer := net.dial_tcp('127.0.0.1:${port}') or {
+			time.sleep(50 * time.millisecond)
+			continue
+		}
+		peer.close()!
+		break
+	}
+
+	command := [update, ...arguments]
+	verify_responsive(run_case(work, 'responsive', command, environment)!, host, ready.boot_id,
+		work)!
+	for mode, reason in {'stall': 'desktop health reported stalled', 'replay': 'format or challenge differs',
+		'other-boot': 'different boot UUIDs', 'timeout': 'timed out',
+		'exit-mismatch': 'disagrees with its exit status', 'oversize': 'output exceeds'} {
+		result := run_case(work, mode, command, environment)!
+		require(result.status != 0 && result.stdout == '' && result.stderr.contains(reason),
+			'${mode} got an unexpected verdict: ${result.stderr}')!
+	}
+	mut wrong_pin := host.row().split('\t')
+	wrong_pin[4] = key(client + '.pub')!
+	os.write_file(inventory, wrong_pin.join('\t') + '\n')!
+	refused := run_case(work, 'wrong-pin', command, environment)!
+	require(refused.status != 0 && refused.stdout == '' && refused.stderr.contains('status 255')
+		&& os.read_lines(work + '/wrong-pin.challenges')!.len == 0, 'wrong host pin reached the server command')!
+	os.write_file(inventory, host.row() + '\n')!
+
+	mut wrong_review := command.clone()
+	wrong_review[2] = '0'.repeat(64)
+	unapproved := run_case(work, 'wrong-review', wrong_review, environment)!
+	require(unapproved.status != 0 && unapproved.stdout == ''
+		&& os.read_lines(work + '/wrong-review.challenges')!.len == 0, 'unapproved review reached SSH')!
+	println('INSTALLED HEALTH SSH PASS responsive cadence, stall, replay, reboot, timeout and trust refusal')
+}
+
+fn run() !int {
+	if os.args.len == 3 && os.args[1] == 'reply' { return controlled_reply(os.args[2]) }
+	if os.args.len != 5 {
+		return error('usage: installed-health-ssh UPDATE SIGNED_SLOT_STATE HEALTHY_TRIAL_STATE NEW_STATE_DIR')
+	}
+	qualify(os.real_path(os.args[1]), os.real_path(os.args[2]), os.real_path(os.args[3]),
+		os.abs_path(os.args[4]))!
+	return 0
+}
+
+fn main() {
+	code := run() or {
+		eprintln(err)
+		exit(1)
+	}
+	exit(code)
+}

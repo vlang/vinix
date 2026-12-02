@@ -277,6 +277,35 @@ slot promotion. The offline OVMF tool can stage a reviewed persistent boot
 order for a verified x86-64 QEMU slot.
 [Desktop health](administration.md) · [Reviewed slot promotion](iso-partition-install.md#promote-a-verified-slot-for-future-x86-64-qemu-boots)
 
+### Observe installed desktop health over SSH
+
+Use the same `ready.json` and review inputs to collect a short health
+observation from one named host in a [fleet inventory](fleet-deployment.md).
+Set its SSH account to the ordinary user who owns the running desktop. The
+workstation needs non-interactive SSH credentials for that account.
+
+```sh
+/tmp/vinix-system-update observe-installed-health "$approved_fingerprint" \
+    "$new_cache_dir" "$allowed_signers" \
+    x86_64 "$review_base_tag" "$expected_tag" "$expected_commit" \
+    "$challenge" "$esp_partuuid" "$previous_boot_id" ready.json \
+    fleet.tsv desktop-host
+```
+
+The command verifies the signed cache and first-frame receipt before opening
+an SSH connection. It authenticates the selected host with its inventory
+key and sends a fresh challenge for each of three requests. Each request
+has a ten-second timeout and starts at least three seconds after the
+previous reply.
+
+On success, one JSON result includes the pinned endpoint, verified
+installed receipt, and all three responsive receipts with monotonic
+request and reply times in milliseconds since sampling began. A
+nonresponsive state, different boot UUID, bad challenge, or SSH failure
+ends the observation with an error. Use the result when deciding whether
+to keep or roll back the candidate.
+[SSH observation qualification](../tests/installed-health-ssh/README.md)
+
 ## Qualification
 
 The focused test requires `ssh-keygen` and `xorriso`. It signs disposable ISO

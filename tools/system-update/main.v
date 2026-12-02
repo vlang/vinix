@@ -10,7 +10,7 @@ import tools.packages.pkgcore
 import tools.releasesignature
 
 const repository = 'vlang/vinix'
-const usage = 'Usage\n  vinix-system-update review DIRECTORY ALLOWED_SIGNERS ARCH INSTALLED_TAG EXPECTED_TAG EXPECTED_COMMIT\n  vinix-system-update check FINGERPRINT DIRECTORY ALLOWED_SIGNERS ARCH INSTALLED_TAG EXPECTED_TAG EXPECTED_COMMIT\n  vinix-system-update stage FINGERPRINT DIRECTORY ALLOWED_SIGNERS ARCH INSTALLED_TAG EXPECTED_TAG EXPECTED_COMMIT NEW_CACHE_DIR\n  vinix-system-update select-media FINGERPRINT MEDIA_DIR ALLOWED_SIGNERS ARCH REVIEW_BASE_TAG EXPECTED_TAG EXPECTED_COMMIT\n  vinix-system-update boot-challenge\n  vinix-system-update check-boot FINGERPRINT MEDIA_DIR ALLOWED_SIGNERS ARCH REVIEW_BASE_TAG EXPECTED_TAG EXPECTED_COMMIT CHALLENGE RECEIPT\n  vinix-system-update check-installed FINGERPRINT CACHE_DIR ALLOWED_SIGNERS ARCH REVIEW_BASE_TAG EXPECTED_TAG EXPECTED_COMMIT CHALLENGE ESP_PARTUUID RECEIPT\n  vinix-system-update check-installed-ready FINGERPRINT CACHE_DIR ALLOWED_SIGNERS ARCH REVIEW_BASE_TAG EXPECTED_TAG EXPECTED_COMMIT CHALLENGE ESP_PARTUUID PREVIOUS_BOOT_ID RECEIPT\n  vinix-system-update check-installed-health FINGERPRINT CACHE_DIR ALLOWED_SIGNERS ARCH REVIEW_BASE_TAG EXPECTED_TAG EXPECTED_COMMIT BOOT_CHALLENGE ESP_PARTUUID PREVIOUS_BOOT_ID READY_RECEIPT HEALTH_CHALLENGE HEALTH_RECEIPT\n'
+const usage = 'Usage\n  vinix-system-update review DIRECTORY ALLOWED_SIGNERS ARCH INSTALLED_TAG EXPECTED_TAG EXPECTED_COMMIT\n  vinix-system-update check FINGERPRINT DIRECTORY ALLOWED_SIGNERS ARCH INSTALLED_TAG EXPECTED_TAG EXPECTED_COMMIT\n  vinix-system-update stage FINGERPRINT DIRECTORY ALLOWED_SIGNERS ARCH INSTALLED_TAG EXPECTED_TAG EXPECTED_COMMIT NEW_CACHE_DIR\n  vinix-system-update select-media FINGERPRINT MEDIA_DIR ALLOWED_SIGNERS ARCH REVIEW_BASE_TAG EXPECTED_TAG EXPECTED_COMMIT\n  vinix-system-update boot-challenge\n  vinix-system-update check-boot FINGERPRINT MEDIA_DIR ALLOWED_SIGNERS ARCH REVIEW_BASE_TAG EXPECTED_TAG EXPECTED_COMMIT CHALLENGE RECEIPT\n  vinix-system-update check-installed FINGERPRINT CACHE_DIR ALLOWED_SIGNERS ARCH REVIEW_BASE_TAG EXPECTED_TAG EXPECTED_COMMIT CHALLENGE ESP_PARTUUID RECEIPT\n  vinix-system-update check-installed-ready FINGERPRINT CACHE_DIR ALLOWED_SIGNERS ARCH REVIEW_BASE_TAG EXPECTED_TAG EXPECTED_COMMIT CHALLENGE ESP_PARTUUID PREVIOUS_BOOT_ID RECEIPT\n  vinix-system-update check-installed-health FINGERPRINT CACHE_DIR ALLOWED_SIGNERS ARCH REVIEW_BASE_TAG EXPECTED_TAG EXPECTED_COMMIT BOOT_CHALLENGE ESP_PARTUUID PREVIOUS_BOOT_ID READY_RECEIPT HEALTH_CHALLENGE HEALTH_RECEIPT\n  vinix-system-update observe-installed-health FINGERPRINT CACHE_DIR ALLOWED_SIGNERS ARCH REVIEW_BASE_TAG EXPECTED_TAG EXPECTED_COMMIT BOOT_CHALLENGE ESP_PARTUUID PREVIOUS_BOOT_ID READY_RECEIPT FLEET_INVENTORY HOST\n'
 
 struct Request {
 	directory     string
@@ -227,7 +227,7 @@ fn run(args []string) ! {
 		'check-boot' { 10 }
 		'check-installed' { 11 }
 		'check-installed-ready' { 12 }
-		'check-installed-health' { 14 }
+		'check-installed-health', 'observe-installed-health' { 14 }
 		else { return error(usage) }
 	}
 	if args.len != count { return error(usage) }
@@ -237,6 +237,10 @@ fn run(args []string) ! {
 	}
 	values := args[if approving { 2 } else { 1 }..]
 	request := Request{values[0], values[1], values[2], values[3], values[4], values[5]}
+	if args[0] in ['stage', 'select-media', 'observe-installed-health'] {
+		os.signal_opt(.int, stop_update_stage)!
+		os.signal_opt(.term, stop_update_stage)!
+	}
 	if args[0] == 'check-boot' {
 		println(json2.encode(check_boot(request, args[1], values[6], values[7])!))
 		return
@@ -255,15 +259,16 @@ fn run(args []string) ! {
 			values[8], values[9], values[10], values[11])!))
 		return
 	}
+	if args[0] == 'observe-installed-health' {
+		println(json2.encode(observe_installed_health(request, args[1], values[6], values[7],
+			values[8], values[9], values[10], values[11])!))
+		return
+	}
 	if args[0] == 'select-media' {
-		os.signal_opt(.int, stop_update_stage)!
-		os.signal_opt(.term, stop_update_stage)!
 		println(json2.encode(select_media(request, args[1], update_stage_stopped)!))
 		return
 	}
 	if args[0] == 'stage' {
-		os.signal_opt(.int, stop_update_stage)!
-		os.signal_opt(.term, stop_update_stage)!
 		result := stage(request, args[1], values[6], update_stage_stopped)!
 		println(json2.encode(result))
 		return
