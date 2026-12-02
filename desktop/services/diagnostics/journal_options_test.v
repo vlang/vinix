@@ -32,10 +32,10 @@ fn test_boot_inventory_validates_kind_and_component_filters() {
 }
 
 fn test_export_component_uses_the_shared_filter_syntax() {
-	assert help.contains('vinix-diagnostics export ${retained_options}${component_option}${uptime_options}')
+	assert help.contains('vinix-diagnostics export ${retained_options}${component_option}${uptime_options}${export_last_option}')
 	for args in [['export', '--component'], ['export', '--component', 'desktop', '--component', 'init']] {
 		view_journal(args) or {
-			assert err.msg() == 'usage: vinix-diagnostics export ${retained_options}${component_option}${uptime_options}'
+			assert err.msg() == 'usage: vinix-diagnostics export ${retained_options}${component_option}${uptime_options}${export_last_option}'
 			continue
 		}
 		assert false, 'accepted invalid component selection ${args}'
@@ -47,6 +47,30 @@ fn test_export_component_uses_the_shared_filter_syntax() {
 		}
 		assert false, 'accepted invalid component name ${name}'
 	}
+}
+
+fn test_export_last_is_a_single_bounded_option() {
+	for args in [['export', '--last'], ['export', '--last', '1', '--last', '2'],
+		['show', '--last', '1'], ['tail', '2', '--last', '1'], ['boots', '--last', '1'],
+		['follow', '1', '--last', '1']] {
+		view_journal(args) or {
+			assert err.msg().starts_with('usage: vinix-diagnostics ')
+			continue
+		}
+		assert false, 'accepted invalid recent export options ${args}'
+	}
+	for value in ['0', '257', '-1', '1.5', '', '+1', '999999999999999999999'] {
+		view_journal(['export', '--last', value]) or {
+			assert err.msg() == 'diagnostics export --last count must be 1 to 256'
+			continue
+		}
+		assert false, 'accepted invalid recent export count ${value}'
+	}
+	view_journal(['export', '--last', '256', '--uptime-from-ms', '0']) or {
+		assert err.msg() == 'diagnostics uptime bounds require --current-boot or --boot-id'
+		return
+	}
+	assert false, 'accepted unscoped recent export uptime bounds'
 }
 
 fn test_explicit_boot_requires_the_canonical_kernel_uuid_format() {

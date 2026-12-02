@@ -175,6 +175,17 @@ Kernel messages, command arguments, environment
 variables, application stdout and credentials are outside the journal schema.
 Application reports come from the desktop's owned process channels.
 
+Add `--last N` to `export` to count the newest matching retained records
+in journal order. Choose 1 to 256. The command applies the scope, boot,
+uptime, kind and component filters before choosing the newest records from
+both retained files. The output uses the same count-only JSON schema.
+`vinix-admin diagnostics export-last N` uses the caller's default journal.
+
+```sh
+vinix-diagnostics export --current-boot --component sshd --last 20
+vinix-admin diagnostics export-last 20
+```
+
 ## Filter by boot and uptime
 
 Run `vinix-diagnostics boots` to find the boot UUIDs in the caller's retained

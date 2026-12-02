@@ -104,6 +104,13 @@ fn check_admin_tail(count string, expected string) ! {
 	}
 }
 
+fn check_recent_export(executable string, args []string, expected string) ! {
+	result := run(executable, args)
+	if result.exit_code != 0 || result.output != expected + '\n' {
+		return error('recent export did not return the expected counts: ${result.output}')
+	}
+}
+
 fn check_admin_boots(expected string) ! {
 	result := run(admin_program, ['diagnostics', 'boots'])
 	if result.exit_code != 0 || result.output.trim_space() != expected {
@@ -153,7 +160,7 @@ fn ordinary(boot_id string, previous_boot string) bool {
 		|| export_denial.output.contains('private-service') || export_denial.output.contains('"events":') {
 		return false
 	}
-	for command in [['show'], ['export'], ['tail', '4']] {
+	for command in [['show'], ['export'], ['tail', '4'], ['export', '--last', '2']] {
 		denied := run(program, [...command, '--system', '--current-boot', '--uptime-from-ms', '0'])
 		if denied.exit_code != 1 || !denied.output.contains('require root') || denied.output.contains('"version":') {
 			return false
@@ -198,6 +205,23 @@ fn ordinary(boot_id string, previous_boot string) bool {
 	}
 	check_admin_tail('1', show.output) or {
 		report(err.msg())
+		return false
+	}
+	counts := '{"version":1,"events":[{"kind":"service_started","count":1}]}'
+	check_recent_export(program, ['export', '--last', '2', ...window], counts) or {
+		report(err.msg())
+		return false
+	}
+	check_recent_export(admin_program, ['diagnostics', 'export-last', '2'], counts) or {
+		report(err.msg())
+		return false
+	}
+	recent_refused := run(admin_program, ['diagnostics', 'export-last', '1', '--system'])
+	bad_limit := run(admin_program, ['diagnostics', 'export-last', '257'])
+	if recent_refused.exit_code != 2 || !recent_refused.output.contains('usage: vinix-admin diagnostics export-last N')
+		|| recent_refused.output.contains('"events":') || bad_limit.exit_code != 1
+		|| !bad_limit.output.contains('diagnostics export --last count must be 1 to 256')
+		|| bad_limit.output.contains('"events":') {
 		return false
 	}
 	for count in ['0', '257', '--system'] {
@@ -362,6 +386,10 @@ fn check_component_export(journal diagnosticlog.Journal) ! {
 		|| missing.exit_code != 0 || missing.output != '{"version":1,"events":[]}\n' {
 		return error('incorrect count-only component selection: ${all.output}${selected.output}${missing.output}')
 	}
+	check_recent_export(program, [...filters, '--component', 'private-window', '--last', '4'],
+		'{"version":1,"events":[{"kind":"service_started","count":2}]}')!
+	check_recent_export(program, [...filters, '--component', 'private-window', '--last', '1'],
+		'{"version":1,"events":[{"kind":"service_started","count":1}]}')!
 }
 
 fn test_guest() ! {
@@ -446,10 +474,14 @@ fn test_guest() ! {
 		return error('tail did not preserve journal order across both retained files: ${tail.output}')
 	}
 	check_admin_tail('4', tail.output)!
+	recent_counts := '{"version":1,"events":[{"kind":"boot_started","count":1},{"kind":"desktop_ready","count":1},{"kind":"desktop_timeout","count":1},{"kind":"process_crash","count":1}]}'
+	check_recent_export(program, ['export', '--last', '4', '--system'], recent_counts)!
+	check_recent_export(admin_program, ['diagnostics', 'export-last', '4'], recent_counts)!
 	help := run(admin_program, ['help', 'diagnostics'])
 	help_lines := help.output.split_into_lines()
-	if help.exit_code != 0 || '  diagnostics tail N' !in help_lines || '  diagnostics boots' !in help_lines {
-		return error('administrative help did not list diagnostics tail N and diagnostics boots: ${help.output}')
+	if help.exit_code != 0 || '  diagnostics tail N' !in help_lines || '  diagnostics boots' !in help_lines
+		|| '  diagnostics export-last N' !in help_lines {
+		return error('administrative help did not list the bounded journal commands: ${help.output}')
 	}
 	filtered := run(program, ['show', '--current-boot', '--system'])
 	if filtered.exit_code != 0 || filtered.output.split_into_lines().len != 3
@@ -511,6 +543,7 @@ fn test_guest() ! {
 	report('HWTEST DIAGNOSTICS REPLAY PASS retained system event preceded live event, ordinary system access denied')
 	report('HWTEST DIAGNOSTICS FILTER PASS exact kind and component selection, unchanged export and permissions')
 	report('HWTEST DIAGNOSTICS COMPONENT EXPORT PASS exact active and retained selection, redacted counts and caller scope')
+	report('HWTEST DIAGNOSTICS RECENT EXPORT PASS retained limit, redacted counts, filters and caller scope')
 	report('HWTEST DIAGNOSTICS UPTIME PASS inclusive endpoints, single boot, aggregate export and permissions')
 	report('HWTEST DIAGNOSTICS RETAINED BOOT PASS exact UUID selection, uptime bounds, aggregate export and permissions')
 	report('HWTEST DIAGNOSTICS BOOT INVENTORY PASS retained and untagged counts with caller scope')

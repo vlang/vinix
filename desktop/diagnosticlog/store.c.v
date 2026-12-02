@@ -409,9 +409,15 @@ pub fn (j Journal) scan(visit fn (Event), options ScanOptions) ! {
 	}
 }
 
-// Select the most recent matching records from one snapshot, then visit them
-// in retention order. Their identifiers are borrowed during the callback.
-pub fn (j Journal) tail(count int, visit fn (Event), options ScanOptions) ! {
+fn release_tail(records []Event) {
+	for event in records {
+		event.release_decoded()
+	}
+	unsafe { records.free() }
+}
+
+// Return the most recent matching records, newest first, from one snapshot.
+fn (j Journal) tail_records(count int, options ScanOptions) ![]Event {
 	if count < 1 || count > max_tail_records {
 		return error('diagnostics tail count must be 1 to ${max_tail_records}')
 	}
@@ -422,15 +428,12 @@ pub fn (j Journal) tail(count int, visit fn (Event), options ScanOptions) ! {
 		files[1].close()
 	}
 	mut records := []Event{cap: count}
-	defer {
-		for event in records {
-			event.release_decoded()
-		}
-		unsafe { records.free() }
-	}
 	for index := files.len - 1; index >= 0 && records.len < count; index-- {
 		if files[index].size == 0 { continue }
-		buffer := read_file_buffer(files[index], 0)!
+		buffer := read_file_buffer(files[index], 0) or {
+			release_tail(records)
+			return err
+		}
 		defer { unsafe { buffer.free() } }
 		// Scan backward, treating the start of the file as a line boundary.
 		// Bytes after the last newline are incomplete and do not form a row.
@@ -445,6 +448,14 @@ pub fn (j Journal) tail(count int, visit fn (Event), options ScanOptions) ! {
 			end = start
 		}
 	}
+	return records
+}
+
+// Visit the most recent matching records in retention order. Their
+// identifiers are borrowed during the callback.
+pub fn (j Journal) tail(count int, visit fn (Event), options ScanOptions) ! {
+	records := j.tail_records(count, options)!
+	defer { release_tail(records) }
 	for index := records.len - 1; index >= 0; index-- {
 		visit(records[index])
 	}
@@ -457,6 +468,21 @@ pub fn (j Journal) summary(options ScanOptions) !Summary {
 	j.scan(fn [mut counts] (e Event) {
 		counts[int(e.kind)]++
 	}, options)!
+	return summary_counts(counts)
+}
+
+// Use the same count-only schema for a bounded retained selection.
+pub fn (j Journal) summary_recent(count int, options ScanOptions) !Summary {
+	records := j.tail_records(count, options)!
+	defer { release_tail(records) }
+	mut counts := [kind_count]int{}
+	for event in records {
+		counts[int(event.kind)]++
+	}
+	return summary_counts(counts)
+}
+
+fn summary_counts(counts [kind_count]int) Summary {
 	mut events := []Count{}
 	$for kind in Kind.values {
 		if counts[kind.value] > 0 {

@@ -18,6 +18,7 @@ fn test_only_a_discoverable_command_with_the_right_arity_is_admitted() ! {
 		['storage', 'create', '/dev/vda'], ['network', 'hostname', 'a', 'b'],
 		['diagnostics', 'watch-boot'], ['diagnostics', 'inspect'], ['diagnostics', 'inspect', '1', '2'],
 		['diagnostics', 'tail'], ['diagnostics', 'tail', '1', '--system'],
+		['diagnostics', 'export-last'], ['diagnostics', 'export-last', '1', '--system'],
 		['diagnostics', 'boots', '--system'], ['diagnostics', 'boots', '--kind', 'boot_started'],
 		['diagnostics', 'follow'], ['diagnostics', 'follow', '1', '--system'],
 		['diagnostics', 'desktop-health', '1000'], ['network', 'interfaces', 'eth0'],
@@ -89,6 +90,10 @@ fn test_journal_readers_run_with_the_callers_credentials() ! {
 	assert boots.program == '/usr/bin/vinix-diagnostics'
 	assert boots.argv([], false) == ['boots']
 	assert boots.argv([], true) == ['boots']
+	recent := find(['diagnostics', 'export-last', '3'])!
+	assert recent.program == '/usr/bin/vinix-diagnostics'
+	assert recent.argv(['3'], false) == ['export', '--last', '3']
+	assert recent.argv(['3'], true) == ['export', '--last', '3']
 }
 
 fn test_desktop_health_runs_in_the_callers_session() ! {

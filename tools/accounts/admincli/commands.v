@@ -100,6 +100,7 @@ pub const commands = [
 	Command{'diagnostics', 'tail', ['N'], '/usr/bin/vinix-diagnostics', ['tail'], false},
 	Command{'diagnostics', 'boots', [], '/usr/bin/vinix-diagnostics', ['boots'], false},
 	Command{'diagnostics', 'export', [], '/usr/bin/vinix-diagnostics', ['export'], false},
+	Command{'diagnostics', 'export-last', ['N'], '/usr/bin/vinix-diagnostics', ['export', '--last'], false},
 	Command{'diagnostics', 'follow', ['SECONDS'], '/usr/bin/vinix-diagnostics', ['follow'], false},
 	Command{'diagnostics', 'desktop-health', [], '/usr/bin/vinix-session', ['--desktop-health'], false},
 	Command{'diagnostics', 'desktop-health-receipt', ['CHALLENGE'], '/usr/bin/vinix-session', [

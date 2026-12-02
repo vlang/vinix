@@ -19,10 +19,11 @@ const retained_options = '${scope_options} [--current-boot|--boot-id UUID] [--ki
 const component_option = ' [--component NAME]'
 const follow_replay_option = ' [--include-retained]'
 const uptime_options = ' [--uptime-from-ms MS] [--uptime-to-ms MS]'
+const export_last_option = ' [--last N]'
 const uptime_error = 'diagnostics uptime bounds must be decimal milliseconds from 0 to 9223372036854775807'
 const boots_options = '${scope_options} [--kind KIND]'
 const boots_usage = 'boots ${boots_options}${component_option}'
-const help = 'Usage\n  vinix-diagnostics show ${retained_options}${component_option}${uptime_options}\n  vinix-diagnostics tail N ${retained_options}${component_option}${uptime_options}\n  vinix-diagnostics ${boots_usage}\n  vinix-diagnostics export ${retained_options}${component_option}${uptime_options}\n  vinix-diagnostics follow SECONDS ${journal_options}${component_option}${follow_replay_option}\n  vinix-diagnostics kinds\n  vinix-diagnostics inspect PID [--thread TID]\n  vinix-diagnostics observe PID [--thread TID] SECONDS [--stack]\n  vinix-diagnostics stack PID [--thread TID]\n  vinix-diagnostics failures\n  vinix-diagnostics ${failure_export_usage}\n  vinix-diagnostics crashes\n  vinix-diagnostics ${crash_export_usage}\n  vinix-diagnostics installed-ready CHALLENGE\n\nshow prints private JSON Lines records. export prints aggregate event counts.\ntail prints the last 1 to ${diagnosticlog.max_tail_records} matching retained records in journal order.\nboots lists the identifiers and record counts in the retained journal.\nfollow streams new private records for 1 to 30 seconds. --include-retained replays the existing snapshot first.\nRoot reads the system journal by default. Other users read their session journal.\n--current-boot limits journal commands to records from this boot.\n--boot-id UUID selects one retained boot for show, tail or export.\nJournal uptime bounds are inclusive milliseconds and require --current-boot or --boot-id.\nkinds lists names accepted by --kind.\n--component selects records with an exact component identifier.\ninspect prints a read-only snapshot of an accessible task.\nobserve samples the same task once a second for 1 to 30 seconds. --stack adds its user stack to each sample.\nstack prints a bounded private sample of user instruction addresses.\nfailures lists accessible recent signal deaths and nonzero exits.\nexport-failures prints shareable counts for the caller from the current boot. Uptime bounds are inclusive.\ncrashes prints accessible recent synchronous user crash stacks.\nexport-crashes counts the caller\'s retained crash samples by signal from the current boot. Uptime bounds are inclusive.\ninstalled-ready prints the installed boot receipt after the current desktop first frame.'
+const help = 'Usage\n  vinix-diagnostics show ${retained_options}${component_option}${uptime_options}\n  vinix-diagnostics tail N ${retained_options}${component_option}${uptime_options}\n  vinix-diagnostics ${boots_usage}\n  vinix-diagnostics export ${retained_options}${component_option}${uptime_options}${export_last_option}\n  vinix-diagnostics follow SECONDS ${journal_options}${component_option}${follow_replay_option}\n  vinix-diagnostics kinds\n  vinix-diagnostics inspect PID [--thread TID]\n  vinix-diagnostics observe PID [--thread TID] SECONDS [--stack]\n  vinix-diagnostics stack PID [--thread TID]\n  vinix-diagnostics failures\n  vinix-diagnostics ${failure_export_usage}\n  vinix-diagnostics crashes\n  vinix-diagnostics ${crash_export_usage}\n  vinix-diagnostics installed-ready CHALLENGE\n\nshow prints private JSON Lines records. export prints aggregate event counts.\nexport --last N counts only the last 1 to ${diagnosticlog.max_tail_records} matching retained records.\ntail prints the last 1 to ${diagnosticlog.max_tail_records} matching retained records in journal order.\nboots lists the identifiers and record counts in the retained journal.\nfollow streams new private records for 1 to 30 seconds. --include-retained replays the existing snapshot first.\nRoot reads the system journal by default. Other users read their session journal.\n--current-boot limits journal commands to records from this boot.\n--boot-id UUID selects one retained boot for show, tail or export.\nJournal uptime bounds are inclusive milliseconds and require --current-boot or --boot-id.\nkinds lists names accepted by --kind.\n--component selects records with an exact component identifier.\ninspect prints a read-only snapshot of an accessible task.\nobserve samples the same task once a second for 1 to 30 seconds. --stack adds its user stack to each sample.\nstack prints a bounded private sample of user instruction addresses.\nfailures lists accessible recent signal deaths and nonzero exits.\nexport-failures prints shareable counts for the caller from the current boot. Uptime bounds are inclusive.\ncrashes prints accessible recent synchronous user crash stacks.\nexport-crashes counts the caller\'s retained crash samples by signal from the current boot. Uptime bounds are inclusive.\ninstalled-ready prints the installed boot receipt after the current desktop first frame.'
 
 // The desktop switches the console to KD_GRAPHICS on its first frame. The
 // existing ARM watchdog still sends its deeper thread dump to the console.
@@ -142,6 +143,12 @@ fn print_boot_inventory(journal diagnosticlog.Journal, options diagnosticlog.Sca
 	println(line)
 }
 
+fn retained_record_limit(value string) ?int {
+	count := decimal(value)?
+	if count < 1 || count > diagnosticlog.max_tail_records { return none }
+	return count
+}
+
 fn view_journal(args []string) ! {
 	command := args[0]
 	if command !in ['show', 'tail', 'export', 'follow', 'boots'] {
@@ -161,6 +168,7 @@ fn view_journal(args []string) ! {
 	extra_options := match command {
 		'boots' { '' }
 		'follow' { follow_replay_option }
+		'export' { uptime_options + export_last_option }
 		else { uptime_options }
 	}
 	usage := 'usage: vinix-diagnostics ${syntax} ${base_options}${component_option}${extra_options}'
@@ -170,16 +178,12 @@ fn view_journal(args []string) ! {
 		if args.len < 2 {
 			return error(usage)
 		}
-		tail_error := 'diagnostics tail count must be 1 to ${diagnosticlog.max_tail_records}'
-		limit = decimal(args[1]) or {
-			return error(if command == 'tail' {
-				tail_error
-			} else {
-				'diagnostics follow duration must be 1 to 30 seconds'
-			})
-		}
-		if command == 'tail' && (limit < 1 || limit > diagnosticlog.max_tail_records) {
-			return error(tail_error)
+		limit = if command == 'tail' {
+			retained_record_limit(args[1]) or {
+				return error('diagnostics tail count must be 1 to ${diagnosticlog.max_tail_records}')
+			}
+		} else {
+			decimal(args[1]) or { return error('diagnostics follow duration must be 1 to 30 seconds') }
 		}
 		option_start++
 	}
@@ -197,6 +201,11 @@ fn view_journal(args []string) ! {
 			current = true
 		} else if command == 'follow' && option == '--include-retained' && !include_retained {
 			include_retained = true
+		} else if command == 'export' && option == '--last' && limit == 0 && at + 1 < args.len {
+			at++
+			limit = retained_record_limit(args[at]) or {
+				return error('diagnostics export --last count must be 1 to ${diagnosticlog.max_tail_records}')
+			}
 		} else if supports_boot_selection && option == '--boot-id' && !current && selected_boot == '' && at + 1 < args.len {
 			at++
 			if !diagnosticlog.valid_boot_id(args[at]) {
@@ -250,7 +259,7 @@ fn view_journal(args []string) ! {
 	} else if command == 'boots' {
 		print_boot_inventory(journal, options)!
 	} else if command == 'export' {
-		summary := journal.summary(options)!
+		summary := if limit == 0 { journal.summary(options)! } else { journal.summary_recent(limit, options)! }
 		defer { unsafe { summary.events.free() } }
 		line := json2.encode(summary)
 		defer { unsafe { line.free() } }

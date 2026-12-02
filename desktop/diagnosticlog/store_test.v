@@ -178,8 +178,10 @@ fn test_tail_selects_matching_records_across_both_files_in_retention_order() ! {
 	}
 	journal.tail(max_tail_records, visit)!
 	assert pids.values.len == 0
+	assert journal.summary_recent(max_tail_records)!.events.len == 0
 	for count in [0, -1, max_tail_records + 1] {
 		if _ := journal.tail(count, visit) { assert false, 'accepted invalid tail count' }
+		if _ := journal.summary_recent(count) { assert false, 'accepted invalid recent export count' }
 	}
 
 	journal.append(event(.boot_started, 'init', 0, 0))!
@@ -208,6 +210,10 @@ fn test_tail_selects_matching_records_across_both_files_in_retention_order() ! {
 	pids.values.clear()
 	journal.tail(max_tail_records, visit, options)!
 	assert pids.values == [31, 86, 5]
+	mixed := journal.summary_recent(3, ScanOptions{ ...options, kind: none })!
+	assert json2.encode(mixed) == '{"version":1,"events":[{"kind":"service_started","count":2},{"kind":"service_exited","count":1}]}'
+	assert journal.summary_recent(2, options)!.events == [Count{.service_started, 2}]
+	assert journal.summary_recent(max_tail_records, options)!.events == [Count{.service_started, 3}]
 }
 
 fn fill_for_rotation(active string) {
@@ -442,6 +448,14 @@ fn test_repeated_tail_releases_selected_records() {
 		// The two JSON parses already retain one EOF byte each per record.
 		retained := C.vinix_heap_end()
 		assert retained <= 6 * 100, 'tail retained ${retained} bytes'
+		C.vinix_heap_begin()
+		for _ in 0 .. 100 {
+			summary := journal.summary_recent(2)!
+			assert summary.events.len == 1 && summary.events[0].count == 2
+			unsafe { summary.events.free() }
+		}
+		exported := C.vinix_heap_end()
+		assert exported <= retained, 'recent export retained ${exported} bytes, tail retained ${retained}'
 	}
 }
 
