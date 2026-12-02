@@ -39,3 +39,18 @@ v -path '@vlib|@vmodules|tests/hardware-platform' run tests/network-interface-in
 v -path '@vlib|@vmodules|tests/hardware-platform' run tests/network-interface-inventory/run.v \
     --arch x86_64 --kernel /path/to/vinix-x86_64 --state-dir /path/to/state/x86
 ```
+
+### QEMU qualification
+
+Source `76ac81aa5c33c5d8a0280137e7384a8b738913c8` passed the native decoder
+tests and all three guest scenarios on each architecture. QEMU 11.1.3 used
+HVF with virtio-net on AArch64 and TCG with e1000 on x86-64. Each guest
+qualified the identity, state and address data through the installed CLI as
+UID 1000 and verified that the command rejects an extra argument.
+
+The retained workspace `~/.local/state/vinix/section18-interface-inventory.STw6Vz`
+contains the test binaries, boot media, serial traces, pinned kernels and
+the exact admin dispatch source used during the run. The sibling
+`section18-interface-inventory.STw6Vz.inventory.json` was recorded and
+independently checked against the complete workspace. Its SHA-256 is
+`a408362665d4c7080a38a94a91e98f39577d5f3123e04ab391278a19b37be92c`.
