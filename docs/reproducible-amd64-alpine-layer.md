@@ -43,3 +43,31 @@ the x86-64 executable headers, init and `/tmp` modes, GCC hard link,
 archive timestamps and ownership, and Alpine provenance receipts against
 the retained inputs. A rejected epoch must preserve the previous
 archive at the destination.
+
+## Qualification result
+
+On December 2, 2026, the fixture passed at source revision
+`74745d00cdc409f7cbde14f090dec36ed9e49157` and epoch `1796193635` on
+Apple Silicon macOS with V 0.5.2 `edda834`, Apple Clang 21.0.0 and
+bsdtar 3.5.3. Each archive contained 7,152 entries and 305,295,360
+bytes, with SHA-256
+`048cab7ee463876dfaa6122398e210d08783c6ddbde78ef5e3aa5100b12bf1bb`.
+The receipts identify 15 minirootfs packages, 23 toolchain APKs and
+12 utilities APKs. BSD tar extracted the selected executables and
+preserved the GCC hard link and the init script bytes.
+
+The shared archive unit tests passed. The existing AArch64 fixture,
+run against its qualified source revision, produced the same archive
+digest recorded in the [AArch64 devtools report](reproducible-devtools-layer.md).
+
+Both complete AMD64 outputs, pinned inputs, tracked build sources and
+logs are retained at
+`~/.local/state/vinix/section18-amd64-alpine-reproducibility-74745d00c/amd64-alpine-reproducibility.tar.zst`
+with SHA-256
+`1676f389555f6ed92e3ae17d68d8d123d6e7487898dc4a56421b2a0360da4dff`.
+The repository archive checker compared the decoded archive with the
+complete evidence directory. Use `zstd --long=29` to decode the bundle.
+
+The full initramfs and desktop ISO incorporate additional compiled
+components and overlays. The [ISO assembly report](reproducible-iso-assembly.md)
+records the fixed-input assembly checks.
