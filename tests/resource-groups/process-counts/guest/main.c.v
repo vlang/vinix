@@ -25,6 +25,7 @@ struct C.siginfo_t {}
 fn C.__errno_location() &i32
 fn C._exit(i32)
 fn C.kill(i32, i32) i32
+fn C.madvise(voidptr, usize, i32) i32
 fn C.memcmp(voidptr, voidptr, usize) i32
 fn C.mmap(voidptr, usize, i32, i32, i32, i64) voidptr
 fn C.mount(&char, &char, &char, u64, voidptr) i32
@@ -51,6 +52,7 @@ const sibling = parent + '/sibling'
 const blocked = parent + '/blocked'
 const counts_name = '/cgroup.vinix.processes'
 const memory_workload = 4 * 1024 * 1024
+const swap_workload = 256 * 1024
 
 fn report(line string) {
 	fd := C.open(serial_device, C.O_WRONLY | C.O_CLOEXEC, 0)
@@ -380,6 +382,77 @@ fn check_group_memory() ! {
 	report('HWTEST CASE charged memory subscription reuse and same-device bind refusal PASS')
 }
 
+fn pageout_group_memory(ancestor i32, descendant i32, device u64, data &u8) ! {
+	write_control(leaf + '/cgroup.procs', '0', 0)!
+	region := C.mmap(unsafe { nil }, swap_workload, C.PROT_READ | C.PROT_WRITE,
+		C.MAP_PRIVATE | C.MAP_ANONYMOUS, -1, 0)
+	if region == voidptr(-1) { return error('mmap for group pageout: errno ${last_error()}') }
+	defer { C.munmap(region, swap_workload) }
+	unsafe { C.memset(region, 0xa5, swap_workload) }
+	if C.madvise(region, swap_workload, C.MADV_PAGEOUT) != 0 {
+		return error('madvise for group pageout: errno ${last_error()}')
+	}
+	leaf_swap := activitygroupio.swap_snapshot(descendant, device, false, data)
+	parent_swap := activitygroupio.swap_snapshot(ancestor, device, false, data)
+	if leaf_swap.bytes != ?u64(swap_workload) || parent_swap.bytes != leaf_swap.bytes
+		|| leaf_swap.max_bytes != ?u64(swap_workload * 2) || parent_swap.max_bytes != ?u64(max_u64) {
+		return error('pageout charge or configured limits differ between leaf and ancestor: ${leaf_swap}, ${parent_swap}')
+	}
+}
+
+fn check_group_swap() ! {
+	root := open_group(hierarchy)!
+	defer { C.close(root) }
+	ancestor := open_group(parent)!
+	defer { C.close(ancestor) }
+	descendant := open_group(leaf)!
+	defer { C.close(descendant) }
+	device := u64(os.stat(leaf + counts_name)!.dev)
+	mut data := [64]u8{}
+	if activitygroupio.swap_snapshot(root, device, true, &data[0]) != activitygroupio.SwapSnapshot{} {
+		return error('global root exposed a group swap charge or limit')
+	}
+	write_control(leaf + '/memory.swap.max', '0', 0)!
+	initial := activitygroupio.swap_snapshot(descendant, device, false, &data[0])
+	if initial.bytes != ?u64(0) || initial.max_bytes != ?u64(0) {
+		return error('zero swap usage and limit did not read back')
+	}
+	write_control(leaf + '/memory.swap.max', (swap_workload * 2).str(), 0)!
+	pid := i32(C.fork())
+	if pid == 0 {
+		pageout_group_memory(ancestor, descendant, device, &data[0]) or {
+			report('swap worker: ${err}')
+			C._exit(1)
+		}
+		C._exit(0)
+	}
+	reap(pid, 0)!
+	write_control(leaf + '/memory.swap.max', 'max', 0)!
+	final := activitygroupio.swap_snapshot(descendant, device, false, &data[0])
+	if final.bytes != ?u64(0) || final.max_bytes != ?u64(max_u64)
+		|| activitygroupio.swap_snapshot(ancestor, device, false, &data[0]).bytes != ?u64(0) {
+		return error('swap charge survived unmapping or the local limit remained set')
+	}
+	for file in ['memory.swap.current', 'memory.swap.max']! {
+		source := sibling + '/' + file
+		target := leaf + '/' + file
+		if C.mount(&char(source.str), &char(target.str), unsafe { nil }, u64(C.MS_BIND), unsafe { nil }) != 0 {
+			return error('bind a sibling swap control over ${file}: errno ${last_error()}')
+		}
+		verified := activitygroupio.swap_snapshot(descendant, device, false, &data[0])
+		if C.umount2(&char(target.str), 0) != 0 { return error('unmount the substitute ${file}') }
+		expected := if file == 'memory.swap.current' {
+			activitygroupio.SwapSnapshot{max_bytes: u64(max_u64)}
+		} else {
+			activitygroupio.SwapSnapshot{bytes: u64(0)}
+		}
+		if verified != expected {
+			return error('swap reader accepted a substitute or lost the independent control')
+		}
+	}
+	report('HWTEST CASE verified hierarchical swap charge, configured limits and same-device bind refusal PASS')
+}
+
 fn check_migration() ! {
 	pid := i32(C.fork())
 	if pid < 0 { return error('fork failed') }
@@ -528,6 +601,10 @@ fn check_child_namespace(group_fd i32, ancestor_fd i32, outside_identity i32, pa
 	if memory_controls.max_bytes != u64(max_u64) || memory_controls.high_bytes != u64(max_u64) {
 		return error('ordinary namespace member could not read its memory limits and events')
 	}
+	swap := activitygroupio.swap_snapshot(directory, device, true, &data[0])
+	if swap.bytes != ?u64(0) || swap.max_bytes != ?u64(max_u64) {
+		return error('ordinary namespace member could not read group swap controls')
+	}
 	expect_group_tasks(parent, true, 2, activitygroupio.unlimited_tasks)!
 	tasks := read_group_tasks(parent, true)!
 	peak := tasks.peak or { return error('ordinary namespace member could not read its task peak') }
@@ -573,6 +650,7 @@ fn check_namespaces(group_fd i32, ancestor_fd i32) ! {
 	report('HWTEST CASE ordinary UID read its namespace root memory charge PASS')
 	report('HWTEST CASE ordinary UID read its namespace root pressure PASS')
 	report('HWTEST CASE ordinary UID read its namespace root memory limits and events PASS')
+	report('HWTEST CASE ordinary UID read its namespace root swap usage and limit PASS')
 	report('HWTEST CASE ordinary UID read its namespace root disk totals PASS')
 	report('HWTEST CASE ordinary UID read its namespace root task count, limit, peak and denials PASS')
 	report('HWTEST CASE caller PID and cgroup namespaces guard inherited count and identity descriptors PASS')
@@ -669,6 +747,7 @@ fn run() ! {
 	check_task_control_mounts()!
 	check_group_cpu()!
 	check_group_memory()!
+	check_group_swap()!
 	check_group_disk_io()!
 	check_retention(group_fd)!
 	check_namespaces(group_fd, ancestor_fd)!

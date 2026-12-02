@@ -12,7 +12,7 @@ fn main() {
 		scenarios:    [
 			hwhost.Scenario{
 				name:         'process-counts'
-				about:        'namespace-filtered process counts and verified group tasks, resource totals and pressure'
+				about:        'namespace-filtered process counts and verified group tasks, resource totals, swap and pressure'
 				arches:       ['aarch64', 'x86_64']
 				qemu:         ['-smp', '1']
 				qemu_aarch64: ['-drive', 'if=none,id=groups-read,format=raw,file={state}/group-read.raw',
@@ -42,8 +42,10 @@ fn main() {
 					'HWTEST CASE group pressure reported disk throttle events',
 					'HWTEST CASE group memory pressure normal, warning, normal PASS',
 					'HWTEST CASE verified configured memory limits and pressure events PASS',
+					'HWTEST CASE verified hierarchical swap charge, configured limits and same-device bind refusal PASS',
 					'HWTEST CASE ordinary UID read its namespace root pressure PASS',
 					'HWTEST CASE ordinary UID read its namespace root memory limits and events PASS',
+					'HWTEST CASE ordinary UID read its namespace root swap usage and limit PASS',
 					'HWTEST CASE ordinary UID read its namespace root disk totals PASS',
 					'HWTEST CASE verified group task count and configured limit PASS',
 				'HWTEST CASE verified peak tasks and quota denials at the rejecting group PASS',

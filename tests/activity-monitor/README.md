@@ -194,6 +194,14 @@ verified pressure snapshot as charged memory. Missing or invalid fields show
 their own dash. Reading `memory.peak` currently walks the process table and
 page maps, so recurring Groups sampling uses the maintenance snapshot.
 
+**Swap usage** shows the logical nonresident anonymous bytes charged to the
+group and its descendants. **Swap limit** displays the group's configured
+maximum. A verified `max` displays as **Unlimited**, zero displays as a byte
+count, and each missing or invalid value displays its own dash. Sampling
+leaves the global root's swap fields unavailable to avoid a process-table
+walk at every refresh. A real group shown at a namespace root can report
+both fields.
+
 Group sampling runs while the view is active. It requires the process table
 and the procfs status before and after a membership read to agree on a nonzero
 accounting ID. The skipped count covers unavailable identities and records
@@ -204,10 +212,10 @@ and checks the device and inode on the actual count descriptor against
 accounting ID and the group's path. Older kernels and inaccessible or
 unverified cgroup mounts use sampled counts.
 
-Activity Monitor opens `cpu.stat`, `resource.pressure`, `io.stat`,
-`pids.current`, `pids.max`, `pids.peak` and `pids.events` relative to
-the same pinned directory as the verified process-count file. Live
-lookups refuse links and nested mounts.
+Activity Monitor opens `cpu.stat`, `cpu.max`, `resource.pressure`, `io.stat`,
+`memory.swap.current`, `memory.swap.max`, `pids.current`, `pids.max`,
+`pids.peak` and `pids.events` relative to the same pinned directory as the
+verified process-count file. Live lookups refuse links and nested mounts.
 Reading the pressure snapshot avoids a fresh walk of process page tables.
 For the global cgroup root, Groups displays sampled CPU and resident memory
 and dashes for disk, memory controls, pressure and tasks. Its task count

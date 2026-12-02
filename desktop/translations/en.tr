@@ -2384,6 +2384,12 @@ Memory high events
 activity.groups.memory_limit_events
 Memory limit events
 -----
+activity.groups.swap
+Swap usage
+-----
+activity.groups.swap_limit
+Swap limit
+-----
 activity.groups.tasks
 Subtree tasks
 -----

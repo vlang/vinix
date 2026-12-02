@@ -2383,6 +2383,12 @@ activity.groups.memory_high_events
 activity.groups.memory_limit_events
 Événements de limite
 -----
+activity.groups.swap
+Espace d’échange utilisé
+-----
+activity.groups.swap_limit
+Limite d’espace d’échange
+-----
 activity.groups.tasks
 Tâches du sous-arbre
 -----

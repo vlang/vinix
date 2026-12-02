@@ -120,6 +120,8 @@ fn test_activity_group_sampling_and_scrolled_frames_release_their_buffers() ! {
 		os.write_file(counts_dir + '/cpu.stat', 'usage_usec 3250000\nthrottled_usec ${throttle}\n')!
 		os.write_file(counts_dir + '/cpu.max', if pid % 2 == 0 { '25000 100000\n' } else { 'max 75000\n' })!
 		os.write_file(counts_dir + '/resource.pressure', 'level normal\nmemory_current 4194304\nmemory_max 16777216\nmemory_high 8388608\nmemory_max_events 0\nmemory_high_events 5\ncpu_throttled_events 20\nio_throttled_events 2\n')!
+		os.write_file(counts_dir + '/memory.swap.current', '524288\n')!
+		os.write_file(counts_dir + '/memory.swap.max', if pid % 2 == 0 { '1048576\n' } else { 'max\n' })!
 		os.write_file(counts_dir + '/io.stat', '8:0 rbytes=4096 wbytes=0 rios=1 wios=0\n8:16 rbytes=0 wbytes=16384 rios=0 wios=4\n')!
 		os.write_file(counts_dir + '/pids.current', '17\n')!
 		os.write_file(counts_dir + '/pids.max', if pid % 2 == 0 { '64\n' } else { 'max\n' })!
@@ -140,6 +142,8 @@ fn test_activity_group_sampling_and_scrolled_frames_release_their_buffers() ! {
 	assert groups.rows[0].memory_high_text == human_size(8388608)
 	assert groups.rows[0].memory_limit_text == human_size(16777216)
 	assert groups.rows[0].memory_high_events_text == '5' && groups.rows[0].memory_limit_events_text == '0'
+	assert groups.rows[0].swap_text == human_size(524288)
+	assert groups.rows[0].swap_limit_text == human_size(1048576)
 	assert groups.rows[0].cpu_throttles_text == '20' && groups.rows[0].io_throttles_text == '2'
 	assert groups.rows[0].cpu_throttle_time_text == '1.75 s' && groups.rows[1].cpu_throttle_time_text == '7 µs'
 	assert groups.rows[0].tasks_text == '17' && groups.rows[0].task_limit_label() == '64'

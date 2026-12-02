@@ -64,6 +64,7 @@ fn test_activity_groups_match_full_path_and_sample_identity() ! {
 	assert b.cpu_quota_label() == '—' && b.cpu_period_text == '—'
 	assert b.memory_high_text == '—' && b.memory_limit_text == '—'
 	assert b.memory_high_events_text == '—' && b.memory_limit_events_text == '—'
+	assert b.swap_text == '—' && b.swap_limit_text == '—'
 	assert b.tasks_text == '—' && b.task_limit_label() == '—'
 	assert b.task_peak_text == '—' && b.task_denials_text == '—'
 	begin_frame_elements()
@@ -99,6 +100,8 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	cpu_file := hierarchy + '/batch/cpu.stat'
 	cpu_limit_file := hierarchy + '/batch/cpu.max'
 	memory_file := hierarchy + '/batch/resource.pressure'
+	swap_file := hierarchy + '/batch/memory.swap.current'
+	swap_limit_file := hierarchy + '/batch/memory.swap.max'
 	disk_file := hierarchy + '/batch/io.stat'
 	tasks_file := hierarchy + '/batch/pids.current'
 	limit_file := hierarchy + '/batch/pids.max'
@@ -109,6 +112,8 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	os.write_file(cpu_limit_file, '25000 100000\n')!
 	pressure_snapshot := 'level warning\ngeneration 4\nmemory_current 4194304\nmemory_max 18446744073709551615\nmemory_high 2097152\nmemory_max_events 0\nmemory_high_events 7\ncpu_throttled_events 42\nio_throttled_events 0\n'
 	os.write_file(memory_file, pressure_snapshot)!
+	os.write_file(swap_file, '524288\n')!
+	os.write_file(swap_limit_file, '1048576\n')!
 	os.write_file(disk_file, '8:0 rbytes=0 wbytes=2048 rios=0 wios=1\n8:16 rbytes=4096 wbytes=6144 rios=1 wios=1\n')!
 	os.write_file(tasks_file, '87\n')!
 	os.write_file(limit_file, '64\n')!
@@ -118,6 +123,8 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	os.write_file(misleading + '/batch/cpu.stat', 'usage_usec 222\n')!
 	os.write_file(misleading + '/batch/cpu.max', '9000 9000\n')!
 	os.write_file(misleading + '/batch/resource.pressure', 'memory_current 123456\n')!
+	os.write_file(misleading + '/batch/memory.swap.current', '100\n')!
+	os.write_file(misleading + '/batch/memory.swap.max', '200\n')!
 	os.write_file(misleading + '/batch/io.stat', '8:0 rbytes=1048576 wbytes=0 rios=256 wios=0\n')!
 	os.write_file(misleading + '/batch/pids.current', '99\n')!
 	os.write_file(misleading + '/batch/pids.max', '100\n')!
@@ -141,6 +148,7 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	assert live.memory_bytes? == 4194304
 	assert live.memory.high_bytes? == 2097152 && live.memory.max_bytes? == max_u64
 	assert live.memory.high_events? == 7 && live.memory.max_events? == 0
+	assert live.swap.bytes? == 524288 && live.swap.max_bytes? == 1048576
 	assert live.disk_bytes?.read == 4096 && live.disk_bytes?.write == 8192
 	assert live.pressure?.memory == .warning
 	assert live.pressure?.cpu_throttles == 42 && live.pressure?.io_throttles == 0
@@ -172,6 +180,10 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	assert body.children.any(it.text == tr('activity.groups.memory_limit'))
 	assert body.children.any(it.text == tr('activity.groups.memory_high_events'))
 	assert body.children.any(it.text == tr('activity.groups.memory_limit_events'))
+	assert body.children.any(it.text == tr('activity.groups.swap'))
+	assert body.children.any(it.text == tr('activity.groups.swap_limit'))
+	assert body.children.any(it.text == human_size(524288))
+	assert body.children.any(it.text == human_size(1048576))
 	assert body.children.any(it.text == human_size(2097152)) && body.children.any(it.text == '7')
 	assert body.children.any(it.text == tr('activity.groups.unlimited'))
 	assert body.children.any(it.text == tr('activity.groups.tasks'))
@@ -184,6 +196,39 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	assert body.children.any(it.text == '42') && body.children.any(it.text == '0')
 	assert body.children.any(it.text == '12 / 16')
 	free_tree(tree)
+
+	os.write_file(swap_file, '0\n')!
+	os.write_file(swap_limit_file, 'max\n')!
+	app.groups.sample(&app.monitor, proc_root)
+	assert app.groups.rows[0].swap_text == human_size(0)
+	assert app.groups.rows[0].live?.swap.max_bytes? == max_u64
+	begin_frame_elements()
+	unlimited_tree := app.build(ui2.rect(0, 0, 900, 460))!
+	unlimited := activity_views_element(unlimited_tree, 'activity.groups') or { panic('missing group summary') }
+	assert unlimited.children.filter(it.text == tr('activity.groups.unlimited')).len == 2
+	free_tree(unlimited_tree)
+	os.write_file(swap_limit_file, '0\n')!
+	for invalid in ['max\n', ' 1\n', '-1\n', '1', '1\n2\n', '18446744073709551616\n']! {
+		os.write_file(swap_file, invalid)!
+		app.groups.sample(&app.monitor, proc_root)
+		assert app.groups.rows[0].swap_text == '—'
+		assert app.groups.rows[0].swap_limit_text == human_size(0)
+		assert app.groups.rows[0].live?.memory_bytes? == 4194304
+	}
+	os.write_file(swap_file, '4096\n')!
+	for invalid in ['max', 'max\n0\n', '0\r\n', '18446744073709551616\n', '1'.repeat(32)] {
+		os.write_file(swap_limit_file, invalid)!
+		app.groups.sample(&app.monitor, proc_root)
+		assert app.groups.rows[0].swap_text == human_size(4096)
+		assert app.groups.rows[0].swap_limit_text == '—'
+	}
+	os.rename(swap_file, swap_file + '.moved')!
+	os.symlink(swap_file + '.moved', swap_file)!
+	os.rm(swap_limit_file)!
+	app.groups.sample(&app.monitor, proc_root)
+	assert app.groups.rows[0].live?.swap.bytes == none
+	assert app.groups.rows[0].live?.swap.max_bytes == none
+	assert app.groups.rows[0].swap_text == '—' && app.groups.rows[0].swap_limit_text == '—'
 
 	os.write_file(tasks_file, '0\n')!
 	os.write_file(limit_file, 'max\n')!
@@ -383,6 +428,7 @@ fn test_activity_groups_distinguish_global_root_from_group_namespace_root() ! {
 	os.write_file(workspace + '/pids.current', '42\n')!
 	os.write_file(workspace + '/pids.peak', '68\n')!
 	os.write_file(workspace + '/pids.events', 'max 6\n')!
+	os.write_file(workspace + '/memory.swap.current', '8192\n')!
 	info := os.stat(count_file)!
 	identity := ActivityGroupIdentity{u64(info.dev), u64(info.inode)}
 	mut buffer := []u8{len: activity_group_read_limit}
@@ -393,9 +439,11 @@ fn test_activity_groups_distinguish_global_root_from_group_namespace_root() ! {
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.disk_bytes == none
 	global := activity_group_read_accounting(workspace, identity, true, buffer.data)?.tasks
 	assert global.current == none && global.limit == none && global.peak == none && global.denials == none
+	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.swap.bytes == none
 	os.write_file(workspace + '/cpu.max', 'max 100000\n')!
 	os.write_file(workspace + '/io.max', '')!
 	os.write_file(workspace + '/pids.max', '64\n')!
+	os.write_file(workspace + '/memory.swap.max', '65536\n')!
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_ns? == 0
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_throttled_ns? == 0
 	root_cpu_limit := activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_limit?
@@ -404,6 +452,8 @@ fn test_activity_groups_distinguish_global_root_from_group_namespace_root() ! {
 	tasks := activity_group_read_accounting(workspace, identity, true, buffer.data)?.tasks
 	assert tasks.current? == 42 && tasks.limit? == 64
 	assert tasks.peak? == 68 && tasks.denials? == 6
+	swap := activity_group_read_accounting(workspace, identity, true, buffer.data)?.swap
+	assert swap.bytes? == 8192 && swap.max_bytes? == 65536
 }
 
 fn test_activity_group_labels_are_available_in_each_desktop_language() {
@@ -418,6 +468,7 @@ fn test_activity_group_labels_are_available_in_each_desktop_language() {
 			'activity.groups.io_throttles',
 			'activity.groups.memory_high', 'activity.groups.memory_limit', 'activity.groups.memory_high_events',
 			'activity.groups.memory_limit_events', 'activity.groups.unlimited',
+			'activity.groups.swap', 'activity.groups.swap_limit',
 			'activity.groups.tasks', 'activity.groups.task_limit',
 			'activity.groups.task_peak', 'activity.groups.task_denials',
 			'activity.resources.pressure.normal', 'activity.resources.pressure.high',

@@ -2383,6 +2383,12 @@ activity.groups.memory_high_events
 activity.groups.memory_limit_events
 上限次数
 -----
+activity.groups.swap
+交换空间用量
+-----
+activity.groups.swap_limit
+交换空间上限
+-----
 activity.groups.tasks
 子树任务数
 -----

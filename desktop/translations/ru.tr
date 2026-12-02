@@ -2384,6 +2384,12 @@ activity.groups.memory_high_events
 activity.groups.memory_limit_events
 События лимита
 -----
+activity.groups.swap
+Использование подкачки
+-----
+activity.groups.swap_limit
+Лимит подкачки
+-----
 activity.groups.tasks
 Задачи в поддереве
 -----

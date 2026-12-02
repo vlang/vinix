@@ -32,6 +32,19 @@ pub:
 	max_events   ?u64
 }
 
+pub struct SwapSnapshot {
+pub:
+	bytes     ?u64
+	max_bytes ?u64
+}
+
+fn control_line_number(data string, start int) ?u64 {
+	if data.len < start + 2 || data[start] < `0` || data[start] > `9` { return none }
+	value, end := activityhistory.number(data, start)?
+	if end != data.len - 1 || data[end] != `\n` { return none }
+	return value
+}
+
 fn control_field(data string, prefix string) ?string {
 	mut field := ?string(none)
 	mut start := 0
@@ -89,4 +102,24 @@ pub fn pressure_snapshot(directory int, device u64, buffer &u8) ?PressureSnapsho
 pub fn charged_memory_bytes(directory int, device u64, buffer &u8) ?u64 {
 	snapshot := pressure_snapshot(directory, device, buffer)?
 	return snapshot.memory_bytes
+}
+
+pub fn swap_snapshot(directory int, device u64, root_path bool, buffer &u8) SwapSnapshot {
+	maximum := verified_control_text(directory, c'memory.swap.max', device, buffer, 32)
+	if root_path && maximum == none {
+		// The global root has no swap limit and obtaining its usage walks
+		// process page tables. A real group at a namespace root has both.
+		return SwapSnapshot{}
+	}
+	limit := if data := maximum {
+		if data == 'max\n' { ?u64(max_u64) } else { control_line_number(data, 0) }
+	} else {
+		none
+	}
+	bytes := if data := verified_control_text(directory, c'memory.swap.current', device, buffer, 32) {
+		control_line_number(data, 0)
+	} else {
+		none
+	}
+	return SwapSnapshot{bytes: bytes, max_bytes: limit}
 }

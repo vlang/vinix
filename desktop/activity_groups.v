@@ -5,7 +5,7 @@ import desktop.activitygroupio
 import ui2
 
 const activity_group_top = 38
-const activity_group_height = 392
+const activity_group_height = 432
 const activity_group_read_limit = 4096
 const activity_group_mount_limit = 32768
 const activity_group_count_file = 'cgroup.vinix.processes'
@@ -27,6 +27,7 @@ struct ActivityGroupAccounting {
 	cpu_limit    ?activitygroupio.CpuLimit
 	memory_bytes ?u64
 	memory       activitygroupio.MemoryControls
+	swap         activitygroupio.SwapSnapshot
 	disk_bytes   ?activitygroupio.DiskBytes
 	pressure     ?activitygroupio.PressureSummary
 	tasks        activitygroupio.TaskSnapshot
@@ -49,6 +50,8 @@ mut:
 	memory_limit_text       string = '—'
 	memory_high_events_text string = '—'
 	memory_limit_events_text string = '—'
+	swap_text       string = '—'
+	swap_limit_text string = '—'
 	disk_read_text  string = '—'
 	disk_write_text string = '—'
 	cpu_throttles_text string = '—'
@@ -219,6 +222,7 @@ fn activity_group_read_accounting(path string, identity ActivityGroupIdentity, r
 		cpu_limit: if siblings_verified { activitygroupio.cpu_limit(directory, identity.device, buffer) } else { none }
 		memory_bytes: pressure.memory_bytes
 		memory: pressure.memory
+		swap: if siblings_verified { activitygroupio.swap_snapshot(directory, identity.device, root_path, buffer) } else { activitygroupio.SwapSnapshot{} }
 		disk_bytes: if siblings_verified { activitygroupio.disk_bytes(directory, identity.device, root_path, buffer, activity_group_read_limit) } else { none }
 		pressure: pressure.summary
 		tasks: if siblings_verified { activitygroupio.task_snapshot(directory, identity.device, root_path, buffer) } else { activitygroupio.TaskSnapshot{} }
@@ -344,6 +348,9 @@ fn (mut groups ActivityGroups) sample(monitor &ActivityMonitor, proc_root string
 			if limit != max_u64 { row.memory_limit_text = human_size(limit) }
 			if events := live.memory.high_events { row.memory_high_events_text = events.str() }
 			if events := live.memory.max_events { row.memory_limit_events_text = events.str() }
+			if bytes := live.swap.bytes { row.swap_text = human_size(bytes) }
+			swap_limit := live.swap.max_bytes or { u64(max_u64) }
+			if swap_limit != max_u64 { row.swap_limit_text = human_size(swap_limit) }
 			if bytes := live.disk_bytes {
 				row.disk_read_text = human_size(bytes.read)
 				row.disk_write_text = human_size(bytes.write)
@@ -382,6 +389,8 @@ fn (mut groups ActivityGroups) clear() {
 			row.memory_limit_text.free()
 			row.memory_high_events_text.free()
 			row.memory_limit_events_text.free()
+			row.swap_text.free()
+			row.swap_limit_text.free()
 			row.disk_read_text.free()
 			row.disk_write_text.free()
 			row.cpu_throttles_text.free()
@@ -453,7 +462,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 	}
 	last := (scroll + viewport - activity_group_top) / activity_group_height + 1
 	end := if last < groups.rows.len { last } else { groups.rows.len }
-	mut children := frame_elements(2 + if end > first { (end - first) * 42 } else { 0 })
+	mut children := frame_elements(2 + if end > first { (end - first) * 46 } else { 0 })
 	if scroll < activity_group_top {
 		if groups.skipped > 0 {
 			count := groups.skipped.str()
@@ -518,15 +527,18 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 				ui2.TextStyle{ color: body_text, size: 12 })
 		}
 		memory := if live := row.live { live.memory } else { activitygroupio.MemoryControls{} }
+		swap_limit := if live := row.live { live.swap.max_bytes } else { none }
 		control_values := [
 			row.cpu_quota_label(), row.cpu_period_text,
 			activity_group_memory_limit_label(memory.high_bytes, row.memory_high_text),
 			activity_group_memory_limit_label(memory.max_bytes, row.memory_limit_text),
 			row.memory_high_events_text, row.memory_limit_events_text,
+			row.swap_text, activity_group_memory_limit_label(swap_limit, row.swap_limit_text),
 			row.tasks_text, row.task_limit_label(), row.task_peak_text, row.task_denials_text]!
 		for metric, title in ['activity.groups.cpu_quota', 'activity.groups.cpu_period',
 			'activity.groups.memory_high', 'activity.groups.memory_limit',
 			'activity.groups.memory_high_events', 'activity.groups.memory_limit_events',
+			'activity.groups.swap', 'activity.groups.swap_limit',
 			'activity.groups.tasks', 'activity.groups.task_limit',
 			'activity.groups.task_peak', 'activity.groups.task_denials']! {
 			span := inner / 2

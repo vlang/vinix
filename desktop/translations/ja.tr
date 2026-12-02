@@ -2383,6 +2383,12 @@ activity.groups.memory_high_events
 activity.groups.memory_limit_events
 メモリ上限の回数
 -----
+activity.groups.swap
+スワップ使用量
+-----
+activity.groups.swap_limit
+スワップ上限
+-----
 activity.groups.tasks
 配下のタスク数
 -----

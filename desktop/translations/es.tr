@@ -2384,6 +2384,12 @@ Eventos del umbral
 activity.groups.memory_limit_events
 Eventos del límite
 -----
+activity.groups.swap
+Uso de memoria de intercambio
+-----
+activity.groups.swap_limit
+Límite de memoria de intercambio
+-----
 activity.groups.tasks
 Tareas del subárbol
 -----

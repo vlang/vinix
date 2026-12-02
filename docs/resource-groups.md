@@ -49,6 +49,13 @@ in microseconds from its verified `cpu.max`. `max` displays as **Unlimited**
 with its configured period, while unavailable fields display a dash.
 Ancestor quotas continue to constrain a group with an unlimited local quota.
 
+**Swap usage** in Groups shows logical nonresident anonymous bytes charged to
+the group and its descendants through `memory.swap.current`. **Swap limit**
+shows its configured `memory.swap.max`. Ancestors can impose tighter limits.
+Zero usage and limits display as zero bytes, and `max` displays as
+**Unlimited**. Missing or unverified values display a dash. The view skips
+the global root's swap scan. A cgroup namespace root can show its own values.
+
 `memory.current` is logical committed anonymous usage plus conservative kernel
 capacity reservations, rather than RSS. `memory.stat` separates `anon`, `kernel`
 and `anon_paged`; `memory.peak` records their total peak. Pageout and `PROT_NONE`
