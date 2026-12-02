@@ -30,10 +30,11 @@ timestamps. [xorriso reproducibility options](https://scdbackup.sourceforge.net/
 
 This covers final image assembly with fixed inputs. Record the input SHA-256
 digests, source date, tool versions and kernel command line for replay.
-Two production kernel ELFs and the compact AArch64 devtools layer have
-their own independent rebuild checks. Other initramfs layers and Limine EFI
-source builds have separate input and toolchain requirements.
+The production kernel ELFs, native desktop executables and compact AArch64
+devtools layer have independent rebuild checks. Other initramfs layers and
+Limine EFI source builds have separate input and toolchain requirements.
 [Kernel reproducibility](reproducible-kernel-builds.md) ·
+[Native desktop reproducibility](reproducible-native-desktop.md) ·
 [AArch64 devtools layer](reproducible-devtools-layer.md)
 [Verify an image and its inventory](release-management.md#verify-an-image-and-its-inventory)
 
