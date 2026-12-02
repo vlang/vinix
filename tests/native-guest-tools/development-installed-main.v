@@ -164,7 +164,8 @@ fn write_userland_plan(root string, repo string, revision string, arch string) !
 			'busybox': pin(root, '/bin/busybox')!
 		}
 		epoch: 1700000000
-		timeout_seconds: 600
+		// The full package CLI's native GCC stage needs a longer budget under x86 TCG.
+		timeout_seconds: if architecture == 'x86_64' { 2400 } else { 600 }
 		environment: { 'VJOBS': '1', 'V_C_ERROR_BUG_REPORT_DISABLED': '1' }
 		steps: steps
 	}

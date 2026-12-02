@@ -164,6 +164,11 @@ v -cc cc -path '@vlib|@vmodules|.|tools' run \
   /path/to/vinix-qmp /path/to/new-state-dir
 ```
 
+For x86-64, pass `--arch amd64` before `--userland` and use the x86-64
+partition installer and SDK. The x86-64 plan allows up to 2,400 seconds
+per step for GCC under QEMU TCG. The environment setting above gives each
+disk-only boot 3,600 seconds.
+
 On the first disk-only boot, UID/GID 1000 builds all six programs,
 checks their read-only entry points and uses the rebuilt package CLI to
 pack the rebuilt `lscpu`. On both disk-only boots the developer executes
