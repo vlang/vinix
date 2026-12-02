@@ -422,3 +422,27 @@ The staged source and binary digests, build logs and complete guest
 workspaces are in `combined-slot-kernels.tar.zst` beside the main archive.
 The decoded archive matched its original workspace. Its SHA-256 is
 `b5e904907db0a775a1989927ae4b1b9b853bb35c38fcccfbdbd64d2980e599af`.
+
+### Live journal qualification
+
+The scoped `c1762fe58` change on `7ec980336` passed native diagnostics and
+admin dispatch tests and static production service builds for both targets.
+AArch64 and x86-64 QEMU each passed `diagnostics` and
+`process-diagnostics` using the retained boot-identity kernels. Root received
+one new current-boot record through a pipe while `vinix-diagnostics` was
+running. UID 1000 received one new session record via `vinix-admin` and was
+denied system follow access. Both runs rejected invalid durations.
+
+Native fixtures checked an initially empty journal, an interrupted append,
+a writer holding the lock, ordered delivery across one rotation, and
+explicit failure when retention removed the cursor. The manual-free fixture
+measured at most 200 retained bytes over 100 append-and-follow samples.
+The remaining two bytes per record come from EOF markers in the pinned
+V JSON decoder.
+
+The complete final guest workspaces, scoped patch, binary digests and
+native and production build logs are in
+`~/.local/state/vinix/section18-journal-follow/journal-follow.tar.zst`.
+Its SHA-256 is `b580c55cf89accfd25ff6023cec4fe1aa6205b12b6faad090b5f4ebdba9ae8cc`.
+The decoded archive matched the original paths, bytes, modes, types and
+link targets.
