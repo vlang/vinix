@@ -64,5 +64,52 @@ Each EFI partition loads its own kernel and binds the boot to its corresponding
 system partition. The two roots have independent accounts, applications, and
 data. Back up and transfer the files you want to use in the new installation.
 The alternate entry accepts an empty pair or a pending installation on that
-same pair. Firmware selection is manual. See the
+same pair. Select the slot through the firmware menu or use the one-boot
+procedure below for a supported VM. See the
 [two-slot test](../tests/iso-alternate-install/README.md) for the tested layout.
+
+## Try the candidate for one boot in x86-64 QEMU
+
+Prepare the original and candidate ext2 installations and verify the signed
+release before installation. In the VM's firmware setup, register an enabled
+entry for each EFI partition's `EFI/BOOT/BOOTX64.EFI` and place the original
+first in the persistent boot order. Record the GPT partition UUIDs of the
+two ESPs. Detach the installer and shut down the VM before reviewing its
+writable pflash image. [Signed system image review](system-update-review.md)
+
+Build the workstation tool with V and review the VM's existing 528 KiB
+authenticated-format OVMF VARS file. The JSON includes the file's SHA-256,
+both ESP UUIDs, the full persistent `BootOrder` and the candidate boot
+option ID. Copy `fingerprint` from the review after checking the selection.
+
+```sh
+v -cc cc -o /tmp/vinix-uefi-boot-once tools/uefi-boot-once
+/tmp/vinix-uefi-boot-once review "$original_vars" "$current_esp" "$candidate_esp"
+```
+
+Stage to a fresh filename in a local directory you own that permits only
+you to write and supports hard links and directory flushes.
+
+```sh
+/tmp/vinix-uefi-boot-once stage "$fingerprint" "$original_vars" \
+    "$current_esp" "$candidate_esp" "$one_shot_vars"
+```
+
+Staging rechecks the reviewed input and creates a private mode `0600` copy.
+It appends `BootNext` and preserves every other byte. An existing output file,
+pending `BootNext`, ambiguous candidate entry, or incomplete firmware
+transaction causes refusal. If publication succeeds and the directory flush
+fails, inspect the new file before retrying. An interrupted command can leave
+an unpublished `.vinix-boot-next-*` file in the destination directory.
+
+Attach the copy as the VM's writable VARS pflash drive with the original
+read-only OVMF code and installed disk. Firmware consumes `BootNext` before
+starting the candidate. Verify the candidate's installed receipt on its first
+boot if it starts. On the next start, keep the same writable VARS copy attached
+and the VM boots the original from `BootOrder`. Reset the VM if the candidate
+hangs. [UEFI load option processing](https://uefi.org/specs/UEFI/2.11/03_Boot_Manager.html#load-option-processing)
+
+This procedure is qualified for the 528 KiB x86-64 QEMU/OVMF layout with an
+idle firmware write queue. It edits a new offline VM image file. Physical
+firmware, automatic health supervision, permanent promotion, and AArch64
+firmware layouts need separate support. [One-shot boot test](../tests/iso-alternate-install/README.md#one-shot-boot)

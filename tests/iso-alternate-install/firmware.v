@@ -54,6 +54,19 @@ fn record(name string, data []u8) ![]u8 {
 }
 
 fn select_esp(template string, output string, partition int, first i64, guid string) ! {
+	data := [...record('Boot0001', boot_option(partition, first, guid)!)!,
+		...record('BootOrder', le(1, 2))!]
+	write_options(template, output, data)!
+}
+
+fn select_esp_pair(template string, output string) ! {
+	data := [...record('Boot0001', boot_option(2, old_esp, old_guid)!)!,
+		...record('Boot0002', boot_option(6, next_esp, next_guid)!)!,
+		...record('BootOrder', [u8(1), 0, 2, 0])!]
+	write_options(template, output, data)!
+}
+
+fn write_options(template string, output string, data []u8) ! {
 	mut image := os.read_bytes(template)!
 	if image.len < 100 || image[40..44].bytestr() != '_FVH' {
 		return error('expected an EDK II firmware variable volume')
@@ -64,8 +77,6 @@ fn select_esp(template string, output string, partition int, first i64, guid str
 		|| image[header + 20] != 0x5a || image[header + 21] != 0xfe {
 		return error('expected an empty authenticated-format EDK II variable store')
 	}
-	data := [...record('Boot0001', boot_option(partition, first, guid)!)!,
-		...record('BootOrder', le(1, 2))!]
 	start := (header + 28 + 3) & ~3
 	if start + data.len > image.len || image[start..start + data.len].any(it != 0xff) {
 		return error('firmware variable template already contains data')

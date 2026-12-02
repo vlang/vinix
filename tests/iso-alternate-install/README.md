@@ -48,6 +48,30 @@ storage. The `VINIX_SIGNED_SLOT_SOURCE` override identifies the source Git
 repository when the runner is built from an isolated source snapshot.
 [Signed system image tools](../../docs/system-update-review.md)
 
+### One-shot boot
+
+Run the one-shot fixture against the retained signed QEMU evidence containing
+`target.qcow2`, `boot-alternate.receipt.json`, and `rollback-original.receipt.json`.
+Build the boot selection and signed system update workstation tools first.
+The fixture keeps the signed disk as a read-only backing file and uses one
+writable overlay. It provisions both known ESP paths in a private VARS file.
+
+```sh
+v -cc cc -o /tmp/vinix-uefi-boot-once tools/uefi-boot-once
+v -cc cc -path '@vlib|@vmodules|.|tests/hardware-platform' run \
+    tests/iso-alternate-install --boot-once /tmp/vinix-uefi-boot-once \
+    "$system_update" "$signed_qemu_evidence" "$ovmf_vars" "$new_state_dir"
+```
+
+The fixture boots the original before review. It refuses a stale fingerprint
+and an attempt to overwrite the original file, then stages the trial VARS
+copy. A second review of the copy refuses the pending `BootNext`. The
+candidate boots once and the original returns using that same copy. Fresh
+installed receipts must match the previously verified signed releases and
+slot identities, and both guests must find their independent persistent
+markers. `BootOrder` remains identical and the input disk and reviewed VARS
+file retain their original SHA-256 digests. [One-boot procedure](../../docs/iso-partition-install.md#try-the-candidate-for-one-boot-in-x86-64-qemu)
+
 ## Qualification
 
 On December 2, 2026, the x86-64 QEMU TCG fixture passed all seven boots
