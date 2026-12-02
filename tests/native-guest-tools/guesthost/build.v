@@ -171,7 +171,9 @@ fn launch_at(_init string, archive string, state string, kernel_dir string, arch
 			'if=none,format=raw,readonly=on,file=' + iso + ',id=guest-iso', '-device', 'virtio-blk-device,drive=guest-iso',
 			'-device', 'virtio-keyboard-device', '-device', 'virtio-tablet-device', '-device', 'ramfb',
 			'-display', 'none', '-serial', 'mon:stdio', '-qmp', 'unix:' + state + '/qmp.sock,server=on,wait=off', '-no-reboot']
-		if !no_network && os.getenv('VINIX_QEMU_NETWORK') != '0' {
+		if no_network || os.getenv('VINIX_QEMU_NETWORK') == '0' {
+			command << ['-nic', 'none']
+		} else {
 			command << ['-netdev', 'user,id=net0', '-device', 'virtio-net-device,netdev=net0,mac=52:54:00:12:34:56']
 		}
 		return Launch{command, env}

@@ -14,7 +14,8 @@ fn main() {
 		$if vinix_cxx ? {
 			if '-nostdinc++' !in args {
 				headers := os.join_path(include, 'c++', '14.2.0')
-				for directory in [headers, os.join_path(headers, 'x86_64-alpine-linux-musl'),
+				triplet := $if arm64 { 'aarch64-alpine-linux-musl' } $else { 'x86_64-alpine-linux-musl' }
+				for directory in [headers, os.join_path(headers, triplet),
 					os.join_path(headers, 'backward')] {
 					forwarded << ['-isystem', directory]
 				}

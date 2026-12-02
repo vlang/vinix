@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Prepare the Alpine x86-64 compiler prefix for native development gates.
+// Prepare the Alpine compiler prefix for native development gates.
 module main
 
 import devcore
 import os
 
-const triplet = 'x86_64-alpine-linux-musl'
 const version = '14.2.0'
-const gcc_libexec = 'libexec/gcc/${triplet}/${version}'
-const musl_loader = 'ld-musl-x86_64.so.1'
 
 fn copy_input(overlay string, source string, destination string) ! {
 	if !os.real_path(source).starts_with(overlay + '/') {
@@ -17,17 +14,18 @@ fn copy_input(overlay string, source string, destination string) ! {
 	devcore.copy_tree(source, destination)!
 }
 
-fn build_driver(base string, name string) ! {
+fn build_driver(base string, name string, arch string) ! {
 	v := os.find_abs_path_of_executable(os.getenv_opt('VINIX_V_COMPILER') or { @VEXE })!
-	cc := os.find_abs_path_of_executable('x86_64-linux-musl-gcc')!
+	cc := os.find_abs_path_of_executable('${arch}-linux-musl-gcc')!
 	work := base + '/.build'
 	os.mkdir(work, mode: 0o700)!
 	generated := work + '/cc.c'
 	repository := os.dir(os.dir(os.dir(@FILE)))
 	env := devcore.environment(0)
 	defines := if name == 'c++' { ['-d', 'vinix_cxx'] } else { []string{} }
+	v_arch := if arch == 'aarch64' { 'arm64' } else { 'amd64' }
 	status := devcore.run([v, '-nocache', '-gc', 'none', '-d', 'no_backtrace', '-d',
-		'no_segfault_handler', ...defines, '-os', 'linux', '-arch', 'amd64', '-o', generated,
+		'no_segfault_handler', ...defines, '-os', 'linux', '-arch', v_arch, '-o', generated,
 		repository + '/tools/development/cmakecc/main.v'], repository, env, 120, work + '/v.log')!
 	if status != 0 {
 		return error('${name} launcher translation failed; see ${work}/v.log')
@@ -46,7 +44,7 @@ fn build_driver(base string, name string) ! {
 	os.rmdir_all(work)!
 }
 
-fn stage(overlay string, target string, cxx bool) ! {
+fn stage(overlay string, target string, arch string, cxx bool) ! {
 	if !os.is_dir(overlay) || os.is_link(overlay) {
 		return error('Alpine overlay must be an ordinary directory')
 	}
@@ -57,6 +55,9 @@ fn stage(overlay string, target string, cxx bool) ! {
 		return error('stage outside the Alpine overlay')
 	}
 
+	triplet := '${arch}-alpine-linux-musl'
+	gcc_libexec := 'libexec/gcc/${triplet}/${version}'
+	musl_loader := 'ld-musl-${arch}.so.1'
 	devcore.fresh_directory(base)!
 	for dir in ['bin', 'lib', 'libexec', 'libexec/gcc', 'libexec/gcc/${triplet}', gcc_libexec,
 		triplet] {
@@ -83,18 +84,18 @@ fn stage(overlay string, target string, cxx bool) ! {
 		}
 	}
 	copy_input(source, '${source}/lib/${musl_loader}', '${base}/lib/libc.so')!
-	for alias in [musl_loader, 'libc.musl-x86_64.so.1'] {
+	for alias in [musl_loader, 'libc.musl-${arch}.so.1'] {
 		os.symlink('libc.so', '${base}/lib/${alias}')!
 	}
 
-	build_driver(base, 'cc')!
+	build_driver(base, 'cc', arch)!
 	if cxx {
 		copy_input(source, '${source}/usr/bin/g++', '${base}/bin/g++')!
 		copy_input(source, '${source}/usr/${gcc_libexec}/cc1plus', '${base}/${gcc_libexec}/cc1plus')!
 		if !os.is_file('${base}/include/c++/${version}/iostream') || !os.is_file('${base}/lib/libstdc++.so') {
 			return error('C++ mode requires the matching libstdc++ development package')
 		}
-		build_driver(base, 'c++')!
+		build_driver(base, 'c++', arch)!
 	}
 	os.chmod(base, 0o755)!
 	println('Prepared Alpine compiler prefix SHA-256 ${devcore.tree_hash(base)!}')
@@ -102,15 +103,26 @@ fn stage(overlay string, target string, cxx bool) ! {
 
 fn main() {
 	if os.args.len == 2 && os.args[1] == '--help' {
-		println('Usage: v run stage-cmake-alpine.v ALPINE-X86-64-GCC-14.2-OVERLAY FRESH-PREFIX [--cxx]')
+		println('Usage: v run stage-cmake-alpine.v [--arch aarch64|x86_64] ALPINE-GCC-14.2-OVERLAY FRESH-PREFIX [--cxx]')
 		return
 	}
-	cxx := os.args.len == 4 && os.args[3] == '--cxx'
-	if os.args.len != 3 && !cxx {
+	mut arch := 'x86_64'
+	mut first := 1
+	if os.args.len > 1 && os.args[1] == '--arch' {
+		if os.args.len < 3 || os.args[2] !in ['aarch64', 'x86_64'] {
+			eprintln('--arch requires aarch64 or x86_64')
+			exit(2)
+		}
+		arch = os.args[2]
+		first = 3
+	}
+	args := os.args[first..]
+	cxx := args.len == 3 && args[2] == '--cxx'
+	if args.len != 2 && !cxx {
 		eprintln('Expected the Alpine overlay, a fresh output prefix and optional --cxx. See --help.')
 		exit(2)
 	}
-	stage(os.args[1], os.args[2], cxx) or {
+	stage(args[0], args[1], arch, cxx) or {
 		eprintln(err)
 		exit(1)
 	}
