@@ -373,12 +373,22 @@ const theme_windows_xp = Theme{
 }
 
 fn (d &Desktop) theme() Theme {
-	return match d.settings.theme {
+	theme := match d.settings.theme {
 		.default_ { theme_default }
 		.macos { theme_macos }
 		.windows7 { theme_windows7 }
 		.windows_xp { theme_windows_xp }
 	}
+	if d.mobile_layout() && theme.button_look == .flat {
+		return Theme{
+			...theme
+			title_height: 44
+			title_size:   17
+			button_size:  36
+			button_gap:   5
+		}
+	}
+	return theme
 }
 
 // The macOS theme uses Vinix's default taskbar.

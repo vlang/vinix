@@ -316,7 +316,7 @@ fn main() {
 	mut launch_default_files := false
 	if options.open.len == 0 && desktop.restore_shell_session() {
 		if launch_install_terminal { desktop.launch_titled_at_startup('Terminal') }
-	} else if options.open.len == 0 {
+	} else if options.open.len == 0 && !desktop.mobile_layout() {
 		gpu_present_startup_stage(c'creating initial System window')
 		desktop.spawn('System', .system, 580, 60, 372, 232)
 		gpu_present_startup_stage(c'initial System window created')

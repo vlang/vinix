@@ -49,8 +49,15 @@ fn desktop_commit_scale(scale int) {
 	desktop_applied_scale = scale
 }
 
+// A narrow, tall framebuffer has the shape of a phone. The framebuffer API
+// exposes pixel geometry, so this policy also works when the panel has no DPI.
+fn desktop_phone_display(width int, height int) bool {
+	return width >= 320 && width <= 1440 && i64(height) * 5 >= i64(width) * 8
+}
+
 fn desktop_default_scale(width int, height int) int {
-	if width >= desktop_hidpi_min_width && height >= desktop_hidpi_min_height {
+	if (width >= desktop_hidpi_min_width && height >= desktop_hidpi_min_height)
+		|| (width >= 900 && desktop_phone_display(width, height)) {
 		return desktop_scale_200
 	}
 	return desktop_scale_100

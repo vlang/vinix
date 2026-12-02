@@ -215,6 +215,9 @@ fn (mut d Desktop) apply_session_placements() {
 		d.windows[i].restore_width = p.restore.w
 		d.windows[i].restore_height = p.restore.h
 		d.windows[i].display = p.display
+		if d.mobile_layout() {
+			d.fit_mobile_window(i)
+		}
 	}
 }
 

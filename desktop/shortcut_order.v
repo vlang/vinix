@@ -165,6 +165,9 @@ fn (d &Desktop) shortcut_slot_for_app(app_index int) int {
 }
 
 fn (d &Desktop) shortcut_slot_at(x int, y int) ?int {
+	if d.mobile_layout() {
+		return d.mobile_shortcut_grid().slot_at(x, y)
+	}
 	top := d.shortcut_grid_top()
 	if available_apps.len == 0 || x < shortcut_left || y < top
 		|| y >= d.canvas.height - d.taskbar_height() {

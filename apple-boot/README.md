@@ -309,3 +309,30 @@ checksums are in
 `/Users/alex/.local/state/vinix/bluejay-boot-20261202.tar.gz`.
 The archive SHA-256 is
 `35e0b6a394cdb1e65ce923f99d26669a18b3d741331b486a6927bf297cf6b0a2`.
+
+### Desktop capture
+
+Build the ARM64 kernel and FDT loader above. With QEMU, DTC, and ImageMagick
+on the host, build and boot the compositor as PID 1 in a RAM-only fixture.
+
+```sh
+scripts/build-desktop-aarch64.sh --no-initramfs
+apple-boot/tests/qemu_mobile kernel/bin/vinix apple-boot/build \
+    build/vinix-desktop /tmp/vinix-bluejay-desktop
+```
+
+QEMU's `virt` machine runs the Cortex-A55 model used for the Pixel 6a's
+efficiency cores. The desktop renders on the CPU and the test reads the guest's
+software framebuffer over QMP. It writes `vinix-pixel-6a.png` at the panel's
+native 1080 × 2400 pixels alongside the serial log, DTB and QEMU command.
+[Google Pixel 6a hardware specifications](https://support.google.com/pixelphone/answer/7158570/pixel-phone-hardware-tech-specs?hl=en-GB).
+
+The 2026-12-02 capture passed with QEMU 11.1.3 on `6f3d52a9e` plus the
+portrait layout change and the kernel from the Bluejay boot run above. The
+mobile layout, window placement and Start menu paging checks passed. The
+taskbar thumbnail assertion also failed on baseline `8fbad9e4e`.
+
+The screenshot, framebuffer, logs, and checksums are archived at
+`/Users/alex/.local/state/vinix/bluejay-desktop-20261202.tar.gz`.
+The archive SHA-256 is
+`ffb54cfcbfd06c0332bb079ecf750034e3b148ff7d4257114b045b5ee33d5788`.

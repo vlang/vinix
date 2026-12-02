@@ -793,6 +793,9 @@ fn (mut d Desktop) build_wallpaper(width int, height int) {
 	for y in 0 .. height {
 		d.wallpaper_rows[y] = wallpaper_row(color, y, height)
 	}
+	if d.mobile_layout() {
+		return
+	}
 	// White on all of them: no colour offered here is light enough to need a
 	// second answer.
 	logo := logo_box(width, height) or { return }

@@ -291,7 +291,7 @@ fn (mut d Desktop) update_taskbar_clock_at(seconds i64) {
 		return
 	}
 	// A new day can change what windows show too (Calendar marks today), so
-	// only the time ticking over is a taskbar-only change.
+	// only the time ticking over can repaint just the clock area.
 	date_changed := date_text != d.taskbar_clock_date
 	if d.taskbar_clock_time.len > 0 {
 		unsafe { d.taskbar_clock_time.free() }
@@ -302,7 +302,11 @@ fn (mut d Desktop) update_taskbar_clock_at(seconds i64) {
 	d.taskbar_clock_time = time_text
 	d.taskbar_clock_date = date_text
 	if was_sampled && !date_changed {
-		d.damage_taskbar()
+		if d.mobile_layout() {
+			d.add_frame_damage(0, d.mobile_clock_top(), d.canvas.width, mobile_clock_height)
+		} else {
+			d.damage_taskbar()
+		}
 	} else {
 		d.dirty = true
 	}

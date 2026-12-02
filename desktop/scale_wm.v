@@ -167,6 +167,9 @@ fn (mut d Desktop) apply_requested_scale() {
 			d.windows[i].x = window_x
 			d.windows[i].y = window_y
 		}
+		if d.mobile_layout() {
+			d.fit_mobile_window(i)
+		}
 	}
 
 	// Hit regions are coordinates from the old render pass. Never route a click

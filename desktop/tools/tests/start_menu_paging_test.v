@@ -44,7 +44,7 @@ fn test_start_menu_page_geometry_bounds_and_preserves_readable_rows() {
 	for count in [0, 1, 40, 41, 64]! {
 		for bottom in [0, 40, 74, 140, 489]! {
 			for requested in [-1, 0, 1, 999_999_999]! {
-				page := start_menu_page_layout(40, bottom, count, requested)
+				page := start_menu_page_layout(40, bottom, count, requested, false)
 				assert page.capacity >= 1
 				assert page.pages >= 1
 				assert page.page >= 0 && page.page < page.pages
@@ -54,7 +54,7 @@ fn test_start_menu_page_geometry_bounds_and_preserves_readable_rows() {
 			}
 		}
 	}
-	page := start_menu_page_layout(40, 489, available_apps.len, 0)
+	page := start_menu_page_layout(40, 489, available_apps.len, 0, false)
 	assert page.pages > 1
 	assert page.capacity * start_menu_row_height <= page.rows_bottom - 40
 }

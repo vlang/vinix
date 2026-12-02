@@ -297,6 +297,11 @@ fn (mut d Desktop) spawn(title string, page Page, x int, y int, width int, heigh
 		id_preview_close: '${taskbar_preview_prefix}${id}.close'
 		id_thumbnail:     '${window_thumbnail_image_prefix}${id}'
 	}
+	if d.mobile_layout() {
+		index := d.windows.len - 1
+		d.windows[index].x = (d.canvas.width - d.windows[index].width) / 2
+		d.fit_mobile_window(index)
+	}
 	d.focus = id
 	d.dirty = true
 	return id
@@ -497,7 +502,9 @@ fn (mut d Desktop) build_tree() ui2.Element {
 	// The elements (and their nested child arrays) were copied into children;
 	// only this temporary outer array is no longer needed.
 	unsafe { shortcuts.free() }
-	if d.compact_taskbar() {
+	if d.mobile_layout() {
+		children << d.mobile_clock_element()
+	} else if d.compact_taskbar() {
 		children << d.wallpaper_build_element()
 	}
 	// Aero Peek keeps one window solid, or none for the desktop, and draws the
@@ -1473,6 +1480,8 @@ fn (d &Desktop) shortcut_elements() []ui2.Element {
 	mut out := frame_elements(available_apps.len)
 	rows := d.shortcut_rows()
 	top := d.shortcut_grid_top()
+	mobile := d.mobile_layout()
+	grid := d.mobile_shortcut_grid()
 	mut visible_slot := 0
 	for slot in 0 .. available_apps.len {
 		app_index := d.shortcut_app_at_slot(slot)
@@ -1487,25 +1496,35 @@ fn (d &Desktop) shortcut_elements() []ui2.Element {
 		theme := d.theme()
 		hovered := d.hover == id
 		dragging := d.shortcut_press.dragging && d.shortcut_press.app_index == app_index
-		column := visible_slot / rows
-		row := visible_slot % rows
+		if mobile && visible_slot >= grid.columns * grid.rows {
+			break
+		}
+		x, y := if mobile {
+			grid.left + (visible_slot % grid.columns) * (grid.width + mobile_shortcut_gap),
+				grid.top + (visible_slot / grid.columns) * (mobile_shortcut_height + mobile_shortcut_gap)
+		} else {
+			shortcut_left + (visible_slot / rows) * (shortcut_width + shortcut_gap),
+				top + (visible_slot % rows) * (shortcut_height + shortcut_gap)
+		}
 		visible_slot++
-		x := shortcut_left + column * (shortcut_width + shortcut_gap)
-		y := top + row * (shortcut_height + shortcut_gap)
-		icon_x := (shortcut_width - shortcut_icon) / 2
+		width := if mobile { grid.width } else { shortcut_width }
+		height := if mobile { mobile_shortcut_height } else { shortcut_height }
+		icon := if mobile { mobile_shortcut_icon } else { shortcut_icon }
+		icon_x := (width - icon) / 2
 		mut shortcut_children := frame_elements(2)
-		shortcut_children << ui2.button_with_image('', '', factory.icon, ui2.rect(f64(icon_x), 10, f64(shortcut_icon), f64(shortcut_icon)), ui2.BoxStyle{
+		shortcut_children << ui2.button_with_image('', '', factory.icon, ui2.rect(f64(icon_x), 10, f64(icon), f64(icon)), ui2.BoxStyle{
 			transparent: true
 		}, ui2.TextStyle{
 			color: if hovered || dragging { theme.shortcut_hover } else { theme.shortcut_label }
 		})
-		shortcut_children << ui2.label('', app_title_text(factory.title), ui2.rect(0, f64(shortcut_icon + 16), f64(shortcut_width), 18), ui2.TextStyle{
+		shortcut_children << ui2.label('', app_title_text(factory.title), ui2.rect(0, f64(icon + 16), f64(width), if mobile { 32 } else { 18 }), ui2.TextStyle{
 			color:  if hovered || dragging { theme.shortcut_hover } else { theme.shortcut_label }
 			shadow: true
-			size:   12
+			size:   if mobile { 14 } else { 12 }
 			align:  .center
+			lines:  if mobile { 2 } else { 0 }
 		})
-		out << ui2.clickable_view(id, ui2.rect(f64(x), f64(y), f64(shortcut_width), f64(shortcut_height)), ui2.BoxStyle{
+		out << ui2.clickable_view(id, ui2.rect(f64(x), f64(y), f64(width), f64(height)), ui2.BoxStyle{
 			bg:          theme.shortcut_panel
 			radius:      8
 			transparent: !hovered && !dragging
@@ -1639,6 +1658,9 @@ fn (d &Desktop) compact_taskbar() bool {
 }
 
 fn (d &Desktop) taskbar_height() int {
+	if d.mobile_layout() {
+		return mobile_taskbar_height
+	}
 	return d.taskbar_theme().taskbar_height
 }
 
@@ -1667,6 +1689,9 @@ fn (d &Desktop) wallpaper_build_element() ui2.Element {
 }
 
 fn (d &Desktop) taskbar_element() ui2.Element {
+	if d.mobile_layout() {
+		return d.mobile_taskbar_element()
+	}
 	theme := d.taskbar_theme()
 	width := d.canvas.width
 	// A dock is a panel wide enough for what is in it, centred and floating
@@ -2566,6 +2591,10 @@ fn (mut d Desktop) add_damage_rect(x int, y int, width int, height int) {
 // windows retain the looser reachable-title-bar rule so they can still be
 // dragged to every clipped edge.
 fn (mut d Desktop) clamp_to_screen(index int) {
+	if d.mobile_layout() {
+		d.fit_mobile_window(index)
+		return
+	}
 	if d.session.state.display_count>1 { d.clamp_to_display(index); return }
 	margin := 60
 	available_width := d.canvas.width

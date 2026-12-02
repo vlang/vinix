@@ -1191,6 +1191,19 @@ it over another shortcut changes the desktop order and writes that order to
 process names, so adding another application does not renumber an existing
 layout.
 
+## Phone layout
+
+On tall, narrow displays the desktop opens to a portrait home screen with a
+clock, a centered grid of installed apps and a bottom bar with Start, Show
+Desktop and Windows. Start opens to the app catalog in a single column. New
+windows fit above the bar, and the default theme gives their title-bar buttons
+larger hit targets.
+
+The portrait layout uses the framebuffer dimensions. At the Pixel 6a's
+1080 × 2400 pixels, automatic scaling selects 200%. The Display scale setting
+can also be set explicitly. See the [Bluejay QEMU capture](../apple-boot/README.md#desktop-capture)
+for the framebuffer test.
+
 ## Wallpapers
 
 Vinix has no JPEG or PNG decoder, and writing one to show a backdrop would be a

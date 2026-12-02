@@ -83,10 +83,13 @@ const start_menu_power_hover = u32(0x527ba9)
 
 // Windows XP supplies its own layout and destinations in start_menu_luna.v.
 fn (d &Desktop) start_menu_luna() bool {
-	return d.theme().chrome == .luna
+	return !d.mobile_layout() && d.theme().chrome == .luna
 }
 
 fn (d &Desktop) start_menu_rect() ui2.Rect {
+	if d.mobile_layout() {
+		return d.mobile_start_menu_rect()
+	}
 	luna := d.start_menu_luna()
 	mut width := if luna { luna_menu_width } else { start_menu_preferred_width }
 	if width > d.canvas.width - 2 * start_menu_margin {
@@ -125,6 +128,9 @@ fn (d &Desktop) start_menu_rect() ui2.Rect {
 // its margins, or under Windows XP less its top border and footer.
 fn (d &Desktop) start_menu_pane_height() int {
 	height := int(d.start_menu_rect().height)
+	if d.mobile_layout() {
+		return height - mobile_start_footer
+	}
 	return if d.start_menu_luna() { luna_menu_pane_height(height) } else { height - 14 }
 }
 
@@ -148,7 +154,7 @@ fn (mut d Desktop) toggle_start_menu() {
 	d.close_tray_flyout()
 	d.refresh_package_apps()
 	d.start_menu_open = true
-	d.start_menu_all_apps = false
+	d.start_menu_all_apps = d.mobile_layout()
 	d.start_menu_page = 0
 	d.start_menu_searching = false
 	d.start_menu_power_open = false
@@ -191,6 +197,9 @@ fn (d &Desktop) start_menu_query_text() string {
 }
 
 fn (mut d Desktop) start_menu_element() ui2.Element {
+	if d.mobile_layout() {
+		return d.mobile_start_menu_element()
+	}
 	if d.start_menu_luna() {
 		return d.luna_start_menu_element()
 	}
@@ -295,7 +304,8 @@ fn (d &Desktop) start_menu_power_button(action string, title string, x int, y in
 		action_start_sleep { 'builtin:toolbar_moon' }
 		else { '' }
 	}
-	return ui2.button_with_image(action, title, icon, ui2.rect(f64(x), f64(y), f64(width), 34),
+	height := if d.mobile_layout() { 44 } else { 34 }
+	return ui2.button_with_image(action, title, icon, ui2.rect(f64(x), f64(y), f64(width), f64(height)),
 		ui2.BoxStyle{
 		bg:     if d.hover == action { start_menu_power_hover } else { start_menu_power }
 		radius: 6
@@ -446,16 +456,20 @@ struct StartMenuPage {
 	end         int
 	rows_bottom int
 	controls_y  int
+	row_height  int
+	controls_height int
 }
 
-fn start_menu_page_layout(top int, bottom int, count int, requested int) StartMenuPage {
+fn start_menu_page_layout(top int, bottom int, count int, requested int, mobile bool) StartMenuPage {
+	row_height := if mobile { 44 } else { start_menu_row_height }
+	controls_height := if mobile { 44 } else { start_menu_page_height }
 	available := if bottom > top { bottom - top } else { 0 }
-	mut capacity := available / start_menu_row_height
+	mut capacity := available / row_height
 	paged := count > capacity
 	mut rows_bottom := bottom
 	if paged {
-		rows_bottom -= start_menu_page_height + start_menu_page_gap
-		capacity = if rows_bottom > top { (rows_bottom - top) / start_menu_row_height } else { 0 }
+		rows_bottom -= controls_height + start_menu_page_gap
+		capacity = if rows_bottom > top { (rows_bottom - top) / row_height } else { 0 }
 	}
 	if capacity < 1 { capacity = 1 }
 	pages := if count > 0 { (count - 1) / capacity + 1 } else { 1 }
@@ -463,7 +477,8 @@ fn start_menu_page_layout(top int, bottom int, count int, requested int) StartMe
 	first := page * capacity
 	end := if first + capacity < count { first + capacity } else { count }
 	return StartMenuPage{ capacity: capacity, page: page, pages: pages, first: first, end: end,
-		rows_bottom: rows_bottom, controls_y: bottom - start_menu_page_height }
+		rows_bottom: rows_bottom, controls_y: bottom - controls_height, row_height: row_height,
+		controls_height: controls_height }
 }
 
 fn (d &Desktop) start_menu_result_count() int {
@@ -479,7 +494,8 @@ fn (d &Desktop) start_menu_current_page() StartMenuPage {
 	height := d.start_menu_pane_height()
 	top := if d.start_menu_query.len == 0 && d.start_menu_all_apps { 40 } else { 8 }
 	bottom := d.start_menu_search_y(height) - 5
-	return start_menu_page_layout(top, bottom, d.start_menu_result_count(), d.start_menu_page)
+	return start_menu_page_layout(top, bottom, d.start_menu_result_count(), d.start_menu_page,
+		d.mobile_layout())
 }
 
 fn (mut d Desktop) change_start_menu_page(delta int) {
@@ -504,7 +520,7 @@ fn (d &Desktop) start_menu_page_controls(mut children []ui2.Element, page StartM
 		enabled := if slot == 0 { page.page > 0 } else { page.page < page.pages - 1 }
 		lit := enabled && d.hover == id
 		children << ui2.button(id, title, ui2.rect(f64(7 + slot * (button_width + 6)),
-			f64(page.controls_y), f64(button_width), f64(start_menu_page_height)), ui2.BoxStyle{
+			f64(page.controls_y), f64(button_width), f64(page.controls_height)), ui2.BoxStyle{
 			bg: if lit { d.start_menu_hover_color() } else { d.start_menu_pane_color() }
 			radius: if d.start_menu_luna() { 2 } else { 4 }
 		}, ui2.TextStyle{ color: if !enabled {
@@ -519,14 +535,15 @@ fn (d &Desktop) start_menu_page_controls(mut children []ui2.Element, page StartM
 }
 
 fn (mut d Desktop) start_menu_all_programs(mut children []ui2.Element, top int, bottom int, width int) {
-	page := start_menu_page_layout(top, bottom, desktop_menu_count(), d.start_menu_page)
+	page := start_menu_page_layout(top, bottom, desktop_menu_count(), d.start_menu_page,
+		d.mobile_layout())
 	d.start_menu_page = page.page
 	mut row_y := top
 	for index in page.first .. page.end {
-		if row_y + start_menu_row_height > page.rows_bottom { break }
-		d.start_menu_program_row(mut children, index, 7, row_y, width - 14, start_menu_row_height,
+		if row_y + page.row_height > page.rows_bottom { break }
+		d.start_menu_program_row(mut children, index, 7, row_y, width - 14, page.row_height,
 			false)
-		row_y += start_menu_row_height
+		row_y += page.row_height
 	}
 	d.start_menu_page_controls(mut children, page, top, width)
 }
@@ -534,7 +551,7 @@ fn (mut d Desktop) start_menu_all_programs(mut children []ui2.Element, top int, 
 fn (mut d Desktop) start_menu_filtered_programs(mut children []ui2.Element, top int, bottom int,
 	width int) {
 	count := d.start_menu_result_count()
-	page := start_menu_page_layout(top, bottom, count, d.start_menu_page)
+	page := start_menu_page_layout(top, bottom, count, d.start_menu_page, d.mobile_layout())
 	d.start_menu_page = page.page
 	if count == 0 {
 		if bottom - top >= 36 {
@@ -549,11 +566,11 @@ fn (mut d Desktop) start_menu_filtered_programs(mut children []ui2.Element, top 
 	mut row_y := top
 	for index in 0 .. desktop_menu_count() {
 		if !desktop_menu_matches(index, d.start_menu_query_text()) { continue }
-		if slot >= page.end || row_y + start_menu_row_height > page.rows_bottom { break }
+		if slot >= page.end || row_y + page.row_height > page.rows_bottom { break }
 		if slot >= page.first {
-			d.start_menu_program_row(mut children, index, 7, row_y, width - 14, start_menu_row_height,
+			d.start_menu_program_row(mut children, index, 7, row_y, width - 14, page.row_height,
 				false)
-			row_y += start_menu_row_height
+			row_y += page.row_height
 		}
 		slot++
 	}
