@@ -207,8 +207,10 @@ the emulator directory. The ordinary account ran `vinix-vm init` to create
 the private 2 GiB disk and `start-install` to boot Alpine 3.22.2. The fixture
 logged in on the serial socket, verified the target disk and ISO content, and
 stopped QEMU through `vinix-vm stop`. This check covers the installer boot
-inside an initramfs-booted Vinix host. Hosting from an installed Vinix system
-and native hardware acceleration remain open.
+inside an initramfs-booted Vinix host. The
+[installed-host fixture](../../tests/development/vm-installed-host.md)
+also installed Alpine under TCG and verified the nested disk across a cold
+boot of both guests. Native hardware acceleration remains open.
 [QEMU system layer](../../docs/qemu-nested.md)
 
 The retained bundle at `/Users/alex/.cache/vinix-vm-native-20261201` has the
@@ -447,8 +449,8 @@ binding on the same QEMU/V versions. Refused operations preserve the exact
 disk hash, current variables, existing sidecars and manifest, and leave no
 new pending marker or temporary variable image. Legacy receipt restoration,
 numeric names, ordinary snapshot round trips and the existing QEMU lifecycle
-checks also pass. Power-loss atomicity and Vinix-hosted QEMU qualification
-remain separate work.
+checks also pass. Power-loss atomicity and snapshot qualification on
+Vinix-hosted QEMU remain separate work.
 
 The subsequent host recovery checks reproduced loss of the saved firmware
 copy after a real successful creation followed by an injected command failure.

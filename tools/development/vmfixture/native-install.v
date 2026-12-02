@@ -8,6 +8,7 @@ import time
 #include <errno.h>
 #include <grp.h>
 #include <sys/mount.h>
+#include <sys/reboot.h>
 #include <sys/wait.h>
 
 fn C.fork() int
@@ -19,10 +20,15 @@ fn C.mount(&char, &char, &char, u64, voidptr) int
 fn C.execv(&char, &&char) int
 fn C.pause() int
 fn C._exit(int)
+fn C.sync()
+fn C.reboot(int) int
 
 const qemu = '/opt/qemu/qemu-system-aarch64'
 const cli = '/usr/bin/vinix-vm'
-const state = '/home/developer/vm'
+const home = '/home/developer'
+const state = home + '/vm'
+const installed_prefix = 'VINIX INSTALLED DEVELOPMENT:'
+const host_ready = home + '/.vinix-vm-host-ready'
 
 fn mount_fs(source string, target string, kind string, flags u64, options string) ! {
 	if unsafe { C.mount(source.str, target.str, kind.str, flags, voidptr(options.str)) } != 0 {
@@ -37,7 +43,7 @@ fn ordinary_account() ! {
 	if os.getuid() != 1000 || os.getgid() != 1000 || os.geteuid() != 1000 || os.getegid() != 1000 {
 		return error('wrong Vinix account identity')
 	}
-	os.setenv('HOME', '/home/developer', true)
+	os.setenv('HOME', home, true)
 	os.setenv('PATH', '/usr/bin:/bin:/usr/sbin:/sbin', true)
 }
 
@@ -77,16 +83,20 @@ fn guest_session(action string, command string, marker string, timeout int, powe
 		manager.wait()
 		manager.close()
 	}
-	wait_serial(mut manager, 'localhost login:', 180)!
+	login_timeout := $if installed_host ? { 480 } $else { 180 }
+	interaction_timeout := $if installed_host ? { 60 } $else { 15 }
+	wait_serial(mut manager, 'localhost login:', login_timeout)!
+	println('NATIVE VM SERIAL LOGIN: ${action}')
 	mut serial := unix.connect_stream(state + '/serial.sock')!
 	defer { serial.close() or {} }
 	serial.write_string('root\r')!
-	wait_serial(mut manager, 'localhost:~#', 15)!
+	wait_serial(mut manager, 'localhost:~#', interaction_timeout)!
 	finish := if poweroff { ' && sync && poweroff' } else { '' }
 	serial.write_string('${command} && printf "VINIX_NATIVE_%s\\n" ${marker}${finish} || printf "VINIX_NATIVE_%s\\n" FAILED\r')!
 	wait_serial(mut manager, 'VINIX_NATIVE_${marker}', timeout)!
 	if poweroff {
-		deadline := time.sys_mono_now() + u64(45 * time.second)
+		shutdown_timeout := $if installed_host ? { 90 } $else { 45 }
+		deadline := time.sys_mono_now() + u64(shutdown_timeout) * u64(time.second)
 		for manager.is_alive() && time.sys_mono_now() < deadline {
 			time.sleep(100 * time.millisecond)
 		}
@@ -100,7 +110,7 @@ fn guest_session(action string, command string, marker string, timeout int, powe
 	os.rename(state + '/serial.log', state + '/${marker}.log')!
 }
 
-fn disk_workflow() ! {
+fn install_alpine() ! {
 	install := 'test -b /dev/vda && test -r /media/cdrom/apks && '
 		+ 'modprobe 9pnet_virtio && mkdir -p /mnt/install-packages && '
 		+ 'mount -t 9p -o trans=virtio,version=9p2000.L,ro vinix-share /mnt/install-packages && '
@@ -110,40 +120,49 @@ fn disk_workflow() ! {
 		+ r"sed -i 's|^/mnt/install-packages$|http://127.0.0.1:18080|' /etc/apk/repositories && apk update && "
 		+ 'USE_EFI=1 ERASE_DISKS=/dev/vda KERNELOPTS="console=ttyAMA0,115200" '
 		+ 'setup-disk -k virt -s 0 -m sys /dev/vda'
-	guest_session('start-install', install, 'VM_DISK_INSTALLED', 600, true)!
+	install_timeout := $if installed_host ? { 900 } $else { 600 }
+	guest_session('start-install', install, 'VM_DISK_INSTALLED', install_timeout, true)!
 	os.rm(state + '/installer.iso')!
-	root_check := 'grep "^/dev/vda2 / ext4 rw" /proc/mounts && test ! -b /dev/sr0'
-	guest_session('start', root_check + r" && sed -i '\|^http://127[.]0[.]0[.]1:18080$|d' /etc/apk/repositories && "
+	guest_session('start', inner_root_check + r" && sed -i '\|^http://127[.]0[.]0[.]1:18080$|d' /etc/apk/repositories && "
 		+ 'echo vinix-native-persistence > /root/vinix-disk-receipt',
-		'VM_DISK_BOOTED', 15, true)!
-	guest_session('start', root_check + ' && grep -x vinix-native-persistence /root/vinix-disk-receipt',
-		'VM_DISK_PERSISTED', 15, true)!
+		'VM_DISK_BOOTED', disk_check_timeout(), true)!
+}
+
+const inner_root_check = 'grep "^/dev/vda2 / ext4 rw" /proc/mounts && test ! -b /dev/sr0'
+
+fn disk_check_timeout() int {
+	return $if installed_host ? { 60 } $else { 15 }
+}
+
+fn check_disk() ! {
 	run('/usr/bin/qemu-img', ['check', state + '/disk.qcow2'])!
+}
+
+fn verify_alpine() ! {
+	guest_session('start', inner_root_check + ' && grep -x vinix-native-persistence /root/vinix-disk-receipt',
+		'VM_DISK_PERSISTED', disk_check_timeout(), true)!
+	check_disk()!
 	println('NATIVE VM DISK INSTALL PASS: ordinary account installed Alpine and verified persistence across two media-free boots')
 }
 
-fn install_workflow() ! {
+fn provision() ! {
 	ordinary_account()!
 	run('/usr/bin/qemu-img', ['--version'])!
+	started := time.sys_mono_now()
 	run(cli, ['init', '/opt/vm.json', state])!
 	println('NATIVE VM PROVISIONED: UID/GID 1000')
+	println('NATIVE VM PROVISIONING SECONDS: ${(time.sys_mono_now() - started) / u64(time.second)}')
 	if os.stat(state)!.mode & 0o777 != 0o700 { return error('state is not private') }
-	if os.exists('/opt/packages') {
-		disk_workflow()!
-	} else {
-		guest_session('start-install', 'test -b /dev/vda && test -r /media/cdrom/apks',
-			'VM_BOOTED', 15, false)!
-		println('NATIVE VM INSTALL BOOT PASS: ordinary account reached Alpine serial shell and stopped VM')
-	}
 }
 
-fn native_control() ! {
+fn prepare_mounts() ! {
 	if os.uname().sysname != 'Vinix' { return error('workload requires the Vinix kernel') }
 	if !os.exists('/dev/null') { mount_fs('devtmpfs', '/dev', 'devtmpfs', 0, '')! }
 	if !os.exists('/proc/self/status') { mount_fs('proc', '/proc', 'proc', 0, '')! }
 	if !os.exists('/sys/devices') { mount_fs('sysfs', '/sys', 'sysfs', 0, '')! }
-	os.chown('/home/developer', 1000, 1000)!
-	os.chmod('/home/developer', 0o700)!
+}
+
+fn authorize_emulator() ! {
 	mut status := 0
 	// Use the real exec path as an ordinary account before granting mount policy.
 	denial := C.fork()
@@ -163,10 +182,96 @@ fn native_control() ! {
 	// Only the directory containing the pinned QEMU system binary allows JIT.
 	mount_fs('/opt/qemu', '/opt/qemu', '', u64(C.MS_BIND), '')!
 	mount_fs('none', '/opt/qemu', '', u64(C.MS_REMOUNT | C.MS_BIND | C.MS_RDONLY | C.MS_NOSUID | C.MS_NODEV), 'wxallowed')!
-	install_workflow()!
+}
+
+fn run_from_initramfs() ! {
+	prepare_mounts()!
+	os.chown(home, 1000, 1000)!
+	os.chmod(home, 0o700)!
+	authorize_emulator()!
+	provision()!
+	if os.exists('/opt/packages') {
+		install_alpine()!
+		verify_alpine()!
+	} else {
+		guest_session('start-install', 'test -b /dev/vda && test -r /media/cdrom/apks',
+			'VM_BOOTED', 15, false)!
+		println('NATIVE VM INSTALL BOOT PASS: ordinary account reached Alpine serial shell and stopped VM')
+	}
+}
+
+fn installed_workflow(device u64, verify bool) ! {
+	if verify {
+		ordinary_account()!
+	} else {
+		provision()!
+	}
+	directory := os.lstat(state)!
+	if directory.dev != device || directory.uid != 1000 || directory.gid != 1000
+		|| directory.mode & 0o777 != 0o700 {
+		return error('VM state must be private and live on the installed root')
+	}
+	println('NATIVE VM INSTALLED HOST: UID/GID 1000, device ${device}')
+	if verify {
+		if os.exists(state + '/installer.iso') { return error('installer media remains in the VM state') }
+		verify_alpine()!
+	} else {
+		install_alpine()!
+		check_disk()!
+	}
+}
+
+fn run_from_installed_disk() !string {
+	prepare_mounts()!
+	mounts := os.read_file('/proc/mounts')!.split_into_lines()
+	roots := mounts.filter(it.starts_with('/dev/root / ext2 '))
+	if roots.len == 0 { return 'REFUSED LIVE ROOT' }
+	if roots.len != 1 { return error('ambiguous installed root mount') }
+	println('${installed_prefix} MOUNT ${roots[0]}')
+	device := (os.stat('/')!).dev
+	for path in ['/sbin/init', qemu, cli, '/usr/bin/qemu-img', '/opt/vm.json', '/opt/installer.iso',
+		'/opt/packages/aarch64/APKINDEX.tar.gz'] {
+		info := os.stat(path)!
+		if info.dev != device || info.uid != 0 || info.gid != 0 || info.mode & 0o022 != 0 {
+			return error('unexpected installed input device, owner, or mode: ${path}')
+		}
+	}
+	if !os.exists(host_ready) {
+		os.mkdir_all(home)!
+		os.chown(home, 1000, 1000)!
+		os.chmod(home, 0o700)!
+		os.write_file(host_ready, 'installed Vinix host\n')!
+		return 'INSTALLED ROOT'
+	}
+	verify := os.exists(state)
+	authorize_emulator()!
+	pid := C.fork()
+	if pid < 0 { return error('could not start the ordinary developer') }
+	if pid == 0 {
+		installed_workflow(device, verify) or {
+			eprintln('${installed_prefix} FAIL ${err}')
+			C._exit(1)
+		}
+		C._exit(0)
+	}
+	mut status := 0
+	if C.waitpid(pid, &status, 0) != pid || status != 0 {
+		return error('ordinary developer failed with status ${status}')
+	}
+	return if verify { 'PASS' } else { 'BUILT' }
 }
 
 fn main() {
-	native_control() or { eprintln('NATIVE VM INSTALL BOOT FAIL: ${err}') }
+	$if installed_host ? {
+		message := run_from_installed_disk() or {
+			eprintln('${installed_prefix} FAIL ${err}')
+			return
+		}
+		C.sync()
+		println('${installed_prefix} ${message}')
+		if C.reboot(C.RB_POWER_OFF) != 0 { eprintln('${installed_prefix} FAIL power off') }
+	} $else {
+		run_from_initramfs() or { eprintln('NATIVE VM INSTALL BOOT FAIL: ${err}') }
+	}
 	for { C.pause() }
 }

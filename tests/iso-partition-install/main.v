@@ -3,6 +3,7 @@ module main
 
 import json2
 import os
+import strconv
 import time
 
 const disk_bytes = i64(6) << 30
@@ -159,6 +160,15 @@ fn require_installed_btrfs(state string, name string) ! {
 	}
 }
 
+fn development_boot_timeout() !time.Duration {
+	raw := os.getenv_opt('VINIX_PARTITION_DEVELOPMENT_TIMEOUT') or { return 900 * time.second }
+	seconds := strconv.parse_uint(raw, 10, 64)!
+	if seconds == 0 || seconds > u64(max_i64) / u64(time.second) {
+		return error('VINIX_PARTITION_DEVELOPMENT_TIMEOUT must be a positive duration in seconds')
+	}
+	return time.Duration(seconds * u64(time.second))
+}
+
 fn boot(arch string, iso string, qmp string, state string, disk string, name string, expected string, use_btrfs bool) ! {
 	arm := arch == 'arm64'
 	qemu := os.find_abs_path_of_executable(if arm {
@@ -214,7 +224,10 @@ fn boot(arch string, iso string, qmp string, state string, disk string, name str
 		}
 	}
 	development_installer := !arm && expected.starts_with(dev_marker)
-	timeout := if name == 'disk-kernel-build' { 3900 * time.second } else if development || development_installer { 900 * time.second } else { 240 * time.second }
+	timeout := if name == 'disk-kernel-build' { 3900 * time.second
+	} else if name in ['disk-build', 'disk-verify'] { development_boot_timeout()!
+	} else if development || development_installer { 900 * time.second
+	} else { 240 * time.second }
 	wait_for(mut vm, log, expected, false, timeout)!
 	for _ in 0 .. 100 {
 		if !vm.is_alive() { return }
