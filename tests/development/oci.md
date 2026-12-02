@@ -148,3 +148,48 @@ changes. The `SHA256SUMS` manifest has SHA-256
 `b9add61cc16bccdf42111b5e6ac019704b7186cbae18158f5a75c5d642eff3c6`.
 Other OCI resource controllers and runtime delegation remain separate
 qualification gates.
+
+## Cgroup v2 memory limit qualification
+
+Set `VINIX_OCI_MEMORY=1` on the command above to use the rootful
+[memory limit bundle](oci/memory-config.json). The fixture enables the memory
+controller in the disposable guest's root cgroup and lets the standard
+`cgroupfs` manager apply the OCI `linux.resources.memory.limit` of 64 MiB.
+The probe reads its group's counters through a read-only cgroupfs bind mount.
+[OCI memory specification](https://github.com/opencontainers/runtime-spec/blob/v1.1.0/config-linux.md#memory) · [Linux cgroup v2 memory interface](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory-interface-files)
+
+After `create`, the outer fixture verifies `memory.max=67108864` and checks
+that `cgroup.procs` lists exactly the PID from `crun state`. During `run`,
+PID 1 verifies that touching 8 MiB of anonymous memory raises
+`memory.current` and that unmapping releases the charge. An inherited
+cgroup member attempts to touch 128 MiB. PID 1 reaps it with `SIGKILL`,
+observes increases in the `max`, `oom` and `oom_kill` counters, and finishes
+the namespace and lifecycle checks. The outer fixture verifies group removal
+after both explicit deletion and automatic retirement.
+
+On 2 December 2026 this profile passed with the same signed Alpine
+`crun` 1.31 on native AArch64 Vinix under HVF and x86-64 Vinix under TCG.
+The identical AArch64 runtime, config and probe passed on Ubuntu Linux
+`6.8.0-147-generic` from ext4.
+
+| Guest | Before touch | After touch | After unmap |
+| --- | ---: | ---: | ---: |
+| Vinix AArch64 | 756,504 B | 9,196,056 B | 791,320 B |
+| Vinix x86-64 | 9,670,040 B | 18,121,880 B | 9,712,792 B |
+| Ubuntu Linux AArch64 | 876,544 B | 9,252,864 B | 851,968 B |
+
+Media readback matched the pinned Vinix kernels, generated probe, init,
+configuration and signed runtime. Both architectures passed fresh no-limit
+and PID-limit replays. The existing AArch64 rootless re-execution failure
+reproduced. All 14 hardware harness test files passed.
+
+The evidence at
+`/Users/alex/.local/state/vinix/section17-crun-memory-20261202/qualification`
+retains the compressed boot media and control disk, transcripts, verified
+input pins and fixture sources based on
+`c5ef878ea844d994838fa4e3ed4af7d29d0f42d2`. All 41 files passed checksum
+verification. The manifest SHA-256 is
+`2968e29892e86f681acadfb698843275003d7e67782c23e9bf6d3cab4479d73e`.
+The previous [PID limit evidence](#cgroup-v2-pid-limit-qualification)
+retains the signed APKs, original kernels and firmware reused by the memory
+tests. CPU limits, delegation and rootless execution remain open.

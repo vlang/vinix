@@ -7,6 +7,9 @@ import time
 
 #include <fcntl.h>
 #include <grp.h>
+#include <signal.h>
+#include <string.h>
+#include <sys/mman.h>
 #include <sys/mount.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -22,6 +25,8 @@ fn C.geteuid() u32
 fn C.getgid() int
 fn C.getegid() int
 fn C.chown(&char, int, int) int
+fn C.WIFSIGNALED(int) int
+fn C.WTERMSIG(int) int
 
 struct State {
 	status string
@@ -29,6 +34,8 @@ struct State {
 }
 
 const limit_group = '/sys/fs/cgroup/vinix-oci-limit'
+const mib = u64(1024 * 1024)
+const memory_limit = 64 * mib
 
 fn wait_child(pid int) ! {
 	mut status := i32(0)
@@ -66,6 +73,67 @@ fn verify_pid_limit() ! {
 	println('OCI PIDS PASS first=fork ceiling=EAGAIN after_exit=fork')
 }
 
+fn memory_amount(file string) !u64 {
+	return os.read_file(limit_group + '/' + file)!.trim_space().parse_uint(10, 64)
+}
+
+fn memory_events() !map[string]u64 {
+	contents := os.read_file(limit_group + '/memory.events')!
+	mut events := map[string]u64{}
+	for line in contents.split_into_lines() {
+		fields := line.fields()
+		if fields.len != 2 { return error('invalid memory.events line: ${line}') }
+		events[fields[0]] = fields[1].parse_uint(10, 64)!
+	}
+	return events
+}
+
+fn touch_anonymous(bytes u64) !voidptr {
+	area := unsafe { C.mmap(nil, bytes, C.PROT_READ | C.PROT_WRITE,
+		C.MAP_PRIVATE | C.MAP_ANONYMOUS, -1, 0) }
+	if area == voidptr(-1) { return error('mmap failed: errno ${C.errno}') }
+	unsafe { C.memset(area, 0x5a, bytes) }
+	return area
+}
+
+fn verify_memory_limit() ! {
+	if memory_amount('memory.max')! != memory_limit {
+		return error('container memory.max readback mismatch')
+	}
+	before := memory_amount('memory.current')!
+	probe_bytes := 8 * mib
+	min_delta := 6 * mib
+	area := touch_anonymous(probe_bytes)!
+	touched := memory_amount('memory.current')!
+	if unsafe { C.munmap(area, probe_bytes) } != 0 { return error('munmap failed: errno ${C.errno}') }
+	released := memory_amount('memory.current')!
+	if touched < before + min_delta || touched >= memory_limit || touched < released + min_delta {
+		return error('memory charge mismatch: before=${before} touched=${touched} released=${released}')
+	}
+	println('OCI MEMORY ACCOUNTING before=${before} touched=${touched} released=${released}')
+	old_events := memory_events()!
+	child := C.fork()
+	if child == 0 {
+		touch_anonymous(128 * mib) or {
+			C._exit(125)
+			return err
+		}
+		C._exit(124)
+	}
+	if child < 0 { return error('memory limit probe fork failed') }
+	mut status := 0
+	if C.waitpid(child, &status, 0) != child || C.WIFSIGNALED(status) == 0 || C.WTERMSIG(status) != C.SIGKILL {
+		return error('allocation above memory.max did not kill the child: wait status=${status}')
+	}
+	events := memory_events()!
+	for name in ['max', 'oom', 'oom_kill'] {
+		if name !in old_events || name !in events || events[name] <= old_events[name] {
+			return error('memory.events ${name} did not increase: before=${old_events} after=${events}')
+		}
+	}
+	println('OCI MEMORY PASS limit=${memory_limit} child=SIGKILL max=${events['max']} oom=${events['oom']} oom_kill=${events['oom_kill']}')
+}
+
 fn verify_namespace() ! {
 	mut hostname := [64]char{}
 	if unsafe { C.gethostname(&hostname[0], hostname.len) } != 0 {
@@ -94,11 +162,12 @@ fn verify_namespace() ! {
 		println('OCI ROOTLESS MAPS PASS uid=0 gid=0 host_ids=1000 count=1')
 	}
 	$if oci_pids ? { verify_pid_limit()! }
+	$if oci_memory ? { verify_memory_limit()! }
 	println('OCI PROBE PASS pid=1 hostname=${name} host_file=absent root=EROFS')
 }
 
 fn crun(root string, arguments []string) !os.Result {
-	manager := $if oci_pids ? { 'cgroupfs' } $else { 'disabled' }
+	manager := $if oci_pids ? { 'cgroupfs' } $else $if oci_memory ? { 'cgroupfs' } $else { 'disabled' }
 	argv := ['/usr/bin/crun', '--debug', '--root', root,
 		'--cgroup-manager=' + manager, ...arguments]
 	println('OCI COMMAND ${argv.join(' ')}')
@@ -158,6 +227,9 @@ fn launch() ! {
 		return error('guest cgroup2 mount returned errno ${C.errno}')
 	}
 	println('OCI HOST cgroup2 mounted')
+	$if oci_memory ? {
+		os.write_file('/sys/fs/cgroup/cgroup.subtree_control', '+memory')!
+	}
 	os.setenv('LD_LIBRARY_PATH', '/usr/lib:/lib', true)
 	os.write_file('/host-artifact', 'host')!
 	if C.sethostname(c'vinix-oci-host', 'vinix-oci-host'.len) != 0 {
@@ -189,12 +261,22 @@ fn launch() ! {
 		}
 		println('OCI PIDS CREATED PASS pids.max=2 pids.current=1 member=container')
 	}
+	$if oci_memory ? {
+		if created.pid <= 0 || memory_amount('memory.max')! != memory_limit
+			|| os.read_file(limit_group + '/cgroup.procs')!.fields() != [created.pid.str()] {
+			return error('runtime did not assign the created process and memory limit')
+		}
+		println('OCI MEMORY CREATED PASS memory.max=${memory_limit} member=container')
+	}
 	if crun(root, ['delete', '--force', 'vinix-create'])!.exit_code != 0
 		|| os.exists(root + '/vinix-create') {
 		return error('crun delete did not retire created state')
 	}
 	$if oci_pids ? {
 		if os.exists(limit_group) { return error('crun left its PID cgroup after delete') }
+	}
+	$if oci_memory ? {
+		if os.exists(limit_group) { return error('crun left its memory cgroup after delete') }
 	}
 	result := crun(root, ['run', '--bundle', '/oci/bundle', 'vinix-run'])!
 	if result.exit_code != 0 || !result.output.contains('OCI PROBE PASS') {
@@ -206,6 +288,10 @@ fn launch() ! {
 	$if oci_pids ? {
 		if os.exists(limit_group) { return error('crun left its PID cgroup after run') }
 		println('OCI PIDS CLEANUP PASS delete=absent run=absent')
+	}
+	$if oci_memory ? {
+		if os.exists(limit_group) { return error('crun left its memory cgroup after run') }
+		println('OCI MEMORY CLEANUP PASS delete=absent run=absent')
 	}
 	println('OCI LIFECYCLE PASS create state delete run')
 }

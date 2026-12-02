@@ -1,0 +1,26 @@
+{
+  "ociVersion": "1.1.0",
+  "process": {
+    "terminal": false,
+    "user": {"uid": 0, "gid": 0},
+    "args": ["/probe", "probe"],
+    "env": ["PATH=/usr/bin:/bin"],
+    "cwd": "/",
+    "noNewPrivileges": true
+  },
+  "root": {"path": "rootfs", "readonly": true},
+  "hostname": "vinix-oci",
+  "mounts": [
+    {"destination": "/proc", "type": "proc", "source": "proc", "options": ["nosuid", "noexec", "nodev"]},
+    {"destination": "/dev", "type": "tmpfs", "source": "tmpfs", "options": ["nosuid", "strictatime", "mode=755", "size=65536k"]},
+    {"destination": "/sys/fs/cgroup", "type": "bind", "source": "/sys/fs/cgroup", "options": ["bind", "ro", "nosuid", "noexec", "nodev"]}
+  ],
+  "linux": {
+    "namespaces": [
+      {"type": "pid"}, {"type": "ipc"}, {"type": "uts"},
+      {"type": "mount"}, {"type": "network"}
+    ],
+    "cgroupsPath": "/vinix-oci-limit",
+    "resources": {"memory": {"limit": 67108864}}
+  }
+}
