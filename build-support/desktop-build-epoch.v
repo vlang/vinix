@@ -5,7 +5,11 @@ import devtoolsarchive
 import os
 
 fn main() {
-	epoch := devtoolsarchive.parse_epoch(os.getenv('SOURCE_DATE_EPOCH')) or {
+	if os.args.len != 2 {
+		eprintln('Usage: desktop-build-epoch SOURCE_DATE_EPOCH')
+		exit(2)
+	}
+	epoch := devtoolsarchive.parse_epoch(os.args[1]) or {
 		eprintln(err)
 		exit(2)
 	}

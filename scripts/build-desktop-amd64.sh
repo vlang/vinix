@@ -72,8 +72,8 @@ V="${V:-}"
 DESKTOP_BUILD_EPOCH=""
 DESKTOP_C_FLAGS=(-D_GNU_SOURCE)
 if [ "${SOURCE_DATE_EPOCH+x}" = x ]; then
-    DESKTOP_BUILD_EPOCH="$("$SCRIPT_DIR/build-support/run-v-tool.sh" \
-        "$SCRIPT_DIR/build-support/desktop-build-epoch.v")"
+    DESKTOP_BUILD_EPOCH="$(env -u SOURCE_DATE_EPOCH "$SCRIPT_DIR/build-support/run-v-tool.sh" \
+        "$SCRIPT_DIR/build-support/desktop-build-epoch.v" "$SOURCE_DATE_EPOCH")"
     DESKTOP_C_FLAGS+=("-ffile-prefix-map=$SCRIPT_DIR=/usr/src/vinix"
         "-ffile-prefix-map=$BUILD_DIR=/usr/src/vinix/build")
 fi
