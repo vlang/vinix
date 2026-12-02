@@ -76,13 +76,20 @@ fn control_profile(fd int, state GatewayState, args []string) ! {
 }
 
 pub fn run(args []string) ! {
+	if args.len == 1 && args[0] == 'profile-trial-status' {
+		if C.geteuid() != 0 {
+			return error('only root may inspect the IPv4 profile trial. Use vinix-auth.')
+		}
+		profile_trial_status()!
+		return
+	}
 	status := args.len == 1 && args[0] in ['gateway', 'profile']
 	review := args.len == 2 && args[0] in ['gateway-review', 'profile-review']
 	apply := args.len == 3 && args[0] in ['gateway-apply', 'profile-apply']
 	trial := args.len == 4 && args[0] == 'profile-trial'
 	finish := args.len == 2 && args[0] in ['profile-confirm', 'profile-cancel']
 	if !status && !review && !apply && !trial && !finish {
-		return error('usage: vinix-system ipv4 ACTION\n  gateway | gateway-review ADDRESS | gateway-apply FINGERPRINT ADDRESS\n  profile | profile-review ADDRESS/PREFIX,GATEWAY | profile-apply FINGERPRINT ADDRESS/PREFIX,GATEWAY\n  profile-trial FINGERPRINT ADDRESS/PREFIX,GATEWAY SECONDS | profile-confirm FINGERPRINT | profile-cancel FINGERPRINT')
+		return error('usage: vinix-system ipv4 ACTION\n  gateway | gateway-review ADDRESS | gateway-apply FINGERPRINT ADDRESS\n  profile | profile-review ADDRESS/PREFIX,GATEWAY | profile-apply FINGERPRINT ADDRESS/PREFIX,GATEWAY\n  profile-trial FINGERPRINT ADDRESS/PREFIX,GATEWAY SECONDS | profile-trial-status | profile-confirm FINGERPRINT | profile-cancel FINGERPRINT')
 	}
 	if (apply || trial || finish) && C.geteuid() != 0 {
 		return error('only root may apply, confirm or cancel a live IPv4 change. Use vinix-auth.')

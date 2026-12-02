@@ -114,10 +114,12 @@ Use `vinix-admin network routes` to see the published routes and gateways
 grouped by interface.
 [Network interface inventory](network-interface-inventory.md)
 
-Use `vinix-admin network ipv4-profile-cancel FINGERPRINT` during an active
-static IPv4 trial to restore the previous profile before the deadline. The
-command takes the original review fingerprint and requires administrator
-authorization. The audit log records the caller and result.
+Use `vinix-admin network ipv4-profile-trial-status` after reconnecting to
+recover an active static IPv4 trial's fingerprint and remaining seconds.
+Use `vinix-admin network ipv4-profile-cancel FINGERPRINT` with that
+fingerprint to restore the previous profile before the deadline. Both
+commands require administrator authorization and record the caller and
+result in the authentication audit log.
 [Managed IPv4 trial](managed-ipv4.md#try-a-live-profile-with-automatic-recovery)
 
 `vinix-admin diagnostics inspect PID` prints one JSON snapshot of the process.

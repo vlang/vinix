@@ -23,6 +23,7 @@ fn main() {
 	if os.args.len == 3 && os.args[1] == 'profile-wire-denial' { exit(profile_wire_denial(os.args[2])) }
 	if os.args.len == 3 && os.args[1] == 'trial-confirm-wire-denial' { exit(trial_wire_denial('confirm', os.args[2])) }
 	if os.args.len == 3 && os.args[1] == 'trial-cancel-wire-denial' { exit(trial_wire_denial('cancel', os.args[2])) }
+	if os.args.len == 2 && os.args[1] == 'trial-status-wire-denial' { exit(trial_wire_denial('trial-status')) }
 	if os.args.len == 2 && os.args[1] == 'service-admin-worker' {
 		service_admin_worker()
 		return

@@ -37,6 +37,7 @@ const trial_directory = '/run/vinix-ipv4-trial'
 const trial_socket = trial_directory + '/confirm.sock'
 const trial_fingerprint_len = 64
 const trial_cancel_prefix = 'cancel '
+const trial_status_request = 'status'
 
 struct TrialAddress {
 mut:
@@ -83,7 +84,9 @@ fn open_trial_directory(create bool) !int {
 		}
 	}
 	dir := C.open(&char(trial_directory.str), C.O_RDONLY | C.O_DIRECTORY | C.O_NOFOLLOW | C.O_CLOEXEC, 0)
-	if dir < 0 { return error('no accessible IPv4 profile trial directory') }
+	if dir < 0 {
+		return error_with_code('no accessible IPv4 profile trial directory', C.errno)
+	}
 	mut info := C.stat{}
 	if C.fstat(dir, &info) != 0 || info.st_uid != 0 || info.st_mode & 0o777 != 0o700 {
 		C.close(dir)
@@ -142,6 +145,16 @@ fn (trial Trial) restore(control int) TrialResult {
 	return .restored
 }
 
+fn (trial Trial) status_record(control int, deadline i64) !string {
+	current := read_live_ipv4(control)!
+	remaining := deadline - time.sys_mono_now()
+	if remaining <= 0 { return 'state\tinactive\n' }
+	if current != trial.after { return 'state\tsuperseded\n' }
+	// Round positive fractions up so an active trial always reports time left.
+	seconds := (remaining + time.second - 1) / time.second
+	return 'state\tactive\nremaining-seconds\t${seconds}\nfingerprint\t${trial.fingerprint}\n'
+}
+
 fn (trial Trial) finish_request(listener int, control int, deadline i64) ?TrialResult {
 	conn := C.accept4(listener, unsafe { nil }, unsafe { nil }, C.SOCK_NONBLOCK | C.SOCK_CLOEXEC)
 	if conn < 0 { return none }
@@ -155,6 +168,13 @@ fn (trial Trial) finish_request(listener int, control int, deadline i64) ?TrialR
 	}
 	mut input := [128]u8{}
 	count := C.recv(conn, &input[0], input.len, C.MSG_DONTWAIT)
+	if count == trial_status_request.len
+		&& unsafe { tos(&input[0], count) } == trial_status_request {
+		response := trial.status_record(control, deadline) or { return none }
+		defer { unsafe { response.free() } }
+		C.send(conn, response.str, uint(response.len), C.MSG_NOSIGNAL)
+		return none
+	}
 	cancel := count == trial_fingerprint_len + trial_cancel_prefix.len
 	offset := if cancel { trial_cancel_prefix.len } else { 0 }
 	if count != trial_fingerprint_len + offset
@@ -257,20 +277,56 @@ fn start_profile_trial(control int, before GatewayState, fingerprint string, raw
 	println('eth0 trial applied for ${seconds} seconds. Confirm or cancel using fingerprint ${fingerprint}.')
 }
 
+fn connect_trial() !int {
+	dir := open_trial_directory(false)!
+	defer { C.close(dir) }
+	fd := open_trial_socket()!
+	address := trial_address()
+	if C.connect(fd, unsafe { &address }, u32(sizeof(TrialAddress))) != 0 {
+		code := C.errno
+		C.close(fd)
+		return error_with_code('cannot connect to the IPv4 profile trial', code)
+	}
+	authclient.require_root_peer(fd) or {
+		C.close(fd)
+		return err
+	}
+	return fd
+}
+
+fn profile_trial_status() ! {
+	fd := connect_trial() or {
+		if err.code() in [C.ENOENT, C.ECONNREFUSED] {
+			println('state\tinactive')
+			return
+		}
+		return err
+	}
+	defer { C.close(fd) }
+	if C.send(fd, trial_status_request.str, uint(trial_status_request.len), C.MSG_NOSIGNAL) != trial_status_request.len
+		|| !wait_trial_input(fd, 1500) {
+		return error('the IPv4 trial supervisor did not answer the status request')
+	}
+	mut response := [128]u8{}
+	count := C.recv(fd, &response[0], response.len, C.MSG_DONTWAIT)
+	if count <= 0 || count == response.len {
+		return error('the IPv4 trial supervisor returned no complete status')
+	}
+	print(unsafe { tos(&response[0], count) })
+}
+
 fn finish_profile_trial(fingerprint string, cancel bool) ! {
 	if fingerprint.len != trial_fingerprint_len || fingerprint.bytes().any(!(it >= `0` && it <= `9`)
 		&& !(it >= `a` && it <= `f`)) {
 		return error('use the exact 64-digit IPv4 profile review fingerprint')
 	}
-	dir := open_trial_directory(false)!
-	defer { C.close(dir) }
-	fd := open_trial_socket()!
-	defer { C.close(fd) }
-	address := trial_address()
-	if C.connect(fd, unsafe { &address }, u32(sizeof(TrialAddress))) != 0 {
-		return error('no active IPv4 profile trial')
+	fd := connect_trial() or {
+		if err.code() in [C.ENOENT, C.ECONNREFUSED] {
+			return error('no active IPv4 profile trial')
+		}
+		return err
 	}
-	authclient.require_root_peer(fd)!
+	defer { C.close(fd) }
 	request := if cancel { trial_cancel_prefix + fingerprint } else { fingerprint }
 	mut ack := u8(0)
 	if C.send(fd, request.str, uint(request.len), C.MSG_NOSIGNAL) != request.len

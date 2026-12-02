@@ -85,6 +85,10 @@ fn test_shipped_actions_parse() ! {
 				[ParamKind.text]
 			}
 		}
+		if name == 'network-ipv4-profile-trial-status' {
+			assert action.exec == '/usr/sbin/vinix-system' && action.auth == .admin && !action.input
+			assert action.args == ['ipv4', 'profile-trial-status'] && action.params.len == 0
+		}
 		if name.starts_with('system-ssh-') {
 			verb := name.all_after('system-ssh-')
 			assert verb in ['status', 'check', 'start', 'stop', 'reload', 'enable', 'disable']

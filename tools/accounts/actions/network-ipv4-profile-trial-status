@@ -1,0 +1,5 @@
+description = Inspect the active live static IPv4 trial
+auth = admin
+exec = /usr/sbin/vinix-system
+arg = ipv4
+arg = profile-trial-status

@@ -36,9 +36,37 @@ fn qualify_managed_ipv4_cancel(mut t Test) ! {
 	t.start_authd()
 	direct := ['/usr/sbin/vinix-system', 'ipv4', 'profile-cancel']
 	command := [...trial_cli, 'ipv4-profile-cancel']
+	status := [...trial_cli, 'ipv4-profile-trial-status']
+	direct_status := ['/usr/sbin/vinix-system', 'ipv4', 'profile-trial-status']
+	help := run([admin_program, 'help', 'network'], '', none, none)
+	inactive := run(status, '', none, none)
+	t.check(help.status == 0 && help.output.split_into_lines().contains('  network ipv4-profile-trial-status')
+		&& inactive.status == 0 && inactive.output == 'state\tinactive\n',
+		'inactive IPv4 trial status is discoverable through administrative help')
 	fingerprint := start_cancel_fixture()!
 	require_trial_profile('10.0.2.22/29', '10.0.2.18')!
 	gateway_transfer_from('10.0.2.22')!
+	denied_status := run(status, sam_password + '\n', db, sam)
+	unprivileged_status := run(direct_status, '', db, alex)
+	denied_status_wire := run(['/sbin/init', 'trial-status-wire-denial'], '', db, sam)
+	t.check(denied_status.status != 0 && denied_status.output.contains('not permitted')
+		&& unprivileged_status.status != 0 && unprivileged_status.output.contains('only root')
+		&& denied_status_wire.status == 0
+		&& !denied_status.output.contains(fingerprint) && !unprivileged_status.output.contains(fingerprint),
+		'only an authorized administrator can inspect the active trial')
+	send_trial_record('status\n')!
+	active_status := run(status, alex_password + '\n', db, alex)
+	// The fixture merges the authorization notice with the command's output.
+	fields := active_status.output.split_into_lines()
+		.filter(it != 'Inspect the active live static IPv4 trial')
+	if active_status.status != 0 || fields.len != 3 || fields[0] != 'state\tactive'
+		|| fields[2] != 'fingerprint\t' + fingerprint {
+		return error('active trial did not return its fingerprint: ${active_status.output}')
+	}
+	seconds := fields[1].all_after('remaining-seconds\t').int()
+	if seconds < 1 || seconds > 45 || fields[1] != 'remaining-seconds\t${seconds}' {
+		return error('active trial did not report its remaining interval')
+	}
 	no_root := run([...direct, fingerprint], '', db, alex)
 	no_admin := run([...command, fingerprint], sam_password + '\n', db, sam)
 	no_wire := run(['/sbin/init', 'trial-cancel-wire-denial', fingerprint], '', db, sam)
@@ -55,6 +83,9 @@ fn qualify_managed_ipv4_cancel(mut t Test) ! {
 	}
 	require_trial_profile('10.0.2.6/28', '10.0.2.3')!
 	wait_for_trial_result(256)!
+	finished := run(status, '', none, none)
+	t.check(finished.status == 0 && finished.output == 'state\tinactive\n',
+		'completed cancellation returns no active trial fingerprint')
 	gateway_transfer_from('10.0.2.6')!
 	replay := run([...direct, fingerprint], '', none, none)
 	t.check(replay.status != 0, 'an already cancelled trial cannot be replayed')
@@ -67,6 +98,9 @@ fn qualify_managed_ipv4_cancel(mut t Test) ! {
 	newer := run(['/usr/sbin/vinix-system', 'ipv4', 'profile-apply', trial_review(newer_profile)!, newer_profile],
 		'', none, none)
 	if newer.status != 0 { return error('could not supersede the trial: ${newer.output}') }
+	superseded := run(status, '', none, none)
+	t.check(superseded.status == 0 && superseded.output == 'state\tsuperseded\n',
+		'superseded trial status omits the stale fingerprint')
 	refused := run([...direct, active], '', none, none)
 	if refused.status == 0 { return error('cancellation acknowledged a superseded trial') }
 	wait_for_trial_result(512)!
@@ -81,6 +115,9 @@ fn qualify_managed_ipv4_cancel(mut t Test) ! {
 	t.check(audit.contains('uid=${alex.uid} run network-ipv4-profile-cancel as alex: exit 0')
 		&& audit.contains('uid=${sam.uid} run network-ipv4-profile-cancel: denied'),
 		'authentication audit records successful and denied cancellation with caller identity')
+	t.check(audit.contains('uid=${alex.uid} run network-ipv4-profile-trial-status as alex: exit 0')
+		&& audit.contains('uid=${sam.uid} run network-ipv4-profile-trial-status: denied')
+		&& !audit.contains(fingerprint), 'status authorization audit records the caller without the fingerprint')
 	t.info('a disconnected requester still rolled back and a superseding profile survived cancellation')
 }
 

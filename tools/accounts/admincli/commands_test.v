@@ -23,6 +23,7 @@ fn test_only_a_discoverable_command_with_the_right_arity_is_admitted() ! {
 		['diagnostics', 'desktop-health', '1000'], ['network', 'interfaces', 'eth0'],
 		['network', 'routes', 'eth0'],
 		['network', 'ipv4-profile-cancel'], ['network', 'ipv4-profile-cancel', 'one', 'two'],
+		['network', 'ipv4-profile-trial-status', 'one'],
 		['diagnostics', 'desktop-health-receipt'], ['diagnostics', 'desktop-health-receipt', 'challenge', '1000'],
 		['diagnostics', 'observe', '1'], ['diagnostics', 'observe', '1', '2', '3'],
 		['diagnostics', 'stack'], ['diagnostics', 'stack', '1', '--thread', '2'],
@@ -101,6 +102,10 @@ fn test_network_trial_finish_uses_named_administrator_actions() ! {
 		assert command.argv([fingerprint], false) == ['run', 'network-${verb}', fingerprint]
 		assert command.argv([fingerprint], true) == ['run', 'network-${verb}', fingerprint]
 	}
+	status := find(['network', 'ipv4-profile-trial-status'])!
+	assert status.program == auth
+	assert status.argv([], false) == ['run', 'network-ipv4-profile-trial-status']
+	assert status.argv([], true) == ['run', 'network-ipv4-profile-trial-status']
 }
 
 fn test_service_lifecycle_uses_named_own_account_authentication_actions() ! {

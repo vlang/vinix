@@ -9,11 +9,13 @@ login UID, the destination reported by `SSH_CONNECTION`, and the active
 network profile.
 
 The fixture applies a new address through an authenticated administrator
-action, reconnects at the new address, and confirms from there. It then
-applies a separate trial in the opposite direction, leaves it unconfirmed,
-and logs in again at the prior address after the watchdog records
-restoration. The guest independently checks that the authorization audit
-attributed two trials and one confirmation to the ordinary login UID.
+action and reconnects at the new address. It checks that a direct status
+request requires administrator authorization, then retrieves the fingerprint
+and remaining time through the authorized command. It confirms with the
+recovered fingerprint. A separate trial in the opposite direction expires.
+After reconnecting to the restored address, the fixture checks that status
+is inactive. The guest independently checks that the authorization audit
+attributed two trials, two status reads and one confirmation to the login UID.
 
 ```sh
 v -cc clang -path '@vlib|@vmodules|.|tests/hardware-platform' \

@@ -51,7 +51,8 @@ fn prepare(host hwhost.Host, input string, trial string, state string) !(string,
 		os.mkdir_all(stage + '/usr/' + directory)!
 		os.cp(trial + '/' + binary, stage + '/usr/' + directory + '/' + name)!
 	}
-	for action in ['network-ipv4-profile-trial', 'network-ipv4-profile-confirm'] {
+	for action in ['network-ipv4-profile-trial', 'network-ipv4-profile-trial-status',
+		'network-ipv4-profile-confirm'] {
 		os.cp(host.root + '/tools/accounts/actions/' + action,
 			stage + '/usr/share/vinix/actions/' + action)!
 	}
@@ -227,7 +228,24 @@ fn run() ! {
 	if require_login(state, ports[1], candidate)! != uid {
 		return error('changed SSH account after apply')
 	}
-	require_success(remote(state, ports[1], [...admin, 'ipv4-profile-confirm', fingerprint], true)!)!
+	without_auth := remote(state, ports[1],
+		['/usr/sbin/vinix-system', 'ipv4', 'profile-trial-status'], false)!
+	if without_auth.status != 1 || !without_auth.stderr.contains('only root')
+		|| without_auth.stdout.contains(fingerprint) || without_auth.stderr.contains(fingerprint) {
+		return error('direct trial status did not enforce administrator authorization')
+	}
+	status := require_success(remote(state, ports[1], [...admin, 'ipv4-profile-trial-status'], true)!)!
+	lines := status.split_into_lines()
+	if lines.len != 3 || lines[0] != 'state\tactive'
+		|| lines[2] != 'fingerprint\t' + fingerprint {
+		return error('candidate connection could not recover the active trial status')
+	}
+	remaining := lines[1].all_after('remaining-seconds\t').int()
+	if remaining <= 0 || remaining > 35 || lines[1] != 'remaining-seconds\t${remaining}' {
+		return error('candidate connection got an invalid confirmation window')
+	}
+	recovered := lines[2].all_after('fingerprint\t')
+	require_success(remote(state, ports[1], [...admin, 'ipv4-profile-confirm', recovered], true)!)!
 	wait_serial(mut vm, state, 'IPV4 SSH CONFIRMED')!
 	if require_login(state, ports[1], candidate)! != uid {
 		return error('unexpected confirmed SSH account')
@@ -240,6 +258,8 @@ fn run() ! {
 	if require_login(state, ports[1], candidate)! != uid {
 		return error('rollback did not restore the prior SSH account')
 	}
+	inactive := require_success(remote(state, ports[1], [...admin, 'ipv4-profile-trial-status'], true)!)!
+	if inactive != 'state\tinactive\n' { return error('rollback left a trial available for confirmation') }
 	require_success(remote(state, ports[1], ['/bin/busybox', 'touch',
 		'/home/' + fixture_user + '/finish'], false)!)!
 	wait_serial(mut vm, state, 'IPV4 SSH PASS')!

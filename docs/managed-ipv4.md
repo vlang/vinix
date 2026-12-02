@@ -113,9 +113,16 @@ vinix-admin network ipv4-profile-trial FINGERPRINT 192.0.2.43/25,192.0.2.1 90
 ```
 
 Reconnect at the candidate address and check that the management path works.
-Confirm with a freshly authorized administrator request before the deadline.
+Run the authorized status command to recover the fingerprint and remaining
+time after reconnecting. The output uses tab-separated fields. An active
+trial reports `state` as `active`, `remaining-seconds` rounded up to whole
+seconds, and its `fingerprint`. A trial displaced by a newer profile reports
+`superseded` with no fingerprint. Once the trial ends, status reports
+`inactive`. Confirm with a freshly authorized administrator request before
+the deadline.
 
 ```sh
+vinix-admin network ipv4-profile-trial-status
 vinix-admin network ipv4-profile-confirm FINGERPRINT
 ```
 
@@ -134,7 +141,7 @@ Only one trial can run at a time. The watchdog also restores the profile
 when the deadline passes without confirmation. Both restoration paths
 check the exact applied revision. A later profile or gateway change
 supersedes the trial and is preserved. The authentication log records the
-initiating, confirming and cancelling administrator commands. System
+initiating, status, confirming and cancelling administrator commands. System
 diagnostics records an `ipv4-trial` supervisor exit. The wait status
 identifies confirmation (exit 0), restoration (1), supersession (2) or
 restoration failure (3).
