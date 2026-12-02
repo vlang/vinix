@@ -127,9 +127,9 @@ fn snapshot_with_sync(action string, path string, name string, sync SnapshotSync
 			return error('snapshot name already exists in disk image: ${name}')
 		}
 		source := state + '/vars.fd'
-		pin := devcore.Pin{source, devcore.file_hash(source)!}
-		copy_vm_input(pin, vars, 0o600)!
-		saved = Snapshot{name: name, vars_sha256: pin.sha256}
+		firmware_pin := devcore.Pin{source, devcore.file_hash(source)!}
+		copy_vm_input(firmware_pin, vars, 0o600)!
+		saved = Snapshot{name: name, vars_sha256: firmware_pin.sha256}
 	} else {
 		saved = json2.decode[Snapshot](os.read_file(manifest)!, strict: true)!
 		validate_snapshot_receipt(saved, name)!
