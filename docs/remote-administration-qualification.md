@@ -130,6 +130,11 @@ help. Both guest architectures returned the expected default journal for
 root and UID 1000, and refused invalid counts and a scope override.
 [Administrative journal tail qualification](system-diagnostics.md#administrative-journal-tail-qualification)
 
+`vinix-diagnostics boots` lists retained boot UUIDs and record counts in
+the caller's journal. Both guest architectures checked the rotated and
+active files, untagged records and the root-only system scope.
+[Retained boot inventory qualification](system-diagnostics.md#retained-boot-inventory-qualification)
+
 Kind and component selection passed on each guest architecture. The
 filters combined with the boot UUID in snapshots and live follow, while
 aggregate export kept its count-only schema and existing permissions.
@@ -315,6 +320,14 @@ root and refused a mounted substitute. Repeated kernel reads left slab
 counts flat, and repeated Groups draws retained zero desktop heap bytes.
 The standard hook built and published the AArch64 app to the guest-sync store.
 [Activity Monitor group disk qualification](../tests/activity-monitor/README.md#group-disk-io-qualification)
+
+The Groups view also reads cumulative read and write operation counts
+from the verified `io.stat`. Both guest architectures completed one read
+and one write and measured the retained counts in the leaf and its ancestor
+after worker exit. They also checked ordinary namespace-root reads and
+mounted substitute refusal. The standard hook published the AArch64 app
+and its live checksum matched the archived build.
+[Activity Monitor disk operation counts](../tests/activity-monitor/README.md#group-disk-operation-count-qualification)
 
 The Groups view also reports the verified controller's memory pressure and
 cumulative CPU and disk throttle events. Both guests observed pressure rise
@@ -509,6 +522,14 @@ authenticated confirmation, and preserved a newer profile when an
 outstanding trial was superseded. The authorization audit identified
 the initiating and confirming administrator.
 [IPv4 trial and recovery qualification](managed-ipv4.md#live-static-ipv4-trial-qualification)
+
+`vinix-admin network ipv4-profile-cancel FINGERPRINT` restores the prior
+profile before the trial deadline through an audited administrator action.
+The watchdog acknowledges cancellation after the revision-checked restore.
+It preserves a superseding change and finishes an accepted restore if the
+requester disconnects. Both guest architectures recovered UDP connectivity
+on the restored address and checked fingerprint and authorization refusal.
+[IPv4 trial cancellation qualification](managed-ipv4.md#ipv4-trial-cancellation-qualification)
 
 On both architectures, a host OpenSSH client confirmed a trial over a
 fresh pinned connection at the candidate address. In a separate
