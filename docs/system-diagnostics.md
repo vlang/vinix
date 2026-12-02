@@ -246,6 +246,22 @@ The saved archive was decoded and its contents matched the original
 workspace. Its SHA-256 is
 `90240657e5e798a8a3b42a2c05914ef01eb042de5c0dfb05599de30c0976ec55`.
 
+The retained crash stacks in revision `85ad0193e` passed
+`process-diagnostics` and `diagnostics` on AArch64 HVF and x86-64 TCG.
+The guests matched the initial address to the faulting function and the
+accounting identity to the retained exit summary. An ordinary account only
+saw its own eligible crash. Non-dumpable processes, including one queried
+by root, and the same signal delivered asynchronously produced no stack.
+The aggregate journal output was compared before and after the checks. The
+AArch64 breakpoint produced seven validated frames and the x86-64 illegal
+instruction produced one. All three native diagnostics test suites passed.
+
+The verified complete workspaces, kernel ELFs, generated C, source patch,
+and logs are in `~/.local/state/vinix/section18-crash-stack/crash-stack.tar.zst`.
+The decoded archive matched every source workspace entry and its metadata.
+The compressed SHA-256 is
+`c4b7089f0825819c4f692ddde90f6cf6cb39c78d152d3476d603f1eb06f30190`.
+
 The desktop's app-process integration fixture also has an
 `--app-diagnostics-integration` mode. It launches real children that die,
 fail or stop communicating at selected points. It checks that a successful
