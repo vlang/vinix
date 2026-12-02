@@ -1,0 +1,5 @@
+description = Save OpenSSH configuration and start it on future boots
+auth = admin
+exec = /usr/sbin/vinix-system
+arg = ssh
+arg = enable

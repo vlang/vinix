@@ -8,7 +8,7 @@ session, use `ssh -t` when a command needs an interactive password prompt.
 | Group | Commands | Access |
 | --- | --- | --- |
 | `services` | `list`, `status`, `logs NAME LINES`, `start NAME`, `stop NAME`, `enable NAME`, `disable NAME` | Running desktop session for the calling UID. Changes require the ordinary account's own password |
-| `services` | `ssh-status`, `ssh-start`, `ssh-stop`, `ssh-reload` manage the packaged OpenSSH listener | Administrator password or root through `vinix-authd` |
+| `services` | `ssh-status`, `ssh-start`, `ssh-stop`, `ssh-reload`, `ssh-enable`, `ssh-disable` manage the packaged OpenSSH listener and boot startup | Administrator password or root through `vinix-authd` |
 | `services` | `audit-status` shows the background collector's state and progress. `audit-flush` saves the current kernel security snapshot | Administrator password or root through `vinix-authd` |
 | `users` | `list`, `check`, `add`, `remove`, `rename`, `password`, `lock`, `admin` | Administrator password or root through `vinix-authd` |
 | `storage` | `mounts`, `status DEVICE`, `health DEVICE`, and reviewed mapping creation, growth and removal | Read access follows the device permissions. Applying a reviewed change requires an administrator password or root |
@@ -56,7 +56,22 @@ configuration and host keys before signaling its own listener. Established
 sessions continue while OpenSSH reexecutes the listener under the same PID.
 The command acknowledges delivery of the signal. Check the listener status and
 test a new connection after changing listening addresses or authentication rules.
-Start is explicit after each boot and changes no authentication settings.
+To start automatically on a desktop boot, generate host keys, configure SSH,
+and run `vinix-admin services ssh-enable` once. It checks the configuration
+and saves `sshd_config`, its standard drop-ins and the standard host keys in
+the private `/root/.vinix-ssh.json` profile. A persistent `/root` or an
+installed system disk is required. At boot, the graphical manager restores
+the profile and starts OpenSSH after `vinix-authd` is ready. The saved
+`PasswordAuthentication` setting and host key fingerprints carry over.
+Run `ssh-enable` again to save later changes. Use `ssh-disable` to remove the
+saved profile and disable boot startup, and `ssh-stop` to stop the listener
+in the current boot.
+
+The saved configuration supports the packaged `sshd_config.d/*.conf` include.
+Files outside the profile, such as users' `authorized_keys`, use their normal
+storage. On a headless boot with a ready authentication service, root can run
+`/usr/sbin/vinix-system ssh boot` to restore the saved profile and start it.
+
 Lifecycle commands target the supervisor's own child. The daemon uses its
 standard syslog facility. The supervisor records managed listener starts,
 failures, exits, forced stops, and reload outcomes in the root system journal.

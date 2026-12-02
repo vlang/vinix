@@ -282,10 +282,11 @@ fn serve(listener int, ready int) {
 	}
 }
 
-fn start() ! {
+fn start(boot bool) ! {
 	if request(status_request)! { return }
 	fd := lock()!
 	defer { C.close(fd) }
+	if boot && !restore_autostart()! { return }
 	verify_configuration()!
 	listener := listen()!
 	defer { C.close(listener) }
@@ -323,21 +324,30 @@ fn start() ! {
 }
 
 pub fn run(args []string) ! {
-	if args.len != 1 || args[0] !in ['status', 'start', 'stop', 'reload'] {
-		return error('usage: vinix-system ssh status|start|stop|reload')
+	if args.len != 1 || args[0] !in ['status', 'start', 'stop', 'reload', 'enable', 'disable', 'boot'] {
+		return error('usage: vinix-system ssh status|start|stop|reload|enable|disable|boot')
 	}
 	check_directory('/run')!
-	if !os.exists(service_dir) && args[0] == 'start' {
+	if !os.exists(service_dir) && args[0] in ['start', 'boot'] {
 		os.mkdir(service_dir, mode: 0o755) or { if !os.exists(service_dir) { return err } }
 	}
 	if os.exists(service_dir) { check_directory(service_dir)! }
 	match args[0] {
-		'start' {
-			start() or {
+		'enable' {
+			save_autostart()!
+			println('Saved OpenSSH configuration, host keys, and boot startup')
+		}
+		'disable' {
+			disable_autostart()!
+			println('Removed saved OpenSSH configuration and boot startup')
+		}
+		'start', 'boot' {
+			if args[0] == 'boot' && !os.exists('/root/' + profile_name) && !os.is_link('/root/' + profile_name) { return }
+			start(args[0] == 'boot') or {
 				report_lifecycle(.service_start_failed, 0, 0)
 				return err
 			}
-			println('Managed OpenSSH listener running')
+			if args[0] == 'start' { println('Managed OpenSSH listener running') }
 		}
 		'stop' {
 			request(stop_request)!

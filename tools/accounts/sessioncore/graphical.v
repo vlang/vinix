@@ -198,6 +198,13 @@ pub fn graphical(desktop string, fallback string) ! {
 		}
 		if !ready { return error('the root authentication service did not become ready') }
 	}
+	if os.is_executable('/usr/sbin/vinix-system') {
+		ssh_boot := ['/usr/sbin/vinix-system', 'ssh', 'boot']
+		defer { retire_graphical_arguments(ssh_boot) }
+		run_setup(ssh_boot, []string{}, -1) or {
+			eprintln('vinix-session: OpenSSH boot startup failed, continuing to the desktop')
+		}
+	}
 	fd := registration_fd
 	registration_fd = -1
 	run_manager_with_registration(fd, greeter: greeter_command, desktop: desktop_command,

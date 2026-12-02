@@ -716,7 +716,9 @@ if the machine should present the same identity after reboot.
 
 For an audited background listener, use `vinix-admin services ssh-start`
 after generating the host keys. The same service group provides `ssh-status`
-and `ssh-stop`. [Manage the OpenSSH listener](docs/administration.md#administer-vinix-from-a-terminal)
+and `ssh-stop`. With persistent storage, run `vinix-admin services ssh-enable`
+to save the configuration and host keys and start the listener automatically
+on future desktop boots. [Manage the OpenSSH listener](docs/administration.md#administer-vinix-from-a-terminal)
 
 ### Persistent files in aarch64 QEMU
 

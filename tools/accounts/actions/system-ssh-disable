@@ -1,0 +1,5 @@
+description = Remove saved OpenSSH configuration and disable boot startup
+auth = admin
+exec = /usr/sbin/vinix-system
+arg = ssh
+arg = disable

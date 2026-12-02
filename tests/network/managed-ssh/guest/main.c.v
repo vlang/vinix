@@ -11,6 +11,8 @@ import time
 #include <signal.h>
 #include <unistd.h>
 #include <sys/wait.h>
+#include <sys/mount.h>
+#include <sys/reboot.h>
 
 fn C.fork() int
 fn C.setgid(u32) int
@@ -19,6 +21,8 @@ fn C.waitpid(int, &i32, int) int
 fn C.pause() int
 fn C.dup2(int, int) int
 fn C.kill(int, int) int
+fn C.mount(&char, &char, &char, u64, voidptr) int
+fn C.reboot(int) int
 
 const admin = '/usr/bin/vinix-admin'
 const system = '/usr/sbin/vinix-system'
@@ -26,7 +30,9 @@ const diagnostics = '/usr/bin/vinix-diagnostics'
 const endpoint = '127.0.0.1:22244'
 const reloaded_endpoint = '127.0.0.1:22245'
 const config_path = '/etc/ssh/sshd_config'
-const listener_config = 'ListenAddress 127.0.0.1\nPerSourcePenalties no\nInclude /etc/ssh/sshd_config.d/90-vinix.conf\n'
+const listener_config = 'ListenAddress 127.0.0.1\nPerSourcePenalties no\nInclude /etc/ssh/sshd_config.d/*.conf\n'
+const ssh_dropin = '/etc/ssh/sshd_config.d/90-vinix.conf'
+const host_key = '/etc/ssh/ssh_host_ed25519_key'
 
 fn capture(argv []string) os.Result {
 	mut command := os.new_process(argv[0])
@@ -77,11 +83,15 @@ fn check_ordinary_denial() ! {
 		direct := capture([system, 'ssh', 'stop'])
 		reload := capture([admin, 'services', 'ssh-reload'])
 		reload_direct := capture([system, 'ssh', 'reload'])
+		enable := capture([admin, 'services', 'ssh-enable'])
+		disable := capture([system, 'ssh', 'disable'])
 		log := capture([diagnostics, 'show', '--system'])
 		exit(if denied.exit_code != 0 && denied.output.contains('not permitted')
 			&& direct.exit_code != 0 && direct.output.contains('only root')
 			&& reload.exit_code != 0 && reload.output.contains('not permitted')
 			&& reload_direct.exit_code != 0 && reload_direct.output.contains('only root')
+			&& enable.exit_code != 0 && enable.output.contains('not permitted')
+			&& disable.exit_code != 0 && disable.output.contains('only root')
 			&& log.exit_code != 0 && log.output.contains('require root') && !log.output.contains('sshd') {
 			0
 		} else {
@@ -258,15 +268,10 @@ fn exercise() ! {
 	checked(['/usr/sbin/vinix-account', 'init'])!
 	checked(['/usr/sbin/vinix-account', 'add', 'ssh-viewer'])!
 	checked(['/bin/busybox', 'ip', 'link', 'set', 'lo', 'up'])!
-	mut authd := os.new_process('/usr/sbin/vinix-authd')
-	authd.run()
+	mut authd := start_authd()!
 	defer {
 		authd.signal_term()
 		authd.wait()
-	}
-	for _ in 0 .. 100 {
-		if os.exists('/run/vinix/auth.sock') { break }
-		time.sleep(30 * time.millisecond)
 	}
 	help := checked([admin, 'help', 'services'])!
 	if !help.contains('services ssh-start') || !help.contains('services ssh-stop')
@@ -312,6 +317,73 @@ fn exercise() ! {
 	if !audit.contains('uid=0 run system-ssh-reload as root: exit 1') {
 		return error('missing refused reload audit outcome')
 	}
+	dropin := os.read_file(ssh_dropin)!
+	os.write_file(ssh_dropin, dropin.replace('PasswordAuthentication no', 'PasswordAuthentication yes'))!
+	checked([admin, 'services', 'ssh-enable'])!
+	profile := os.lstat('/root/.vinix-ssh.json')!
+	if profile.uid != 0 || profile.mode & 0o777 != 0o600 { return error('saved SSH profile is not private') }
+	os.write_file('/root/ssh-expected-host.pub', os.read_file(host_key + '.pub')!)!
+	println('SSH persistence saved before reboot')
+	flush_stdout()
+	C.reboot(0x4321fedc)
+	return error('reboot did not complete')
+}
+
+fn start_authd() !&os.Process {
+	mut authd := os.new_process('/usr/sbin/vinix-authd')
+	authd.run()
+	for _ in 0 .. 100 {
+		if os.exists('/run/vinix/auth.sock') { return authd }
+		time.sleep(30 * time.millisecond)
+	}
+	authd.signal_term()
+	authd.wait()
+	return error('authentication service did not become ready')
+}
+
+fn mount_persistent_root() ! {
+	for device in ['/dev/vda', '/dev/vdb', '/dev/sd0', '/dev/sd1'] {
+		if C.mount(device.str, c'/root', c'ext2', 0, unsafe { nil }) == 0 { return }
+	}
+	return error('could not mount the persistent SSH test disk')
+}
+
+fn check_after_reboot() ! {
+	if os.exists(host_key) || os.exists(config_path)
+		|| !os.read_file(ssh_dropin)!.contains('PasswordAuthentication no') {
+		return error('second boot did not begin with fresh SSH configuration')
+	}
+	checked(['/usr/sbin/vinix-account', 'init'])!
+	mut authd := start_authd()!
+	defer {
+		authd.signal_term()
+		authd.wait()
+	}
+	checked([system, 'ssh', 'boot'])!
+	require_openssh(reloaded_endpoint)!
+	require_closed(endpoint)!
+	if os.read_file(host_key + '.pub')! != os.read_file('/root/ssh-expected-host.pub')!
+		|| os.lstat(host_key)!.mode & 0o777 != 0o600
+		|| !os.read_file(ssh_dropin)!.contains('PasswordAuthentication yes') {
+		return error('saved host identity or password setting changed after reboot')
+	}
+	checked(['/usr/bin/ssh', '-F', '/dev/null', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=3',
+		'-o', 'StrictHostKeyChecking=yes', '-o', 'HostKeyAlias=[127.0.0.1]:22244',
+		'-o', 'UserKnownHostsFile=/root/known_hosts', '-o', 'IdentitiesOnly=yes', '-i',
+		'/root/managed-client-key', '-p', '22245', 'root@127.0.0.1', '/bin/busybox true'])!
+	// ssh-stop applies to this boot, and a restarted graphical manager must not
+	// undo it when it runs the same boot command again.
+	checked([system, 'ssh', 'stop'])!
+	checked([system, 'ssh', 'boot'])!
+	require_closed(reloaded_endpoint)!
+	checked([system, 'ssh', 'disable'])!
+	if os.exists('/root/.vinix-ssh.json') { return error('ssh-disable retained the saved profile') }
+	println('SSH persistence kept the identity and settings after reboot')
+}
+
+fn qualify() ! {
+	mount_persistent_root()!
+	if os.exists('/root/ssh-expected-host.pub') { check_after_reboot()! } else { exercise()! }
 }
 
 fn main() {
@@ -332,7 +404,7 @@ fn main() {
 	}
 	println('HWTEST START managed-ssh')
 	flush_stdout()
-	exercise() or {
+	qualify() or {
 		println('HWTEST FAIL managed-ssh: ${err}')
 		exit(1)
 	}

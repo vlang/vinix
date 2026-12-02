@@ -30,7 +30,7 @@ fn run() ! {
 	os.symlink('sshd.pam', stage + '/usr/sbin/sshd')!
 	os.symlink('ld-musl-${arch}.so.1', stage + '/lib/libc.musl-${arch}.so.1')!
 	os.chmod(stage + '/etc/shadow', 0o600)!
-	for name in ['status', 'start', 'stop', 'reload'] {
+	for name in ['status', 'start', 'stop', 'reload', 'enable', 'disable'] {
 		action := 'system-ssh-${name}'
 		os.cp(root + '/tools/accounts/actions/' + action, stage + '/usr/share/vinix/actions/' + action)!
 	}
@@ -44,15 +44,28 @@ fn run() ! {
 		state + '/guest', 'vinix-diagnostics', ['.'], ['-manualfree'])!
 	os.cp(diagnostics, stage + '/usr/bin/vinix-diagnostics')!
 	guest := hwhost.build_program(host, os.dir(@FILE) + '/guest', state + '/guest', 'init', ['.'])!
+	disk := state + '/ext2.seed'
+	features := 'filetype,sparse_super,^has_journal,^resize_inode,^dir_index,^extent,^64bit,^metadata_csum'
+	format_disk := ['mke2fs', '-q', '-F', '-t', 'ext2', '-b', '4096', '-I', '128', '-O', features, disk]
+	for argv in [['truncate', '-s', '32M', disk], format_disk] {
+		result := os.exec(argv)
+		if result.exit_code != 0 { return error(result.output) }
+	}
 	outcome := hwhost.run_scenario(host, hwhost.Scenario{
 		name:      'managed-ssh'
 		about:     'Administrator-authenticated OpenSSH lifecycle and private system diagnostics'
 		arches:    [arch]
+		disks:     [hwhost.Disk{name: 'ssh-state.img', size_mib: 32, image: disk}]
+		qemu_aarch64: ['-drive', 'if=none,format=raw,file={state}/ssh-state.img,id=state',
+			'-device', 'virtio-blk-device,drive=state']
+		qemu_x86_64: ['-drive', 'if=ide,format=raw,file={state}/ssh-state.img']
 		required:  ['HWTEST START managed-ssh', 'SSH reload preserved an authenticated session',
+			'SSH persistence saved before reboot', 'SSH persistence kept the identity and settings after reboot',
 			'HWTEST PASS managed-ssh']
 		forbidden: ['HWTEST FAIL managed-ssh']
+		reboots: [hwhost.Reboot{}]
 		ending:    .running
-	}, hwhost.Run{ kernel: kernel, guest: guest, extras: stage, state: state + '/boot', timeout: 90 })
+	}, hwhost.Run{ kernel: kernel, guest: guest, extras: stage, state: state + '/boot', timeout: 120 })
 	if !outcome.passed { return error('${outcome.reason}\n${outcome.tail.join('\n')}') }
 	println('HWTEST PASS managed-ssh (${arch}). Evidence in ${outcome.state}')
 }

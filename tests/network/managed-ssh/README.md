@@ -11,6 +11,12 @@ blocked host key read. The valid reload moves the listener to a new port under
 the same PID. One authenticated session exchanges data before and after that
 change.
 
+The guest then saves the SSH profile on an ext2 `/root` volume and reboots
+with a fresh RAM root. It checks boot startup, the saved password setting,
+and a login pinned to the original host key. It also checks that a repeated
+startup request in the same boot respects `ssh-stop` and that `ssh-disable`
+removes the saved profile. Creating the test disk requires `mke2fs`.
+
 The fixture also stages the system diagnostics CLI. It checks exactly one
 record per listener transition, including an unexpected SIGKILL and a
 stopped listener that forces a bounded shutdown to escalate. It verifies raw
@@ -68,3 +74,15 @@ It retains both guest workspaces, the V fixture sources, the native test log,
 and the input checksums. The archive matched all bytes, paths, types, modes,
 and link targets in the retained workspace. Its SHA-256 is
 `7546450770890f960d7901af2e6e04fbf05333911d501f41ba917f24b8df1475`.
+
+### Boot persistence qualification
+
+The account tools built from `9606cb8e0` with the SSH persistence changes
+passed the two-boot test on AArch64 HVF and x86-64 TCG. The second boot
+accepted a fresh connection pinned to the first boot's host key and retained
+the configured port and password-authentication setting. The administrator
+CLI and authorization test suite also passed.
+
+The fixture workspaces and kernel-independent tool builds are retained under
+`~/.local/state/vinix/m1-ssh-persist.rYCXvS`. The `SHA256SUMS` digest is
+`1417f20fa93717b32ed03e2e0ecf8d5c100110bec004ac9e461746aaa7002192`.
