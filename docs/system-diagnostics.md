@@ -482,3 +482,9 @@ workspaces are in
 The decoded archive matched the retained paths, bytes, modes, types and
 link targets. Its SHA-256 is
 `16b7cffdfa366799a7b3d6134a911ac733d1faecb5580b897c8b39412701e957`.
+
+Both scenarios also passed on the paired live IPv4 profile kernels from
+`e4fb8cbfc` with the updated admin command table. The kernel patch, table,
+digests and complete guest workspaces are in `ipv4-kernel-integration.tar.zst`
+beside the original archive. Its verified SHA-256 is
+`d3b0242f81aeaa1c931747f84b4cd96145cf9e34dbedbddce63082d0394048a9`.
