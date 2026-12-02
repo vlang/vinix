@@ -823,3 +823,22 @@ The source patches, full guest workspaces, input pins and logs are in
 `~/.local/state/vinix/section18-admin-tail-qualification.n07noD`.
 The verified sibling `.inventory.json` has SHA-256
 `7718f06ca94a66cdfdb7f40e887e71ce8dff27550b0e5ec2d815581fe9054599`.
+
+### Retained boot inventory qualification
+
+Revision `fb8116544` passed all 15 native manual-free journal cases and the
+four diagnostics CLI test files. The journal fixture combined interleaved
+UUIDs across both files, counted valid untagged rows, and skipped malformed
+and interrupted rows. A 100-read heap check matched the parser baseline
+with 24 distinct boot IDs in each snapshot.
+
+The `diagnostics` scenario passed on AArch64 HVF and x86-64 TCG using the
+retained `14021c7db` kernels. Both guests verified exact system and session
+JSON, refusal of system scope for UID 1000 and guest-initiated shutdown.
+The final x86-64 run used a 180-second deadline after an earlier 90-second
+run timed out before the journal assertions under host load.
+
+The scoped source patch, linked guest workspaces, commands and logs are in
+`~/.local/state/vinix/section18-retained-boots.mbMfRH`. The verified sibling
+`.inventory.json` has SHA-256
+`5577530d5ee9e8db21091e3e2117227420a574355ad1d62349c31691366d554e`.
