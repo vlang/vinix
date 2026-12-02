@@ -29,6 +29,7 @@ mut:
 	object_address  ?string
 	function        ?string
 	function_offset ?string
+	source          ?SourceLocation
 }
 
 struct Report {
@@ -104,7 +105,7 @@ fn parse_stack(data string) !Stack {
 	return stack
 }
 
-fn symbolize(args []string) !Report {
+fn symbolize(args []string, source_lines bool) !Report {
 	stack_bytes := pinned_bytes(args[0], args[1], 4096, 'stack')!
 	stack := parse_stack(stack_bytes.bytestr())!
 	map_bytes := pinned_bytes(args[2], args[3], maps_limit, 'maps')!
@@ -134,11 +135,17 @@ fn symbolize(args []string) !Report {
 		check_artifact_mapping(mappings, mapped)!
 		data := pinned_bytes(args[at + 1], args[at + 2], elf_limit, 'ELF object')!
 		image := parse_elf(data)!
+		mut source_frames := []int{}
+		mut source_addresses := []u64{}
 		for i, index in indexes {
 			if index < 0 || mappings[index].path != mapped || !mappings[index].file_backed() {
 				continue
 			}
 			object_address := image.object_address(mappings[index], addresses[i])!
+			if source_lines {
+				source_frames << i
+				source_addresses << object_address
+			}
 			frames[i].image_sha256 = args[at + 2]
 			frames[i].object_address = '0x${object_address:x}'
 			found := image.find_function(object_address)!
@@ -148,6 +155,12 @@ fn symbolize(args []string) !Report {
 				frames[i].function_offset = '0x${object_address - found.start:x}'
 			} else {
 				frames[i].status = 'symbol_missing'
+			}
+		}
+		if source_frames.len > 0 {
+			debug := image.debug_sections()!
+			for i, source in debug.source_locations(source_addresses)! {
+				if source.file != '' { frames[source_frames[i]].source = source }
 			}
 		}
 	}
@@ -162,12 +175,13 @@ fn symbolize(args []string) !Report {
 }
 
 fn main() {
-	args := os.args[1..]
+	source_lines := os.args.len > 1 && os.args[1] == '--source-lines'
+	args := if source_lines { os.args[2..] } else { os.args[1..] }
 	if args.len < 7 || (args.len - 4) % 3 != 0 || args.len > 4 + 3 * stack_limit {
-		eprintln('usage: vinix-stack-symbolize STACK_JSON STACK_SHA256 MAPS MAPS_SHA256 MAPPED_PATH ELF ELF_SHA256 [MAPPED_PATH ELF ELF_SHA256 ...]')
+		eprintln('usage: vinix-stack-symbolize [--source-lines] STACK_JSON STACK_SHA256 MAPS MAPS_SHA256 MAPPED_PATH ELF ELF_SHA256 [MAPPED_PATH ELF ELF_SHA256 ...]')
 		exit(2)
 	}
-	report := symbolize(args) or {
+	report := symbolize(args, source_lines) or {
 		eprintln('vinix-stack-symbolize: ${err.msg()}')
 		exit(1)
 	}

@@ -14,6 +14,7 @@ struct Load {
 }
 
 struct Section {
+	name_offset u64
 	kind    u64
 	flags   u64
 	address u64
@@ -91,6 +92,7 @@ fn parse_sections(data []u8) ![]Section {
 	for i in 0 .. int(count) {
 		section := elf_item(data, offset, elf_section_size, i)
 		sections << Section{
+			name_offset: little_endian(section[..4])
 			kind:    little_endian(section[4..8])
 			flags:   little_endian(section[8..16])
 			address: little_endian(section[16..24])
@@ -112,6 +114,36 @@ fn parse_sections(data []u8) ![]Section {
 		}
 	}
 	return sections
+}
+
+fn (elf Elf) debug_sections() !DebugSections {
+	if elf.sections.len == 0 { return DebugSections{} }
+	index := little_endian(elf.data[62..64])
+	if index == 0 { return DebugSections{} }
+	if index >= u64(elf.sections.len) { return error('invalid ELF section name index') }
+	names := elf.sections[index]
+	if names.kind != 3 || !within(names.offset, names.size, u64(elf.data.len)) {
+		return error('invalid ELF section name table')
+	}
+	mut debug := DebugSections{}
+	mut seen := map[string]bool{}
+	for section in elf.sections {
+		name := elf.function_name(names, section.name_offset)!
+		if name !in ['.debug_line', '.debug_line_str', '.debug_str'] { continue }
+		if name in seen { return error('duplicate ELF debug section') }
+		seen[name] = true
+		if section.kind != 1 || !within(section.offset, section.size, u64(elf.data.len)) {
+			return error('invalid ELF debug section range')
+		}
+		if section.flags & 0x800 != 0 { continue } // SHF_COMPRESSED
+		data := elf.data[int(section.offset)..int(section.offset + section.size)]
+		match name {
+			'.debug_line' { debug.line = data }
+			'.debug_line_str' { debug.line_strings = data }
+			else { debug.strings = data }
+		}
+	}
+	return debug
 }
 
 fn parse_elf(data []u8) !Elf {

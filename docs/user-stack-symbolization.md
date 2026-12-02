@@ -61,8 +61,32 @@ The tool supports Vinix AArch64 and x86-64 little-endian ELF64 executables
 and shared objects. It uses the executable `PT_LOAD` file offset and virtual
 address to handle position-independent binaries. It reads nonempty function
 ranges from the ELF's symbol tables. Build with function symbols for the
-best coverage. Unwind information and source-line tables are outside this
-report format.
+best coverage.
+
+## Resolve source lines
+
+Compile with debug information and retain the original ELF. Add
+`--source-lines` to resolve the same link-time addresses through the object's
+embedded DWARF 4 or 5 line table.
+
+```sh
+/tmp/vinix-stack-symbolize --source-lines stack.json "$STACK_SHA256" maps "$MAPS_SHA256" \
+  /opt/work/application application.elf "$ELF_SHA256" > symbolized.json
+```
+
+A frame with a covering line record adds a `source` object with `file`, `line`
+and `column`. Column zero indicates an unspecified column. The object is also
+available for frames with a missing function symbol. The source path comes
+from the pinned object's debug sections. A path in an older line table can
+be relative to its compilation directory. Treat these paths as private
+diagnostic data.
+
+The reader supports uncompressed embedded line tables on both target
+architectures. It bounds the table to 32 MiB and the decoded reference and
+display paths to 8 MiB per ELF. Missing tables or line records leave the source
+field empty. Malformed supported tables and conflicting source locations
+refuse the report. Inline call chains, external debug files and compressed
+sections remain outside this lookup.
 
 ## Qualification
 
@@ -97,3 +121,26 @@ The complete workspaces and tool binaries are in
 retained in `~/.local/state/vinix/section18-managed-dns-final` and pinned
 in the stack workspace. The verified sibling `.inventory.json` has SHA-256
 `753552fd96acc6d85181babbe3c55645b16bda5519bd2e78c400ba23b2576c20`.
+
+### 2 December 2026 source-line qualification
+
+QEMU 11.1.3 captured a fresh pipe-blocked stack on AArch64 HVF and x86-64
+TCG. The host symbolizer resolved the blocked instruction to
+`guest.c.v:22:3` from DWARF 5 and `guest.c.v:33:3` from DWARF 4,
+respectively. LLVM independently agreed on the file, line and column for
+all five resolved frames across the two guests. Each guest also passed
+the function-only invocation and all three changed-digest refusals.
+The saved x86-64 ELF from the earlier function-only gate returned the
+same report with source-line lookup enabled.
+
+Both V test files passed under AddressSanitizer and UndefinedBehaviorSanitizer.
+The added cases cover half-open address ranges, repeated address rows,
+truncation, oversized operands, conflicting sequences, linker tombstones,
+relative directories and the path expansion budget.
+
+The 58-file evidence bundle is retained under
+`/Users/alex/.local/state/vinix/section17-dwarf-lines-20261202`.
+It includes the captured stacks, pinned fixture ELFs, transcripts,
+LLVM results, source patch and compiler and kernel pins. The complete
+manifest verified with SHA-256
+`99dfdd5dcfe61c58e0831ba007515e0d115cf74e58225cddf954df60a5f1e5b6`.

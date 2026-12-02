@@ -7,11 +7,17 @@ import hwhost
 import json2
 import os
 
+struct ResolvedSource {
+	file string
+	line int
+}
+
 struct ResolvedFrame {
 	address        string
 	object_address string
 	status         string
 	function       string
+	source         ?ResolvedSource
 }
 
 struct Resolution {
@@ -65,7 +71,7 @@ fn run() ! {
 	generated := state + '/guest.c'
 	actor := state + '/fixture.elf'
 	checked(host.v, ['-os', 'linux', '-arch', if arch == 'aarch64' { 'arm64' } else { 'amd64' },
-		'-gc', 'none', '-d', 'no_backtrace', '-d', 'no_segfault_handler', '-o', generated,
+		'-g', '-gc', 'none', '-d', 'no_backtrace', '-d', 'no_segfault_handler', '-o', generated,
 		os.dir(@FILE) + '/guest.c.v'], state + '/generate.log')!
 	compiler := os.getenv_opt('STACK_FIXTURE_CC') or { arch + '-linux-musl-gcc' }
 	libc := command(compiler, ['-print-file-name=libc.so'], state + '/toolchain.log')!
@@ -75,7 +81,8 @@ fn run() ! {
 	loader := 'ld-musl-${arch}.so.1'
 	os.cp(libc.output.trim_space(), stage + '/lib/' + loader)!
 	os.symlink(loader, stage + '/lib/libc.so')!
-	mut args := ['-pie', '-fPIE', '-fno-omit-frame-pointer', '-fno-optimize-sibling-calls', '-O1',
+	dwarf_version := if arch == 'aarch64' { '5' } else { '4' }
+	mut args := ['-g', '-gdwarf-${dwarf_version}', '-pie', '-fPIE', '-fno-omit-frame-pointer', '-fno-optimize-sibling-calls', '-O1',
 		'-w', '-fpermissive', '-D_GNU_SOURCE',
 		'-Wl,-z,max-page-size=${if arch == 'aarch64' { 16384 } else { 4096 }}',
 		'-Wl,--dynamic-linker=/lib/${loader}', '-o', actor, generated]
@@ -110,8 +117,20 @@ fn run() ! {
 	if result.exit_code != 0 || resolved.frames.len == 0
 		|| resolved.frames[0].function != 'stack_fixture_block'
 		|| resolved.frames[0].status != 'symbolized'
-		|| resolved.frames[0].object_address == resolved.frames[0].address {
+		|| resolved.frames[0].object_address == resolved.frames[0].address || resolved.frames[0].source != none {
 		return error('blocked fixture symbol missing. See ${state}/symbolized.json')
+	}
+	line_inputs := ['--source-lines', ...inputs]
+	with_lines := command(symbolizer, line_inputs, state + '/symbolized-source.json')!
+	with_source := json2.decode[Resolution](with_lines.output) or { Resolution{} }
+	if with_lines.exit_code != 0 || with_source.frames.len != resolved.frames.len
+		|| with_source.frames[0].function != resolved.frames[0].function
+		|| with_source.frames[0].object_address != resolved.frames[0].object_address {
+		return error('source line report failed. See ${state}/symbolized-source.json')
+	}
+	location := with_source.frames[0].source or { return error('blocked fixture source missing') }
+	if os.base(location.file) != 'guest.c.v' || location.line < 15 || location.line > 40 {
+		return error('blocked fixture source is outside its function: ${location.file}:${location.line}')
 	}
 	for field, label in {
 		1: 'stack'
@@ -126,7 +145,7 @@ fn run() ! {
 			return error('accepted a mismatched ${label} evidence digest')
 		}
 	}
-	println('PASS native ${arch} PIE stack, maps, symbol lookup and all digest mismatches')
+	println('PASS native ${arch} PIE stack, maps, symbol lookup, DWARF ${dwarf_version} source and all digest mismatches')
 }
 
 fn main() {
