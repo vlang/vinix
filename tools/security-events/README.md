@@ -158,3 +158,22 @@ The source patches, host tests, staged tools and QEMU workspaces are archived
 at `~/.local/state/vinix/section18-audit-control.NDFCWx/audit-control.tar.zst`.
 SHA-256 `c6f935be65b6911128e9718fa778449ef8d35bf999f0932e4c2ce46172796ab5`. A full comparison of decoded bytes and entry metadata
 against the source workspace passed.
+
+### Desktop boot qualification
+
+Revision `70a987172` passed the desktop boot fixture on AArch64 and
+x86-64 in QEMU. The real init started collection before launching the
+observer in the graphical manager's place. The observer found its boot
+event in the root-owned `0600` log. The `audit` and `admin` scenarios
+also passed on both architectures. The audit scenario observed continued
+collection after moving the running executable and allowing it to reload
+the same inode.
+
+Native tests checked overlong snapshots, configuration reload, rotation
+and uninterrupted sequence numbers. Peak resident memory was 10,352 KiB
+over 60 measurements with a full 256-record ring.
+
+The source, native logs, boot init and guest workspaces are archived at
+`~/.local/state/vinix/section18-security-events-boot/collector-boot.tar.zst`.
+Its SHA-256 is `b3052ddf5a209b785ca2e0d5c1f3045304673b1fb483a8307754ba53c3a51cda`. The decoded archive matched the complete
+source workspace's bytes, paths, modes, types and link targets.
