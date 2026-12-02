@@ -284,3 +284,28 @@ Its SHA-256 is
 `9410a802121147d68d02f5cad0e3355eb7a001e7f08f46fba491fc09ecde00c3`.
 The decoded archive matched the original paths, bytes, types, modes and
 link targets.
+
+### Rebuilt musl loader qualification
+
+The native stager rebuilt musl 1.2.5 on AArch64 and x86-64 from the pinned
+upstream source with loaders from the retained Alpine 3.21.7 minirootfs
+images. An additional AArch64 build used musl 1.2.6 and the original loader
+from the Alpine `musl-1.2.6-r3` APK. A second publication of each build
+produced the same receipt. The native staging and image manifest tests
+passed, including the refusal of a changed cached copyright notice.
+
+Small unbooted ISO fixtures made from each staged loader regenerated their
+image manifests byte for byte. They refused a change to the loader, copyright
+notice, or runtime symlink with the original receipt still present. Each
+fixture also verified a legacy inventory, and the verifier accepted the
+older retained Alpine minirootfs inventories for both architectures.
+
+The fixture driver accepts the image manifest tool, architecture, staged root,
+new output directory and source commit. The scoped revision was
+`6828fade183194e3837f53287ce2eeb42b531eeb`.
+[Fixture driver](../tests/iso-musl-provenance/main.v)
+
+The input archives, staged files, ISO fixtures, manifests and logs are in
+`~/.local/state/vinix/section18-musl-provenance.REBsqX/`. The verified workspace
+inventory beside it has SHA-256
+`3326e4646b5db3c7cc0cf0e8e862483aa1eee90750fd53734722b2b21fbd91b1`.
