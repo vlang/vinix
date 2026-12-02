@@ -320,8 +320,13 @@ original raw disk checksums. The host devcore suite passed all four tests.
 The controller refused a wrong plan digest before creating test state.
 The updated guest fixture also cross-linked for x86-64.
 
-The installed desktop login, x86-64 installed kernel build, and combined
-kernel, desktop, userland and package rebuild remain separate work.
+The x86-64 installed kernel build and the combined kernel, desktop, userland
+and package rebuild remain open. The disk-only candidate verification now
+uses the serial verdict directly. The old runner failed to boot the retained
+AArch64 candidate under a state path longer than macOS's socket limit.
+The updated runner booted the same candidate from the disk and verified the
+same ELF as UID/GID 1000 under an equally long path. The control logs are in
+`~/.local/state/vinix/section17-installed-kernel-x86-20261202/long-state-control`.
 
 ## AArch64 installed desktop qualification on 2 December 2026
 
@@ -346,7 +351,7 @@ The separate `--desktop-seat` trial verified its rebuilt ELF after the cold
 boot and acquired the display seat as UID/GID 1000. The compositor opened
 the framebuffer and selected software rendering, then reported an invalid
 memory access during `Desktop__apply_tray_sample` before drawing the first
-frame. The first-frame gate remains open.
+frame.
 
 The four host devcore tests passed. The unchanged installed `lscpu` gate
 passed on AArch64. The guest fixture cross-linked for x86-64, and the
@@ -361,6 +366,26 @@ with the archived source changes.
 
 - Archive `/Users/alex/.local/state/vinix/section17-installed-desktop-20261202/qualification.tar.zst`
 - SHA-256 `d7cd937ba2d012d6fcda58f238a3051ab6ee3bbed7e7e5251c32c1650f47cd1b`
+
+### AArch64 installed desktop first-frame replay
+
+The replay used trial revision `3072aee52`, whose tray source matches
+`8574816fb` byte for byte. Both disk-only boots verified desktop ELF
+`02ed73d850457d0b6c5ea514ebeb60862b252a78d6ac59f1ab10214f2eebd20c`.
+On the second boot the session manager granted the display seat to UID/GID
+1000. The rebuilt compositor painted in software, opened Files, and stayed
+alive for the framebuffer capture. The 1024 × 768 frame contained 8,731
+distinct colors and had SHA-256
+`a7afc3a5a66f6f10e55bd5eb489cc81c9e11962a76f6404fa135e7da40356e42`.
+
+The first controller run reached the guest verdict and then could not find
+`debugfs` on the host. Independent read-only VJFS extraction using
+`VINIX_DEBUGFS` verified the desktop ELF, build receipt and compiler log
+against the cold-boot results. The replay bundle, including the installer,
+compressed installed disk, capture and serial logs, is retained at
+`~/.local/state/vinix/section17-desktop-startup.lthMVu/audit-first-frame`.
+The verified sibling `.inventory.json` has SHA-256
+`c3f8b952fb02a52eede06f02718bd1e5984b8477109ceb7c3e613f282818695b`.
 
 ## AArch64 installed userland qualification on 2 December 2026
 
