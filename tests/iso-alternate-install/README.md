@@ -567,6 +567,10 @@ trial state, boot measurements, diagnostics and the alternate slot runner.
 The specific descriptor-hashing regression and the rebuilt runner also passed.
 [Guest readiness publication and boot ordering](../../docs/system-diagnostics.md#installed-readiness-qualification)
 
+The package-core run passed 161 of 164 test files. The remaining three
+passed when rerun with the pinned FFmpeg 8.0.1 archive and the native HTTPS
+output fixture. The replay bundle includes both inputs and both logs.
+
 The complete bundles and verified typed inventories are retained in
 `~/.local/state/vinix/section18-auto-ready.IWKCV1`.
 
@@ -576,3 +580,4 @@ The complete bundles and verified typed inventories are retained in
 | `ssh-trial` | `09c4affbfd40dec13ba359352ad2e8809f81cf8a4353638c7f005d7601c76117` |
 | `managed-replay` | `6d619f6132ef4be1906574d8ba9a3d60a68ce1ebcc192947ca7695bb36730035` |
 | `managed-manual` | `fd4a8a482bdc2d16fc562e3ad0f66dfc0c62dc6604c2113843a38f07f5ec8042` |
+| `package-replay` | `8590e7d22109089cc5bbcb01c50ca30d736c15d5cf22ed4479eb36c4ee585999` |
