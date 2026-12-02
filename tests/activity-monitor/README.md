@@ -741,6 +741,33 @@ native logs, guest workspaces and published binary. It is
 `~/.local/state/vinix/section18-group-descendants.RzBgyF.tar.gz` with
 SHA-256 `e3c19c1d1a6418f99dbc19b5f03be35aaa3da533e7063528eaf21d5111631784`.
 
+### Group topology limits qualification
+
+Revision `55f2d56ba` passed the complete `process-counts` fixture with the
+retained peak-memory kernels on AArch64 HVF and x86-64 TCG. Both guests
+read zero, finite and unlimited values. Zero limits at the leaf and tighter
+limits at an ancestor blocked group creation. Relaxing each limit admitted
+the same creation. UID 1000 read both controls at its cgroup namespace root.
+Each same-device bind was refused while the other control remained readable.
+Two consecutive batches of 1,000 reads kept the measured slab classes flat.
+
+The native suites passed 16 reader, 81 integration and 16 lifetime and
+heap checks. They covered zero, unlimited and unavailable values, malformed
+controls, and all six desktop languages in the narrow Groups layout.
+Repeated Groups sampling and drawing retained zero heap bytes.
+
+The standard hook published version `304210410 18447512` with SHA-256
+`5326bfeec8a86fd32f52046e72f36f2b5190626bb1d2d49fc324a7500561599d`.
+The [live install fixture](live-sync/README.md) verified that the AArch64
+graphics guest installed the exact executable and version with the expected
+ownership and mode. The packaged desktop kept its checksum, and QMP recorded
+guest-initiated shutdown.
+
+The verified archive contains the source patch, input pins, native logs,
+guest workspaces and published executable. It is
+`~/.local/state/vinix/section18-group-topology-limits.zJRAxU.tar.gz` with
+SHA-256 `a24d6d06518373638677cede5da53d8989bf3f40503bb5663c13c3b698dcf8e2`.
+
 ### Group task and limit qualification
 
 Revision `d1e72787d` passed with the retained cgroup kernels from
