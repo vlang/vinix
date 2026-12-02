@@ -22,7 +22,7 @@ fn test_failure_report_decodes_wait_status_and_limits_fields() {
 }
 
 fn test_failure_export_counts_only_admitted_exits_in_an_inclusive_window() ! {
-	window := failure_uptime(['--uptime-to-ms', '52', '--uptime-from-ms', '51'])!
+	window := export_uptime(['--uptime-to-ms', '52', '--uptime-from-ms', '51'], failure_export_usage)!
 	base := processexits.Record{pid: 1901, accounting_id: 42, at_ns: 51_000_000,
 		cpu_ns: 117, peak_rss_bytes: 8192}
 	mut counts := FailureCounts{}
@@ -45,7 +45,7 @@ fn test_failure_export_rejects_invalid_or_conflicting_options() {
 		['--uptime-from-ms', '16', '--uptime-to-ms', '15'],
 		['--uptime-to-ms', '11', '--uptime-to-ms', '12'],
 		['--uptime-from-ms', '1', '--uptime-from-ms', '2']] {
-		if _ := failure_uptime(args) {
+		if _ := export_uptime(args, failure_export_usage) {
 			assert false, 'admitted ${args}'
 		}
 	}

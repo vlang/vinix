@@ -3,7 +3,7 @@ module main
 
 import desktop.processexits
 
-const max_failure_signal = 64
+const max_task_signal = 64
 const failure_export_usage = 'export-failures${uptime_options}'
 
 struct Failure {
@@ -32,7 +32,7 @@ fn failure_status(record processexits.Record) ?FailureStatus {
 	// signal deaths and omit normal, stopped or otherwise invalid statuses.
 	signal := int(record.status & 0x7f)
 	code := int(record.status >> 8)
-	if signal > max_failure_signal || (signal != 0 && code != 0) || (signal == 0 && record.status & 0x80 != 0) {
+	if signal > max_task_signal || (signal != 0 && code != 0) || (signal == 0 && record.status & 0x80 != 0) {
 		return none
 	}
 	return FailureStatus{signal, code}
@@ -59,52 +59,33 @@ fn recent_failures() !FailureReport {
 	return FailureReport{ failures: failures }
 }
 
-struct FailureUptime {
-	from_ms ?i64
-	to_ms   ?i64
-}
-
-fn failure_uptime(args []string) !FailureUptime {
-	mut from_ms := ?i64(none)
-	mut to_ms := ?i64(none)
-	for at := 0; at < args.len; at += 2 {
-		if at + 1 == args.len {
-			return error('usage: vinix-diagnostics ${failure_export_usage}')
-		}
-		if args[at] == '--uptime-from-ms' && from_ms == none {
-			from_ms = uptime_bound(args[at + 1]) or { return error(uptime_error) }
-		} else if args[at] == '--uptime-to-ms' && to_ms == none {
-			to_ms = uptime_bound(args[at + 1]) or { return error(uptime_error) }
-		} else {
-			return error('usage: vinix-diagnostics ${failure_export_usage}')
-		}
-	}
-	if (from_ms or { 0 }) > (to_ms or { max_i64 }) {
-		return error('diagnostics uptime lower bound exceeds upper bound')
-	}
-	return FailureUptime{from_ms, to_ms}
-}
-
-struct SignalDeaths {
+struct SignalCount {
 	signal int
 	count  int
+}
+
+fn signal_counts(counts [max_task_signal + 1]int) []SignalCount {
+	mut rows := []SignalCount{}
+	for signal, count in counts {
+		if count != 0 { rows << SignalCount{signal, count} }
+	}
+	return rows
 }
 
 struct FailureSummary {
 	version      int = 1
 	nonzero_exits int
-	signal_deaths []SignalDeaths
+	signal_deaths []SignalCount
 }
 
 struct FailureCounts {
 mut:
 	nonzero_exits int
-	signals       [max_failure_signal + 1]int
+	signals       [max_task_signal + 1]int
 }
 
-fn (mut counts FailureCounts) add(record processexits.Record, window FailureUptime) {
-	uptime := i64(record.at_ns / 1_000_000)
-	if uptime < (window.from_ms or { 0 }) || uptime > (window.to_ms or { max_i64 }) { return }
+fn (mut counts FailureCounts) add(record processexits.Record, window UptimeWindow) {
+	if !window.includes(record.at_ns) { return }
 	status := failure_status(record) or { return }
 	if status.signal == 0 {
 		counts.nonzero_exits++
@@ -114,15 +95,11 @@ fn (mut counts FailureCounts) add(record processexits.Record, window FailureUpti
 }
 
 fn (counts &FailureCounts) summary() FailureSummary {
-	mut deaths := []SignalDeaths{}
-	for signal, count in counts.signals {
-		if count != 0 { deaths << SignalDeaths{signal, count} }
-	}
-	return FailureSummary{nonzero_exits: counts.nonzero_exits, signal_deaths: deaths}
+	return FailureSummary{nonzero_exits: counts.nonzero_exits, signal_deaths: signal_counts(counts.signals)}
 }
 
 fn summarize_failures(args []string) !FailureSummary {
-	window := failure_uptime(args)!
+	window := export_uptime(args, failure_export_usage)!
 	mut table := processexits.Table{}
 	if !table.read() { return error('cannot read the retained process exit table') }
 	mut counts := FailureCounts{}

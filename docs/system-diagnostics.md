@@ -322,6 +322,26 @@ PID namespace and mandatory-domain checks. Records share the kernel's
 256-entry boot-local exit ring. The address lists appear only in this local
 report. The best-effort frame walk can return just the initial address.
 
+### Export user crash counts
+
+```sh
+vinix-admin diagnostics export-crashes
+vinix-diagnostics export-crashes --uptime-from-ms 12000 --uptime-to-ms 18000
+```
+
+The version 1 JSON has a `signals` list with one `signal` and `count` pair
+per observed signal, in ascending signal order. The command counts records
+from the same permission-filtered crash table as `crashes`. Each count
+covers the caller's retained samples from the current boot. The direct
+command accepts either or both inclusive uptime bounds in decimal
+milliseconds. The administrative alias covers the entire retained table
+visible to the caller.
+
+The export omits addresses, process identifiers and timestamps. An empty
+`signals` list means no accessible samples match the requested window.
+Use `export-failures` to include other retained signal deaths and nonzero
+exits.
+
 ## Verification
 
 Run the journal's native tests and the desktop service integration suite.
@@ -367,14 +387,16 @@ corresponding kernel sample, and checks that stack collection leaves aggregate
 export unchanged. The syscall summary omits registers and arguments. The guest
 also verifies that the retained failure report gives the ordinary account its
 reaped signal and nonzero exit, excludes normal, foreign-owned and non-dumpable
-exits, and keeps the aggregate journal private.
+exits, and keeps the aggregate journal private. It checks crash counts by
+signal, exact inclusive uptime bounds and refusal of a scope override.
 
 Use `--scenario syscall-policy-crash` with a matching kernel and diagnostics
 utility to test the seccomp stack. The ordinary account's fatal process-kill
 report starts at the actual syscall instruction and shares the exit report's
 accounting ID. The fixture checks an ineligible foreign process, a
 non-dumpable process, a thread-only filter kill and a user-sent `SIGSYS`, and
-compares aggregate export before and after.
+compares aggregate journal export before and after. The crash export counts
+the eligible process kill for the caller.
 
 The `syscall-policy-crash`, `process-diagnostics`, and `diagnostics` guest
 scenarios passed on AArch64 HVF and x86-64 TCG with both kernels built from

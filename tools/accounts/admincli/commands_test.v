@@ -24,7 +24,7 @@ fn test_only_a_discoverable_command_with_the_right_arity_is_admitted() ! {
 		['diagnostics', 'observe', '1'], ['diagnostics', 'observe', '1', '2', '3'],
 		['diagnostics', 'stack'], ['diagnostics', 'stack', '1', '--thread', '2'],
 		['diagnostics', 'failures', '--system'], ['diagnostics', 'export-failures', '--system'],
-		['diagnostics', 'crashes', '42'],
+		['diagnostics', 'crashes', '42'], ['diagnostics', 'export-crashes', '--system'],
 		['services', 'start'], ['services', 'stop', 'owner', 'name'], ['services', 'logs', 'clock-sync'],
 		['services', 'ssh-check', '/etc/ssh/custom.conf']] {
 		find(args) or { continue }
@@ -51,7 +51,7 @@ fn test_process_inspection_runs_with_the_callers_credentials() ! {
 	observation := find(['diagnostics', 'observe', '42', '3'])!
 	assert observation.program == '/usr/bin/vinix-diagnostics'
 	assert observation.argv(['42', '3'], false) == ['observe', '42', '3']
-	for verb in ['failures', 'export-failures', 'crashes'] {
+	for verb in ['failures', 'export-failures', 'crashes', 'export-crashes'] {
 		command := find(['diagnostics', verb])!
 		assert command.program == '/usr/bin/vinix-diagnostics'
 		assert command.argv([], false) == [verb]

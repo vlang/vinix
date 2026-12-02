@@ -105,6 +105,7 @@ fn ordinary_policy_crash() ! {
 		return error('could not prepare an ordinary account')
 	}
 	os.setenv('HOME', private_home, true)
+	require_crash_export(run(program, ['export-crashes']), 0)!
 	before := run(program, ['export'])
 	if before.exit_code != 0 { return error('could not read initial aggregate journal') }
 	pid := reaped_sigsys(true, seccomp_kill_process)!
@@ -112,6 +113,7 @@ fn ordinary_policy_crash() ! {
 	reaped_sigsys(true, u32(0))! // KILL_THREAD
 	reaped_sigsys(true, none)!
 	crash := require_policy_stack(run('/usr/bin/vinix-admin', ['diagnostics', 'crashes']), pid)!
+	require_crash_export(run('/usr/bin/vinix-admin', ['diagnostics', 'export-crashes']), C.SIGSYS)!
 	result := run(program, ['failures'])
 	if result.exit_code != 0 { return error('retained failure lookup failed: ${result.output}') }
 	view := json2.decode[ObservedFailures](result.output)!
@@ -129,6 +131,7 @@ fn test_syscall_policy_crash() ! {
 	foreign := reaped_sigsys(true, seccomp_kill_process)!
 	reaped_sigsys(false, seccomp_kill_process)!
 	require_policy_stack(run(program, ['crashes']), foreign)!
+	require_crash_export(run(program, ['export-crashes']), C.SIGSYS)!
 	pid := C.fork()
 	if pid == 0 {
 		ordinary_policy_crash() or {
@@ -142,4 +145,5 @@ fn test_syscall_policy_crash() ! {
 		return error('ordinary-account SIGSYS inspection failed')
 	}
 	report('HWTEST SYSCALL POLICY CRASH PASS exact instruction, exit identity, dumpability, foreign UID and aggregate privacy')
+	report('HWTEST SYSCALL POLICY CRASH EXPORT PASS counts only eligible process kills')
 }

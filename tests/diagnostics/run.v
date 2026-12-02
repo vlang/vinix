@@ -40,10 +40,10 @@ fn main() {
 			timeout:  if binaries.len == 0 { 35 } else { 90 }
 		}, hwhost.Scenario{
 			name:     'process-diagnostics'
-			about:    'UID-scoped task snapshots, stacks, failures, failure export and retained crash stacks'
+			about:    'UID-scoped task snapshots, stacks and aggregate process failure and crash reports'
 			arches:   ['aarch64', 'x86_64']
-		required: ['HWTEST START process-diagnostics', 'HWTEST EXIT EXPORT PASS', 'HWTEST OBSERVE STACK PASS',
-			'HWTEST CRASH STACK PASS', 'HWTEST PASS process-diagnostics']
+			required: ['HWTEST START process-diagnostics', 'HWTEST EXIT EXPORT PASS', 'HWTEST OBSERVE STACK PASS',
+				'HWTEST CRASH STACK PASS', 'HWTEST CRASH EXPORT PASS', 'HWTEST PASS process-diagnostics']
 			ending:   .poweroff
 			timeout:  60
 		}, hwhost.Scenario{
@@ -51,7 +51,7 @@ fn main() {
 			about:    'retained syscall-site stack for a seccomp process kill, limited to the eligible account'
 			arches:   ['aarch64', 'x86_64']
 			required: ['HWTEST START syscall-policy-crash', 'HWTEST SYSCALL POLICY CRASH PASS',
-				'HWTEST PASS syscall-policy-crash']
+				'HWTEST SYSCALL POLICY CRASH EXPORT PASS', 'HWTEST PASS syscall-policy-crash']
 			ending:   .poweroff
 			timeout:  30
 		}]

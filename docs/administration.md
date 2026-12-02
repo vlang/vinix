@@ -117,6 +117,8 @@ Use `vinix-diagnostics stack PID --thread TID` to sample a specific thread.
 `vinix-admin diagnostics export-failures` exports shareable counts from the
 same caller-scoped exit records.
 `vinix-admin diagnostics crashes` reads retained user stacks for fatal CPU faults.
+`vinix-admin diagnostics export-crashes` summarizes retained crash samples by
+signal using the same caller-scoped permissions.
 [Process and thread diagnostics](system-diagnostics.md#inspect-a-process-or-thread)
 
 Run `vinix-admin diagnostics desktop-health` as the account that owns the

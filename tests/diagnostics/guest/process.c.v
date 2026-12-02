@@ -302,11 +302,12 @@ fn ordinary_process_inspection(foreign int, foreign_crash int) !int {
 	help := run(admin, ['help', 'diagnostics'])
 	if help.exit_code != 0 || !help.output.contains('diagnostics inspect PID')
 		|| !help.output.contains('diagnostics observe PID SECONDS') || !help.output.contains('diagnostics stack PID')
-		|| !help.output.contains('diagnostics follow SECONDS')
+		|| !help.output.contains('diagnostics follow SECONDS') || !help.output.contains('diagnostics export-crashes')
 		|| !help.output.contains('diagnostics failures') || !help.output.contains('diagnostics export-failures') {
 		return error('administrative help does not list task inspection')
 	}
 	os.setenv('HOME', private_home, true)
+	require_crash_export(run(program, ['export-crashes']), 0)!
 	initial_failures := failure_summary(run(program, ['export-failures']))!
 	if initial_failures.nonzero_exits != 0 || initial_failures.signal_deaths.len != 0 {
 		return error('ordinary failure export exposed earlier privileged process exits')
@@ -341,6 +342,7 @@ fn test_process_guest() ! {
 		|| crashes.crashes[0].pid == private_crash {
 		return error('retained crash eligibility differs for privileged reader')
 	}
+	require_crash_export(run(program, ['export-crashes']), crash_signal())!
 	privileged_failures := failure_summary(run(program, ['export-failures']))!
 	if privileged_failures.nonzero_exits < 1 || privileged_failures.deaths(crash_signal()) < 1 {
 		return error('root failure export omitted privileged process exits')
@@ -371,4 +373,5 @@ fn test_process_guest() ! {
 	report('HWTEST EXIT EXPORT PASS counts-only current-boot output with UID filtering and inclusive uptime bounds')
 	report('HWTEST OBSERVE STACK PASS process-and-thread frames matched procfs and no partial report after revocation')
 	report('HWTEST CRASH STACK PASS frames=${frames} signal=${crash_signal()}')
+	report('HWTEST CRASH EXPORT PASS counts-only report with caller scope and inclusive uptime bounds')
 }

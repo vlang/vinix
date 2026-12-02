@@ -19,7 +19,7 @@ const component_option = ' [--component NAME]'
 const follow_replay_option = ' [--include-retained]'
 const uptime_options = ' [--uptime-from-ms MS] [--uptime-to-ms MS]'
 const uptime_error = 'diagnostics uptime bounds must be decimal milliseconds from 0 to 9223372036854775807'
-const help = 'Usage\n  vinix-diagnostics show ${retained_options}${component_option}${uptime_options}\n  vinix-diagnostics tail N ${retained_options}${component_option}${uptime_options}\n  vinix-diagnostics export ${retained_options}${uptime_options}\n  vinix-diagnostics follow SECONDS ${journal_options}${component_option}${follow_replay_option}\n  vinix-diagnostics kinds\n  vinix-diagnostics inspect PID [--thread TID]\n  vinix-diagnostics observe PID [--thread TID] SECONDS [--stack]\n  vinix-diagnostics stack PID [--thread TID]\n  vinix-diagnostics failures\n  vinix-diagnostics ${failure_export_usage}\n  vinix-diagnostics crashes\n  vinix-diagnostics installed-ready CHALLENGE\n\nshow prints private JSON Lines records. export prints aggregate event counts.\ntail prints the last 1 to ${diagnosticlog.max_tail_records} matching retained records in journal order.\nfollow streams new private records for 1 to 30 seconds. --include-retained replays the existing snapshot first.\nRoot reads the system journal by default. Other users read their session journal.\n--current-boot limits journal commands to records from this boot.\n--boot-id UUID selects one retained boot for show, tail or export.\nUptime bounds are inclusive milliseconds and require --current-boot or --boot-id.\nkinds lists names accepted by --kind.\n--component limits private output to an exact component identifier.\ninspect prints a read-only snapshot of an accessible task.\nobserve samples the same task once a second for 1 to 30 seconds. --stack adds its user stack to each sample.\nstack prints a bounded private sample of user instruction addresses.\nfailures lists accessible recent signal deaths and nonzero exits.\nexport-failures prints shareable counts for the caller from the current boot. Uptime bounds are inclusive.\ncrashes prints accessible recent synchronous user crash stacks.\ninstalled-ready prints the installed boot receipt after the current desktop first frame.'
+const help = 'Usage\n  vinix-diagnostics show ${retained_options}${component_option}${uptime_options}\n  vinix-diagnostics tail N ${retained_options}${component_option}${uptime_options}\n  vinix-diagnostics export ${retained_options}${uptime_options}\n  vinix-diagnostics follow SECONDS ${journal_options}${component_option}${follow_replay_option}\n  vinix-diagnostics kinds\n  vinix-diagnostics inspect PID [--thread TID]\n  vinix-diagnostics observe PID [--thread TID] SECONDS [--stack]\n  vinix-diagnostics stack PID [--thread TID]\n  vinix-diagnostics failures\n  vinix-diagnostics ${failure_export_usage}\n  vinix-diagnostics crashes\n  vinix-diagnostics ${crash_export_usage}\n  vinix-diagnostics installed-ready CHALLENGE\n\nshow prints private JSON Lines records. export prints aggregate event counts.\ntail prints the last 1 to ${diagnosticlog.max_tail_records} matching retained records in journal order.\nfollow streams new private records for 1 to 30 seconds. --include-retained replays the existing snapshot first.\nRoot reads the system journal by default. Other users read their session journal.\n--current-boot limits journal commands to records from this boot.\n--boot-id UUID selects one retained boot for show, tail or export.\nJournal uptime bounds are inclusive milliseconds and require --current-boot or --boot-id.\nkinds lists names accepted by --kind.\n--component limits private output to an exact component identifier.\ninspect prints a read-only snapshot of an accessible task.\nobserve samples the same task once a second for 1 to 30 seconds. --stack adds its user stack to each sample.\nstack prints a bounded private sample of user instruction addresses.\nfailures lists accessible recent signal deaths and nonzero exits.\nexport-failures prints shareable counts for the caller from the current boot. Uptime bounds are inclusive.\ncrashes prints accessible recent synchronous user crash stacks.\nexport-crashes counts the caller\'s retained crash samples by signal from the current boot. Uptime bounds are inclusive.\ninstalled-ready prints the installed boot receipt after the current desktop first frame.'
 
 // The desktop switches the console to KD_GRAPHICS on its first frame. The
 // existing ARM watchdog still sends its deeper thread dump to the console.
@@ -89,6 +89,38 @@ fn uptime_bound(value string) ?i64 {
 	}
 	if parsed > u64(max_i64) { return none }
 	return i64(parsed)
+}
+
+struct UptimeWindow {
+	from_ms i64
+	to_ms   i64 = max_i64
+}
+
+fn export_uptime(args []string, usage string) !UptimeWindow {
+	mut from_ms := ?i64(none)
+	mut to_ms := ?i64(none)
+	for at := 0; at < args.len; at += 2 {
+		if at + 1 == args.len {
+			return error('usage: vinix-diagnostics ${usage}')
+		}
+		if args[at] == '--uptime-from-ms' && from_ms == none {
+			from_ms = uptime_bound(args[at + 1]) or { return error(uptime_error) }
+		} else if args[at] == '--uptime-to-ms' && to_ms == none {
+			to_ms = uptime_bound(args[at + 1]) or { return error(uptime_error) }
+		} else {
+			return error('usage: vinix-diagnostics ${usage}')
+		}
+	}
+	window := UptimeWindow{from_ms or { 0 }, to_ms or { max_i64 }}
+	if window.from_ms > window.to_ms {
+		return error('diagnostics uptime lower bound exceeds upper bound')
+	}
+	return window
+}
+
+fn (window UptimeWindow) includes(at_ns u64) bool {
+	uptime_ms := i64(at_ns / 1_000_000)
+	return uptime_ms >= window.from_ms && uptime_ms <= window.to_ms
 }
 
 fn view_journal(args []string) ! {
@@ -256,6 +288,14 @@ fn run(args []string) ! {
 		if args.len != 1 { return error('usage: vinix-diagnostics crashes') }
 		line := crash_report()!
 		defer { release_task_bytes(line.str, uint(line.len)) }
+		println(line)
+		return
+	}
+	if args[0] == 'export-crashes' {
+		summary := summarize_crashes(args[1..])!
+		defer { unsafe { summary.signals.free() } }
+		line := json2.encode(summary)
+		defer { unsafe { line.free() } }
 		println(line)
 		return
 	}

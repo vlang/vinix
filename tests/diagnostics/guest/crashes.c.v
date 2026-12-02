@@ -2,6 +2,7 @@
 module main
 
 import json2
+import os
 import strconv
 
 #include <signal.h>
@@ -19,6 +20,13 @@ struct ObservedCrash {
 struct ObservedCrashes {
 	version int
 	crashes []ObservedCrash
+}
+
+fn require_crash_export(result os.Result, signal int) ! {
+	rows := if signal == 0 { '' } else { '{"signal":${signal},"count":1}' }
+	if result.exit_code != 0 || result.output.trim_space() != '{"version":1,"signals":[${rows}]}' {
+		return error('crash export did not match the expected counts-only result: ${result.output}')
+	}
 }
 
 // The child executes the fault in the same executable mapping as its parent,
@@ -87,6 +95,16 @@ fn inspect_crashes(foreign int) !int {
 		}
 	}
 	if !found { return error('crash and exit summaries disagree on accounting identity') }
+	require_crash_export(run('/usr/bin/vinix-admin', ['diagnostics', 'export-crashes']), crash_signal())!
+	bound := crash.uptime_ms.str()
+	require_crash_export(run(program, ['export-crashes', '--uptime-from-ms', bound, '--uptime-to-ms', bound]), crash_signal())!
+	require_crash_export(run(program, ['export-crashes', '--uptime-from-ms', (crash.uptime_ms + 1).str()]), 0)!
+	for unsupported in [run(program, ['export-crashes', '--system']),
+		run('/usr/bin/vinix-admin', ['diagnostics', 'export-crashes', '--system'])] {
+		if unsupported.exit_code == 0 || !unsupported.output.contains('usage:') {
+			return error('crash export accepted a journal scope override')
+		}
+	}
 	invalid := run(program, ['crashes', '--system'])
 	if invalid.exit_code == 0 || !invalid.output.contains('usage:') {
 		return error('retained crashes accepted an unsupported argument')
