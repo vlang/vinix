@@ -682,6 +682,33 @@ The tested source, guest fixture binaries and logs are retained in
 sibling `.inventory.json` has SHA-256
 `c141ef67c865b7ea5b2d37d68a76e8cfae8bdb93295a9c96e09e91a165c72c08`.
 
+### Group swap limit denials qualification
+
+Revision `f90dcd161` passed `process-counts` on AArch64 HVF and x86-64 TCG
+with the retained kernels from the peak-memory qualification. Both guests
+read zero before the swap workload. With one limit set to zero at a time,
+the leaf and ancestor each kept 16 denials on AArch64 and 64 on x86-64.
+The counts survived worker exit, limit changes and a subsequent successful
+pageout. Both guests refused a same-device bind over `resource.pressure`
+and let UID 1000 read the counter at its cgroup namespace root.
+
+All 16 native reader cases, 81 desktop integration cases and 16 lifetime
+and heap cases passed. The desktop checks covered zero, missing and
+unverified counters, all six languages at the narrow Groups width and
+zero retained heap bytes across 24 sampling and drawing cycles.
+
+The normal post-commit hook published the AArch64 app with SHA-256
+`bf85be4175b8c80a5d535a5e2377ddeaf7b710a88f71b90513232d0a9d24e176`.
+The [live install fixture](live-sync/README.md) verified installation of
+that exact binary and version `1610409346 18444376` after the guest entered
+graphics mode. It also verified root ownership, executable mode, the
+original desktop checksum and guest shutdown.
+
+The tested source patch, kernel pins, guest workspaces, published app and
+logs are in `~/.local/state/vinix/section18-group-swap-denials.tetpzU`.
+The verified sibling `.inventory.json` has SHA-256
+`4035a02017ec8d049b6e149db5bebec44be4f5b9a79f99e1a7774deafa5b609f`.
+
 ### Group task and limit qualification
 
 Revision `d1e72787d` passed with the retained cgroup kernels from
