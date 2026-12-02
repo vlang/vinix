@@ -196,7 +196,8 @@ The 512-cycle churn check exercised all four event types. The event and
 task-clock slab classes stayed flat on both architectures. All ARM64 classes
 stayed flat, and the physical x86-64 run observed two additional 32-byte
 objects. Independent review confirmed unchanged object ownership and slab
-classes. The allocation scanner found the same 161 violations and identical
+classes. A separate network-disabled x86-64 initramfs run showed all 14 slab
+classes flat. The allocation scanner found the same 161 violations and identical
 site counts in the baseline and candidate. All eight dispatch inventory test
 files passed, and the fully regenerated inventory passed its check in the
 isolated worktree.
@@ -208,3 +209,5 @@ earlier preserved qualification bundle.
 
 - Archive `/Users/alex/.local/state/vinix/section17-perf-page-faults-20261202/qualification.tar.zst`
 - SHA-256 `ca843192ab343b942ac55b8184105bf4c82bcbb8733bc15144ee910cf676e89a`
+- x86-64 initramfs replay manifest `x86-isolated-SHA256SUMS` in the same directory
+- Manifest SHA-256 `5342e5318a093d0463bd56a59ad5e9b5c29b1799fce0a4002294ae64b56b9b4a`

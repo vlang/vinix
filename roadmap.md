@@ -2981,6 +2981,10 @@ records the native workflows and the remaining acceptance gates.
   Each system ran its persisted executable after a second disk-only boot.
   Both installed systems also packaged their built ELF and verified the
   exact package payload after the cold boot.
+  The [installed ARM64 userland build](tests/development/installed-system.md#aarch64-installed-userland-qualification-on-2-december-2026)
+  rebuilt four utilities, `init` and `vinix-package` on VJFS. The rebuilt
+  package CLI packaged `lscpu`, and a cold boot verified the six built ELFs
+  and the package payload.
 - [ ] Qualify C/C++/V, Python, JavaScript/TypeScript, Rust, Go, Java and other
   reference toolchains, package managers, debuggers, IDEs and build systems.
   [Native x86-64 C and C++](tests/development/c-cpp.md#2-december-2026-qualification)
@@ -3014,7 +3018,10 @@ records the native workflows and the remaining acceptance gates.
   and on Linux. The
   [context-switch counter](tests/perf-task-clock/README.md#context-switch-qualification)
   tracked per-thread scheduler accounting during sleeps and retained its count
-  across exec and exit on both architectures and on Linux.
+  across exec and exit on both architectures and on Linux. The
+  [page-fault counters](tests/perf-task-clock/README.md#page-fault-qualification)
+  tracked minor and major faults during anonymous and physical file mappings
+  on both Vinix architectures and on Linux.
 - [ ] Finish namespaces, resource groups, overlay storage and security semantics
   needed by OCI containers; qualify a mainstream runtime and rootless workflows.
   Both native architectures passed
