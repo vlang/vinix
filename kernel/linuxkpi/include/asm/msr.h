@@ -6,8 +6,13 @@
 #include <linux/types.h>
 #include <uapi/asm/msr.h>
 #include <asm/shared/msr.h>
-/* Raw, unordered cycle access. Ordered TSC and MSR services need separate
- * native implementations; no alternative-patching fallback is exposed. */
+/* Raw, unordered cycle access. */
 unsigned long long rdtsc(void);
+/* Like original x86 rdmsrl/wrmsrl, these require a valid accessible MSR.
+ * The fault-catching variants have separate contracts. */
+uint64_t vinix_linuxkpi_read_msr(unsigned int index);
+void vinix_linuxkpi_write_msr(unsigned int index, uint64_t value);
+#define rdmsrl(index, result) ((result) = vinix_linuxkpi_read_msr(index))
+#define wrmsrl(index, value) vinix_linuxkpi_write_msr(index, value)
 #endif
 #endif

@@ -68,3 +68,7 @@ fn consume_reschedule(number u64) {
 		katomic.store(mut &cpu_reschedule_pending[number], u32(0))
 	}
 }
+
+pub fn reschedule_requested(number u64) bool {
+	return number < max_preemption_cpus && katomic.load(&cpu_reschedule_pending[number]) != 0
+}

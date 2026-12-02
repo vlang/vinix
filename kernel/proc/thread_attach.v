@@ -20,6 +20,9 @@ pub fn attach_thread(mut process Process, mut t Thread) ?int {
 	defer { process.threads_lock.release() }
 
 	if process.exiting { errno.set(errno.esrch); return none }
+	$if amd64 && linuxkpi ? {
+		t.linuxkpi_realtime = t.sched.is_realtime()
+	}
 	if process.threads.len == 0 && process.pid != 0 {
 		t.tid = process.pid
 		if !bind_tid_locked(t.tid, t) { errno.set(errno.eagain); return none }

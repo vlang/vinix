@@ -9,6 +9,8 @@
 #include <linux/cpumask.h>
 #include <linux/preempt.h>
 #include <linux/spinlock_types_raw.h>
+#include <linux/sched/prio.h>
+#include <uapi/linux/sched.h>
 #include <asm/current.h>
 #include <vinix/runtime.h>
 
@@ -24,6 +26,12 @@
 #define TASK_KILLABLE (TASK_WAKEKILL | TASK_UNINTERRUPTIBLE)
 #define TASK_IDLE (TASK_UNINTERRUPTIBLE | TASK_NOLOAD)
 #define TASK_NORMAL (TASK_INTERRUPTIBLE | TASK_UNINTERRUPTIBLE)
+#define SCHED_FIXEDPOINT_SHIFT 10
+#define SCHED_FIXEDPOINT_SCALE (1L << SCHED_FIXEDPOINT_SHIFT)
+#define SCHED_CAPACITY_SHIFT SCHED_FIXEDPOINT_SHIFT
+#define SCHED_CAPACITY_SCALE (1L << SCHED_CAPACITY_SHIFT)
+#define arch_scale_cpu_capacity vinix_linuxkpi_cpu_capacity
+unsigned long vinix_linuxkpi_cpu_capacity(int cpu);
 /* Embedded in the native Thread. current is borrowed; get_task_struct pins
  * that owner across exit. Linux address spaces and scheduler internals are
  * deliberately absent until their native implementations exist. */
@@ -58,6 +66,12 @@ int wake_up_process(struct task_struct *task);
 int wake_up_state(struct task_struct *task, unsigned int state);
 int task_pid_nr(const struct task_struct *);
 int task_tgid_nr(const struct task_struct *);
+unsigned int vinix_linuxkpi_task_cpu(const void *owner);
+/* The caller holds the current or a referenced task view. */
+static inline unsigned int task_cpu(const struct task_struct *task)
+{
+    return vinix_linuxkpi_task_cpu(task->vinix_thread);
+}
 bool need_resched(void);
 int cond_resched(void);
 /* Completion wait-header recursion requires the task view and scheduler

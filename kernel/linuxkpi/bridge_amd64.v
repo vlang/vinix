@@ -344,6 +344,10 @@ fn tick_deadlines() {
 
 @[export: 'vinix_linuxkpi_cpu_has']
 fn cpu_has(feature u32) bool {
+	if feature == 9 * 32 {
+		// X86_FEATURE_FSGSBASE requires the kernel's CR4 enable, not only CPUID.
+		return cpu.read_cr4() & (u64(1) << 16) != 0
+	}
 	if feature == feature_hw_shstk || feature == feature_active_la57 {
 		return cpu_infrastructure_has(feature)
 	}
@@ -995,6 +999,7 @@ pub fn initialise() {
 		cpu.interrupt_toggle(false)
 		deferred := preempt_deferrals[index] > deferred_before
 		preempt_enable_no_resched()
+		fold_reschedule()
 		no_resched_balanced := preempt_depth[index] == 0 && preempt_pending[index]
 		if !no_resched_balanced {
 			lib.kpanic(unsafe { nil }, c'Linux compatibility no-resched lost pending preemption')

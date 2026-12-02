@@ -3,8 +3,6 @@
 #define VINIX_LINUX_PREEMPT_H
 #include <linux/irqflags.h>
 #include <vinix/runtime.h>
-/* Original preempt/thread-info imports expose the native CPU spin hint. */
-#include <asm/processor.h>
 /* Native scheduler pins. IRQ/NMI/softirq context accounting is not implemented
  * here: in_interrupt()/in_atomic() remain unavailable. The NMI query is
  * declared for unchanged SRCU inlines but remains unresolved at link time. */
@@ -27,9 +25,12 @@ void preempt_count_add(int value);
 #define preempt_count() vinix_linuxkpi_preempt_count()
 #include <vinix/integer_policy.h>
 #define preempt_check_resched() vinix_linuxkpi_preempt_check_resched()
+void preempt_fold_need_resched(void);
 /* Task-owned nesting permits preemption and sleep on the same CPU. Ordinary
  * task calls and balanced active-task maskable IRQ pairs are supported;
  * idle, NMI, CPU hotplug and Linux's blocking affinity API remain unsupported. */
 void migrate_disable(void);
 void migrate_enable(void);
+/* Processor headers can reach the original BH inlines through their includes. */
+#include <asm/processor.h>
 #endif

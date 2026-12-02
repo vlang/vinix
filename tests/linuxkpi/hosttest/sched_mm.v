@@ -100,8 +100,12 @@ pub fn sched_mm_declarations(original string) !SchedMmDeclarations {
 	if text_sha(original) != sched_mm_input_sha256 {
 		return error('Unsupported upstream sched/mm.h: original source SHA256 mismatch')
 	}
+	return native_inline_declarations(original, sched_mm_prefix, sched_mm_signatures)
+}
+
+fn native_inline_declarations(original string, prefix string, signatures map[string]string) !SchedMmDeclarations {
 	mut ranges := []SchedMmRange{}
-	for name, declaration in sched_mm_signatures {
+	for name, declaration in signatures {
 		original_signature := declaration.trim_right(';').replace('extern ', 'static inline ')
 		needle := '\n' + original_signature + '\n{'
 		if original.count(needle) != 1 {
@@ -113,14 +117,14 @@ pub fn sched_mm_declarations(original string) !SchedMmDeclarations {
 		ranges << SchedMmRange{ start: start + 1, finish: finish, name: name }
 	}
 	ranges.sort(a.start < b.start)
-	mut header := sched_mm_prefix
+	mut header := prefix
 	mut definitions := map[string]string{}
 	mut untouched := []string{}
 	mut cursor := 0
 	for part in ranges {
 		if part.start < cursor { return error('Overlapping original inline definitions') }
 		segment := original[cursor..part.start]
-		header += segment + sched_mm_signatures[part.name]
+		header += segment + signatures[part.name]
 		untouched << text_sha(segment)
 		definitions[part.name] = text_sha(original[part.start..part.finish])
 		cursor = part.finish
@@ -129,7 +133,7 @@ pub fn sched_mm_declarations(original string) !SchedMmDeclarations {
 	untouched << text_sha(original[cursor..])
 	return SchedMmDeclarations{
 		header:                     header
-		signatures:                 sched_mm_signatures.clone()
+		signatures:                 signatures.clone()
 		original_definition_sha256: definitions
 		unchanged_segment_sha256:   untouched
 	}

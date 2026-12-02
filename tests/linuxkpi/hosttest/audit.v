@@ -22,4 +22,8 @@ pub fn audit_headers_from_source(directory string, linux string) ! {
 	}
 	generate_sched_mm(os.join_path(linux, 'include/linux/sched/mm.h'),
 		os.join_path(directory, 'linux/sched/mm.h'))!
+	generate_driver_header(.elf, os.join_path(linux, DriverHeader.elf.source_path()),
+		os.join_path(directory, 'asm/elf.h'))!
+	generate_driver_header(.mm, os.join_path(linux, DriverHeader.mm.source_path()),
+		os.join_path(directory, 'linux/mm.h'))!
 }

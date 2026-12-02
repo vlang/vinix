@@ -217,6 +217,16 @@ fn run(keep string) ! {
 	}
 	require(before == hosttest.hashes(before.keys())!, 'Focused generator source/tool inputs changed')!
 	hosttest.verify_upstream(linux, hosttest.upstream_pin()!)!
+	mut artifact_hashes := map[string]string{}
+	for path in os.walk_ext(work, '') {
+		// Include the link itself in the receipt. The directory-alias control
+		// must never be followed as a file when hashing the test bundle.
+		artifact_hashes[path] = if os.is_link(path) {
+			hosttest.text_sha(os.readlink(path)!)
+		} else {
+			hosttest.sha(path)!
+		}
+	}
 	hosttest.write_json(work + '/result.json', {
 		'status':                                 json2.Any('PASS original header declaration preservation, atomic rejection and genuine unresolved MM gates')
 		'scope':                                  scope
@@ -227,7 +237,7 @@ fn run(keep string) ! {
 		'actual_generated_MM_caller_body_sha256': hosttest.text_sha(bodies[0])
 		'objects':                                objects
 		'source_sha256':                          hosttest.string_map(before)
-		'artifact_sha256':                        hosttest.string_map(hosttest.hashes(os.walk_ext(work, ''))!)
+		'artifact_sha256':                        hosttest.string_map(artifact_hashes)
 	})!
 	println('PASS scheduler/MM declaration boundary: ten exact externs; ' + controls.len.str() +
 		' unchanged-output rejection controls; GNU99/GNU11 original records and ten unresolved MM imports')

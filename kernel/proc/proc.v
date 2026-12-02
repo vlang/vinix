@@ -1126,6 +1126,9 @@ pub fn set_thread_sched_params_with_util(tid int, params SchedParams, change_uti
 	next.dl_period_end = 0
 	next.dl_abs_deadline = 0
 	t.sched = next
+	$if amd64 && linuxkpi ? {
+		katomic.store(mut &t.linuxkpi_realtime, next.is_realtime())
+	}
 	adjust_policy_count(was_special, next.is_special())
 	refresh_priority_donations()
 	return true

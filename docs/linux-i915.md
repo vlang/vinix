@@ -847,6 +847,40 @@ The retained build and guest bundle is
 `/Users/alex/.local/state/vinix/i915-20261201.c6GOQ9/validation-bundle.tar.gz`
 with SHA256 `679b019322b8f72937eb6845702d2f4b717832e2f12e5152cfaf91c223a0c368`.
 
+### Scheduler and x86 headers, 2026-12-02
+
+LinuxKPI now queries actual native task placement, CPU capacity, configured and
+inherited real-time priority, and pending reschedules. `task_cpu()` reports the
+running CPU or the latest run-queue assignment for a retained off-CPU task.
+The original x86 FS-base helpers use the native MSR backend when CR4 leaves
+FSGSBASE disabled. The task fixture checks CPU identity after wakeup, queries
+retained exited tasks, and reads and rewrites the existing FS base.
+
+The generated pinned `asm/elf.h` and `linux/mm.h` retain the original type and
+macro definitions. They leave `elf_common_init()` and `vma_is_foreign()` as
+external declarations, pending task ELF state and address-space ownership.
+The original spinlock cleanup guards route through the native spinlock and IRQ
+save/restore operations. Linux idle polling and RT-mutex support still need
+their own bindings.
+
+The audit verified all 7,668 upstream files. It still passes 11 of 269 i915
+units. The first diagnostics are `task_nice` (234),
+`hypervisor_cpuid_base` (22), `entry_stack_page` (1), and `u_int` (1).
+Additional diagnostics identify Linux task policy and credential dependencies.
+The scheduler/MM generator regression passed 18 rejection controls and
+verified the ten unresolved scheduler/MM symbols under GNU99 and GNU11.
+The retained audit and host check bundle is
+`/Users/alex/.local/state/vinix/i915-20261202.TdLhv4/audit-bundle.tar.gz`
+with SHA256 `3f0c8c1b2d41de209af8bd588b9fa9fe8c1546507b8c6d651ce09a799860c728`.
+
+The diagnostic x86-64 kernel built from `fab0c9b73822e7f0ce03a00da289cc1da6d2adb6`
+with this change passes the full four-CPU LinuxKPI QEMU suite. It verifies
+the scheduler and FS-base checks, 70 retained exited tasks with no pages
+retained, and preservation of a pending reschedule. The retained kernel,
+build and guest evidence is in
+`/Users/alex/.local/state/vinix/i915-20261202.TdLhv4/validation-bundle.tar.gz`
+with SHA256 `7ffc8686212e1959f18ae2fb55518e8f7ea5bf1c952355b6fe78e7b5dc930819`.
+
 ```sh
 tests/linuxkpi/run.sh
 sh build-support/run-v-tool.sh tests/linuxkpi/nocache.v

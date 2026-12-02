@@ -323,7 +323,8 @@ ifeq ($(LINUXKPI),1)
     # Match the generator's resolved -MQ target, including macOS /tmp aliases.
     LINUXKPI_BOUNDS_HEADER := $(realpath $(CURDIR))/obj/linuxkpi/include/generated/bounds.h
     LINUXKPI_SCHED_MM_HEADER := obj/linuxkpi/include/linux/sched/mm.h
-    LINUXKPI_GENERATED_HEADERS := $(LINUXKPI_ABI_HEADERS) $(LINUXKPI_SCHED_MM_HEADER) $(LINUXKPI_BOUNDS_HEADER)
+    LINUXKPI_DRIVER_HEADERS := obj/linuxkpi/include/asm/elf.h obj/linuxkpi/include/linux/mm.h
+    LINUXKPI_GENERATED_HEADERS := $(LINUXKPI_ABI_HEADERS) $(LINUXKPI_SCHED_MM_HEADER) $(LINUXKPI_DRIVER_HEADERS) $(LINUXKPI_BOUNDS_HEADER)
     LINUXKPI_FIXTURES := cachefixture i915policyfixture pciconfigfixture runtimefixture taskfixture timefixture timerfixture syncfixture rwsemfixture conststringfixture kasprintffixture wwfixture iofixture seqfixture srcufixture workerfixture workfixture usleepfixture waitbitfixture printkfixture smpfixture workirqfixture rcufixture rcufreefixture irqworkfixture dmafencefixture fencecontainerfixture resvfixture swfencefixture cpubugfixture migrationfixture tscfixture aggregatefixture
     LINUXKPI_FIXTURE_C := $(addprefix obj/linuxkpi/,$(addsuffix .c,$(LINUXKPI_FIXTURES)))
     LINUXKPI_FIXTURE_OBJ := $(LINUXKPI_FIXTURE_C:.c=.o)
@@ -452,6 +453,7 @@ $(LINUXKPI_COBJ) $(LINUXKPI_OBJ) obj/linuxkpi/exchange128core.o obj/blob.c.o: $(
 LINUXKPI_V_TOOL_HELPERS := $(wildcard ../tests/linuxkpi/hosttest/*.v ../tests/linuxkpi/hosttest/*.h) ../build-support/run-v-tool.sh ../build-support/find-v.sh
 LINUXKPI_ABI_GENERATOR := ../tests/linuxkpi/generate_abi.v $(LINUXKPI_V_TOOL_HELPERS)
 LINUXKPI_BOUNDS_GENERATOR := ../tests/linuxkpi/generate_bounds.v $(LINUXKPI_V_TOOL_HELPERS)
+LINUXKPI_DRIVER_HEADER_GENERATOR := ../tests/linuxkpi/generate_driver_header.v $(LINUXKPI_V_TOOL_HELPERS) linuxkpi/upstream.json GNUmakefile
 
 obj/linuxkpi/include/vinix/spinlock_adapters.h: linuxkpi/abi/spinlock.json $(LINUXKPI_ABI_GENERATOR) linuxkpi/headercore/primitive.v
 	V="$(V)" sh ../build-support/run-v-tool.sh ../tests/linuxkpi/generate_abi.v $< $@
@@ -471,6 +473,14 @@ obj/linuxkpi/include/linux/sched/mm.h: $(LINUXKPI_SOURCE_DIR)/include/linux/sche
 # generator changed but its pinned output bytes remained identical.
 	touch $@
 
+obj/linuxkpi/include/asm/elf.h: $(LINUXKPI_SOURCE_DIR)/arch/x86/include/asm/elf.h $(LINUXKPI_DRIVER_HEADER_GENERATOR)
+	V="$(V)" sh ../build-support/run-v-tool.sh ../tests/linuxkpi/generate_driver_header.v elf $< $@
+	touch $@
+
+obj/linuxkpi/include/linux/mm.h: $(LINUXKPI_SOURCE_DIR)/include/linux/mm.h $(LINUXKPI_DRIVER_HEADER_GENERATOR)
+	V="$(V)" sh ../build-support/run-v-tool.sh ../tests/linuxkpi/generate_driver_header.v mm $< $@
+	touch $@
+
 # Compiler-derived bounds use the actual native MMU/config/header profile.
 # Reevaluate the command stamp on every invocation, preserving its timestamp
 # when flags are unchanged. Header dependencies include all discovered inputs.
@@ -478,7 +488,7 @@ obj/linuxkpi/include/linux/sched/mm.h: $(LINUXKPI_SOURCE_DIR)/include/linux/sche
 obj/linuxkpi/.bounds-command: linuxkpi-bounds-command
 	V="$(V)" sh ../build-support/run-v-tool.sh ../tests/linuxkpi/generate_bounds.v --source-dir "$(LINUXKPI_SOURCE_DIR)" --archive "$(LINUXKPI_ARCHIVE)" --command-stamp $@ --cc "$(CC)" -- $(CFLAGS) $(CPPFLAGS) $(LINUXKPI_CPPFLAGS) -std=gnu11
 
-$(LINUXKPI_BOUNDS_HEADER): $(LINUXKPI_ABI_HEADERS) $(LINUXKPI_SCHED_MM_HEADER) obj/linuxkpi/.bounds-command $(LINUXKPI_BOUNDS_GENERATOR) linuxkpi/upstream.json linuxkpi/include/generated/autoconf.h $(LINUXKPI_ARCHIVE) GNUmakefile $(V_CONFIG_STAMP)
+$(LINUXKPI_BOUNDS_HEADER): $(LINUXKPI_ABI_HEADERS) $(LINUXKPI_SCHED_MM_HEADER) $(LINUXKPI_DRIVER_HEADERS) obj/linuxkpi/.bounds-command $(LINUXKPI_BOUNDS_GENERATOR) linuxkpi/upstream.json linuxkpi/include/generated/autoconf.h $(LINUXKPI_ARCHIVE) GNUmakefile $(V_CONFIG_STAMP)
 	V="$(V)" sh ../build-support/run-v-tool.sh ../tests/linuxkpi/generate_bounds.v --source-dir "$(LINUXKPI_SOURCE_DIR)" --archive "$(LINUXKPI_ARCHIVE)" --output $@ --cc "$(CC)" -- $(CFLAGS) $(CPPFLAGS) $(LINUXKPI_CPPFLAGS) -std=gnu11
 # Native consumers must recompile after a compiler/config change even when
 # numeric bounds are equal. Mark successful validation newer than its inputs;

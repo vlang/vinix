@@ -81,6 +81,8 @@ pub mut:
 	// and alignment are checked in c/linuxkpi_task_v_primitives.c.
 	// The view adds no allocation.
 	linuxkpi_task [8]u64
+	// Published with scheduling policy, independently of PI donation.
+	linuxkpi_realtime bool
 	tid           int
 	ns_tid        int
 	inspection_id u64

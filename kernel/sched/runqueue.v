@@ -126,7 +126,11 @@ fn queue_enqueue(t &proc.Thread, wake bool) bool {
 	number := placement_cpu(task) % max_runqueue_cpus
 	mut q := unsafe { &runqueues[number] }
 	q.lock.acquire()
-	task.queue_cpu = u32(number)
+	$if linuxkpi ? {
+		katomic.store(mut &task.queue_cpu, u32(number))
+	} $else {
+		task.queue_cpu = u32(number)
+	}
 	queue_append(mut q, mut task)
 	katomic.store(mut &task.is_in_queue, true)
 	katomic.store(mut &q.count, q.count + 1)
