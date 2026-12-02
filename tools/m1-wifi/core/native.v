@@ -15,6 +15,7 @@ mut:
 struct C.stat {
 	st_size i64
 	st_mode u32
+	st_uid  u32
 }
 
 struct C.vkw_volatile_byte_view {
@@ -81,5 +82,13 @@ pub fn file_stat(file &C.FILE, size &i64, regular &i32) i32 {
 			*regular = C.S_ISREG(st.st_mode)
 		}
 		return rc
+	}
+}
+
+fn private_profile(fd i32, size usize) bool {
+	unsafe {
+		mut st := C.stat{}
+		return C.fstat(fd, &st) == 0 && C.S_ISREG(st.st_mode) != 0
+			&& st.st_mode & 0o077 == 0 && st.st_uid == C.geteuid() && st.st_size == i64(size)
 	}
 }

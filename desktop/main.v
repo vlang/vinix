@@ -293,6 +293,11 @@ fn main() {
 	// Downloads and so on from here on.
 	desktop_use_user_home(desktop_prepare_user_home(desktop_home, desktop_users_directory))
 	_ = session_start(desktop.home)
+	$if arm64 {
+		if desktop_wifi_ctl_available() {
+			spawn reconnect_saved_wifi()
+		}
+	}
 	gpu_present_startup_stage(c'user home ready')
 	// A new account can review the native release applications in Software;
 	// legacy optional installs run in a Terminal after the desktop is up.

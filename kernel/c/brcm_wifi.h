@@ -119,6 +119,7 @@ struct bw_device {
     uint32_t reply_command;
     uint8_t request_busy, reply_ready, flow_pending, flow_open;
     uint8_t associated, keyed, mac[6], bssid[6];
+    uint8_t join_with_pmk;
     uint8_t radio_on, scan_pending;
     uint16_t scan_sync;
     int scan_error;

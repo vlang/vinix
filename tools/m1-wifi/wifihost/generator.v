@@ -39,6 +39,7 @@ pub fn generate(kind string, output string, arch string) ! {
 	defer { hosttest.remove_work_dir(work) or { eprintln(err) } }
 	if kind == 'control' {
 		hosttest.module_copy_tree(root + '/tools/m1-wifi/core', work + '/wificli')!
+		hosttest.module_copy_tree(root + '/kernel/wpapsk', work + '/wpapsk')!
 		os.write_file(work + '/v.mod', "Module {name: 'wifi_cli'}\n")!
 		os.write_file(work + '/entry.v', 'module main\nimport wificli as _\n')!
 	} else {
@@ -64,7 +65,7 @@ pub fn generate(kind string, output string, arch string) ! {
 	if result.code != 0 { return hosttest.ModuleCommandError{argv, result} }
 	text := hosttest.module_read_text(output)!
 	updated := if kind == 'control' {
-		'#define _POSIX_C_SOURCE 200809L\n#pragma GCC diagnostic ignored "-Wunused-function"\n#pragma GCC diagnostic ignored "-Wunused-parameter"\n#pragma GCC diagnostic ignored "-Wpointer-sign"\n' + text
+		'#define _POSIX_C_SOURCE 200809L\n#ifdef __APPLE__\n#define _DARWIN_C_SOURCE\n#endif\n#pragma GCC diagnostic ignored "-Wunused-function"\n#pragma GCC diagnostic ignored "-Wunused-parameter"\n#pragma GCC diagnostic ignored "-Wpointer-sign"\n' + text
 	} else {
 		rename_provider(text, kind)
 	}

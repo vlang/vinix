@@ -1324,6 +1324,9 @@ settings.wifi.join.gone
 settings.wifi.join.failed
 无法连接到此网络。
 -----
+settings.wifi.join.save_failed
+已连接，但无法保存此网络。
+-----
 settings.wifi.join.unsupported
 此适配器需要加密网络。
 -----

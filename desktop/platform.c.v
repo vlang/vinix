@@ -798,6 +798,44 @@ fn desktop_write_all(fd int, buffer voidptr, count u64) bool {
 	return true
 }
 
+fn desktop_wifi_ctl_available() bool {
+	return C.access(c'/usr/bin/wifi-ctl', C.X_OK) == 0 && C.access(c'/dev/wlan0', C.F_OK) == 0
+}
+
+fn desktop_run_wifi_ctl(command &char, request []u8) int {
+	mut input := [2]i32{}
+	if request.len != 0 {
+		if C.pipe(&input[0]) != 0 {
+			return -1
+		}
+		// The complete fixed-size request fits in a pipe. Fill it before
+		// forking, while the read end is open even if exec would fail.
+		ok := desktop_set_cloexec(input[0], true) && desktop_set_cloexec(input[1], true)
+			&& desktop_write_all(input[1], request.data, u64(request.len))
+		C.close(input[1])
+		if !ok {
+			C.close(input[0])
+			return -1
+		}
+	}
+	args := [c'/usr/bin/wifi-ctl', command, &char(unsafe { nil })]!
+	pid := C.fork()
+	if pid == 0 {
+		if request.len != 0 {
+			if input[0] == 0 {
+				if !desktop_set_cloexec(input[0], false) { C._exit(126) }
+			} else {
+				if C.dup2(input[0], 0) < 0 { C._exit(126) }
+				C.close(input[0])
+			}
+		}
+		unsafe { C.execve(args[0], &&char(&args[0]), &&char(voidptr(C.environ))) }
+		C._exit(127)
+	}
+	if request.len != 0 { C.close(input[0]) }
+	return desktop_wait_child(pid)
+}
+
 fn desktop_set_nonblocking(fd int, enabled bool) bool {
 	flags := C.fcntl(fd, C.F_GETFL)
 	if flags < 0 {

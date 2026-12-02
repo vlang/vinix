@@ -259,6 +259,11 @@ The status follows authentication. After the link comes up, the driver attaches
 it to the system IP stack and requests a DHCP lease. **Refresh** rereads the
 driver without starting a scan.
 
+On M1 with BCM4378, a successful connection replaces the last saved network
+for your account. With a persistent home, the desktop tries to reconnect to
+that network when you sign in after reboot. Run `wifi-ctl forget` to clear
+the saved connection.
+
 BCM4378 and Apple N1 require a secured network. QCA9377 also supports open
 networks. To switch networks on BCM4378, turn Wi-Fi off and on, then scan again.
 

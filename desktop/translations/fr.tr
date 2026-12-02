@@ -1324,6 +1324,9 @@ Ce réseau est indisponible. Relancez la recherche.
 settings.wifi.join.failed
 Impossible de se connecter à ce réseau.
 -----
+settings.wifi.join.save_failed
+Connexion établie, mais impossible d’enregistrer le réseau.
+-----
 settings.wifi.join.unsupported
 Cet adaptateur nécessite un réseau sécurisé.
 -----

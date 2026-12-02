@@ -282,6 +282,8 @@ pub mut:
 }
 
 __global bw_m1_host M1Host
+// Zero in the status record denotes kernels without join tracking.
+__global bw_m1_join_generation = u32(1)
 
 @[export: 'vinix_m1_core_flush_dart']
 pub fn m1_flush_dart() i32 {
@@ -967,6 +969,7 @@ pub fn brcm_m1_status(out &u8) i32 {
 	m1_put32(out + 164, u32(bw_m1_host.dev.scan_pending))
 	m1_put32(out + 168, bw_m1_host.dev.network_count)
 	m1_put32(out + 172, u32(bw_m1_host.dev.scan_error))
+	m1_put32(out + 176, bw_m1_join_generation)
 	return 0
 
 	}
@@ -1206,7 +1209,14 @@ pub fn brcm_m1_join(q &u8) i32 {
 	if uint(q) == 0 {
 		return i32(i32(Bw_error.bw_einval))
 	}
-	return C.bw_join_wpa2(&bw_m1_host.dev, q + 8, uint(m1_get32(q)), q + 40, uint(m1_get32(q + 4)))
+	result := C.bw_join_wpa2(&bw_m1_host.dev, q + 8, uint(m1_get32(q)), q + 40, uint(m1_get32(q + 4)))
+	if result == 0 {
+		bw_m1_join_generation++
+		if bw_m1_join_generation == 0 {
+			bw_m1_join_generation = 1
+		}
+	}
+	return result
 
 	}
 }

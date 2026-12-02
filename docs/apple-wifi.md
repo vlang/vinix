@@ -40,6 +40,15 @@ command `wifi-ctl join 'SSID'` also prompts for the passphrase with echo disable
 `/dev/wlan0` remains the control/raw Ethernet ABI; applications use the IP stack
 after association.
 
+After a successful WPA2 connection on the M1, Settings and `wifi-ctl join`
+remember the last network for the signed-in account. The account's home holds
+a private `~/.vinix-wifi` file with the SSID and the derived WPA2 key. This
+key can authenticate to that network and should be treated as a secret.
+On the next desktop sign-in, Vinix reconnects in the background when it finds
+the saved secured network and the radio is on. A persistent home is required
+for this to work across reboots. Use `wifi-ctl forget` as that account to clear
+the saved connection.
+
 ## What the M1 needs before the link comes up
 
 Until November 30, 2026 the driver could not have worked on the hardware, for two

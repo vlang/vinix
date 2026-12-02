@@ -321,6 +321,131 @@ fn load(fd i32, directory &char) {
 	}
 }
 
+fn bcm4378(s &u8) bool {
+	return unsafe { C.memcmp(s + 120, c'apple,shikoku', 14) == 0 }
+}
+
+fn next_join_generation(previous u32) u32 {
+	return if previous == ~u32(0) { u32(1) } else { previous + 1 }
+}
+
+fn valid_passphrase_request(q &u8) bool {
+	unsafe {
+		size := le32(q)
+		count := le32(q + 4)
+		if size < 1 || size > 32 || count < 8 || count > 63 { return false }
+		for i in u32(0) .. count {
+			if q[40 + i] < 32 || q[40 + i] > 126 { return false }
+		}
+		return true
+	}
+}
+
+// Status polling distinguishes ioctl acceptance from a completed WPA2
+// handshake. The generation identifies the join even if the radio is toggled
+// and a different join finishes before this process is scheduled again.
+fn wait_for_link(fd i32, tracked bool, generation u32) bool {
+	unsafe {
+		for _ in 0 .. 310 {
+			mut s := [256]u8{}
+			if C.ioctl(fd, C.BW_IOCTL_STATUS, &s[0]) < 0
+				|| (tracked && le32(&s[176]) != generation) {
+				return false
+			}
+			state := le32(&s[0])
+			if state != 4 { return state == 5 }
+			pause_ms(100)
+		}
+		C.fprintf(C.vkw_stderr(), c'Authentication deadline exceeded.\n')
+		return false
+	}
+}
+
+fn join_passphrase(fd i32, q &u8, interactive bool) i32 {
+	unsafe {
+		defer { wipe(q, 104) }
+		if !valid_passphrase_request(q) { return 1 }
+		mut s := [256]u8{}
+		if C.ioctl(fd, C.BW_IOCTL_STATUS, &s[0]) < 0 { return 1 }
+		previous := le32(&s[176])
+		tracked := bcm4378(&s[0]) && previous != 0
+		generation := next_join_generation(previous)
+		mut profile := [profile_size]u8{}
+		defer { wipe(&profile[0], sizeof(profile)) }
+		rc := C.ioctl(fd, C.BW_IOCTL_JOIN, q)
+		error := C.vkw_errno()
+		derived := rc == 0 && tracked && derive_profile(q, &profile[0])
+		wipe(q, 104)
+		C.vkw_set_errno(error)
+		if rc < 0 {
+			C.perror(c'WPA2 join')
+			return 1
+		}
+		if !wait_for_link(fd, tracked, generation) {
+			if interactive && C.ioctl(fd, C.BW_IOCTL_STATUS, &s[0]) == 0 && le32(&s[0]) != 4 {
+				show(fd)
+			}
+			return 1
+		}
+		if interactive {
+			show(fd)
+			C.printf(c'Layer-2 link authenticated. This driver does not provide an IP stack.\n')
+		}
+		if bcm4378(&s[0]) && (!derived || !save_profile(&profile[0])) {
+			C.fprintf(C.vkw_stderr(), c'Connected, but could not save the Wi-Fi network.\n')
+			return 3
+		}
+		return 0
+	}
+}
+
+fn saved_network_visible(fd i32, q &u8) bool {
+	unsafe {
+		if C.ioctl(fd, C.BW_IOCTL_SCAN, nil) < 0 { return false }
+		for attempt in 0 .. 161 {
+			mut out := [1552]u8{}
+			if C.ioctl(fd, C.BW_IOCTL_NETWORKS, &out[0]) < 0 || valid_networks(&out[0]) == 0 {
+				return false
+			}
+			if le32(&out[8]) != 0 {
+				if attempt < 160 { pause_ms(100) }
+				continue
+			}
+			if le32(&out[12]) != 0 { return false }
+			for i in u32(0) .. le32(&out[4]) {
+				entry := &out[0] + 16 + i * 48
+				if entry[1] == 1 && entry[0] == le32(q)
+					&& C.memcmp(entry + 16, q + 8, entry[0]) == 0 {
+					return true
+				}
+			}
+			return false
+		}
+		return false
+	}
+}
+
+fn reconnect() i32 {
+	unsafe {
+		mut q := [104]u8{}
+		defer { wipe(&q[0], sizeof(q)) }
+		loaded := read_profile(&q[0])
+		if loaded <= 0 { return -loaded }
+		fd := C.open(c'/dev/wlan0', C.O_RDWR | C.O_NONBLOCK | C.O_CLOEXEC)
+		if fd < 0 { return 0 }
+		defer { C.close(fd) }
+		mut s := [256]u8{}
+		if C.ioctl(fd, C.BW_IOCTL_STATUS, &s[0]) < 0 || !bcm4378(&s[0])
+			|| le32(&s[0]) != 3 || le32(&s[160]) != 1 || le32(&s[164]) != 0 || le32(&s[176]) == 0 {
+			return 0
+		}
+		if !saved_network_visible(fd, &q[0]) { return 0 }
+		if C.ioctl(fd, C.BW_IOCTL_JOIN, &q[0]) < 0 { return 1 }
+		wipe(&q[0], sizeof(q))
+		return if wait_for_link(fd, true, next_join_generation(le32(&s[176]))) { 0 } else { 1 }
+	}
+}
+
 @[export: 'main']
 pub fn cli_main(argc i32, argv &&char) i32 {
 	unsafe {
@@ -329,9 +454,11 @@ pub fn cli_main(argc i32, argv &&char) i32 {
 		C.signal(C.SIGTERM, interrupted)
 		C.signal(C.SIGHUP, interrupted)
 		if argc < 2 {
-			C.fprintf(C.vkw_stderr(), c'Usage: %s status | status-raw FILE | load DIRECTORY | on | off | scan | networks | join SSID | stop\n', argv[0])
+			C.fprintf(C.vkw_stderr(), c'Usage: %s status | status-raw FILE | load DIRECTORY | on | off | scan | networks | join SSID | reconnect | forget | stop\n', argv[0])
 			return 2
 		}
+		if C.strcmp(argv[1], c'reconnect') == 0 && argc == 2 { return reconnect() }
+		if C.strcmp(argv[1], c'forget') == 0 && argc == 2 { return forget_profile() }
 		fd := C.open(c'/dev/wlan0', C.O_RDWR | C.O_NONBLOCK | C.O_CLOEXEC)
 		if fd < 0 { die(c'/dev/wlan0 (requires vinix.apple_wifi=1 and a supported J313 DT)') }
 		if C.strcmp(argv[1], c'status') == 0 && argc == 2 {
@@ -357,6 +484,12 @@ pub fn cli_main(argc i32, argv &&char) i32 {
 			result := networks(fd, 0)
 			C.close(fd)
 			return result
+		} else if C.strcmp(argv[1], c'join-request') == 0 && argc == 2 {
+			mut q := [104]u8{}
+			defer { wipe(&q[0], sizeof(q)) }
+			result := if read_exact(0, &q[0], sizeof(q)) { join_passphrase(fd, &q[0], false) } else { 1 }
+			C.close(fd)
+			return result
 		} else if C.strcmp(argv[1], c'join') == 0 && argc == 3 {
 			size := C.strlen(argv[2])
 			if size == 0 || size > 32 {
@@ -369,31 +502,10 @@ pub fn cli_main(argc i32, argv &&char) i32 {
 			put32(&q[4], u32(count))
 			C.memcpy(&q[8], argv[2], size)
 			C.memcpy(&q[40], &wifi_password[0], count)
-			rc := C.ioctl(fd, C.BW_IOCTL_JOIN, &q[0])
-			error := C.vkw_errno()
-			wipe(&q[0], 104)
 			wipe(&wifi_password[0], 64)
-			C.vkw_set_errno(error)
-			if rc < 0 { die(c'WPA2 join') }
-			for i := u32(0); i < 310; i++ {
-				mut s := [256]u8{}
-				status(fd, &s[0])
-				if le32(&s[0]) == 5 {
-					show(fd)
-					C.printf(c'Layer-2 link authenticated. This driver does not provide an IP stack.\n')
-					C.close(fd)
-					return 0
-				}
-				if le32(&s[0]) == 6 {
-					show(fd)
-					C.close(fd)
-					return 1
-				}
-				pause_ms(100)
-			}
-			C.fprintf(C.vkw_stderr(), c'Authentication deadline exceeded.\n')
+			result := join_passphrase(fd, &q[0], true)
 			C.close(fd)
-			return 1
+			return result
 		} else if C.strcmp(argv[1], c'stop') == 0 && argc == 2 {
 			if C.ioctl(fd, C.BW_IOCTL_STOP, nil) < 0 { die(c'stop') }
 			show(fd)

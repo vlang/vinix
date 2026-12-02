@@ -4,6 +4,7 @@ module main
 import fixturehost
 import hosttest
 import applehost
+import guesthost
 import json2
 import os
 
@@ -210,8 +211,53 @@ fn (c Config) execute() ! {
 	receipt['scenarios'] = rows
 	json_write(c.output('validation.json'), json2.Any(receipt))!
 	println('PASS original/V Wi-Fi control all 11 scenarios, C ABI and ASan/UBSan')
+	c.verify_profiles()!
 	C.fflush(unsafe { nil })
 	if c.arch != '' { c.native_build(quotes)! }
+}
+
+fn (c Config) profile_scenario(home string, scenario string) ! {
+	mut env := applehost.environment()
+	env['HOME'] = home
+	env['UBSAN_OPTIONS'] = 'halt_on_error=1'
+	result := applehost.capture_result([c.output('v-host'), scenario], env, c.caller_arch, '')!
+	if result.status != 0 {
+		return error('Wi-Fi profile scenario ${scenario} failed: ${result.stderr}')
+	}
+}
+
+fn (c Config) verify_profiles() ! {
+	home := c.output('home')
+	os.mkdir(home)!
+	profile := append_path(home, '.vinix-wifi')
+	c.profile_scenario(home, 'reconnect-missing')!
+	for command in ['remember-failed', 'remember-superseded'] {
+		c.profile_scenario(home, command)!
+		if os.exists(profile) { return error('An unauthenticated Wi-Fi attempt wrote a profile') }
+	}
+	for command in ['remember-cli', 'remember'] {
+		c.profile_scenario(home, command)!
+		info := os.lstat(profile)!
+		if info.get_filetype() != .regular || info.mode & 0o777 != 0o600 {
+			return error('Wi-Fi profile permission check failed')
+		}
+		data := os.read_bytes(profile)!
+		if data.len != 69 || data[..9].hex() != '565750310474657374'
+			|| data[37..].hex() != 'a8f6fbf02bfbd7ddd27249ac101487ff51c245b2c34c2efe46b6e680b367ee32' {
+			return error('Wi-Fi profile does not contain the expected SSID and derived key')
+		}
+	}
+	for command in ['remember-failed', 'remember-superseded', 'reconnect-disabled', 'reconnect-open', 'reconnect'] {
+		c.profile_scenario(home, command)!
+	}
+	os.chmod(profile, 0o644)!
+	c.profile_scenario(home, 'reconnect-invalid')!
+	os.chmod(profile, 0o600)!
+	os.write_file(profile, 'malformed')!
+	c.profile_scenario(home, 'reconnect-invalid')!
+	c.profile_scenario(home, 'forget')!
+	if os.exists(profile) { return error('Forget left the profile behind') }
+	println('PASS Wi-Fi profile save, authentication tracking, permissions, reconnect and forget')
 }
 
 fn (c Config) native_build(quotes []string) ! {
@@ -223,7 +269,13 @@ fn (c Config) native_build(quotes []string) ! {
 		mut versions := os.ls(gcc_root)!
 		versions.sort()
 		if versions.len == 0 { return error('No AArch64 GCC installation') }
-		[hosttest.env_default('CC_AARCH64', '/opt/homebrew/opt/llvm/bin/clang'), '--target=aarch64-linux-musl', '--sysroot=' + c.path('build-aarch64-userland/sysroot'), '--gcc-install-dir=' + append_path(gcc_root, versions.last())]
+		default_sysroot := c.path('build-aarch64-userland/sysroot')
+		sysroot := hosttest.env_default('VINIX_AARCH64_SYSROOT', if os.is_dir(default_sysroot) {
+			default_sysroot
+		} else {
+			c.path('build-aarch64-userland/staging')
+		})
+		[hosttest.env_default('CC_AARCH64', '/opt/homebrew/opt/llvm/bin/clang'), '--target=aarch64-linux-musl', '--sysroot=' + sysroot, '--gcc-install-dir=' + append_path(gcc_root, versions.last())]
 	} else { [hosttest.env_default('CC_AMD64', '/opt/homebrew/Cellar/musl-cross/0.9.11/libexec/bin/x86_64-linux-musl-gcc')] }
 	flags := join(['-std=gnu11', '-O2', '-g', '-Wall', '-Wextra', '-Werror'], quiet, quotes, ['-iquote', c.work])
 	mut imports := map[string]json2.Any{}
@@ -242,8 +294,26 @@ fn (c Config) native_build(quotes []string) ! {
 	c.inherited(join(cc, flags, linker, ['-static', c.output('original/ctl_guest.c'), c.output('core-native.o'), serial, '-o', original_init]))!
 	command := applehost.guest_command(c.root, init, c.arch, c.kernel, c.guest, c.timeout, ['VINIX_WIFI_CTL_VM_PASS'], []string{})
 	json_write(c.output('native-inputs.json'), json2.Any({'arch': json2.Any(c.arch), 'object_imports': json2.Any(imports), 'fixture_sha256': json2.Any(hashes(init)!), 'original_fixture_sha256': json2.Any(hashes(original_init)!), 'kernel_sha256': json2.Any(hashes(append_path(c.kernel, 'bin/vinix'))!), 'expected_scenarios': strings(scenarios), 'command': strings(command)}))!
-	if !c.build_only { applehost.guest(init, c.arch, c.kernel, c.guest, c.timeout, ['VINIX_WIFI_CTL_VM_PASS'], []string{})!; println('PASS all 11 native Wi-Fi control scenarios ' + c.arch) }
-	else { println('PASS strict native Wi-Fi control fixture objects/ELF ' + c.arch) }
+	if c.build_only {
+		println('PASS strict native Wi-Fi control fixture objects/ELF ' + c.arch)
+		return
+	}
+	if c.arch == 'aarch64' {
+		c.verify_profile_reboot(init)!
+	} else {
+		applehost.guest(init, c.arch, c.kernel, c.guest, c.timeout, ['VINIX_WIFI_CTL_VM_PASS'], [])!
+	}
+	println('PASS native Wi-Fi control and profile scenarios ' + c.arch)
+}
+
+fn (c Config) verify_profile_reboot(init string) ! {
+	archive := guesthost.image(init, c.guest)!
+	launch := guesthost.launch_from(init, archive, c.guest, c.kernel, c.arch, true, c.root)!
+	command := guesthost.arm_home_launch(launch.command, c.guest, c.root)!.filter(it != '-no-reboot')
+	markers := ['VINIX_WIFI_CTL_PROFILE_SAVED', 'VINIX_WIFI_CTL_PROFILE_RESTORED', 'VINIX_WIFI_CTL_VM_PASS']
+	fixturehost.write(c.output('reboot-command.json'), json2.encode(command) + '\n')!
+	result := guesthost.boot(command, launch.env, c.guest, markers, [], c.timeout.int(), true)!
+	if result != 0 { return error('Wi-Fi profile reboot check failed') }
 }
 
 fn run() ! {

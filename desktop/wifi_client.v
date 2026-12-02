@@ -31,6 +31,7 @@ enum WifiResult {
 	network_gone
 	connect_failed
 	unsupported
+	save_failed
 }
 
 enum WifiAdapter {
@@ -330,6 +331,10 @@ fn wifi_wipe(data &u8, length int) {
 }
 
 fn join_wifi_with(mut io DeviceIO, network &WifiNetwork, password []u8) WifiResult {
+	return join_wifi_request(mut io, network, password, false)
+}
+
+fn join_wifi_request(mut io DeviceIO, network &WifiNetwork, password []u8, remember bool) WifiResult {
 	if network.ssid_len < 1 || network.ssid_len > 32 || password.len > wifi_password_max
 		|| (network.secure && password.len < 8) || (!network.secure && password.len != 0)
 		|| !wifi_password_printable(password) {
@@ -364,6 +369,16 @@ fn join_wifi_with(mut io DeviceIO, network &WifiNetwork, password []u8) WifiResu
 			for j, byte in password {
 				request[40 + j] = byte
 			}
+			if remember && state.adapter == .bcm4378 && desktop_wifi_ctl_available() {
+				match desktop_run_wifi_ctl(c'join-request', request) {
+					0 { return .ok }
+					3 << 8 { return .save_failed }
+					// An older wifi-ctl can still be present after a live
+					// Settings update. Its unknown-command exit permits the ioctl.
+					2 << 8, 127 << 8 {}
+					else { return .connect_failed }
+				}
+			}
 			join_error := wifi_ioctl_with(mut io, fd, wifi_ioctl_join, mut request)
 			return match join_error {
 				.none { .ok }
@@ -377,7 +392,13 @@ fn join_wifi_with(mut io DeviceIO, network &WifiNetwork, password []u8) WifiResu
 
 fn join_wifi(network &WifiNetwork, password []u8) WifiResult {
 	mut io := PosixDeviceIO{}
-	return join_wifi_with(mut io, network, password)
+	return join_wifi_request(mut io, network, password, true)
+}
+
+fn reconnect_saved_wifi() {
+	if desktop_run_wifi_ctl(c'reconnect', []) != 0 {
+		eprintln('vinix-desktop: could not reconnect to the saved Wi-Fi network')
+	}
 }
 
 fn read_wifi(mut out WifiState) WifiResult {

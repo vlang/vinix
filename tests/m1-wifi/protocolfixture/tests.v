@@ -355,6 +355,33 @@ fn test_bad_credentials() {
 		fake := fixture()
 		C.assert(start(fake) == 0)
 		C.assert(C.bw_join_wpa2(fake.device, &u8(c'test'), 33, &u8(c'123'), 3) == i32(C.BW_EINVAL) && fake.device.state == i32(C.BW_READY))
+		bad := &char(c'ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAx')
+		C.assert(C.bw_join_wpa2(fake.device, &u8(c'test'), 4, &u8(bad), 64) == i32(C.BW_EINVAL))
+		C.assert(fake.keys == 0 && fake.device.state == i32(C.BW_READY))
+		destroy(fake)
+	}
+}
+
+fn test_remembered_key() {
+	unsafe {
+		fake := fixture()
+		C.assert(start(fake) == 0)
+		fake.expect_pmk = true
+		fake.withhold_key = 1
+		key := &char(c'ABABABABABABABABABABABABABABABABabababababababababababababababab')
+		C.assert(C.bw_join_wpa2(fake.device, &u8(c'test'), 4, &u8(key), 64) == 0)
+		C.assert(fake.device.state == i32(C.BW_JOINING))
+		send_event(fake, 46, 7, 0)
+		C.assert(C.bw_poll(fake.device, 64) >= 0 && fake.device.state == i32(C.BW_READY))
+		C.assert(fake.device.error == i32(C.BW_ENOLINK) && fake.stopped == 0)
+		C.assert(C.bw_join_wpa2(fake.device, &u8(c'test'), 4, &u8(key), 64) == 0)
+		fake.time += 31000000
+		C.assert(C.bw_poll(fake.device, 64) >= 0 && fake.device.state == i32(C.BW_READY))
+		C.assert(fake.device.error == i32(C.BW_ETIME) && fake.stopped == 0)
+		fake.expect_pmk = false
+		fake.withhold_key = 0
+		join(fake)
+		C.assert(fake.device.state == i32(C.BW_LINK) && fake.device.error == 0)
 		destroy(fake)
 	}
 }
@@ -487,6 +514,7 @@ pub fn fixture_main() i32 {
 		protocol_tests++
 		C.printf(c'PASS test_unknown_packet_id\n')
 		test_bad_credentials()
+		test_remembered_key()
 		protocol_tests++
 		C.printf(c'PASS test_bad_credentials\n')
 		test_radio_and_scan()

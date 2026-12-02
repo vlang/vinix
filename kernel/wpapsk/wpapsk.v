@@ -39,6 +39,9 @@ pub fn sha1_new() Sha1 {
 
 fn rotate(n u32, bits int) u32 { return (n << bits) | (n >> (32 - bits)) }
 
+// All indices in these routines are bounded by the fixed work buffers and
+// the validated credential sizes. The code also runs without V's runtime.
+@[direct_array_access]
 fn (mut s Sha1) compress() {
 	mut w := [80]u32{}
 	for i in 0 .. 16 {
@@ -82,6 +85,7 @@ fn (mut s Sha1) compress() {
 	s.state[4] += e
 }
 
+@[direct_array_access]
 pub fn (mut s Sha1) byte(value u8) {
 	s.block[s.used] = value
 	s.used++
@@ -96,6 +100,7 @@ pub fn (mut s Sha1) update(data &u8, size u32) {
 	for i in u32(0) .. size { s.byte(unsafe { data[i] }) }
 }
 
+@[direct_array_access]
 pub fn (mut s Sha1) finish() [20]u8 {
 	bits := s.length * 8
 	s.byte(0x80)
@@ -106,6 +111,7 @@ pub fn (mut s Sha1) finish() [20]u8 {
 	return result
 }
 
+@[direct_array_access]
 pub fn hmac_sha1(key &u8, key_size u32, data &u8, size u32) [20]u8 {
 	mut k := [64]u8{}
 	if key_size > 64 {
@@ -142,6 +148,7 @@ mut:
 
 // PBKDF2-HMAC-SHA1 of 4096 rounds, as 802.11 makes the key of a network of its
 // passphrase and name. False, and nothing in `pmk` (32 bytes), if they cannot be one.
+@[direct_array_access]
 pub fn derive_pmk(passphrase &u8, passphrase_size u32, ssid &u8, ssid_size u32, pmk &u8) bool {
 	if passphrase_size < 8 || passphrase_size > 63 || ssid_size == 0 || ssid_size > 32 {
 		return false

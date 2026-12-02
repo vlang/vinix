@@ -2,6 +2,8 @@
 @[translated]
 module ctlfixture
 
+#include <sys/reboot.h>
+
 @[typedef]
 struct C.FILE {}
 
@@ -16,6 +18,9 @@ fn C.waitpid(i32, &i32, i32) i32
 fn C.WIFEXITED(i32) i32
 fn C.WEXITSTATUS(i32) i32
 fn C.mkdir(&char, u32) i32
+fn C.setenv(&char, &char, i32) i32
+fn C.access(&char, i32) i32
+fn C.reboot(i32) i32
 fn C.pause() i32
 
 @[c_extern]
@@ -51,6 +56,27 @@ fn scenario(name &char, expected i32) {
 	}
 }
 
+fn check_profile_reboot() {
+	unsafe {
+		// mke2fs creates lost+found on the external home volume. A fresh
+		// initramfs never contains it.
+		if C.access(c'/root/lost+found', 0) != 0 { return }
+		C.assert(C.setenv(c'HOME', c'/root', 1) == 0)
+		if C.access(c'/root/.vinix-wifi', 0) != 0 {
+			scenario(c'remember', 0)
+			C.assert(C.access(c'/root/.vinix-wifi', 0) == 0)
+			C.puts(c'VINIX_WIFI_CTL_PROFILE_SAVED')
+			C.fflush(C.stdout)
+			C.reboot(C.RB_AUTOBOOT)
+			C.assert(false)
+		}
+		scenario(c'reconnect', 0)
+		scenario(c'forget', 0)
+		C.assert(C.access(c'/root/.vinix-wifi', 0) != 0)
+		C.puts(c'VINIX_WIFI_CTL_PROFILE_RESTORED')
+	}
+}
+
 fn guest_main() i32 {
 	unsafe {
 		cases := [&char(c'status'), &char(c'on'), &char(c'off'), &char(c'networks'), &char(c'invalid'),
@@ -70,6 +96,19 @@ fn guest_main() i32 {
 		scenario(c'load', 0)
 		bundle_file(c'txcap.blob', 0, 0)
 		scenario(c'load-bad', 1)
+		C.assert(C.mkdir(c'/tmp/wifi-profile-fixture', 0o700) == 0)
+		C.assert(C.setenv(c'HOME', c'/tmp/wifi-profile-fixture', 1) == 0)
+		scenario(c'reconnect-missing', 0)
+		scenario(c'remember-failed', 0)
+		scenario(c'remember-superseded', 0)
+		C.assert(C.access(c'/tmp/wifi-profile-fixture/.vinix-wifi', 0) != 0)
+		scenario(c'remember', 0)
+		scenario(c'reconnect-disabled', 0)
+		scenario(c'reconnect-open', 0)
+		scenario(c'reconnect', 0)
+		scenario(c'forget', 0)
+		C.assert(C.access(c'/tmp/wifi-profile-fixture/.vinix-wifi', 0) != 0)
+		check_profile_reboot()
 		C.puts(c'VINIX_WIFI_CTL_VM_PASS')
 		C.fflush(C.stdout)
 		for { C.pause() }

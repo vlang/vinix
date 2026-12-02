@@ -198,6 +198,7 @@ pub mut:
 	keyed           u8
 	mac             [6]u8
 	bssid           [6]u8
+	join_with_pmk   u8
 	radio_on        u8
 	scan_pending    u8
 	scan_sync       u16
@@ -1691,6 +1692,21 @@ pub fn wifi_scan_event(d &C.bw_device, status u32, p &u8, n uint) i32 {
 	}
 }
 
+// A remembered key can go stale between boots. Keep the radio available for
+// the user to enter a new password. Transport failures still stop it.
+fn wifi_association_failed(d &C.bw_device, e i32) i32 {
+	unsafe {
+		if d.state != i32(Bw_state.bw_joining) || d.join_with_pmk == 0 {
+			return wifi_fail(d, e)
+		}
+		d.state = i32(Bw_state.bw_ready)
+		d.error = e
+		d.associated = 0
+		d.keyed = 0
+		return 0
+	}
+}
+
 @[export: 'vinix_bw_core_event_message']
 pub fn wifi_event_message(d &C.bw_device, p &u8, n uint) i32 {
 	unsafe {
@@ -1759,7 +1775,7 @@ pub fn wifi_event_message(d &C.bw_device, p &u8, n uint) i32 {
 	}
 	if type_ == u32(0) {
 		if status {
-			return wifi_fail(d, i32(i32(Bw_error.bw_enolink)))
+			return wifi_association_failed(d, i32(Bw_error.bw_enolink))
 		}
 		if !wifi_mac_ok(p + 48) {
 			return i32(i32(Bw_error.bw_eproto))
@@ -1770,10 +1786,10 @@ pub fn wifi_event_message(d &C.bw_device, p &u8, n uint) i32 {
 		if status == u32(6) {
 			d.keyed = u8(1)
 		} else if status == u32(7) {
-			return wifi_fail(d, i32(i32(Bw_error.bw_enolink)))
+			return wifi_association_failed(d, i32(Bw_error.bw_enolink))
 		}
 	} else if type_ == u32(5) || type_ == u32(6) || type_ == u32(11) || type_ == u32(12) || (type_ == u32(16) && !(flags & u32(1))) {
-		return wifi_fail(d, i32(i32(Bw_error.bw_enolink)))
+		return wifi_association_failed(d, i32(Bw_error.bw_enolink))
 	}
 	if i32(d.associated) && i32(d.keyed) {
 		d.state = i32(Bw_state.bw_link)
@@ -1939,8 +1955,12 @@ pub fn bw_poll(d &C.bw_device, budget u32) i32 {
 		d.scan_pending = u8(0)
 		d.scan_error = i32(Bw_error.bw_etime)
 	}
-	if (u32(d.state) == u32(i32(Bw_state.bw_joining)) && now >= d.join_deadline) || (i32(d.flow_pending) && now >= d.flow_deadline) {
+	if i32(d.flow_pending) && now >= d.flow_deadline {
 		return wifi_fail(d, i32(i32(Bw_error.bw_etime)))
+	}
+	if d.state == i32(Bw_state.bw_joining) && now >= d.join_deadline {
+		e := wifi_association_failed(d, i32(Bw_error.bw_etime))
+		if e != 0 { return e }
 	}
 	e := wifi_replenish(d)
 	return if e { e } else { i32(done) }
@@ -2408,16 +2428,45 @@ pub fn bw_networks(d &C.bw_device, out &u8, capacity uint) i32 {
 	}
 }
 
+fn wifi_hex_digit(byte u8) int {
+	if byte >= `0` && byte <= `9` {
+		return int(byte - `0`)
+	}
+	lower := byte | 0x20
+	if lower >= `a` && lower <= `f` {
+		return int(lower - `a`) + 10
+	}
+	return -1
+}
+
 @[export: 'bw_join_wpa2']
 pub fn bw_join_wpa2(d &C.bw_device, ssid &u8, sn uint, pass &u8, pn uint) i32 {
 	unsafe {
-	if (uint(d) == 0) || u32(d.state) != u32(i32(Bw_state.bw_ready)) || !d.radio_on || i32(d.scan_pending) || (uint(ssid) == 0) || !sn || sn > uint(32) || (uint(pass) == 0) || pn < uint(8) || pn > uint(63) {
+	if (uint(d) == 0) || u32(d.state) != u32(i32(Bw_state.bw_ready)) || !d.radio_on || i32(d.scan_pending) || (uint(ssid) == 0) || !sn || sn > uint(32) || (uint(pass) == 0) || pn < uint(8) || pn > uint(64) {
 		return i32(i32(Bw_error.bw_einval))
 	}
-	for i := uint(0); i < pn; i++ {
-		if i32(pass[i]) < 32 || i32(pass[i]) > 126 {
-			return i32(i32(Bw_error.bw_einval))
+	mut pmk := [68]u8{}
+	defer { wifi_erase(&pmk[0], sizeof(pmk)) }
+	// Firmware command 268 accepts a binary PMK or an ASCII passphrase.
+	if pn == 64 {
+		wifi_s16(&pmk[0], 32)
+		for i in 0 .. 32 {
+			high := wifi_hex_digit(pass[i * 2])
+			low := wifi_hex_digit(pass[i * 2 + 1])
+			if high < 0 || low < 0 {
+				return i32(Bw_error.bw_einval)
+			}
+			pmk[4 + i] = u8(high << 4 | low)
 		}
+	} else {
+		wifi_s16(&pmk[0], u16(pn))
+		wifi_s16(&pmk[2], 1)
+		for i := uint(0); i < pn; i++ {
+			if i32(pass[i]) < 32 || i32(pass[i]) > 126 {
+				return i32(Bw_error.bw_einval)
+			}
+		}
+		C.memcpy(&pmk[4], pass, pn)
 	}
 	// RSN IE: WPA2-PSK + CCMP only; never fall back to an open network.
 
@@ -2459,10 +2508,6 @@ pub fn bw_join_wpa2(d &C.bw_device, ssid &u8, sn uint, pass &u8, pn uint) i32 {
 	if __c2v_condition_68 {
 		return wifi_fail(d, e)
 	}
-	pmk := [68]u8{}
-	wifi_s16(voidptr( &pmk[0] ), u16(pn))
-	wifi_s16(voidptr( &pmk[0]  + 2), u16(1))
-	C.memcpy(voidptr( &pmk[0]  + 4), voidptr(pass), pn)
 	e = wifi_command(d, u32(268), voidptr( &pmk[0] ), sizeof([68]u8), voidptr((voidptr(0))), uint(0), (voidptr(0)))
 	wifi_erase(voidptr( &pmk[0] ), sizeof([68]u8))
 	if e {
@@ -2473,6 +2518,8 @@ pub fn bw_join_wpa2(d &C.bw_device, ssid &u8, sn uint, pass &u8, pn uint) i32 {
 	C.memcpy(voidptr( &join[0]  + 4), voidptr(ssid), sn)
 	d.keyed = u8(0)
 	d.associated = d.keyed
+	d.join_with_pmk = u8(pn == 64)
+	d.error = 0
 	d.state = i32(Bw_state.bw_joining)
 	d.join_deadline = d.ops.time_us(voidptr(d.cookie)) + u64(30000000)
 	e = wifi_command(d, u32(26), voidptr( &join[0] ), sizeof([36]u8), voidptr((voidptr(0))), uint(0), (voidptr(0)))

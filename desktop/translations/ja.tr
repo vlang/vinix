@@ -1324,6 +1324,9 @@ settings.wifi.join.gone
 settings.wifi.join.failed
 このネットワークに接続できませんでした。
 -----
+settings.wifi.join.save_failed
+接続しましたが、ネットワークを保存できませんでした。
+-----
 settings.wifi.join.unsupported
 このアダプタには暗号化されたネットワークが必要です。
 -----

@@ -205,6 +205,7 @@ fn wifi_result_text(result WifiResult) string {
 		.network_gone { tr('settings.wifi.join.gone') }
 		.connect_failed { tr('settings.wifi.join.failed') }
 		.unsupported { tr('settings.wifi.join.unsupported') }
+		.save_failed { tr('settings.wifi.join.save_failed') }
 		else { '' }
 	}
 }

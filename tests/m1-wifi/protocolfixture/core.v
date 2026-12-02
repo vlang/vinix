@@ -50,6 +50,7 @@ mut:
 	core_count u32
 	max_rx u16
 	state         i32
+	error         i32
 	revision      u8
 	pcie_revision u8
 	ram_size      u32
@@ -188,6 +189,7 @@ mut:
 	no_ack                 i32
 	unsupported_supplicant i32
 	withhold_key           i32
+	expect_pmk             bool
 	bad_shared             i32
 	malformed_scan         i32
 	max_rx                 u16
@@ -378,8 +380,15 @@ fn handle_control(fake &Fake, message &u8) {
 		if command == 2 { fake.radio_up++ }
 		if command == 3 { fake.radio_down++ }
 		if command == 268 {
-			C.assert(length == 68 && le16(input) == 12 && le16(input + 2) == 1)
-			C.assert(C.memcmp(input + 4, c'correct-pass', 12) == 0)
+			C.assert(length == 68)
+			if fake.expect_pmk {
+				C.assert(le16(input) == 32 && le16(input + 2) == 0)
+				for i in 0 .. 32 { C.assert(input[4 + i] == u8(0xab)) }
+				for i in 36 .. 68 { C.assert(input[i] == 0) }
+			} else {
+				C.assert(le16(input) == 12 && le16(input + 2) == 1)
+				C.assert(C.memcmp(input + 4, c'correct-pass', 12) == 0)
+			}
 			fake.keys++
 		}
 		if fake.no_ack == 0 {

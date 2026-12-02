@@ -1324,6 +1324,9 @@ Esta red ya no está disponible. Busca de nuevo.
 settings.wifi.join.failed
 No se pudo conectar a esta red.
 -----
+settings.wifi.join.save_failed
+Conexión establecida, pero no se pudo guardar la red.
+-----
 settings.wifi.join.unsupported
 Este adaptador requiere una red protegida.
 -----

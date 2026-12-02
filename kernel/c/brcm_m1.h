@@ -30,12 +30,14 @@ struct bw_m1_plan {
  * STATUS: state@0,error@4,revision@8,dart_error@12,rx64@16,tx64@24,
  *         MAC@32,OTP module@40,vendor@56,revision@72,silicon@88,
  *         antenna@104,board@120 (32 bytes),drops64@152,
- *         radio_on@160,scanning@164,network_count@168,scan_error@172.
+ *         radio_on@160,scanning@164,network_count@168,scan_error@172,
+ *         BCM4378 join generation@176.
  * UPLOAD: part@0,total@4,offset@8,count@12,data[4096]@16.
  *         part 0 firmware,1 NVRAM text,2 CLM,3 TXCAP.
  * BOOT: revision@0,module[16]@8,vendor[16]@24,modrev[16]@40,
  *       antenna[16]@56,board[32]@72; other bytes MUST be zero.
- * JOIN: SSID length32@0,passphrase length32@4,SSID[32]@8,password[64]@40.
+ * JOIN: SSID length32@0,credential length32@4,SSID[32]@8,credential[64]@40.
+ *       BCM4378 accepts 8–63 printable passphrase bytes or a 64-digit hex PMK.
  * RADIO: enabled32@0; zero takes the firmware radio down, one brings it up.
  * SCAN: no argument; starts an asynchronous all-channel scan.
  * NETWORKS: version32@0,count32@4,scanning32@8,error32@12, then 32

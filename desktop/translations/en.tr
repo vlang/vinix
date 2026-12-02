@@ -1324,6 +1324,9 @@ This network is no longer available. Scan again.
 settings.wifi.join.failed
 Could not connect to this network.
 -----
+settings.wifi.join.save_failed
+Connected, but the network could not be saved.
+-----
 settings.wifi.join.unsupported
 This adapter requires a secured network.
 -----

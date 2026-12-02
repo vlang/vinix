@@ -125,6 +125,15 @@ in ARM and x86 QEMU using `run-ctl-vm --arch aarch64|x86_64
 --kernel-dir <isolated-kernel> --state-dir <new-directory>`. These fixtures
 check control messages, polling, terminal restoration, credential wiping and
 file validation; physical firmware/association remain unverified.
+The profile checks run the utility in separate processes sharing a temporary
+home. They cover authenticated saves from both entry points, rejection of a
+superseded join, the stored WPA2 key and file mode, secured-network matching
+on reconnect, malformed profiles and forgetting the saved connection.
+The AArch64 QEMU run also saves to a disk-backed ext2 home and reboots before
+reconnecting with the saved key. This passed with the kernel based on
+`6045ead78` plus the profile change. Logs and checksums are in
+`~/.local/state/vinix/m1-wifi-profile.A18l9v/`.
+
 The device model and guest controller now live in `ctlfixture/` as V; all
 33 original assertions and 11 scenarios remain. `run-control` compares
 exit codes, stdout and stderr with the immutable original C fixture on both
