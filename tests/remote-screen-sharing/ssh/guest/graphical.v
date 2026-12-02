@@ -7,6 +7,10 @@ import os
 import time
 
 fn configure_graphical_password() ! {
+	// The fixture creates disposable credentials. Use the same work factor as
+	// the account suite so CPU emulation does not dominate the login checks.
+	os.mkdir_all('/etc/vinix')!
+	os.write_file('/etc/vinix/auth.conf', 'scrypt_ln = 10\n')!
 	password := work + '/local-password'
 	os.write_file(password, 'localtestpass\n')!
 	defer { os.rm(password) or {} }

@@ -346,7 +346,7 @@ fn smoke() ! {
 	mut host_key := '/etc/ssh/ssh_host_ed25519_key'
 	mut listen_address := '127.0.0.1'
 	$if external_graphical_ssh ? {
-		// The kernel's Virtio Ethernet driver requests DHCP when it attaches.
+		// The kernel's Ethernet driver requests DHCP when it attaches.
 		host_key = '/root/graphical-host-key'
 		listen_address = '0.0.0.0'
 	} $else {

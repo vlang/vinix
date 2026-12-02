@@ -40,7 +40,7 @@ from the guest test controller.
 
 ## Graphical consent and lock
 
-The AArch64 check uses a built Vinix desktop and an account services root with
+The check uses a built Vinix desktop and an account services root with
 `vinix-session`, `vinix-authd` and `vinix-system` under `usr/sbin`. It starts
 the normal session manager and drives a local QEMU keyboard and tablet at
 1024 × 768. The runner signs in at the greeter, invites an SSH viewer from
@@ -48,13 +48,17 @@ Capture, and clicks **Share screen**. The RFB viewer checks for silence
 before approval and reads a nonblank composed desktop rectangle. After
 **Super+L**, the viewer sees EOF, the guest checks that the seat is inactive
 and the invitation is gone, and the runner verifies the greeter has painted.
-The check uses view-only access with the viewer inside the guest.
+The check uses disposable credentials with the account suite's scrypt work
+factor. View-only access is the default with the viewer inside the guest.
 
 ```sh
 v -path '@vlib|@vmodules|tests/hardware-platform|tools' run tests/remote-screen-sharing/ssh/graphical.v \
-  /path/to/vinix-kernel /path/to/staged-root /path/to/account-services \
+  aarch64 /path/to/vinix-kernel /path/to/staged-root /path/to/account-services \
   /path/to/vinix-desktop /path/to/new-state-dir
 ```
+
+Pass `x86_64` and matching native inputs for a UEFI guest with VGA and USB
+input devices. The architecture argument defaults to `aarch64`.
 
 ### Third-party client outside the guest
 
@@ -66,7 +70,7 @@ and reads the `framebuffer.ppm` written by the example client.
 
 ```sh
 v -path '@vlib|@vmodules|tests/hardware-platform|tools' run tests/remote-screen-sharing/ssh/graphical.v \
-  /path/to/vinix-kernel /path/to/staged-root /path/to/account-services \
+  aarch64 /path/to/vinix-kernel /path/to/staged-root /path/to/account-services \
   /path/to/vinix-desktop /path/to/new-state-dir /path/to/ppmtest
 ```
 
@@ -83,12 +87,12 @@ and painted the greeter again.
 ### One-shot viewer audio
 
 Use `--audio` to run the audio check with the runner's built-in RFB client.
-It needs host curl, a desktop build with viewer audio, and an AArch64 kernel
-and QEMU with VirtIO sound support.
+It needs host curl and a desktop build with viewer audio. The runner uses
+VirtIO sound on AArch64 and Intel HDA on x86-64.
 
 ```sh
 v -path '@vlib|@vmodules|tests/hardware-platform|tools' run tests/remote-screen-sharing/ssh/graphical.v \
-  /path/to/vinix-kernel /path/to/staged-root /path/to/account-services \
+  x86_64 /path/to/vinix-kernel /path/to/staged-root /path/to/account-services \
   /path/to/vinix-desktop /path/to/new-state-dir --audio
 ```
 

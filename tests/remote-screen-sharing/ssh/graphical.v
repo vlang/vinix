@@ -15,9 +15,13 @@ const guest_ssh_port = 22242
 const audio_frames = 12_000
 const approved_level = 7_000
 const denied_level = 13_000
+const login_marker = 'GRAPHICAL SSH wait for login'
 
 fn wait_marker(mut child os.Process, state string, marker string) ! {
-	deadline := time.sys_mono_now() + 55 * time.second
+	// UEFI, initramfs decompression and both SSH logins can take minutes on
+	// an emulated x86-64 CPU before the guest starts its greeter.
+	timeout := if marker == login_marker { 240 * time.second } else { 55 * time.second }
+	deadline := time.sys_mono_now() + timeout
 	for child.is_alive() && !hwhost.interrupted() && time.sys_mono_now() < deadline {
 		serial := os.read_file(state + '/boot/serial.log') or { '' }
 		if serial.contains('HWTEST FAIL ') {
@@ -104,7 +108,7 @@ fn greeter(mut monitor qmpclient.Monitor, state string, name string) !Greeter {
 }
 
 fn drive(mut monitor qmpclient.Monitor, mut child os.Process, state string, viewer string, ssh_port u16, audio bool) ! {
-	wait_marker(mut child, state, 'GRAPHICAL SSH wait for login')!
+	wait_marker(mut child, state, login_marker)!
 	login := greeter(mut monitor, state, '01-greeter')!
 	// The test creates the session owner first. The picker focuses that
 	// account's password field, while the older greeter starts with its name.
@@ -415,20 +419,23 @@ fn external_viewer(mut monitor qmpclient.Monitor, mut child os.Process, state st
 }
 
 fn run() ! {
-	if os.args.len !in [6, 7] {
-		return error('Usage: graphical KERNEL NETWORK_AND_ACCOUNT_ROOT SESSION_SERVICES_ROOT DESKTOP NEW_STATE_DIR [PPMTEST_EXECUTABLE | --audio]')
+	explicit_arch := os.args.len > 1 && os.args[1] in ['aarch64', 'x86_64']
+	arch := if explicit_arch { os.args[1] } else { 'aarch64' }
+	args := os.args[if explicit_arch { 2 } else { 1 }..]
+	if args.len !in [5, 6] {
+		return error('Usage: graphical [aarch64|x86_64] KERNEL NETWORK_AND_ACCOUNT_ROOT SESSION_SERVICES_ROOT DESKTOP NEW_STATE_DIR [PPMTEST_EXECUTABLE | --audio]')
 	}
 	root := hwhost.find_root(@FILE)!
-	host := hwhost.find_host(root, 'aarch64', '')!
-	kernel, input, services, desktop, state := os.abs_path(os.args[1]), os.abs_path(os.args[2]), os.abs_path(os.args[3]), os.abs_path(os.args[4]), os.abs_path(os.args[5])
-	audio := os.args.len == 7 && os.args[6] == '--audio'
-	viewer := if os.args.len == 7 && !audio { os.abs_path(os.args[6]) } else { '' }
+	host := hwhost.find_host(root, arch, '')!
+	kernel, input, services, desktop, state := os.abs_path(args[0]), os.abs_path(args[1]), os.abs_path(args[2]), os.abs_path(args[3]), os.abs_path(args[4])
+	audio := args.len == 6 && args[5] == '--audio'
+	viewer := if args.len == 6 && !audio { os.abs_path(args[5]) } else { '' }
 	external := viewer != '' || audio
 	if viewer != '' && !os.is_executable(viewer) {
 		return error('supply an executable LibVNCClient ppmtest')
 	}
 	if !os.is_file(kernel) || !os.is_executable(desktop) {
-		return error('supply a built AArch64 kernel and desktop executable')
+		return error('supply a built ${arch} kernel and desktop executable')
 	}
 	for file in ['/bin/busybox', '/usr/bin/ssh', '/usr/bin/ssh-keygen', '/usr/sbin/sshd',
 		'/usr/bin/vinix-auth', '/usr/sbin/vinix-account'] {
@@ -466,14 +473,19 @@ fn run() ! {
 	if external {
 		stage_viewer_credentials(state, stage, ssh_port, audio)!
 		guest_flags << ['-d', 'external_graphical_ssh']
+		nic := if arch == 'aarch64' { 'virtio-net-device' } else { 'e1000' }
 		network = ['-netdev', 'user,id=shares,restrict=on,hostfwd=tcp:127.0.0.1:${ssh_port}-10.0.2.15:${guest_ssh_port}',
-			'-device', 'virtio-net-device,netdev=shares']
+			'-device', '${nic},netdev=shares']
 	}
 	mut sound := []string{}
 	if audio {
 		guest_flags << ['-d', 'graphical_ssh_audio']
-		sound << ['-audiodev', 'wav,id=shareaudio,path=${state}/viewer.wav,out.frequency=48000',
-			'-device', 'virtio-sound-device,audiodev=shareaudio,streams=1']
+		sound << ['-audiodev', 'wav,id=shareaudio,path=${state}/viewer.wav,out.frequency=48000']
+		sound << if arch == 'aarch64' {
+			['-device', 'virtio-sound-device,audiodev=shareaudio,streams=1']
+		} else {
+			['-device', 'intel-hda', '-device', 'hda-output,audiodev=shareaudio,mixer=off']
+		}
 	}
 	guest := hwhost.build_program_with_flags(host, os.dir(@FILE) + '/guest', state + '/guest',
 		'init', ['.'], guest_flags)!
@@ -482,14 +494,20 @@ fn run() ! {
 	archive := hwhost.build_initramfs(guest, 'graphical-ssh', boot, stage)!
 	media := hwhost.boot_media(host, kernel, archive, '', boot)!
 	socket := state + '/qmp.sock'
-	args := ['-machine', 'virt,gic-version=3', '-device', 'ramfb', '-device', 'virtio-keyboard-device',
-		'-device', 'virtio-tablet-device', ...host.accelerator(), ...media, '-m', '1024', '-smp',
+	display := if arch == 'aarch64' {
+		['-machine', 'virt,gic-version=3', '-device', 'ramfb', '-device', 'virtio-keyboard-device',
+			'-device', 'virtio-tablet-device']
+	} else {
+		['-machine', 'q35,smm=off', '-vga', 'std', '-device', 'qemu-xhci,id=gui-input',
+			'-device', 'usb-kbd,bus=gui-input.0', '-device', 'usb-tablet,bus=gui-input.0']
+	}
+	qemu_args := [...display, ...host.accelerator(), ...media, '-m', '1024', '-smp',
 		'2', '-display', 'none', '-no-reboot', ...network, ...sound, '-serial',
 		'file:' + boot + '/serial.log', '-qmp', 'unix:${socket},server=on,wait=off']
-	os.write_file(state + '/qemu-argv.json', json2.encode([host.qemu, ...args]))!
+	os.write_file(state + '/qemu-argv.json', json2.encode([host.qemu, ...qemu_args]))!
 	hwhost.watch_interrupts()
 	mut child := os.new_process(host.qemu)
-	child.set_args(args)
+	child.set_args(qemu_args)
 	child.set_redirect_stdio_merged()
 	child.run()
 	defer {
@@ -503,7 +521,7 @@ fn run() ! {
 		&& time.sys_mono_now() < deadline {
 		time.sleep(50 * time.millisecond)
 	}
-	mut monitor := qmpclient.connect_bounded(socket, u64(time.sys_mono_now() + 170 * time.second),
+	mut monitor := qmpclient.connect_bounded(socket, u64(time.sys_mono_now() + 420 * time.second),
 		hwhost.interrupted)!
 	defer { monitor.close() }
 	drive(mut monitor, mut child, state, viewer, ssh_port, audio)!
@@ -512,7 +530,7 @@ fn run() ! {
 		child.wait()
 		check_audio_recording(state)!
 	}
-	println('HWTEST PASS graphical screen sharing through OpenSSH (aarch64). Evidence in ${state}')
+	println('HWTEST PASS graphical screen sharing through OpenSSH (${arch}). Evidence in ${state}')
 }
 
 fn main() {
