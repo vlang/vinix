@@ -3080,6 +3080,10 @@ records the native workflows and the remaining acceptance gates.
   descriptor with the native 9p driver on both architectures.
 - [ ] Qualify local databases, web/server workloads, SSH development and CI;
   provide automation/scheduled jobs with credentials and permissions under control.
+  [Loopback HTTPS](tests/development/tls.md#2-december-2026-qualification)
+  served the expected application response over TLS 1.2 and 1.3 as
+  UID/GID 1000 on both architectures and rejected untrusted certificates
+  and the wrong hostname.
   [Git over SSH](tests/network/development.md) passed as an ordinary account
   in Vinix guests on both architectures. [Scheduled native Go CI](tests/development/README.md#scheduled-go-ci-on-x86-64)
   passed two fresh builds and preserved an existing output on x86-64.
