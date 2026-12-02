@@ -54,6 +54,7 @@ fn test_image_receipts_match_payload_independently() ! {
 		apkprovenance.ruby_receipt_path:           matching
 		apkprovenance.go_receipt_path:             overwritten
 		apkprovenance.java_receipt_path:           matching
+		apkprovenance.firefox_receipt_path:        overwritten
 	}, '')!
 	image := capture_archive(path, Artifact{}, 'x86_64', none)!
 	network := image.alpine_network or { return error('missing Alpine network provenance') }
@@ -64,6 +65,7 @@ fn test_image_receipts_match_payload_independently() ! {
 	ruby := image.alpine_ruby or { return error('missing Alpine Ruby provenance') }
 	go_layer := image.alpine_go or { return error('missing Alpine Go provenance') }
 	java := image.alpine_java or { return error('missing Alpine OpenJDK provenance') }
+	firefox := image.alpine_firefox or { return error('missing Alpine Firefox provenance') }
 	assert network.receipt_sha256 == sha256.hexhash(matching)
 	assert network.packages[0].matching_files == ['/usr/bin/example']
 	assert toolchain.receipt_sha256 == sha256.hexhash(overwritten)
@@ -79,6 +81,8 @@ fn test_image_receipts_match_payload_independently() ! {
 	assert go_layer.packages[0].matching_files.len == 0
 	assert java.receipt_sha256 == sha256.hexhash(matching)
 	assert java.packages[0].matching_files == ['/usr/bin/example']
+	assert firefox.receipt_sha256 == sha256.hexhash(overwritten)
+	assert firefox.packages[0].matching_files.len == 0
 }
 
 fn test_image_rejects_invalid_alpine_receipts() ! {
@@ -114,6 +118,7 @@ fn test_image_preserves_legacy_manifests() ! {
 	assert !legacy_text.contains('alpine_ruby')
 	assert !legacy_text.contains('alpine_go')
 	assert !legacy_text.contains('alpine_java')
+	assert !legacy_text.contains('alpine_firefox')
 	provenance_archive(path, {
 		apkprovenance.network_receipt_path: provenance_receipt(sha256.hexhash('network binary'))
 	}, '')!
@@ -127,6 +132,7 @@ fn test_image_preserves_legacy_manifests() ! {
 	assert !network_text.contains('alpine_ruby')
 	assert !network_text.contains('alpine_go')
 	assert !network_text.contains('alpine_java')
+	assert !network_text.contains('alpine_firefox')
 }
 
 fn test_image_binds_minirootfs_receipt_to_the_matches() ! {

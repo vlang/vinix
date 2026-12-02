@@ -168,6 +168,37 @@ The fixture checks the staged `java` and `javac` binaries against their APKs,
 then replaces `javac` in a small ISO and checks the final match list. It also
 verifies an ISO carrying the old inventory format.
 
+## Firefox ESR runtime
+
+The Firefox staging scripts for AArch64 and x86-64 record the selected browser,
+GTK, font, TLS and other dependency APKs in
+`/usr/share/vinix/provenance/alpine-firefox.json`. The receipt includes each
+archive's SHA-256, declared license, available Alpine aports metadata and
+regular payload file digests.
+
+The ISO manifest's optional `alpine_firefox` field binds the receipt by SHA-256
+and lists APK payload files whose regular paths and bytes still match the
+finished boot archive. Later overlays can replace dependencies, and Vinix's
+Firefox preferences and policy are staged separately. Images with older
+Firefox layers can still verify without a receipt.
+
+Rebuild the Firefox layer and select `--with-firefox` to include the receipt
+in the desktop image. When the full AArch64 desktop takes Firefox from an
+existing base archive, rebuild that userland with `VINIX_WITH_FIREFOX=1`
+after rebuilding the layer.
+
+```sh
+v -cc clang -path '@vlib|@vmodules|.|build-support|tools/accounts' \
+  -o /tmp/vinix-image-manifest build-support/isoboot/imagemanifest/main.v
+v -cc clang -path '@vlib|@vmodules|build-support' \
+  run tests/iso-firefox-provenance /tmp/vinix-image-manifest \
+  aarch64 build-aarch64-firefox/staging /path/to/new-state
+```
+
+Use `x86_64` and `build-amd64-firefox/staging` for x86-64. The fixture
+compares the staged Firefox executable and application configuration to
+the APK, then verifies an ISO with a replacement configuration.
+
 ## Verification
 
 Both userland build scripts completed with development tools enabled. The

@@ -43,8 +43,12 @@ CACHE_ARGS=(
     --source "$SCRIPT_DIR/build-support/alpine-resolve.v"
     --source "$SCRIPT_DIR/build-support/alpinecore/main.v"
     --source "$SCRIPT_DIR/build-support/alpinecore/parse.v"
+    --source "$SCRIPT_DIR/build-support/alpine-provenance.v"
+    --source "$SCRIPT_DIR/build-support/apkprovenance"
+    --source "$SCRIPT_DIR/build-support/tarstream"
     --source "$SCRIPT_DIR/build-support/firefox"
     --source "$SCRIPT_DIR/tests/browsers/firefox-smoke.html"
+    --required usr/share/vinix/provenance/alpine-firefox.json
     --executable usr/bin/run-firefox
     --executable-any usr/bin/firefox-esr --executable-any usr/bin/firefox
 )
@@ -152,6 +156,9 @@ if [ ! -x "$STAGING/usr/bin/firefox-esr" ] && [ ! -x "$STAGING/usr/bin/firefox" 
     echo "ERROR: the staged package has no Firefox launcher" >&2
     exit 1
 fi
+
+"$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/alpine-provenance.v" \
+    stage firefox "$STAGING" "$ALPINE_ARCH" "${ALPINE_MIRROR%/}/$ALPINE_BRANCH" "$RESOLVED" "$DOWNLOADS"
 
 echo
 echo "staged packages: $(wc -l < "$RESOLVED" | tr -d ' ')"

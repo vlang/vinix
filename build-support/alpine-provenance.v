@@ -25,7 +25,7 @@ fn run(args []string) ! {
 		return
 	}
 	if args.len != 7 || args[0] != 'stage' {
-		return error_with_code('Usage: alpine-provenance ARCH MIRROR PACKAGE_SELECTION DOWNLOAD_DIRECTORY\n       alpine-provenance stage toolchain|utilities|x11|x11-legacy-glx|ruby|go|java STAGING ARCH MIRROR PACKAGE_SELECTION DOWNLOAD_DIRECTORY\n       alpine-provenance stage-minirootfs STAGING ARCH MIRROR ARCHIVE SHA256', 2)
+		return error_with_code('Usage: alpine-provenance ARCH MIRROR PACKAGE_SELECTION DOWNLOAD_DIRECTORY\n       alpine-provenance stage toolchain|utilities|x11|x11-legacy-glx|ruby|go|java|firefox STAGING ARCH MIRROR PACKAGE_SELECTION DOWNLOAD_DIRECTORY\n       alpine-provenance stage-minirootfs STAGING ARCH MIRROR ARCHIVE SHA256', 2)
 	}
 	member := match args[1] {
 		'toolchain' { apkprovenance.toolchain_receipt_path }
@@ -35,7 +35,8 @@ fn run(args []string) ! {
 		'ruby' { apkprovenance.ruby_receipt_path }
 		'go' { apkprovenance.go_receipt_path }
 		'java' { apkprovenance.java_receipt_path }
-		else { return error_with_code('expected toolchain, utilities, x11, x11-legacy-glx, ruby, go or java', 2) }
+		'firefox' { apkprovenance.firefox_receipt_path }
+		else { return error_with_code('expected toolchain, utilities, x11, x11-legacy-glx, ruby, go, java or firefox', 2) }
 	}
 	stage(args[2], member, apkprovenance.record(args[3], args[4], args[5], args[6])!)!
 }

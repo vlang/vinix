@@ -197,6 +197,7 @@ merge_staging_tree() {
 remove_firefox_browser() {
     rm -rf "$STAGING/usr/lib/firefox-esr" "$STAGING/usr/lib/firefox" \
         "$STAGING/usr/bin/firefox-esr" "$STAGING/usr/bin/firefox" \
+        "$STAGING/usr/share/vinix/provenance/alpine-firefox.json" \
         "$STAGING"/usr/share/applications/firefox*.desktop \
         "$STAGING"/usr/share/icons/hicolor/*/apps/firefox* \
         "$STAGING"/usr/share/metainfo/*firefox*
