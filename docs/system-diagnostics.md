@@ -568,3 +568,25 @@ binaries, kernel pins and logs are in
 `~/.local/state/vinix/section18-diagnostics-uptime.D1KA3j`. Its verified
 sibling `.inventory.json` has SHA-256
 `4458e66edb958409fafd3cb01a03d30b6c9f0e9071a3a1d570ad1e38f71643d1`.
+
+### Retained boot filter qualification
+
+Revision `aabc6a5cc` passed the diagnostics scenario on AArch64 HVF and
+x86-64 TCG with the retained `e4fb8cbfc` kernels. The fixture seeded a
+previous boot and an untagged record in the rotated slot, then wrote live
+records under the running kernel's UUID. The explicit selector returned
+exactly the seeded record at its uptime, and explicit selection of the
+running UUID matched `--current-boot`. Export returned only event counts.
+UID 1000 could select its session records and received a permission refusal
+for both system commands. Both guests refused malformed or conflicting
+selectors and explicit boot selection on `follow`.
+
+The four native diagnostics test files and all ten journal tests passed,
+including the manual-free heap checks. A native export selected an explicit
+UUID with the kernel boot-ID file absent and returned an empty counts array
+for an empty journal.
+
+The tested binaries, source patch, logs and kernel digests are retained in
+`~/.local/state/vinix/section18-diagnostics-retained-boot.eBBR1W`. The
+verified sibling `.inventory.json` has SHA-256
+`591ca79060ada4f248857a749914b8ca4fe541d25331c4a2b74b108a643a4728`.
