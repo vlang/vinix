@@ -2368,6 +2368,12 @@ Tâches du sous-arbre
 activity.groups.task_limit
 Limite de tâches du groupe
 -----
+activity.groups.task_peak
+Pic de tâches
+-----
+activity.groups.task_denials
+Refus par quota
+-----
 activity.groups.tasks_unlimited
 Illimitée
 -----

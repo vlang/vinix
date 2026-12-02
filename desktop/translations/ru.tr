@@ -2369,6 +2369,12 @@ activity.groups.tasks
 activity.groups.task_limit
 Лимит задач группы
 -----
+activity.groups.task_peak
+Пик задач
+-----
+activity.groups.task_denials
+Отказы по лимиту
+-----
 activity.groups.tasks_unlimited
 Без лимита
 -----

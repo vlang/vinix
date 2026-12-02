@@ -42,8 +42,9 @@ fn main() {
 					'HWTEST CASE ordinary UID read its namespace root pressure PASS',
 					'HWTEST CASE ordinary UID read its namespace root disk totals PASS',
 					'HWTEST CASE verified group task count and configured limit PASS',
-					'HWTEST CASE task controls reject same-device binds and skip the global root PASS',
-					'HWTEST CASE ordinary UID read its namespace root task count and limit PASS',
+				'HWTEST CASE verified peak tasks and quota denials at the rejecting group PASS',
+				'HWTEST CASE task controls reject all four same-device binds and skip the global root PASS',
+				'HWTEST CASE ordinary UID read its namespace root task count, limit, peak and denials PASS',
 					'HWTEST PASS process-counts']
 				ending:       .poweroff
 				timeout:      120

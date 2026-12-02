@@ -20,9 +20,12 @@ for an outside process.
 
 The Activity Monitor task reader follows hierarchical counts through migration
 and thread exit. The checks cover finite, zero and unlimited configured
-limits, the skipped global root and read access at UID 1000's real namespace
-root. A same-device bind over either task control is refused while the
-verified sibling remains readable.
+limits, peak retention after migration and exit, and quota denials charged
+to the rejecting group. The fixture attempts admission into a descendant
+of a full group and checks that the ancestor receives the event. It
+exercises the skipped global root and read access at UID 1000's real
+namespace root. Each same-device bind over one of the four task controls
+is refused while the verified siblings remain readable.
 
 The fixture also exercises Activity Monitor's cgroup CPU reader on the real
 controller files. A workload in a descendant runs and exits. Its measured CPU

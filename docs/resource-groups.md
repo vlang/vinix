@@ -27,12 +27,18 @@ visible cgroup2 mount. The count descriptor uses normal filesystem permissions.
 
 | Control | Enforcement and accounting |
 | --- | --- |
-| `pids.max` | Atomic admission counts threads, including concurrent clones and `CLONE_INTO_CGROUP`, through every ancestor. `pids.current`, `pids.peak` and `pids.events` expose usage and denials. Exec transfers its task reservation, so it succeeds at the ceiling. Exit releases the task reservation. |
+| `pids.max` | Atomic admission counts threads, including concurrent clones and `CLONE_INTO_CGROUP`, through every ancestor. Exec transfers its task reservation, so it succeeds at the ceiling. Exit releases the task reservation. |
 | `memory.max` | Committed anonymous memory plus the kernel reservations described in [kernel resources](kernel-resources.md). Kernel admission fails with `ENOMEM`; anonymous excess selects the largest process, or the whole group with `memory.oom.group=1`, for `SIGKILL`. Lowering the limit checks existing usage immediately. |
 | `memory.high` | Anonymous commitment above the threshold records a high event and adds a 10 ms delay at the next safe userspace boundary. It does not kill the workload. |
 | `memory.swap.max` | Limits logical nonresident anonymous backing, including compressed pages and encrypted disk swap. Each backing is charged once to its origin and ancestors, even after fork. The last mapping reference releases quota independently of temporary fault or worker pins. `0` prevents new pageout backing; already paged data remains valid. |
 | `cpu.max` | Scheduler quota and period, in microseconds, apply through every ancestor. Exhausted groups wait until the next period. `cpu.stat` reports actual user/system CPU time, periods and throttling. Killing or exiting a throttled task remains possible. |
 | `io.max` | Per physical device `major:minor`, `rbps`, `wbps`, `riops` and `wiops` share virtual service clocks across parallel issuers and ancestors. `max` removes a particular rate. `io.stat` reports actual device bytes and completed transfers. |
+
+`pids.peak` reports the highest subtree task count over a group's lifetime.
+`pids.events` reports `max N`, the cumulative denials charged to this
+group's quota. If a descendant triggers an ancestor's limit, the ancestor
+receives the event. Activity Monitor shows both counters through its
+verified Groups view.
 
 `memory.current` is logical committed anonymous usage plus conservative kernel
 capacity reservations, rather than RSS. `memory.stat` separates `anon`, `kernel`

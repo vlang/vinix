@@ -5,7 +5,7 @@ import desktop.activitygroupio
 import ui2
 
 const activity_group_top = 38
-const activity_group_height = 192
+const activity_group_height = 232
 const activity_group_read_limit = 4096
 const activity_group_mount_limit = 32768
 const activity_group_count_file = 'cgroup.vinix.processes'
@@ -48,6 +48,8 @@ mut:
 	io_throttles_text  string = '—'
 	tasks_text         string = '—'
 	task_limit_text    string = '—'
+	task_peak_text     string = '—'
+	task_denials_text  string = '—'
 }
 
 struct ActivityGroups {
@@ -312,6 +314,8 @@ fn (mut groups ActivityGroups) sample(monitor &ActivityMonitor, proc_root string
 			if tasks := live.tasks.current { row.tasks_text = tasks.str() }
 			limit := live.tasks.limit or { activitygroupio.unlimited_tasks }
 			if limit != activitygroupio.unlimited_tasks { row.task_limit_text = limit.str() }
+			if peak := live.tasks.peak { row.task_peak_text = peak.str() }
+			if denials := live.tasks.denials { row.task_denials_text = denials.str() }
 			unsafe {
 				direct.free()
 				subtree.free()
@@ -339,6 +343,8 @@ fn (mut groups ActivityGroups) clear() {
 			row.io_throttles_text.free()
 			row.tasks_text.free()
 			row.task_limit_text.free()
+			row.task_peak_text.free()
+			row.task_denials_text.free()
 		}
 	}
 	groups.skipped = 0
@@ -388,7 +394,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 	}
 	last := (scroll + viewport - activity_group_top) / activity_group_height + 1
 	end := if last < groups.rows.len { last } else { groups.rows.len }
-	mut children := frame_elements(2 + if end > first { (end - first) * 24 } else { 0 })
+	mut children := frame_elements(2 + if end > first { (end - first) * 28 } else { 0 })
 	if scroll < activity_group_top {
 		if groups.skipped > 0 {
 			count := groups.skipped.str()
@@ -450,16 +456,19 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 			children << ui2.label('', pressure_values[metric], ui2.rect(f64(x), f64(y + 118), f64(span), 20),
 				ui2.TextStyle{ color: body_text, size: 12 })
 		}
-		task_values := [row.tasks_text, row.task_limit_label()]!
-		for metric, title in ['activity.groups.tasks', 'activity.groups.task_limit']! {
-			span := inner / task_values.len
-			x := pad + metric * span
-			children << ui2.label('', tr(title), ui2.rect(f64(x), f64(y + 140), f64(span), 18),
+		task_values := [row.tasks_text, row.task_limit_label(), row.task_peak_text,
+			row.task_denials_text]!
+		for metric, title in ['activity.groups.tasks', 'activity.groups.task_limit',
+			'activity.groups.task_peak', 'activity.groups.task_denials']! {
+			span := inner / 2
+			x := pad + (metric % 2) * span
+			top := y + 140 + (metric / 2) * 40
+			children << ui2.label('', tr(title), ui2.rect(f64(x), f64(top), f64(span), 18),
 				ui2.TextStyle{ color: body_muted, size: 11 })
-			children << ui2.label('', task_values[metric], ui2.rect(f64(x), f64(y + 158), f64(span), 20),
+			children << ui2.label('', task_values[metric], ui2.rect(f64(x), f64(top + 18), f64(span), 20),
 				ui2.TextStyle{ color: body_text, size: 12 })
 		}
-		children << ui2.view('', ui2.rect(f64(pad), f64(y + 185), f64(inner), 1), ui2.BoxStyle{ bg: body_rule }, [])
+		children << ui2.view('', ui2.rect(f64(pad), f64(y + activity_group_height - 7), f64(inner), 1), ui2.BoxStyle{ bg: body_rule }, [])
 	}
 	return ui2.view('activity.groups', ui2.rect(0, 0, f64(width), f64(height)), ui2.BoxStyle{ bg: app_surface }, children)
 }

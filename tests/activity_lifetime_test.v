@@ -121,6 +121,8 @@ fn test_activity_group_sampling_and_scrolled_frames_release_their_buffers() ! {
 		os.write_file(counts_dir + '/io.stat', '8:0 rbytes=4096 wbytes=0 rios=1 wios=0\n8:16 rbytes=0 wbytes=16384 rios=0 wios=4\n')!
 		os.write_file(counts_dir + '/pids.current', '17\n')!
 		os.write_file(counts_dir + '/pids.max', if pid % 2 == 0 { '64\n' } else { 'max\n' })!
+		os.write_file(counts_dir + '/pids.peak', '21\n')!
+		os.write_file(counts_dir + '/pids.events', 'max 3\n')!
 		info := os.stat(count_file)!
 		os.write_file(path + '/cgroup_identity', '${pid} ${info.dev} ${info.inode}\n0::/services/${pid}\n')!
 		monitor.rows << ActivityRow{ pid: pid, pid_text: pid.str(), accounting_id: u64(pid) }
@@ -135,6 +137,7 @@ fn test_activity_group_sampling_and_scrolled_frames_release_their_buffers() ! {
 	assert groups.rows[0].pressure_text() == tr('activity.resources.pressure.normal')
 	assert groups.rows[0].cpu_throttles_text == '20' && groups.rows[0].io_throttles_text == '2'
 	assert groups.rows[0].tasks_text == '17' && groups.rows[0].task_limit_label() == '64'
+	assert groups.rows[0].task_peak_text == '21' && groups.rows[0].task_denials_text == '3'
 	assert groups.rows[1].task_limit_label() == tr('activity.groups.tasks_unlimited')
 	begin_frame_elements()
 	free_tree(groups.build(440, groups.content_height(), 150, 320))

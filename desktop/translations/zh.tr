@@ -2368,6 +2368,12 @@ activity.groups.tasks
 activity.groups.task_limit
 组任务上限
 -----
+activity.groups.task_peak
+最高任务数
+-----
+activity.groups.task_denials
+上限拒绝次数
+-----
 activity.groups.tasks_unlimited
 无限制
 -----

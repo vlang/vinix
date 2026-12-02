@@ -2369,6 +2369,12 @@ Subtree tasks
 activity.groups.task_limit
 Group task limit
 -----
+activity.groups.task_peak
+Peak tasks
+-----
+activity.groups.task_denials
+Quota denials
+-----
 activity.groups.tasks_unlimited
 Unlimited
 -----

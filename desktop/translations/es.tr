@@ -2369,6 +2369,12 @@ Tareas del subárbol
 activity.groups.task_limit
 Límite de tareas del grupo
 -----
+activity.groups.task_peak
+Pico de tareas
+-----
+activity.groups.task_denials
+Rechazos por cuota
+-----
 activity.groups.tasks_unlimited
 Sin límite
 -----

@@ -2368,6 +2368,12 @@ activity.groups.tasks
 activity.groups.task_limit
 グループのタスク上限
 -----
+activity.groups.task_peak
+タスクのピーク
+-----
+activity.groups.task_denials
+上限による拒否
+-----
 activity.groups.tasks_unlimited
 無制限
 -----
