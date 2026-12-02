@@ -237,3 +237,30 @@ provenance reader in place. Logs and the fixture driver are in
 `~/.local/state/vinix/section18-alpine-publication`. The verified workspace
 inventory has SHA-256
 `1dd82ed00071a0dc7c88148e73f7b3884f72508fd542f77538bb250f6c3285ba`.
+
+### Limine provenance qualification
+
+The production assembly paths with the scoped changes in `6f3d52a9e` each
+produced two byte-identical ISOs using the pinned Limine 12.9.3 binary
+archive and synthetic kernel and initramfs payloads. The AArch64 pair
+used the externally supplied compatibility loader. Both regenerated
+their new inventories byte for byte, verified the exact optical files,
+and rejected an altered license notice against the unchanged receipt.
+To repeat these controls, pass the compiled `vinix-image-manifest` as the
+last argument to the [fixed-input assembly fixture](reproducible-iso-assembly.md#verification).
+
+A separate AArch64 assembly built the actual EFI loader in a private copy
+of the retained patched source tree. Its inventory reported the Vinix
+source-build origin and matched the compatibility patch SHA-256. Native V
+receipt tests, the AArch64 patch fixture and the signed prepared-release
+handoff all passed. Both retained November 28 production ISOs also
+verified against their original inventories, with 3,251 amd64 and 3,052
+arm64 initramfs entries.
+
+The scoped patch, real bootloader inputs, generated ISO fixtures,
+inventories and test logs are in
+`~/.local/state/vinix/section18-limine-provenance.uhpl9R/limine-provenance.tar.zst`.
+Its SHA-256 is
+`9410a802121147d68d02f5cad0e3355eb7a001e7f08f46fba491fc09ecde00c3`.
+The decoded archive matched the original paths, bytes, types, modes and
+link targets.
