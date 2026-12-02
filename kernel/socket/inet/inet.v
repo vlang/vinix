@@ -36,7 +36,7 @@ fn C.vinix_net_owner() i32
 fn C.vinix_net_input(frame voidptr, length u64) i32
 fn C.vinix_net_counters(index i32, fields &u64) i32
 fn C.vinix_net_config(address &u32, netmask &u32, gateway &u32, dns &u32) i32
-fn C.vinix_socket_free(socket &C.vinix_socket)
+fn C.vinix_socket_free_inet(socket &C.vinix_socket)
 fn C.vinix_socket_pending(socket &C.vinix_socket) i32
 fn C.vinix_socket_abort_close(socket &C.vinix_socket)
 fn C.vinix_socket_bind(socket &C.vinix_socket, address u32, port u16) i32
@@ -567,7 +567,7 @@ fn new_with_handle(handle &C.vinix_socket, socktype int, protocol int, family in
 		return none
 	}
 	charge := proc.reserve_kernel(.socket, 128 * 1024) or {
-		net_lock.acquire(); C.vinix_socket_free(handle); net_lock.release()
+		net_lock.acquire(); C.vinix_socket_free_inet(handle); net_lock.release()
 		return none
 	}
 	// The descriptor made from it holds the only reference, so closing the
@@ -586,7 +586,7 @@ fn new_with_handle(handle &C.vinix_socket, socktype int, protocol int, family in
 	socket.stat.mode = stat.ifsock | 0o777
 	if !register(mut socket) {
 		net_lock.acquire()
-		C.vinix_socket_free(handle)
+		C.vinix_socket_free_inet(handle)
 		net_lock.release()
 		kbudget.release(charge)
 		unsafe { free(socket) }
@@ -606,18 +606,19 @@ pub fn create(@type int, protocol int) ?&InetSocket {
 
 pub fn create_family(@type int, protocol int, family int) ?&InetSocket {
 	socktype := @type & sock_pub.sock_type_mask
-	if socktype == sock_pub.sock_raw {
+	echo := socktype == sock_pub.sock_dgram && protocol == icmp_protocol(family)
+	if socktype == sock_pub.sock_raw || echo {
 		refused := proc.pledge_check(proc.pledge_inet)
 		if refused != 0 {
 			errno.set(refused)
 			return none
 		}
-		if !proc.current_has_capability(proc.cap_net_raw) {
+		if !echo && !proc.current_has_capability(proc.cap_net_raw) {
 			security.event(security.event_network, true, u64(protocol), 'raw socket')
 			errno.set(errno.eperm)
 			return none
 		}
-		if protocol != (if family == sock_pub.af_inet6 { ipproto_icmpv6 } else { ipproto_icmp }) {
+		if protocol != icmp_protocol(family) {
 			errno.set(errno.eprotonosupport)
 			return none
 		}
@@ -626,7 +627,7 @@ pub fn create_family(@type int, protocol int, family int) ?&InetSocket {
 		return none
 	}
 	if (socktype == sock_pub.sock_stream && protocol != 0 && protocol != ipproto_tcp)
-		|| (socktype == sock_pub.sock_dgram && protocol != 0 && protocol != 17) {
+		|| (socktype == sock_pub.sock_dgram && protocol != 0 && protocol != 17 && !echo) {
 		errno.set(errno.eprotonosupport)
 		return none
 	}
@@ -638,7 +639,11 @@ pub fn create_family(@type int, protocol int, family int) ?&InetSocket {
 		17
 	}
 	net_lock.acquire()
-	handle := C.vinix_socket_new_family(socktype, actual_protocol, family)
+	handle := if echo {
+		C.vinix_socket_new_echo(family, actual_protocol)
+	} else {
+		C.vinix_socket_new_family(socktype, actual_protocol, family)
+	}
 	net_lock.release()
 	return new_with_handle(handle, socktype, actual_protocol, family)
 }
@@ -868,14 +873,19 @@ fn (mut this InetSocket) bind(_handle voidptr, _addr voidptr, addrlen u32) ? {
 	// for the machine's own. Only CAP_NET_BIND_SERVICE binds them, as on
 	// Linux; the port is in network byte order.
 	port := (endpoint.port >> 8) | ((endpoint.port & 0xff) << 8)
-	if port != 0 && port < 1024
+	echo := this.is_echo_socket()
+	if !echo && port != 0 && port < 1024
 		&& !proc.current_has_capability(proc.cap_net_bind_service) {
 		security.event(security.event_network, true, u64(port), 'bind')
 		errno.set(errno.eacces)
 		return none
 	}
 	net_lock.acquire()
-	ret := C.vinix_socket_bind_endpoint(this.handle, endpoint)
+	ret := if echo {
+		C.vinix_socket_bind_echo(this.handle, endpoint)
+	} else {
+		C.vinix_socket_bind_endpoint(this.handle, endpoint)
+	}
 	this.refresh_status()
 	net_lock.release()
 	if ret != 0 {
@@ -989,6 +999,9 @@ fn socket_name(mut this InetSocket, peer bool, _addr voidptr, addrlen &u32) ? {
 	mut endpoint := unsafe { &C.vinix_net_endpoint(C.vinix_stack_alloc(sizeof(C.vinix_net_endpoint))) }
 	net_lock.acquire()
 	ret := C.vinix_socket_name_endpoint(this.handle, endpoint, if peer { 1 } else { 0 })
+	if ret == 0 && !peer && this.is_echo_socket() {
+		unsafe { endpoint.port = C.vinix_socket_echo_port(this.handle) }
+	}
 	net_lock.release()
 	if ret != 0 {
 		set_error(ret)
@@ -1034,7 +1047,7 @@ fn (mut this InetSocket) recvmsg(handle voidptr, msg &sock_pub.MsgHdr, flags int
 	}
 	mut source_len := msg.msg_namelen
 	mut hoplimit := i32(-1)
-	hoplimit_out := if this.protocol == ipproto_icmpv6 { unsafe { &hoplimit } } else { unsafe { nil } }
+	hoplimit_out := if this.protocol == ipproto_icmpv6 || this.is_echo_socket() { unsafe { &hoplimit } } else { unsafe { nil } }
 	read_count := this.receive(handle, buffer, count, msg.msg_name, &source_len, 0, hoplimit_out) or {
 		unsafe { free(buffer) }
 		return none
@@ -1060,15 +1073,15 @@ fn (mut this InetSocket) recvmsg(handle voidptr, msg &sock_pub.MsgHdr, flags int
 }
 
 fn (mut this InetSocket) getsockopt(_handle voidptr, level int, optname int) ?int {
-	if this.protocol == ipproto_icmpv6 {
-		kind := hoplimit_control_bit(level, optname)
+	if this.protocol == ipproto_icmpv6 || this.is_echo_socket() {
+		kind := this.hoplimit_control_bit(level, optname)
 		if kind != 0 {
 			this.l.acquire()
 			enabled := this.hoplimit_options & kind != 0
 			this.l.release()
 			return if enabled { 1 } else { 0 }
 		}
-		if level == sol_raw && optname == ipv6_checksum { return 2 }
+		if this.protocol == ipproto_icmpv6 && level == sol_raw && optname == ipv6_checksum { return 2 }
 	}
 	if level == sock_pub.sol_socket {
 		match optname {
@@ -1094,7 +1107,7 @@ fn (mut this InetSocket) getsockopt(_handle voidptr, level int, optname int) ?in
 		if ret == 0 { return int(value) }
 		set_error(ret)
 		return none
-	} else if level == ipproto_ip && optname == ip_recverr {
+	} else if this.is_recverr_option(level, optname) {
 		return this.recverr
 	}
 	mut value := i32(0)
@@ -1109,23 +1122,23 @@ fn (mut this InetSocket) getsockopt(_handle voidptr, level int, optname int) ?in
 }
 
 fn (mut this InetSocket) setsockopt(_handle voidptr, level int, optname int, value int) ? {
-	if this.protocol == ipproto_icmpv6 {
-		kind := hoplimit_control_bit(level, optname)
+	if this.protocol == ipproto_icmpv6 || this.is_echo_socket() {
+		kind := this.hoplimit_control_bit(level, optname)
 		if kind != 0 {
 			this.l.acquire()
 			this.hoplimit_options = if value != 0 { this.hoplimit_options | kind } else { this.hoplimit_options & ~kind }
 			this.l.release()
 			return
 		}
-		if level == sol_raw && optname == ipv6_checksum {
+		if this.protocol == ipproto_icmpv6 && level == sol_raw && optname == ipv6_checksum {
 			if value == 2 { return }
 			errno.set(errno.einval)
 			return none
 		}
 	}
-	if level == ipproto_ip && optname == ip_recverr {
-		// Existing glibc resolver compatibility. An ICMP/error queue is still
-		// required before this setting can implement Linux IP_RECVERR.
+	if this.is_recverr_option(level, optname) {
+		// Keep the setting for resolver and ping clients. The transport does
+		// not yet expose an ICMP error queue.
 		this.recverr = value
 		return
 	}
@@ -1195,7 +1208,7 @@ fn (mut this InetSocket) unref(_handle voidptr) ? {
 	}
 	unregister(this)
 	net_lock.acquire()
-	C.vinix_socket_free(this.handle)
+	C.vinix_socket_free_inet(this.handle)
 	net_lock.release()
 	kbudget.release(this.kernel_charge)
 	unsafe {

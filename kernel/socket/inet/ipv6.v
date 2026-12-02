@@ -78,7 +78,7 @@ fn (this &InetSocket) fill_endpoint(addr voidptr, addrlen u32, mut endpoint C.vi
 		// A port in a raw destination cannot satisfy pledge's DNS exception.
 		endpoint.port = 0
 	}
-	refused := proc.pledge_check_inet_destination(endpoint.port)
+	refused := proc.pledge_check_inet_destination(if this.is_echo_socket() { u16(0) } else { endpoint.port })
 	if refused != 0 {
 		errno.set(refused)
 		return none

@@ -117,10 +117,11 @@ if [ "$MAKE_INITRAMFS" -eq 1 ]; then
             exit 1
         fi
     done
-    if [ ! -x "$NETWORK_TOOLS_STAGING/usr/sbin/sshd" ] ||
+    if [ ! -x "$NETWORK_TOOLS_STAGING/bin/ping" ] ||
+       [ ! -x "$NETWORK_TOOLS_STAGING/usr/sbin/sshd" ] ||
        [ ! -x "$NETWORK_TOOLS_STAGING/usr/lib/ssh/sshd-session.pam" ] ||
        [ ! -s "$NETWORK_TOOLS_STAGING/etc/pam.d/vinix-sshd" ]; then
-        echo "ERROR: network tools need the PAM-enabled OpenSSH server; run ./scripts/build-network-tools-amd64.sh first" >&2
+        echo "ERROR: network tools need ping and the PAM-enabled OpenSSH server; run ./scripts/build-network-tools-amd64.sh first" >&2
         exit 1
     fi
 fi

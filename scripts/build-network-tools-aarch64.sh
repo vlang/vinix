@@ -47,6 +47,7 @@ ROOT_PACKAGES=(
     ca-certificates-bundle
     curl
     git
+    iputils-ping
     openssh-client-default
     openssh-keygen
     openssh-server-pam
@@ -75,6 +76,9 @@ while IFS=$'\t' read -r repository filename; do
     rm -f "$STAGING/.PKGINFO" "$STAGING/.SIGN"* "$STAGING/.trigger"* \
         "$STAGING/.pre-"* "$STAGING/.post-"*
 done < "$BUILD_DIR/packages"
+
+# Ping uses the kernel's ICMP echo datagrams as an ordinary user.
+chmod 0755 "$STAGING/bin/ping"
 
 # OpenSSH chroots its pre-authentication process here. The package is
 # extracted directly, so create the directory as part of the image.

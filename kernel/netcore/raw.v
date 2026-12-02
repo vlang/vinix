@@ -28,6 +28,7 @@ fn C.raw_connect(pcb &C.raw_pcb, address &C.ip_addr) Err_t
 fn C.raw_sendto(pcb &C.raw_pcb, p &C.pbuf, address &C.ip_addr) Err_t
 fn C.raw_recv(pcb &C.raw_pcb, callback C.raw_recv_fn, argument voidptr)
 fn C.pbuf_get_at(p &C.pbuf, offset u16) u8
+fn C.ip6_chksum_pseudo(p &C.pbuf, protocol u8, length u16, source &C.ip6_addr, destination &C.ip6_addr) u16
 
 const vinix_net_raw = 3
 const ipproto_icmp = 1
@@ -65,22 +66,25 @@ fn raw_received(arg voidptr, _ &C.raw_pcb, p &C.pbuf, source &C.ip_addr) u8 {
 		ipv6 := socket.protocol == ipproto_icmpv6
 		header := C.ip_data.current_ip_header_tot_len
 		if header > p.tot_len || p.tot_len - header < 8 { return 0 }
+		echo := socket.last_local_port != 0
+		if echo && !echo_reply(socket, p, header, ipv6) { return 0 }
 		if ipv6 {
 			kind := C.pbuf_get_at(p, header)
 			if socket.icmp6_filter[kind >> 5] & (u32(1) << (kind & 31)) != 0 { return 0 }
 		}
-		// IPv4 raw receivers get the IP header. IPv6 receivers start at ICMP.
+		// Only IPv4 raw receivers get the IP header.
 		// The original pbuf still belongs to lwIP, which adjusts its headers
 		// and may modify it in place to send an echo reply.
-		offset := if ipv6 { header } else { u16(0) }
+		offset := if ipv6 || echo { header } else { u16(0) }
 		length := p.tot_len - offset
 		copy := C.pbuf_alloc(i32(Pbuf_layer.pbuf_raw_tx), length, i32(Pbuf_type.pbuf_ram))
 		if copy == nil { return 0 }
 		if C.pbuf_copy_partial(p, copy.payload, length, offset) != length
+			|| (echo && !echo_checksum_valid(copy, source, ipv6))
 			|| queue_packet(socket, copy, source, 0, 0) == 0 {
 			C.pbuf_free(copy)
-		} else if ipv6 {
-			socket.rx_tail.hoplimit = C.pbuf_get_at(p, 7)
+		} else if ipv6 || echo {
+			socket.rx_tail.hoplimit = C.pbuf_get_at(p, if ipv6 { u16(7) } else { u16(8) })
 		}
 		return 0
 	}
@@ -98,6 +102,7 @@ fn raw_send_ip(socket &Vinix_socket, data voidptr, length uint, address &C.ip_ad
 		if p == nil { return -12 }
 		defer { C.pbuf_free(p) }
 		if C.pbuf_take(p, data, u16(length)) != 0 { return -12 }
+		if socket.last_local_port != 0 && !prepare_echo_request(socket, p, ipv6) { return -22 }
 		pcb := socket.raw
 		if ipv6 {
 			// lwIP sums the whole payload, including the previous checksum.
@@ -121,7 +126,8 @@ fn raw_send_ip(socket &Vinix_socket, data voidptr, length uint, address &C.ip_ad
 @[export: 'vinix_socket_receive_hoplimit']
 fn vinix_socket_receive_hoplimit(socket &Vinix_socket) i32 {
 	return unsafe {
-		if socket.protocol == ipproto_icmpv6 && socket.rx_head != nil {
+		if (socket.protocol == ipproto_icmpv6 || (socket.raw != nil && socket.last_local_port != 0))
+			&& socket.rx_head != nil {
 			i32(socket.rx_head.hoplimit)
 		} else {
 			-1

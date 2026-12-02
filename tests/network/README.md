@@ -19,6 +19,19 @@ Boot through `scripts/run-aarch64.sh` with that archive selected through
 tool image. It checks curl over local HTTP and public HTTPS, Git smart HTTPS,
 an OpenSSH TCP handshake, and live APK/XBPS repository synchronization.
 
+`ping-smoke.v` drops to UID 1000 and checks the packaged `/bin/ping` on IPv4
+and IPv6 loopback and on QEMU's IPv4 gateway. It checks that raw sockets
+still require `CAP_NET_RAW` and that echo sockets cannot send other ICMP
+types or receive each other's replies.
+
+```sh
+build-support/build-validation-guest --arch aarch64 --static \
+    --source tests/network/ping-smoke.v --output /tmp/vinix-ping-smoke
+```
+
+Boot a userland with the network-tools layer and `--guest-init=/tmp/vinix-ping-smoke`.
+Look for `PING SMOKE PASS` in the serial log.
+
 `sshd-smoke.v` checks the packaged server in a disposable Vinix guest. It
 generates host and client keys, validates the default configuration, executes
 a remote command over loopback, checks rejection without a key, allocates

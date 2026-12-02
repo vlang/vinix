@@ -691,7 +691,8 @@ pub fn syscall_sendto(_ voidptr, fdnum int, buf voidptr, len u64, flags int, des
 
 // sendto(2) with the message and the address in kernel memory.
 fn send_from_kernel(fdnum int, buf voidptr, len u64, flags int, dest_addr voidptr, addrlen u32) (u64, u64) {
-	if flags & ~0x4040 != 0 { // MSG_DONTWAIT | MSG_NOSIGNAL
+	msg_confirm := 0x800
+	if flags & ~(0x4040 | msg_confirm) != 0 { // MSG_DONTWAIT | MSG_NOSIGNAL
 		return errno.err, errno.eopnotsupp
 	}
 	mut fd := socket_operation_fd(fdnum) or { return errno.err, errno.get() }
@@ -702,10 +703,18 @@ fn send_from_kernel(fdnum int, buf voidptr, len u64, flags int, dest_addr voidpt
 	prepare_io_handle(mut call_handle, fd.handle, flags)
 	mut res := fd.handle.resource
 	if mut res is sock_inet.InetSocket {
+		if flags & msg_confirm != 0 && res.socktype == sock_pub.sock_stream {
+			return errno.err, errno.eopnotsupp
+		}
+		// MSG_CONFIRM is a neighbor reachability hint. lwIP maintains its
+		// neighbor state independently, so sending can proceed without it.
 		ret := res.sendto(call_handle, buf, len, dest_addr, addrlen) or {
 			return errno.err, errno.get()
 		}
 		return u64(ret), 0
+	}
+	if flags & msg_confirm != 0 {
+		return errno.err, errno.eopnotsupp
 	}
 	if mut res is sock_unix.UnixSocket {
 		if dest_addr != unsafe { nil } {

@@ -795,7 +795,8 @@ if [ "$WITH_X11" -eq 1 ] || [ -n "$X11_BUNDLE" ]; then
     sh "$SCRIPT_DIR/build-support/xorg-server/build-wine-host.sh" aarch64 \
         "$X11_STAGING" "$SYSROOT"
 fi
-if [ ! -x "$NETWORK_TOOLS_STAGING/usr/bin/pkg" ] ||
+if [ ! -x "$NETWORK_TOOLS_STAGING/bin/ping" ] ||
+   [ ! -x "$NETWORK_TOOLS_STAGING/usr/bin/pkg" ] ||
    [ ! -x "$NETWORK_TOOLS_STAGING/sbin/apk" ] ||
    [ ! -x "$NETWORK_TOOLS_STAGING/usr/sbin/sshd" ] ||
    [ ! -x "$NETWORK_TOOLS_STAGING/usr/lib/ssh/sshd-session.pam" ] ||
@@ -1106,7 +1107,7 @@ if [ "$REUSE_STAGING" -eq 0 ]; then
         for applet in \
             ash awk basename cat chgrp chmod chown cmp comm cp cut date dd df dirname \
             dmesg du echo env expr false find grep head hostname id kill ln ls mkdir \
-            mknod mktemp mount mv ping printf ps pwd readlink rm rmdir sed seq sh \
+            mknod mktemp mount mv printf ps pwd readlink rm rmdir sed seq sh \
             sleep sort stat sync tail tar tee touch tr true uname uniq wc which \
             whoami xargs; do
             ln -sf busybox "$STAGING/bin/$applet"
