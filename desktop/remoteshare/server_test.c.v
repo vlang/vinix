@@ -344,7 +344,7 @@ fn test_clipboard_enforces_bounds_and_expires_or_revokes_transfers() ! {
 	assert C.recv(peer.fd, &byte, 1, 0) == 0
 }
 
-fn test_clipboard_revocation_closes_a_partially_written_transport_message() ! {
+fn test_cancel_clipboard_send_closes_a_partially_written_transport_message() ! {
 	mut server := Server{}
 	defer { server.stop() }
 	mut peer := connect_test_peer(mut server, 100)!
@@ -355,10 +355,12 @@ fn test_clipboard_revocation_closes_a_partially_written_transport_message() ! {
 
 	assert server.send_clipboard('pending', 300)
 	server.queue_clipboard(300)
+	assert server.clipboard_send_pending()
 	send_bytes(server.input_fd(), server.output[..cut_text_header])
 	server.sent = cut_text_header
-	server.revoke_clipboard()
+	server.cancel_clipboard_send()
 	assert server.phase() == .off
+	assert !server.clipboard_send_pending()
 	assert read_bytes(peer.fd, cut_text_header)! == [u8(3), 0, 0, 0, 0, 0, 0, 7]
 	mut byte := u8(0)
 	assert C.recv(peer.fd, &byte, 1, 0) == 0

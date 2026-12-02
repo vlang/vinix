@@ -8,6 +8,7 @@ import desktop.sessionipc
 import desktop.windowfb
 import encoding.binary
 import os
+import ui2
 
 fn screen_share_test_root() string {
 	return os.getenv_opt('VINIX_SCREEN_SHARE_TEST_ROOT') or { os.temp_dir() }
@@ -140,6 +141,9 @@ fn test_screen_share_clipboard_changes_only_on_local_panel_actions() ! {
 }
 
 fn test_screen_share_extended_text_uses_local_sensitive_paste() ! {
+	was_managed := desktop_managed_session
+	desktop_managed_session = true
+	defer { desktop_managed_session = was_managed }
 	pixels := [u32(0), 0, 0, 0]!
 	mut desktop := Desktop{
 		running: true
@@ -162,6 +166,40 @@ fn test_screen_share_extended_text_uses_local_sensitive_paste() ! {
 	mut ack := [16]u8{}
 	sessionipc.session_read_exact(peer.fd, &ack[0], ack.len, 100)!
 	assert ack == [u8(3), 0, 0, 0, 0xff, 0xff, 0xff, 0xf8, 0x1b, 0, 0, 1, 0, 0, 0, 0]!
+	capabilities := [u8(6), 0, 0, 0, 0xff, 0xff, 0xff, 0xf8, 0x1b, 0, 0, 1, 0, 0, 0, 0]!
+	assert desktop_write_all(peer.fd, &capabilities[0], u64(capabilities.len))
+	desktop.tick_screen_share(false)
+	desktop.handle_tray_action(action_screen_share_send_text)
+	desktop.tick_screen_share(false)
+	mut announced := [12]u8{}
+	sessionipc.session_read_exact(peer.fd, &announced[0], announced.len, 100)!
+	assert announced == [u8(3), 0, 0, 0, 0xff, 0xff, 0xff, 0xfc, 0x08, 0, 0, 1]!
+	assert desktop.screen_share.clipboard_send_pending()
+	mut controls := []ui2.Element{}
+	_ = desktop.screen_share_clipboard_controls(mut controls, 12, 240)
+	assert controls.any(it.id == action_screen_share_cancel_send)
+	assert !controls.any(it.id == action_screen_share_send_text)
+	desktop.targets << HitTarget{ action_id: action_screen_share_cancel_send, world: .desktop,
+		width: 2, height: 2 }
+	desktop.screen_share_pointer(remoteshare.InputEvent{ kind: .pointer, buttons: 1 })
+	desktop.screen_share_pointer(remoteshare.InputEvent{ kind: .pointer })
+	assert desktop.screen_share.clipboard_send_pending()
+	assert desktop.screen_share_clipboard_action(action_screen_share_receive_text, now)
+	desktop.handle_tray_action(action_screen_share_cancel_send)
+	assert !desktop.screen_share.clipboard_send_pending()
+	assert desktop.screen_share.clipboard_phase() == .waiting
+	assert desktop.screen_share.phase() == .sharing
+	controls.clear()
+	_ = desktop.screen_share_clipboard_controls(mut controls, 12, 240)
+	assert controls.any(it.id == action_screen_share_send_text)
+	request := [u8(6), 0, 0, 0, 0xff, 0xff, 0xff, 0xfc, 0x02, 0, 0, 1]!
+	frame_request := [u8(3), 0, 0, 0, 0, 0, 0, 2, 0, 2]!
+	assert desktop_write_all(peer.fd, &request[0], u64(request.len))
+	assert desktop_write_all(peer.fd, &frame_request[0], u64(frame_request.len))
+	desktop.tick_screen_share(false)
+	mut picture := [32]u8{}
+	sessionipc.session_read_exact(peer.fd, &picture[0], picture.len, 100)!
+	assert picture[0] == 0 && picture[3] == 1
 
 	text := '世界 مرحبا 🌍'
 	mut plain := []u8{len: 5 + text.len}
@@ -173,7 +211,6 @@ fn test_screen_share_extended_text_uses_local_sensitive_paste() ! {
 	binary.big_endian_put_u32_at(mut offer, u32(-(payload.len + 4)), 4)
 	binary.big_endian_put_u32_at(mut offer, u32(0x10000001), 8)
 	offer << payload
-	assert desktop.screen_share_clipboard_action(action_screen_share_receive_text, now)
 	assert desktop_write_all(peer.fd, offer.data, u64(offer.len))
 	desktop.tick_screen_share(false)
 	assert desktop.hub.clipboard.current.data() == 'original'
@@ -366,7 +403,8 @@ fn test_incoming_file_labels_are_translated_and_renderable() {
 		for key in ['tray.share.upload.receive', 'tray.share.upload.cancel', 'tray.share.upload.waiting',
 			'tray.share.upload.ready', 'tray.share.upload.save', 'tray.share.upload.invalid',
 			'tray.share.upload.failed', 'tray.share.upload.saved', action_screen_share_allow_audio,
-			action_screen_share_cancel_audio, 'tray.share.audio.waiting', 'tray.share.audio.playing',
+			action_screen_share_cancel_audio, action_screen_share_cancel_send, 'tray.share.audio.waiting',
+			'tray.share.audio.playing',
 			'tray.share.audio.complete', 'tray.share.audio.failed']! {
 			text := desktop_translations[language.code()][key]
 			assert text.len > 0, '${language.code()} ${key} lacks a label'

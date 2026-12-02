@@ -67,6 +67,10 @@ The local session must allow app clipboard access.
 
 - Copy text on Vinix and select **Send clipboard text** to send it once.
   This action is available for ordinary text in the current clipboard.
+  While a send is pending, **Cancel clipboard send** discards the queued text.
+  The viewer can continue watching and a separate receive can still complete.
+  If a clipboard packet is already partly sent, cancellation closes the viewer
+  connection to protect the remaining text.
 - Select **Receive viewer text**, then have the viewer copy and send text
   using its clipboard-sharing feature. Select **Copy viewer text** to put the
   received text in the local clipboard, or **Discard viewer text** to clear the
@@ -203,15 +207,18 @@ pixel format negotiation, display-size revocation, stalled connections, and
 bounded clipboard encoding, consent and revocation. The Extended Clipboard
 cases exercise fragmented UTF-8 messages, one-shot request and reply, viewers
 with and without explicit capabilities, invalid encodings, oversized
-decompressed payloads, and removal of expired or revoked transfers. The file
+decompressed payloads, and removal of expired or revoked transfers. They cover
+connection teardown after canceling a partly sent clipboard packet. The file
 test uses curl
 to read the selected file, checks that replacing its pathname leaves the
 offer pinned to the opened file, and checks request rejection, expiry and
 one-shot delivery. The compositor tests
 check application dispatch, release of mouse capture, local-only shell and
 sharing controls, explicit installation of sensitive clipboard text, and the
-local file picker confirmation and display-off revocation. They also verify
-each file-transfer label and its bundled font glyphs in all six languages.
+local file picker confirmation and display-off revocation. They check that
+canceling outgoing text preserves incoming consent and keeps the picture on
+the same viewer connection. They also verify the file-transfer and clipboard
+cancellation labels and their bundled font glyphs in all six languages.
 The receiving tests cover actual curl uploads, fragmented and invalid HTTP
 headers, expiry, discard, local-only save and refusal to overwrite a file.
 The audio tests also check clip length and framing, local-only consent,
@@ -248,7 +255,10 @@ UID 0 socket peer is refused even when it can reach the endpoint. It then
 approves a same-account peer, checks the RFB framebuffer bytes and control
 events, and verifies that revocation preserves view-only access until the
 share is closed. It checks one-shot clipboard transfers and revocation
-over the same connection.
+over the same connection. Once the viewer sees an Extended Clipboard
+announcement, the fixture cancels the send and checks that a late request
+receives a framebuffer update, while the previously armed receive can still
+deliver text to the local account.
 
 The audio fixture rejects a different UID, revokes a partial upload and
 checks that an upload connection closing during playback retires the worker.

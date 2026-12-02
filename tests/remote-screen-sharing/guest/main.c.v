@@ -153,6 +153,31 @@ fn unicode_clipboard_test(mut server remoteshare.Server, viewer_fd int, frame re
 	server.revoke_control()
 	server.tick(frame, false, 360)
 	if readable(viewer_fd, 0) { return error('revoked extended clipboard payload was sent') }
+
+	send_bytes(viewer_fd, extended_packet(6, 0x1b000001, [u8(0), 0, 0, 0]))!
+	server.tick(frame, false, 370)
+	if !server.arm_clipboard(380) || !server.send_clipboard('discard π', 380) {
+		return error('could not prepare consent in both directions')
+	}
+	server.tick(frame, false, 380)
+	server.tick(frame, false, 390)
+	announcement := extended_packet(3, 0x08000001, [])
+	if read_bytes(viewer_fd, request.len)! != request
+		|| read_bytes(viewer_fd, announcement.len)! != announcement || !server.clipboard_send_pending() {
+		return error('outgoing clipboard did not wait for the viewer')
+	}
+	server.cancel_clipboard_send()
+	send_bytes(viewer_fd, extended_packet(6, 0x02000001, []))!
+	send_bytes(viewer_fd, provide)!
+	send_bytes(viewer_fd, [u8(3), 0, 0, 0, 0, 0, 0, 1, 0, 1])!
+	server.tick(frame, false, 420)
+	if server.clipboard_send_pending() || server.phase() != .sharing
+		|| read_bytes(viewer_fd, 20)![16..] != [u8(0x56), 0x34, 0x12, 0] || readable(viewer_fd, 0) {
+		return error('canceling clipboard send leaked text or ended the picture')
+	}
+	received := server.take_clipboard(420) or { return error('outgoing cancellation discarded the inbound transfer') }
+	defer { unsafe { received.free() } }
+	if received != copy { return error('inbound text changed during outgoing cancellation') }
 }
 
 fn submit_clip(mut server remoteshare.Server, frame remoteshare.Frame, fd int, frames int, level int) ! {
@@ -329,6 +354,7 @@ fn guest() ! {
 	if C.waitpid(child, &status, 0) != child || status != 0 {
 		return error('ordinary-account sharing test failed')
 	}
+	report('HWTEST STEP screen-sharing clipboard send canceled')
 	report('HWTEST STEP screen-sharing audio played and revoked')
 }
 

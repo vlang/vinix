@@ -450,7 +450,7 @@ pub fn (mut s Server) tick(frame Frame, presented bool, now i64) {
 		if s.state == .off { return }
 	}
 	if s.clipboard.output_deadline != 0 && now >= s.clipboard.output_deadline {
-		s.revoke_clipboard_output()
+		s.cancel_clipboard_send()
 		if s.state == .off { return }
 	}
 	s.changed = s.changed || presented

@@ -5260,6 +5260,9 @@ tray.share.control_short
 tray.share.text.send
 Отправить текст из буфера
 -----
+tray.share.text.cancel_send
+Отменить отправку текста
+-----
 tray.share.text.receive
 Принять текст зрителя
 -----

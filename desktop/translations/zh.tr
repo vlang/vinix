@@ -5259,6 +5259,9 @@ tray.share.control_short
 tray.share.text.send
 发送剪贴板文本
 -----
+tray.share.text.cancel_send
+取消发送剪贴板文本
+-----
 tray.share.text.receive
 接收观看者的文本
 -----

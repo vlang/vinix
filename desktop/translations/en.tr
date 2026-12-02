@@ -5269,6 +5269,9 @@ Remote control
 tray.share.text.send
 Send clipboard text
 -----
+tray.share.text.cancel_send
+Cancel clipboard send
+-----
 tray.share.text.receive
 Receive viewer text
 -----

@@ -5259,6 +5259,9 @@ Contrôle distant
 tray.share.text.send
 Envoyer le texte copié
 -----
+tray.share.text.cancel_send
+Annuler l’envoi du texte
+-----
 tray.share.text.receive
 Recevoir le texte distant
 -----

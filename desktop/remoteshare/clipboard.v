@@ -107,6 +107,10 @@ pub fn (s &Server) clipboard_available() bool {
 
 pub fn (s &Server) clipboard_phase() ClipboardPhase { return s.clipboard.phase }
 
+pub fn (s &Server) clipboard_send_pending() bool {
+	return s.clipboard.output_len != 0 || s.clipboard.packet == .text
+}
+
 pub fn (mut s Server) arm_clipboard(now i64) bool {
 	if !s.clipboard_available() || s.clipboard.phase != .idle || s.cut_remaining != 0 || s.used != 0 {
 		return false
@@ -139,7 +143,7 @@ pub fn (mut s Server) discard_received_clipboard() {
 }
 
 pub fn (mut s Server) send_clipboard(text string, now i64) bool {
-	if !s.clipboard_available() || s.clipboard.output_len != 0 || s.clipboard.packet == .text
+	if !s.clipboard_available() || s.clipboard_send_pending()
 		|| text.len == 0 || text.len > 2 * max_clipboard {
 		return false
 	}
@@ -159,10 +163,10 @@ fn (mut s Server) clear_clipboard_packet() {
 
 pub fn (mut s Server) revoke_clipboard() {
 	s.discard_received_clipboard()
-	s.revoke_clipboard_output()
+	s.cancel_clipboard_send()
 }
 
-fn (mut s Server) revoke_clipboard_output() {
+pub fn (mut s Server) cancel_clipboard_send() {
 	if s.clipboard.output_len != 0 { s.clipboard.clear_output() }
 	s.clipboard.output_deadline = 0
 	s.clipboard.extended.notify_pending = false

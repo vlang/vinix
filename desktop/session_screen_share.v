@@ -13,6 +13,7 @@ const action_screen_share_approve = 'tray.share.approve'
 const action_screen_share_control = 'tray.share.control'
 const action_screen_share_stop = 'tray.share.stop'
 const action_screen_share_send_text = 'tray.share.text.send'
+const action_screen_share_cancel_send = 'tray.share.text.cancel_send'
 const action_screen_share_receive_text = 'tray.share.text.receive'
 const action_screen_share_copy_text = 'tray.share.text.copy'
 const action_screen_share_discard_text = 'tray.share.text.discard'
@@ -87,6 +88,7 @@ fn (mut d Desktop) tick_screen_share(presented bool) {
 	before := d.screen_share.phase()
 	clipboard_before := d.screen_share.clipboard_phase()
 	clipboard_available_before := d.screen_share.clipboard_available()
+	clipboard_send_before := d.screen_share.clipboard_send_pending()
 	file_before := d.screen_share.file_phase()
 	upload_before := d.screen_share.upload_phase()
 	audio_before := d.screen_share.audio_phase()
@@ -120,6 +122,7 @@ fn (mut d Desktop) tick_screen_share(presented bool) {
 	if after == before {
 		if d.tray.flyout == .share && (clipboard_before != d.screen_share.clipboard_phase()
 			|| clipboard_available_before != d.screen_share.clipboard_available()
+			|| clipboard_send_before != d.screen_share.clipboard_send_pending()
 			|| file_before != d.screen_share.file_phase() || upload_before != d.screen_share.upload_phase()
 			|| audio_before != d.screen_share.audio_phase()) {
 			d.dirty = true
@@ -184,8 +187,8 @@ fn (mut d Desktop) handle_screen_share_action(action string) {
 			if d.screen_share_file_allowed() { _ = d.screen_share.arm_audio(monotonic_millis()) }
 		}
 		action_screen_share_cancel_audio { d.screen_share.cancel_audio() }
-		action_screen_share_send_text, action_screen_share_receive_text, action_screen_share_copy_text,
-			action_screen_share_discard_text {
+		action_screen_share_send_text, action_screen_share_cancel_send, action_screen_share_receive_text,
+			action_screen_share_copy_text, action_screen_share_discard_text {
 			d.screen_share_failed = !d.screen_share_clipboard_action(action, monotonic_millis())
 		}
 		else { return }
@@ -246,6 +249,7 @@ fn (mut d Desktop) screen_share_clipboard_action(action string, now i64) bool {
 			if !d.screen_share_has_sendable_text() { return false }
 			return d.screen_share.send_clipboard(d.hub.clipboard.current.data(), now)
 		}
+		action_screen_share_cancel_send { d.screen_share.cancel_clipboard_send() }
 		action_screen_share_receive_text { return d.screen_share.arm_clipboard(now) }
 		action_screen_share_discard_text { d.screen_share.discard_received_clipboard() }
 		action_screen_share_copy_text {
@@ -328,7 +332,10 @@ fn (d &Desktop) screen_share_controls(mut children []ui2.Element, pad int, width
 }
 
 fn (d &Desktop) screen_share_clipboard_controls(mut children []ui2.Element, pad int, width int) int {
-	if d.screen_share_has_sendable_text() {
+	if d.screen_share.clipboard_send_pending() {
+		children << d.tray_flyout_button(action_screen_share_cancel_send, tr(action_screen_share_cancel_send),
+			pad, 66, width)
+	} else if d.screen_share_has_sendable_text() {
 		children << d.tray_flyout_button(action_screen_share_send_text, tr('tray.share.text.send'), pad,
 			66, width)
 	}

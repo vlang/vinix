@@ -5259,6 +5259,9 @@ tray.share.control_short
 tray.share.text.send
 コピーしたテキストを送信
 -----
+tray.share.text.cancel_send
+テキストの送信を取り消す
+-----
 tray.share.text.receive
 接続先のテキストを受信
 -----

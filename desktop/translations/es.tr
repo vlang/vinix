@@ -5260,6 +5260,9 @@ Control remoto
 tray.share.text.send
 Enviar texto copiado
 -----
+tray.share.text.cancel_send
+Cancelar el envío de texto
+-----
 tray.share.text.receive
 Recibir texto del visor
 -----
