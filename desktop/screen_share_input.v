@@ -37,6 +37,7 @@ fn (mut d Desktop) revoke_screen_share_control() {
 	d.screen_share.revoke_control()
 	d.release_screen_share_input()
 	d.dirty = true
+	d.report_screen_share_change()
 }
 
 fn (d &Desktop) screen_share_input_blocked() bool {

@@ -27,9 +27,13 @@ pub enum Kind {
 	service_reload_failed
 	service_restart_scheduled
 	service_restart_exhausted
+	screen_share_started
+	screen_share_stopped
+	screen_share_control_granted
+	screen_share_control_revoked
 }
 
-const kind_count = int(Kind.service_restart_exhausted) + 1
+const kind_count = int(Kind.screen_share_control_revoked) + 1
 
 pub fn kind_named(name string) ?Kind {
 	$for kind in Kind.values {

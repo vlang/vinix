@@ -198,6 +198,7 @@ mut:
 	screen_share remoteshare.Server
 	screen_share_failed bool
 	screen_share_input ScreenShareInput
+	screen_share_log_state ScreenShareLogState
 	// Cmd-Tab's session: which windows it is stepping through and whether it
 	// has been held long enough to show them.
 	switcher Switcher

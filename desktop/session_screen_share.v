@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 module main
 
+import desktop.diagnosticlog
 import desktop.remoteshare
 import desktop.sessioncore
 import ui2
@@ -24,6 +25,40 @@ const action_screen_share_allow_audio = 'tray.share.audio.allow'
 const action_screen_share_cancel_audio = 'tray.share.audio.cancel'
 const screen_share_badge_width = 100
 
+enum ScreenShareLogState {
+	inactive
+	view_only
+	control
+}
+
+fn (mut d Desktop) report_screen_share_change() {
+	state := if d.screen_share.phase() != .sharing {
+		ScreenShareLogState.inactive
+	} else if d.screen_share.controlling() {
+		ScreenShareLogState.control
+	} else {
+		ScreenShareLogState.view_only
+	}
+	previous := d.screen_share_log_state
+	if previous == state { return }
+	d.screen_share_log_state = state
+	journal := diagnosticlog.session(d.home) or {
+		unsafe { err.free() }
+		return
+	}
+	if previous == .inactive {
+		journal.report(diagnosticlog.event(.screen_share_started, 'screen-share', 0, 0))
+	}
+	if state == .control {
+		journal.report(diagnosticlog.event(.screen_share_control_granted, 'screen-share', 0, 0))
+	} else if previous == .control {
+		journal.report(diagnosticlog.event(.screen_share_control_revoked, 'screen-share', 0, 0))
+	}
+	if state == .inactive {
+		journal.report(diagnosticlog.event(.screen_share_stopped, 'screen-share', 0, 0))
+	}
+}
+
 fn screen_share_available() bool {
 	return desktop_managed_session && desktop_identity.uid != 0
 }
@@ -38,6 +73,7 @@ fn (d &Desktop) screen_share_frame() remoteshare.Frame {
 }
 
 fn (mut d Desktop) stop_screen_share() {
+	defer { d.report_screen_share_change() }
 	if d.hub.dialog.transfer != .none_ { d.finish_shell_dialog('') }
 	if d.screen_share.phase() == .off { return }
 	d.screen_share.stop()
@@ -47,6 +83,7 @@ fn (mut d Desktop) stop_screen_share() {
 }
 
 fn (mut d Desktop) tick_screen_share(presented bool) {
+	defer { d.report_screen_share_change() }
 	before := d.screen_share.phase()
 	clipboard_before := d.screen_share.clipboard_phase()
 	clipboard_available_before := d.screen_share.clipboard_available()
@@ -153,6 +190,7 @@ fn (mut d Desktop) handle_screen_share_action(action string) {
 		}
 		else { return }
 	}
+	d.report_screen_share_change()
 	d.dirty = true
 }
 

@@ -47,6 +47,9 @@ existing ARM watchdog can still request a kernel thread dump on the console.
 An account's `$HOME/.vinix-diagnostics` records lifecycle events for the
 services managed by its session broker and failures of applications started
 by the compositor over its native application protocol or hosted X11 bridge.
+The compositor also records approved screen shares and changes in viewer
+control with component `screen-share`.
+[Sharing activity](remote-screen-sharing.md#review-sharing-activity)
 
 The managed OpenSSH listener reports to the system journal with component
 `sshd`. The supervisor records the listener PID after it passes its startup

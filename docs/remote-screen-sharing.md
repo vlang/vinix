@@ -37,6 +37,29 @@ whole desktop. In control mode they can type, click, scroll, drag, and use
 window chrome. Sharing controls, the greeter, the Start menu, and system file
 choosers require local input.
 
+## Review sharing activity
+
+Read the session journal from the graphical account to review sharing activity.
+
+```sh
+vinix-diagnostics show --session --current-boot --component screen-share
+vinix-diagnostics export --session --current-boot --component screen-share
+```
+
+`screen_share_started` marks local approval, before the viewer completes the
+RFB handshake. `screen_share_control_granted` records approval with keyboard
+and pointer access. `screen_share_control_revoked` marks the return to
+view-only access or the end of an approved share that still had control.
+`screen_share_stopped` marks the end of an approved share observed by the
+compositor, including session lock and viewer disconnect.
+
+Each record uses a fixed component and event type with the journal's timing
+fields and boot identity. Both the PID and numeric detail are zero. Pending
+invitations and unapproved viewer requests leave the journal empty of sharing
+records. Export contains counts by event type. Recording is best effort, so
+the compositor can still revoke access when the session journal is unavailable.
+[Session journals](system-diagnostics.md)
+
 ## Clipboard text
 
 Use the red taskbar badge to open the sharing panel during a view-only share.
@@ -170,7 +193,7 @@ the transfer. The worker halts queued PCM when it observes revocation.
 
 ```sh
 v -gc none -manualfree -enable-globals -path '@vlib|@vmodules|.' test desktop/remoteshare
-desktop/tools/test-window-experience.sh screen_share_clipboard screen_share_input
+desktop/tools/test-window-experience.sh screen_share_clipboard screen_share_input screen_share_diagnostics
 ```
 
 The socket tests exercise the permission mode, one-shot listener, approval,
@@ -193,6 +216,9 @@ The receiving tests cover actual curl uploads, fragmented and invalid HTTP
 headers, expiry, discard, local-only save and refusal to overwrite a file.
 The audio tests also check clip length and framing, local-only consent,
 listener permissions, and cancellation while receiving.
+The diagnostics fixture uses real Unix socket peers and the compositor's local
+approval, keyboard and switch-user handlers. It checks event order and scope,
+repeated teardown, viewer disconnect and an unapproved pre-handshake write.
 
 The native interoperability fixture runs a stock LibVNCClient 0.9.15 viewer
 against the production RFB server over a same-account Unix socket. Build the
