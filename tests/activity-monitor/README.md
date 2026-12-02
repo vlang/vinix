@@ -204,6 +204,32 @@ with SHA-256
 `ac22dfc57f09968758ddf72bcfb33447e32bc9cf241e09adbe22200419f996f1`.
 It contains the kernel builds, guest workspaces, host tests and published app.
 
+### Group CPU time qualification
+
+The `f14dbc1f8` reader passed the AArch64 HVF and x86-64 TCG guests using
+the retained cgroup-enabled kernels from the live count qualification. In
+both guests, a descendant's CPU time remained in its own and its ancestor's
+counters after the descendant exited. A cgroup namespace rooted in a real
+group could still read its CPU time. The reader refused the global root's
+placeholder and a same-device bind over `cpu.stat`.
+
+The Activity desktop host suite passed 81 integration and 16 lifetime cases.
+It covered substituted paths, invalid usage values, valid zero, both CPU
+labels and all six desktop languages. Twenty-four live sampling and drawing
+cycles retained zero bytes.
+
+The post-commit hook built and published the AArch64 Activity Monitor app
+from the same revision. The executable SHA-256 is
+`74a0d44abcbdf77567867335f9401e87d2db9d2fd3d8eeff2f12b7f093a10523`.
+
+The source patch, kernel digests, guest workspaces, host logs and published
+app are in
+`~/.local/state/vinix/section18-activity-group-cpu/activity-group-cpu.tar.zst`.
+The archive SHA-256 is
+`833a02ed8c8494f0e7dbb3c2e0e5e72fd1a4eb6104d48e0ab2f5a6e79ff14e67`.
+The decoded archive matched every path, byte, type, mode and link target in
+the evidence directory.
+
 ### Activity heap fixtures
 
 Revision `844c97f4b` gives the Startup Apps and preference heap fixtures
