@@ -371,3 +371,25 @@ retain their original backing path under `/tmp/v18live.T6HTZS`, which links
 to the retained proof. The backing-chain checks are in the proof directory.
 The verified adjacent `live-slot.inventory.json` has SHA-256
 `d54a45d6c2a8730e169f45e82231e098528c41c05ec7df627ef59d87f7026bdc`.
+
+### OVMF slot promotion qualification
+
+The firmware tool at `94560c05f` and fixture at `a1e06fe65` passed on x86-64
+QEMU 11.1.3 TCG with OVMF. The fixture reused the verified signed live desktop
+inputs above with separate writable overlays for the healthy and stalled
+runs. The healthy trial passed the signed installed and first-frame checks
+and three live probes before creating the promotion review.
+
+The review changed `[1, 2, 0, 3, 4]` to `[2, 1, 0, 3, 4]`. Two cold boots
+from the promoted copy selected the candidate with fresh receipts. A reviewed
+reversal and a working copy of the saved original VARS each booted the original
+with fresh receipts and boot UUIDs. The tool refused a one-shot fingerprint and
+a pending `BootNext` for promotion. The stalled run restored the original and
+produced no staged promotion. Both runs preserved the original VARS and the
+read-only backing disk. The native firmware and live-health parser tests passed.
+
+The workspace is `~/.local/state/vinix/section18-slot-promotion.F7fscA`.
+It retains the exact tools, source revisions, firmware copies, reviews,
+boot receipts, QMP traces, and overlay backing chains. The verified sibling
+`.inventory.json` has SHA-256
+`a0cf0c1bfa24e9a91b5e66c3dbd25a0d6e694a9b5c76a9c68f6b0a9d032b198e`.

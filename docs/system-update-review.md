@@ -250,6 +250,11 @@ console graphics observation. Receipt verification relies on trusted guest
 access. Desktop responsiveness, application health and network availability
 have their own checks. Operators control resets and permanent slot promotion.
 
+Use `vinix-admin diagnostics desktop-health` as the desktop account to check
+the running session after the first frame. The offline OVMF tool can stage a
+reviewed persistent boot order for a verified x86-64 QEMU slot.
+[Desktop health](administration.md) · [Reviewed slot promotion](iso-partition-install.md#promote-a-verified-slot-for-future-x86-64-qemu-boots)
+
 ## Qualification
 
 The focused test requires `ssh-keygen` and `xorriso`. It signs disposable ISO
