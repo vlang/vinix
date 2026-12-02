@@ -494,3 +494,28 @@ The source patch, checksums, desktop builds, boot workspaces and captured
 audio are in `~/.local/state/vinix/section18-audio-playback-journal.mbiMnX`.
 The verified sibling `.inventory.json` has SHA-256
 `a39692ef981746f10f118089c39bab123c61c2ace612c26953e15a53f9089700`.
+
+### Clipboard outcome journal qualification
+
+Revision `d2e77e91e` passed all 18 native RFB transport cases, 15
+heap-tracked journal cases, the legacy event compatibility case and seven
+headless compositor cases. A fresh diagnostics build recognized both result
+events. The transport tests forced a stalled partial write, then completed it
+once while the viewer disconnected. Expiry, cancellation and a closed viewer
+before the write yielded zero completions.
+
+The headless desktop checked one record per completed legacy or Extended
+Clipboard send and one after the user explicitly copied the viewer text into
+the sensitive session clipboard. An Extended Clipboard announcement, a late
+request after cancellation, automatic revocation and a repeated local action
+left the outcome counts unchanged. The owner-only journal used the fixed
+`screen-share` fields with zero PID and numeric detail. Its rows and aggregate
+export excluded the fixture text.
+
+The direct RFB fixture passed as an ordinary account on AArch64 HVF and x86-64
+TCG. Both guests checked the legacy and Extended payloads, duplicate requests
+and cancellation. The source patch, reusable input checksums, focused test
+logs and complete guest workspaces are in
+`~/.local/state/vinix/section18-clipboard-outcomes.xBCcQP`. The verified sibling
+`.inventory.json` has SHA-256
+`d9ac87ca79d5b967b9d0de1bc56a4ec87f27303929f2b68cfe32de8ed15cd5d5`.
