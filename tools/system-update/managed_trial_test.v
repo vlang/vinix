@@ -43,14 +43,14 @@ fn test_ssh_trial_retries_only_startup_responses_without_receipts() {
 		sourcecommand.Output{status: 255, stderr: 'ssh: connect to host 127.0.0.1 port 2222: Connection refused\n'},
 		sourcecommand.Output{status: 255, stderr: 'Connection timed out during banner exchange\n'},
 		sourcecommand.Output{status: 255, stderr: 'kex_exchange_identification: Connection closed by remote host\n'}] {
-		assert retry_trial_readiness(result)
+		assert retry_ssh_readiness(result)
 	}
 	for result in [sourcecommand.Output{status: 75, stdout: '{}\n'},
 		sourcecommand.Output{status: 1, stderr: 'invalid or stale readiness stamp'},
 		sourcecommand.Output{status: 255, stderr: 'Host key verification failed.'},
 		sourcecommand.Output{status: 255, stderr: 'desktop@127.0.0.1: Permission denied (publickey).'},
 		sourcecommand.Output{status: 255, stderr: 'ssh: Could not resolve hostname desktop: Name or service not known'}] {
-		assert !retry_trial_readiness(result)
+		assert !retry_ssh_readiness(result)
 	}
 }
 
@@ -73,11 +73,21 @@ fn test_ssh_readiness_is_bound_to_exact_trial() ! {
 	ready := trialboot.InstalledReadyReceipt{format: 1, installed: installed,
 		boot_id: '66666666-7777-4888-9999-aaaaaaaaaaaa', condition: trialboot.desktop_ready_condition}
 	text := json2.encode(ready)
-	assert decode_ssh_ready(text + '\n', ticket)! == ready
+	target := ReadinessTarget{ticket.challenge, ticket.candidate_esp, ticket.previous_boot_id}
+	assert decode_ssh_ready(text + '\n', target)! == ready
 	for invalid in [text + '\n' + text,
 		text.replace(ticket.challenge, 'c'.repeat(64)), text.replace(ticket.candidate_esp, ticket.current_esp),
 		text.replace(ready.boot_id, ticket.previous_boot_id), text.replace(ready.condition, 'boot-started')] {
-		decode_ssh_ready(invalid, ticket) or { continue }
+		decode_ssh_ready(invalid, target) or { continue }
 		return error('accepted an invalid SSH first-frame receipt')
+	}
+}
+
+fn test_ssh_readiness_budget_has_explicit_decimal_limits() ! {
+	assert parse_readiness_budget('1')! == time.second
+	assert parse_readiness_budget('120')! == 120 * time.second
+	for invalid in ['', '0', '121', '+1', '1.0', '1 ', '2000'] {
+		parse_readiness_budget(invalid) or { continue }
+		return error('accepted an invalid SSH readiness budget ${invalid}')
 	}
 }

@@ -309,6 +309,28 @@ an approved promotion or select it for the next launch in the same
 invocation that collects these samples.
 [SSH observation qualification](../tests/installed-health-ssh/README.md), [health-gated promotion](iso-partition-install.md#stage-a-promotion-after-checking-live-health), [verified template selection](iso-partition-install.md#verify-health-and-select-the-next-template)
 
+#### Collect readiness and health together
+
+For a running installed slot with `vinix-diagnostics installed-ready`, use
+one read-only observation to retrieve both kinds of evidence over pinned SSH.
+Supply the expected EFI partition UUID, the UUID of the previous boot, and
+a fresh boot challenge.
+
+```sh
+/tmp/vinix-system-update observe-installed-health-ssh "$approved_fingerprint" \
+    "$new_cache_dir" "$allowed_signers" \
+    x86_64 "$review_base_tag" "$expected_tag" "$expected_commit" \
+    "$challenge" "$esp_partuuid" "$previous_boot_id" fleet.tsv desktop-host 30
+```
+
+After verifying the local signed cache and inventory, the workstation waits
+up to the specified 1 to 120 seconds for the guest's first-frame receipt.
+It retries an unpublished first frame or an SSH connection still starting.
+The receipt must match the challenge, signed installed measurement, expected
+slot and a different boot UUID from the previous boot. The same pinned
+endpoint then answers the three health challenges for that verified boot.
+The command returns the standard observation JSON.
+
 ### Confirm a managed VM trial
 
 Start the one-shot trial with `vinix-vm trial-slot`. When the installed guest

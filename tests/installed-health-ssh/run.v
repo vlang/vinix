@@ -8,11 +8,13 @@ import net
 import os
 import time
 import tools.accounts.trialboot
+import tools.development.vmtrial
 import tools.fleet.fleetcore
 import tools.packages.pkgcore
 import tools.sourcecommand
 
 const probe = '/usr/bin/vinix-admin diagnostics desktop-health-receipt '
+const readiness_probe = '/usr/bin/vinix-diagnostics installed-ready '
 
 struct ReviewFixture {
 	fingerprint string @[required]
@@ -45,6 +47,13 @@ struct Sample {
 	requested_ms u64 @[required]
 	received_ms  u64 @[required]
 	receipt      diagnosticlog.DesktopHealthReceipt @[required]
+}
+
+struct ManagedObservation {
+	format             int @[required]
+	ticket             vmtrial.Ticket @[required]
+	health             Observation @[required]
+	readiness_attempts int @[required]
 }
 
 struct PromotionReview {
@@ -84,8 +93,30 @@ fn require(condition bool, message string) ! {
 	if !condition { return error(message) }
 }
 
+fn controlled_readiness(work string, challenge string) !int {
+	if !pkgcore.digest_valid(challenge) { return error('invalid readiness challenge') }
+	first := os.file_size(work + '/readiness-calls') == 0
+	mut log := os.open_append(work + '/readiness-calls')!
+	log.writeln(challenge)!
+	log.close()
+	mode := os.read_file(work + '/mode')!
+	if mode == 'never-ready' || (mode in ['ready-pending', 'managed-pending'] && first) { return 75 }
+	ready := json2.decode[trialboot.InstalledReadyReceipt](os.read_file(work + '/fixture-ready.json')!)!
+	if mode == 'ready-previous-boot' {
+		println(json2.encode(trialboot.InstalledReadyReceipt{...ready, boot_id: os.read_file(work + '/previous-boot-id')!}))
+	} else if mode == 'ready-bad-measurement' {
+		installed := trialboot.InstalledReceipt{...ready.installed,
+			measurement: trialboot.Receipt{...ready.installed.measurement, init_sha256: '0'.repeat(64)}}
+		println(json2.encode(trialboot.InstalledReadyReceipt{...ready, installed: installed}))
+	} else {
+		println(json2.encode(ready))
+	}
+	return 0
+}
+
 fn controlled_reply(work string) !int {
 	command := os.getenv('SSH_ORIGINAL_COMMAND')
+	if command.starts_with(readiness_probe) { return controlled_readiness(work, command[readiness_probe.len..]) }
 	if !command.starts_with(probe) { return error('unexpected desktop observer command') }
 	challenge := command[probe.len..]
 	if !diagnosticlog.valid_health_challenge(challenge) { return error('invalid observer challenge') }
@@ -115,7 +146,7 @@ fn controlled_reply(work string) !int {
 	println(json2.encode(diagnosticlog.DesktopHealthReceipt{
 		format:    1
 		challenge: if mode == 'replay' && seen.len > 0 { seen[0] } else { challenge }
-		boot_id:   if mode == 'other-boot' { '11111111-2222-4333-8444-555555555555' } else { boot_id }
+		boot_id:   if mode in ['other-boot', 'ssh-reboot'] { '11111111-2222-4333-8444-555555555555' } else { boot_id }
 		state:     state
 	}))
 	return if state == 'responsive' && mode != 'exit-mismatch' { 0 } else { 1 }
@@ -158,6 +189,7 @@ fn observer_args(signed string, live string, inventory string) ![]string {
 fn begin_case(work string, mode string) ! {
 	os.write_file(work + '/mode', mode)!
 	os.write_file(work + '/calls', '')!
+	os.write_file(work + '/readiness-calls', '')!
 }
 
 fn run_case(work string, mode string, command []string, environment map[string]string) !sourcecommand.Output {
@@ -166,7 +198,65 @@ fn run_case(work string, mode string, command []string, environment map[string]s
 	os.write_file(work + '/${mode}.stdout', result.stdout)!
 	os.write_file(work + '/${mode}.stderr', result.stderr)!
 	os.cp(work + '/calls', work + '/${mode}.challenges')!
+	os.cp(work + '/readiness-calls', work + '/${mode}.readiness-challenges')!
 	return result
+}
+
+fn qualify_ssh_readiness(update string, arguments []string, ready trialboot.InstalledReadyReceipt, live string,
+	work string, host fleetcore.Host, wrong_pin []string, environment map[string]string) ! {
+	os.write_file(work + '/fixture-ready.json', json2.encode(ready) + '\n')!
+	os.write_file(work + '/previous-boot-id', arguments[10])!
+	command := [update, 'observe-installed-health-ssh', ...arguments[1..11], arguments[12], arguments[13], '10']
+	observed := run_case(work, 'ready-pending', command, environment)!
+	require(observed.status == 0 && observed.stderr == '', 'SSH readiness and health observation failed: ${observed.stderr}')!
+	proof := json2.decode[Observation](observed.stdout)!
+	verify_responsive(proof, host, ready.boot_id, work + '/ready-pending.challenges')!
+	require(proof.receipt == ready && os.read_lines(work + '/ready-pending.readiness-challenges')! == [arguments[8], arguments[8]],
+		'SSH readiness did not retry exactly once with the expected boot challenge')!
+
+	mut timeout := command.clone()
+	timeout[timeout.len - 1] = '1'
+	mut wrong_challenge := command.clone()
+	wrong_challenge[9] = '2'.repeat(64)
+	mut wrong_slot := command.clone()
+	wrong_slot[10] = '1337aa00-1111-4111-8111-aabbccddeeff'
+	for mode, argv in {'never-ready': timeout, 'ready-wrong-challenge': wrong_challenge, 'ready-wrong-slot': wrong_slot,
+		'ready-bad-measurement': command, 'ready-previous-boot': command} {
+		result := run_case(work, mode, argv, environment)!
+		require(result.status != 0 && result.stdout == '' && os.read_lines(work + '/${mode}.challenges')!.len == 0
+			&& os.read_lines(work + '/${mode}.readiness-challenges')!.len > 0,
+			'${mode} produced an observation, sampled health, or failed before SSH: ${result.stderr}')!
+	}
+	reboot := run_case(work, 'ssh-reboot', command, environment)!
+	require(reboot.status != 0 && reboot.stdout == '' && reboot.stderr.contains('different boot UUIDs'),
+		'health observation accepted a different boot after readiness')!
+	mut unapproved := command.clone()
+	unapproved[2] = '0'.repeat(64)
+	refused := run_case(work, 'ssh-unapproved', unapproved, environment)!
+	require(refused.status != 0 && refused.stdout == '' && os.read_lines(work + '/ssh-unapproved.readiness-challenges')!.len == 0,
+		'wrong approval reached remote readiness')!
+	os.write_file(arguments[12], wrong_pin.join('\t') + '\n')!
+	wrong_host := run_case(work, 'ssh-wrong-pin', command, environment)!
+	os.write_file(arguments[12], host.row() + '\n')!
+	require(wrong_host.status != 0 && wrong_host.stdout == '' && wrong_host.stderr.contains('status 255')
+		&& os.read_lines(work + '/ssh-wrong-pin.readiness-challenges')!.len == 0, 'wrong host key reached remote readiness')!
+
+	previous := json2.decode[trialboot.InstalledReadyReceipt](os.read_file(live + '/boot-default.ready.json')!)!
+	state := work + '/managed-state'
+	os.mkdir(state, mode: 0o700)!
+	ticket := vmtrial.Ticket{format: 1, challenge: arguments[8], current_esp: previous.installed.slot.esp_guid,
+		candidate_esp: arguments[9], previous_boot_id: arguments[10], deadline_ns: vmtrial.now() + u64(40 * time.second)}
+	vmtrial.publish(state, ticket)!
+	managed := [update, 'confirm-managed-trial-ssh', ...arguments[1..8], state, arguments[12], arguments[13]]
+	confirmed := run_case(work, 'managed-pending', managed, environment)!
+	require(confirmed.status == 0 && confirmed.stderr == '' && vmtrial.accepted(state, ticket)!,
+		'managed readiness failed to publish the live ticket marker: ${confirmed.stderr}')!
+	managed_proof := json2.decode[ManagedObservation](confirmed.stdout)!
+	require(managed_proof.format == 1 && managed_proof.ticket == ticket && managed_proof.readiness_attempts == 2
+		&& managed_proof.health.receipt == ready, 'managed confirmation lost the readiness or ticket binding')!
+	verify_responsive(managed_proof.health, host, ready.boot_id, work + '/managed-pending.challenges')!
+	vmtrial.close(state, ticket)!
+	println('SSH READINESS PASS pending, expiry, signed measurement and host binding, same-boot health and managed confirmation')
 }
 
 fn verify_responsive(observed Observation, host fleetcore.Host, boot_id string, challenges string) ! {
@@ -351,6 +441,7 @@ fn qualify(update string, signed string, live string, work string, firmware_tool
 	require(unapproved.status != 0 && unapproved.stdout == ''
 		&& os.read_lines(work + '/wrong-review.challenges')!.len == 0, 'unapproved review reached SSH')!
 	println('INSTALLED HEALTH SSH PASS responsive cadence, stall, replay, reboot, timeout and trust refusal')
+	qualify_ssh_readiness(update, arguments, ready, live, work, host, wrong_pin, environment)!
 	if firmware_tool != '' {
 		qualify_promotion(update, arguments, live, work, firmware_tool, host, ready.boot_id, environment)!
 	}
