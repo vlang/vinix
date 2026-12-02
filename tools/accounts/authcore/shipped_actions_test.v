@@ -69,7 +69,7 @@ fn test_shipped_actions_parse() ! {
 		}
 		if name.starts_with('system-ssh-') {
 			verb := name.all_after('system-ssh-')
-			assert verb in ['status', 'start', 'stop']
+			assert verb in ['status', 'start', 'stop', 'reload']
 			assert action.exec == '/usr/sbin/vinix-system' && action.auth == .admin
 			assert action.args == ['ssh', verb] && action.params.len == 0 && !action.input
 		}

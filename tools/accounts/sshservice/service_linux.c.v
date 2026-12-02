@@ -45,6 +45,10 @@ const socket_path = service_dir + '/ssh-service.sock'
 const lock_path = service_dir + '/ssh-service.lock'
 const status_request = u8(1)
 const stop_request = u8(2)
+const reload_request = u8(3)
+const invalid_configuration = u8(4)
+const reload_unavailable = u8(5)
+const configuration_error = 'OpenSSH configuration or host keys failed validation'
 
 struct SocketAddress {
 mut:
@@ -130,20 +134,33 @@ fn request(operation u8) !bool {
 		return error('SSH service control is unavailable')
 	}
 	authclient.require_root_peer(fd)!
-	if !send_byte(fd, operation) || receive_byte(fd, 7000) != operation {
-		return error('SSH service did not confirm the request')
+	if send_byte(fd, operation) {
+		reply := receive_byte(fd, 7000)
+		if reply == operation { return true }
+		if operation == reload_request {
+			if reply == invalid_configuration { return error(configuration_error) }
+			if reply == reload_unavailable { return error('cannot signal the managed OpenSSH listener') }
+		}
 	}
-	return true
+	return error('SSH service did not confirm the request')
 }
 
 fn verify_configuration() ! {
-	mut child := os.new_process(daemon)
-	defer { child.close() }
-	child.set_args(['-t'])
-	child.wait()
-	if child.pid <= 0 || child.code != 0 {
-		return error('OpenSSH configuration or host keys failed validation')
+	pid := launch_sshd(c'-t')
+	if pid <= 0 { return error(configuration_error) }
+	// Keep validation within the control client's deadline, including a blocked
+	// read of a root-configured Include or HostKey file.
+	deadline := time.sys_mono_now() + 5 * time.second
+	for {
+		waited, status := wait_daemon(pid, C.WNOHANG)
+		if waited == pid && status == 0 { return }
+		if waited != 0 { return error(configuration_error) }
+		if time.sys_mono_now() >= deadline { break }
+		time.sleep(100 * time.millisecond)
 	}
+	C.kill(pid, C.SIGKILL)
+	wait_daemon(pid, 0)
+	return error(configuration_error)
 }
 
 fn null_stdio() bool {
@@ -153,9 +170,9 @@ fn null_stdio() bool {
 	return C.dup2(fd, 0) == 0 && C.dup2(fd, 1) == 1 && C.dup2(fd, 2) == 2
 }
 
-fn launch_daemon() int {
+fn launch_sshd(option &char) int {
 	parent := os.getpid()
-	mut argv := [&char(daemon.str), c'-D', c'-o', c'PidFile=none', &char(unsafe { nil })]!
+	mut argv := [&char(daemon.str), option, c'-o', c'PidFile=none', &char(unsafe { nil })]!
 	pid := C.fork()
 	if pid == 0 {
 		C.signal(C.SIGPIPE, unsafe { nil })
@@ -203,10 +220,24 @@ fn stop_daemon(pid int) {
 	_ = observe_daemon(pid, 0)
 }
 
+fn reload_daemon(pid int) u8 {
+	verify_configuration() or {
+		unsafe { err.free() }
+		report_lifecycle(.service_reload_failed, pid, 1)
+		return invalid_configuration
+	}
+	if observe_daemon(pid, C.WNOHANG) && C.kill(pid, C.SIGHUP) == 0 {
+		report_lifecycle(.service_reload_requested, pid, 0)
+		return reload_request
+	}
+	report_lifecycle(.service_reload_failed, pid, 2)
+	return reload_unavailable
+}
+
 fn serve(listener int, ready int) {
-	// Run exactly one child in the foreground. Its parent alone can stop it,
-	// so a stale PID file can never select an unrelated process.
-	pid := launch_daemon()
+	// Run a foreground listener. Keep ownership of its process identity until
+	// waitpid reaps it, so signals never select a process from a stale PID file.
+	pid := launch_sshd(c'-D')
 	if pid <= 0 { return }
 	// Give immediate startup errors such as a busy port time to exit.
 	time.sleep(400 * time.millisecond)
@@ -224,6 +255,10 @@ fn serve(listener int, ready int) {
 		if !readable(listener, 250) { continue }
 		connection := C.accept(listener, unsafe { nil }, unsafe { nil })
 		if connection < 0 { continue }
+		if C.fcntl(connection, C.F_SETFD, C.FD_CLOEXEC) != 0 {
+			C.close(connection)
+			continue
+		}
 		operation := if _ := authclient.require_root_peer(connection) {
 			receive_byte(connection, 300)
 		} else {
@@ -239,6 +274,9 @@ fn serve(listener int, ready int) {
 		}
 		if operation == status_request && observe_daemon(pid, C.WNOHANG) {
 			_ = send_byte(connection, operation)
+		}
+		if operation == reload_request {
+			_ = send_byte(connection, reload_daemon(pid))
 		}
 		C.close(connection)
 	}
@@ -285,8 +323,8 @@ fn start() ! {
 }
 
 pub fn run(args []string) ! {
-	if args.len != 1 || args[0] !in ['status', 'start', 'stop'] {
-		return error('usage: vinix-system ssh status|start|stop')
+	if args.len != 1 || args[0] !in ['status', 'start', 'stop', 'reload'] {
+		return error('usage: vinix-system ssh status|start|stop|reload')
 	}
 	check_directory('/run')!
 	if !os.exists(service_dir) && args[0] == 'start' {
@@ -304,6 +342,10 @@ pub fn run(args []string) ! {
 		'stop' {
 			request(stop_request)!
 			println('Managed OpenSSH listener stopped')
+		}
+		'reload' {
+			if !request(reload_request)! { return error('the managed OpenSSH listener is stopped') }
+			println('Managed OpenSSH listener reload requested')
 		}
 		else {
 			if request(status_request)! {

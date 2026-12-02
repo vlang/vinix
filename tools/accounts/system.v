@@ -10,7 +10,7 @@
 //	vinix-system power off|restart|suspend
 //	vinix-system hostname NAME
 //	vinix-system dns status|review-static|review-dhcp|apply-static|apply-dhcp
-//	vinix-system ssh status|start|stop
+//	vinix-system ssh status|start|stop|reload
 module main
 
 import networkdns

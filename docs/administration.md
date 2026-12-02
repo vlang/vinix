@@ -8,7 +8,7 @@ session, use `ssh -t` when a command needs an interactive password prompt.
 | Group | Commands | Access |
 | --- | --- | --- |
 | `services` | `list`, `status`, `start NAME`, `stop NAME`, `enable NAME`, `disable NAME` | Running desktop session for the calling UID. Changes require the ordinary account's own password |
-| `services` | `ssh-status`, `ssh-start`, `ssh-stop` manage the packaged OpenSSH listener | Administrator password or root through `vinix-authd` |
+| `services` | `ssh-status`, `ssh-start`, `ssh-stop`, `ssh-reload` manage the packaged OpenSSH listener | Administrator password or root through `vinix-authd` |
 | `services` | `audit-status` shows collection progress and `audit-flush` saves the current kernel security snapshot | Administrator password or root through `vinix-authd` |
 | `users` | `list`, `check`, `add`, `remove`, `rename`, `password`, `lock`, `admin` | Administrator password or root through `vinix-authd` |
 | `storage` | `mounts`, `status DEVICE`, `health DEVICE`, and reviewed mapping creation, growth and removal | Read access follows the device permissions. Applying a reviewed change requires an administrator password or root |
@@ -41,11 +41,16 @@ Run `ssh-keygen -A` as root once to prepare host keys. Use
 and ports in `/etc/ssh/sshd_config`. Start checks the configuration and host keys
 before launching. `ssh-status` reports whether the managed process is running.
 `ssh-stop` stops that listener, so new connections cannot use it. OpenSSH's
-per-connection processes handle established sessions. Start is explicit after
-each boot and changes no authentication settings. Start and stop commands target
-the supervisor's own child and leave separately started SSH listeners alone.
-The daemon uses its standard syslog facility. The supervisor records managed
-listener starts, failures, exits and forced stops in the root system journal.
+per-connection processes handle established sessions. After editing the OpenSSH
+configuration, run `vinix-admin services ssh-reload`. The supervisor checks the
+configuration and host keys before signaling its own listener. Established
+sessions continue while OpenSSH reexecutes the listener under the same PID.
+The command acknowledges delivery of the signal. Check the listener status and
+test a new connection after changing listening addresses or authentication rules.
+Start is explicit after each boot and changes no authentication settings.
+Lifecycle commands target the supervisor's own child. The daemon uses its
+standard syslog facility. The supervisor records managed listener starts,
+failures, exits, forced stops, and reload outcomes in the root system journal.
 [OpenSSH daemon options](https://man.openbsd.org/sshd), [system diagnostics](system-diagnostics.md)
 
 Use `vinix-admin services audit-status` to compare the kernel's security event

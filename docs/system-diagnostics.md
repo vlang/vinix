@@ -35,9 +35,13 @@ The managed OpenSSH listener reports to the system journal with component
 check. It records the wait status when the listener exits, including exits
 during a status request or an administrator stop. A forced shutdown adds
 `service_stop_timeout` when the supervisor sends SIGKILL. A failed start
-records `service_start_failed` with zero for the PID and detail. The existing
-authorization audit records the actor and outcome separately. System export
-includes only the aggregate event counts.
+records `service_start_failed` with zero for the PID and detail. Reload records
+carry the listener PID. `service_reload_requested` means the kernel accepted
+the supervisor's SIGHUP.
+`service_reload_failed` has detail 1 for failed configuration or key validation
+and 2 when the supervisor could not signal its listener. The existing authorization
+audit records the actor and outcome separately. System export includes only the
+aggregate event counts.
 [Managed OpenSSH verification](../tests/network/managed-ssh/README.md)
 
 The compositor records a signal or nonzero exit when it has the child's
