@@ -721,7 +721,7 @@ See [behavior and runtime matrix](linux-posix-compatibility.md) for qualificatio
 | `kernel/c/pthread.h` | `349a5a9d0b696749923c0632cd28a42e52d41bdc067d31d53fb686ce48f353d2` |
 | `kernel/event/event.v` | `9a8379885ddd62cb6ccdccf9379755652a9211d33d01d4b6d7f69f7e30dc0373` |
 | `kernel/file/file.v` | `17e97308c5d0ef1ce71f55099d61968b7467a946399d376f3802b240691f7cee` |
-| `kernel/file/perf_event.v` | `b297f733558c7170697302423653f3c57866f5b873803a66b901c46fe2329fb8` |
+| `kernel/file/perf_event.v` | `f6b6502afe3283322d26f50b1cddc7dd7621fb6a84f0bc3e7ebff6d3aaf3bc2e` |
 | `kernel/fs/cachestat.v` | `a91f13d49f8fddfd26f3acf44014ccafec290ccfdae0865ec17e5fdfe424ab11` |
 | `kernel/fs/memfd_policy.v` | `33534ea5547c7d52ce3fbb2d0d195955d60351b065ec992549496b6b9b7cc1f2` |
 | `kernel/fs/mount.v` | `3ff02cd758e77c8edfe167478fd752a170a01fb378fbbdc9608e88e9d2979aff` |
@@ -789,7 +789,7 @@ See [behavior and runtime matrix](linux-posix-compatibility.md) for qualificatio
 | `kernel/proc/seccomp.v` | `5cb8ae00ab6d3c0597dceae62efdb44d05b902605a450ccc9e34d77a3dab6760` |
 | `kernel/proc/securebits.v` | `c924e425e86f4cb8c17f88f9723954cb07e51b58336f6700ca76142f6d449bac` |
 | `kernel/proc/state.v` | `13039f5719e97d5589ffb4b21c1f0d94eac376392236024ebd850e6c39bcf92d` |
-| `kernel/proc/task_perf_clock.v` | `fa5d445b6736a21797efae7ff7d35519e12582e3c8a201e1981b767f2dc21a58` |
+| `kernel/proc/task_perf_clock.v` | `56137bae75710a8b1551f4ad5c6082923c2974c395949062666460ab89d6c93d` |
 | `kernel/proc/thread_attach.v` | `82bd0e99771585e9cc56d2e1b4c71cbc75ef899f437e4c783b356517c1e05bc1` |
 | `kernel/resource/cache.v` | `178a229c7b0d2b9faa1ec6fa9079be74d44233e238d0b4cd2f1523578d9a5ffa` |
 | `kernel/resource/numa_policy.v` | `4584ba61c073b9832607bcdfc6ec941cc360457648069fabd52ca5d6f158b418` |

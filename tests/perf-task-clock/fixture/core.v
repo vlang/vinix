@@ -8,9 +8,11 @@ module fixture
 #include <stdio.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/mount.h>
 #include <sys/resource.h>
 #include <sys/syscall.h>
+#include <sys/vfs.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -21,12 +23,14 @@ struct C.pthread_t {}
 @[typedef]
 struct C.pthread_barrier_t {}
 struct C.timespec { tv_sec i64 tv_nsec i64 }
-struct C.rusage { ru_nvcsw i64 ru_nivcsw i64 }
+struct C.rusage { ru_nvcsw i64 ru_nivcsw i64 ru_minflt i64 ru_majflt i64 }
+struct C.statfs { f_type i64 }
 
 fn C.syscall(i64, ...) i64
 fn C.fcntl(i32, i32, ...) i32
 fn C.ioctl(i32, u64, ...) i32
 fn C.read(i32, voidptr, u64) i64
+fn C.pread(i32, voidptr, u64, i64) i64
 fn C.write(i32, voidptr, u64) i64
 fn C.open(&char, i32, ...) i32
 fn C.close(i32) i32
@@ -47,6 +51,15 @@ fn C.pthread_barrier_wait(&C.pthread_barrier_t) i32
 fn C.pthread_barrier_destroy(&C.pthread_barrier_t) i32
 fn C.clock_gettime(i32, &C.timespec) i32
 fn C.getrusage(i32, &C.rusage) i32
+fn C.sysconf(i32) i64
+fn C.statfs(&char, &C.statfs) i32
+fn C.mmap(voidptr, uint, i32, i32, i32, i64) voidptr
+fn C.munmap(voidptr, uint) i32
+fn C.posix_fadvise(i32, i64, i64, i32) i32
+fn C.fsync(i32) i32
+fn C.unlink(&char) i32
+fn C.sync()
+fn C.memset(voidptr, i32, uint) voidptr
 fn C.usleep(u32) i32
 fn C.setgroups(u32, voidptr) i32
 fn C.setgid(u32) i32
@@ -71,6 +84,11 @@ const format_id = u64(1 << 2)
 const format_group = u64(1 << 3)
 const format_lost = u64(1 << 4)
 const count_context_switches = u64(3)
+const count_minor_faults = u64(5)
+const count_major_faults = u64(6)
+// Leave room for filesystem metadata in Vinix's backing-device cache.
+const fault_file_bytes = uint(128 * 1024)
+const fault_file = c'/root/perf-fault-data'
 const cloexec = u64(1 << 3)
 const continuation_fd = i32(40)
 const discarded_fd = i32(41)
@@ -104,6 +122,11 @@ struct ContextSample {
 	running u64
 }
 
+struct FaultCounts {
+	minor u64
+	major u64
+}
+
 struct ReplaceContext {
 	fallback i32
 mut:
@@ -115,6 +138,7 @@ fn errno() i32 { return unsafe { *C.__errno_location() } }
 fn fail(stage i32) {
 	unsafe {
 		C.printf(c'FAIL: perf task clock stage=%d errno=%d\n', stage, errno())
+		C.puts(c'FAIL END')
 		C.fflush(nil)
 		C._exit(1)
 	}
@@ -363,6 +387,111 @@ fn final_switch_count() {
 	if read_count(fd) != 0 || C.close(fd) != 0 { fail(88) }
 }
 
+fn usage_faults() FaultCounts {
+	mut usage := C.rusage{}
+	if unsafe { C.getrusage(C.RUSAGE_THREAD, &usage) } != 0 { fail(92) }
+	return FaultCounts{minor: u64(usage.ru_minflt), major: u64(usage.ru_majflt)}
+}
+
+fn fault_mapping(fd i32, page uint) {
+	// Vinix demand-fills large reservations on both architectures.
+	length := if fd < 0 { uint(64 * 1024 * 1024) } else { fault_file_bytes }
+	flags := if fd < 0 { C.MAP_PRIVATE | C.MAP_ANONYMOUS } else { C.MAP_PRIVATE }
+	prot := if fd < 0 { C.PROT_READ | C.PROT_WRITE } else { C.PROT_READ }
+	ptr := unsafe { C.mmap(nil, length, prot, flags, fd, 0) }
+	if ptr == voidptr(C.MAP_FAILED) { fail(93) }
+	unsafe {
+		bytes := &u8(ptr)
+		if fd < 0 {
+			for index in 0 .. 32 { bytes[uint(index) * page] = u8(index + 1) }
+		} else {
+			for offset := uint(0); offset < length; offset += page {
+				if bytes[offset] != u8(0x57) { fail(94) }
+			}
+		}
+	}
+	if C.munmap(ptr, length) != 0 { fail(95) }
+}
+
+fn fault_counts(minor i32, major i32) FaultCounts {
+	return FaultCounts{minor: read_count(minor), major: read_count(major)}
+}
+
+fn measure_faults(minor i32, major i32, fd i32, page uint) FaultCounts {
+	do_ioctl(minor, ioc_reset)
+	do_ioctl(major, ioc_reset)
+	do_ioctl(minor, ioc_enable)
+	do_ioctl(major, ioc_enable)
+	before := usage_faults()
+	fault_mapping(fd, page)
+	after := usage_faults()
+	do_ioctl(minor, ioc_disable)
+	do_ioctl(major, ioc_disable)
+	counts := fault_counts(minor, major)
+	minor_delta := after.minor - before.minor
+	major_delta := after.major - before.major
+	if counts.minor < minor_delta || counts.minor > minor_delta + 4 || counts.major != major_delta {
+		C.printf(c'fault perf/rusage mismatch minor=%lu/%lu major=%lu/%lu\n', counts.minor, minor_delta,
+			counts.major, major_delta)
+		fail(96)
+	}
+	return counts
+}
+
+fn warm_fault_file(file i32) {
+	mut data := [8192]u8{}
+	for offset := i64(0); offset < i64(fault_file_bytes); offset += i64(sizeof(data)) {
+		if unsafe { C.pread(file, &data[0], sizeof(data), offset) } != i64(sizeof(data))
+			|| data[0] != 0x57 { fail(109) }
+	}
+}
+
+fn page_fault_counters(file i32) {
+	native_page := C.sysconf(C._SC_PAGESIZE)
+	if native_page < 4096 || native_page > 65536 { fail(97) }
+	page := uint(native_page)
+	minor_attr := Attr{config: count_minor_faults}
+	major_attr := Attr{config: count_major_faults}
+	minor := open_event(unsafe { &minor_attr }, 0, -1, -1, 0)
+	major := open_event(unsafe { &major_attr }, 0, -1, -1, 0)
+	if minor < 0 || major < 0 { fail(98) }
+	fault_mapping(-1, page)
+	if fault_counts(minor, major) != FaultCounts{} { fail(99) }
+	anonymous := measure_faults(minor, major, -1, page)
+	fault_mapping(-1, page)
+	if anonymous.minor < 32 || anonymous.major != 0 || fault_counts(minor, major) != anonymous { fail(100) }
+	C.printf(c'PERF SOFTWARE EVENTS: ANONYMOUS minor=%lu major=%lu\n', anonymous.minor, anonymous.major)
+	if file >= 0 {
+		if C.posix_fadvise(file, 0, 0, C.POSIX_FADV_DONTNEED) != 0 { fail(101) }
+		cold := measure_faults(minor, major, file, page)
+		warm_fault_file(file)
+		warm := measure_faults(minor, major, file, page)
+		C.printf(c'PERF SOFTWARE EVENTS: FILE cold minor=%lu major=%lu, warm minor=%lu major=%lu\n',
+			cold.minor, cold.major, warm.minor, warm.major)
+		if cold.major == 0 || warm.minor == 0 || warm.major != 0 { fail(102) }
+		C.puts(c'PERF SOFTWARE EVENTS: PASS MAJOR FAULTS')
+	}
+	if C.close(minor) != 0 || C.close(major) != 0 { fail(103) }
+	C.puts(c'PERF SOFTWARE EVENTS: PASS MINOR FAULTS')
+}
+
+fn prepare_fault_file(linux bool) i32 {
+	mut fs := C.statfs{}
+	if unsafe { C.statfs(c'/root', &fs) } != 0 || fs.f_type != 0xef53 {
+		if linux { fail(104) }
+		return -1
+	}
+	fd := C.open(fault_file, C.O_CREAT | C.O_EXCL | C.O_RDWR | C.O_CLOEXEC, 0o600)
+	if fd < 0 { fail(105) }
+	mut data := [8192]u8{}
+	unsafe { C.memset(&data[0], 0x57, sizeof(data)) }
+	for _ in 0 .. int(fault_file_bytes / sizeof(data)) {
+		if unsafe { C.write(fd, &data[0], sizeof(data)) } != i64(sizeof(data)) { fail(106) }
+	}
+	if C.fsync(fd) != 0 || C.posix_fadvise(fd, 0, 0, C.POSIX_FADV_RANDOM) != 0 { fail(107) }
+	return fd
+}
+
 fn exec_with_clock() {
 	attr := Attr{flags: 0}
 	fd := open_event(unsafe { &attr }, 0, -1, -1, 0)
@@ -471,7 +600,12 @@ fn slab_snapshot() SlabCounts {
 fn churn(count int) {
 	mut attr := Attr{}
 	for i in 0 .. count {
-		attr.config = if i & 1 == 0 { u64(1) } else { count_context_switches }
+		attr.config = match i & 3 {
+			0 { u64(1) }
+			1 { count_context_switches }
+			2 { count_minor_faults }
+			else { count_major_faults }
+		}
 		fd := open_event(unsafe { &attr }, 0, -1, -1, 0)
 		if fd < 0 { fail(49) }
 		duplicate := C.dup(fd)
@@ -519,6 +653,11 @@ pub fn run(argc i32, argv &&char) i32 {
 	}
 	linux := argc == 2 && unsafe { C.strcmp(argv[1], c'--linux-control') == 0 }
 	if linux { prepare_linux() }
+	file := prepare_fault_file(linux)
+	if !linux && file >= 0 {
+		C.puts(c'ACCOUNTING START')
+		unsafe { C.fflush(nil) }
+	}
 	child := C.fork()
 	if child < 0 { fail(33) }
 	if child == 0 {
@@ -529,6 +668,7 @@ pub fn run(argc i32, argv &&char) i32 {
 		final_count()
 		context_switch_counter()
 		final_switch_count()
+		page_fault_counters(file)
 		exec_counter(false)
 		exec_counter(true)
 		C.puts(c'PERF SOFTWARE EVENTS: PASS CONTEXT SWITCHES')
@@ -540,7 +680,12 @@ pub fn run(argc i32, argv &&char) i32 {
 		C._exit(0)
 	}
 	if !wait_ok(child) { fail(35) }
+	if file >= 0 {
+		if C.close(file) != 0 || C.unlink(fault_file) != 0 { fail(108) }
+		C.sync()
+	}
 	C.puts(c'PERF TASK CLOCK: PASS UID/GID 1000')
+	if !linux && file >= 0 { C.puts(c'ACCOUNTING DONE pass ino=0') }
 	unsafe { C.fflush(nil) }
 	if linux {
 		C.syscall(C.SYS_reboot, u64(0xfee1dead), u64(672274793), u64(0x4321fedc), u64(0))

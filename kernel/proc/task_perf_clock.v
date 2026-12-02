@@ -15,8 +15,10 @@ __global task_perf_lock klock.Lock
 
 pub struct TaskPerfSample {
 pub:
-	elapsed_ns u64
-	switches   u64
+	elapsed_ns   u64
+	switches     u64
+	minor_faults u64
+	major_faults u64
 }
 
 pub struct TaskPerfClock {
@@ -58,6 +60,8 @@ fn task_perf_sample(task &Thread, elapsed_ns u64) TaskPerfSample {
 	return TaskPerfSample{
 		elapsed_ns: elapsed_ns
 		switches: katomic.load(&task.usage.voluntary_switches) + katomic.load(&task.usage.involuntary_switches)
+		minor_faults: katomic.load(&task.usage.minor_faults)
+		major_faults: katomic.load(&task.usage.major_faults)
 	}
 }
 

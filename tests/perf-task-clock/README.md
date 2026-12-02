@@ -3,8 +3,10 @@
 An ordinary process can open a Linux `PERF_TYPE_SOFTWARE` event on the calling
 thread. `PERF_COUNT_SW_TASK_CLOCK` counts user and system CPU time in
 nanoseconds. `PERF_COUNT_SW_CONTEXT_SWITCHES` counts the task's voluntary and
-involuntary switches away from a CPU. Use `pid=0` or the caller's TID, `cpu=-1`,
-`group_fd=-1`, and optional `PERF_FLAG_FD_CLOEXEC`.
+involuntary switches away from a CPU. `PERF_COUNT_SW_PAGE_FAULTS_MIN` and
+`PERF_COUNT_SW_PAGE_FAULTS_MAJ` count successfully resolved faults classified
+as minor or major by the Vinix VM subsystem. Use `pid=0` or the caller's TID,
+`cpu=-1`, `group_fd=-1`, and optional `PERF_FLAG_FD_CLOEXEC`.
 `attr.disabled` controls the initial state. The default read format returns a
 single native `u64` count. Enable, disable and reset operate on the shared event
 across `dup` and `fork`. Each event follows the calling task through exec and
@@ -21,8 +23,14 @@ the read format. Counting mode reports zero lost samples. See the
 
 Sleeping leaves the task clock unchanged while switching out to sleep adds to
 the context-switch count. The switch counter uses the same task accounting as
-`getrusage(RUSAGE_THREAD)`. CPU-wide or foreign-task monitoring, filters,
-event groups, exit notifications, sampling, and hardware counters remain open.
+`getrusage(RUSAGE_THREAD)`, along with the minor and major fault counters.
+Vinix also counts faults resolved explicitly for kernel user-page access.
+Linux separates perf delivery from resource accounting for kernel page
+pinning and applies a separate major-fault rule after retries. See the
+[Linux fault accounting code](https://github.com/torvalds/linux/blob/v6.8/mm/memory.c#L4994-L5055).
+The aggregate `PERF_COUNT_SW_PAGE_FAULTS` event, CPU-wide or foreign-task
+monitoring, filters, event groups, exit notifications, sampling, and hardware
+counters remain open.
 
 ## Run
 
@@ -38,17 +46,33 @@ tests/kernel-gaps/run-native --arch aarch64 --no-network \
   --kernel-dir /path/to/arm64/kernel --state-dir /path/to/arm64-results \
   --source tests/perf-task-clock/fixture/core.v \
   --expect 'PERF SOFTWARE EVENTS: PASS CONTEXT SWITCHES' \
+  --expect 'PERF SOFTWARE EVENTS: PASS MINOR FAULTS' \
   --expect 'PERF TASK CLOCK: PASS UID/GID 1000' --fail 'FAIL: perf task clock'
 tests/kernel-gaps/run-native --arch x86_64 --no-network \
   --kernel-dir /path/to/x86/kernel --state-dir /path/to/x86-results \
   --source tests/perf-task-clock/fixture/core.v \
   --expect 'PERF SOFTWARE EVENTS: PASS CONTEXT SWITCHES' \
+  --expect 'PERF SOFTWARE EVENTS: PASS MINOR FAULTS' \
   --expect 'PERF TASK CLOCK: PASS UID/GID 1000' --fail 'FAIL: perf task clock'
 ```
 
+Use the matching prebuilt fixtures with the physical ext2 runner to
+exercise major faults. Require the `PASS MAJOR FAULTS` and
+`PASS MINOR FAULTS` markers in the serial log. The runner checks the stopped
+disk with `e2fsck`. On x86-64 the kernel option selects the disposable
+pre-seeded filesystem as its root.
+
+```sh
+tests/resource-accounting/run --arch aarch64 --kernel /path/to/arm64/kernel \
+  --prebuilt-init /path/to/arm64-fixture --state-dir /path/to/ext2-results
+VINIX_CMDLINE=vinix.disk=legacy tests/resource-accounting/run --arch amd64 \
+  --kernel /path/to/x86/kernel --prebuilt-init /path/to/x86-fixture \
+  --state-dir /path/to/x86-ext2-results
+```
+
 For a Linux control, install the ARM64 fixture from the Vinix run as
-`/sbin/init` on a disposable ext4 disk with `/dev`, `/proc`, `/run`, `/sys`
-and `/tmp` directories. Boot the Linux guest with a matching initrd, the disk
+`/sbin/init` on a disposable ext4 disk with `/dev`, `/proc`, `/root`, `/run`,
+`/sys` and `/tmp` directories. Boot the Linux guest with a matching initrd, the disk
 as `/dev/vda`, and the kernel command line below. The fixture sets the guest's
 `perf_event_paranoid` to 0 before dropping to UID/GID 1000. Use a guest with
 no network and a snapshot of the disk.
@@ -145,3 +169,42 @@ verified SHA-256 entries. Use a sparse-capable volume for ISO staging.
 
 - Archive `/Users/alex/.local/state/vinix/section17-perf-context-switches-20261202/qualification.tar.zst`
 - SHA-256 `55e66e1a0ee7b73566a3543ac63d38342b6cee707671e8e1081e4c7c695bb35f`
+
+## Page-fault qualification
+
+On 2 December 2026 the two Vinix architectures passed as UID/GID 1000
+using physically backed ext2 volumes. The byte-identical AArch64 fixture
+passed on an Ubuntu Linux 6.8.0-147-generic ext4 guest. Every measured major
+count matched per-thread `getrusage`. Minor counts matched or fell within the
+four-event allowance for the counter control calls around the measurement.
+
+| Workload | ARM64 Vinix minor / major | x86-64 Vinix minor / major | ARM64 Linux minor / major |
+| --- | ---: | ---: | ---: |
+| First touches in an anonymous reservation | 32 / 0 | 32 / 0 | 32 / 0 |
+| Cold 128 KiB file mapping | 0 / 8 | 0 / 32 | 3 / 1 |
+| Mapping after explicit cache priming | 8 / 0 | 32 / 0 | 3 / 0 |
+
+The fixture checked initial zero counts and disabled intervals for the fault
+events. The earlier shared-reset, task-clock and context-switch checks also
+passed. The cache-primed
+case used a file small enough to leave room for ext2 metadata in the device
+cache. Exploratory large mappings could produce fresh block reads on remap.
+Both stopped native disks passed `e2fsck`. Independent readback checked the
+native ISOs and the installed x86-64 and Linux fixture binaries.
+
+The 512-cycle churn check exercised all four event types. The event and
+task-clock slab classes stayed flat on both architectures. All ARM64 classes
+stayed flat, and the physical x86-64 run observed two additional 32-byte
+objects. Independent review confirmed unchanged object ownership and slab
+classes. The allocation scanner found the same 161 violations and identical
+site counts in the baseline and candidate. All eight dispatch inventory test
+files passed, and the fully regenerated inventory passed its check in the
+isolated worktree.
+
+The audit uses base `ba58bf261` plus the archived scoped source patch. Both
+native ISOs and disks, the exact Linux control disk, and the logs are in a
+49-file checksum-verified archive. The Linux boot inputs are pinned to the
+earlier preserved qualification bundle.
+
+- Archive `/Users/alex/.local/state/vinix/section17-perf-page-faults-20261202/qualification.tar.zst`
+- SHA-256 `ca843192ab343b942ac55b8184105bf4c82bcbb8733bc15144ee910cf676e89a`

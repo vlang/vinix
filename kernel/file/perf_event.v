@@ -15,6 +15,8 @@ import usercopy
 const perf_type_software = u32(1)
 const perf_count_sw_task_clock = u64(1)
 const perf_count_sw_context_switches = u64(3)
+const perf_count_sw_minor_faults = u64(5)
+const perf_count_sw_major_faults = u64(6)
 const perf_attr_version_zero = u32(64)
 const perf_attr_supported_size = u32(128)
 const perf_attr_disabled = u8(1)
@@ -70,11 +72,18 @@ fn (this &PerfSoftwareEvent) running_locked(now proc.TaskPerfSample) proc.TaskPe
 	return proc.TaskPerfSample{
 		elapsed_ns: this.total.elapsed_ns + interval_ns
 		switches: this.total.switches + (now.switches - this.started.switches)
+		minor_faults: this.total.minor_faults + (now.minor_faults - this.started.minor_faults)
+		major_faults: this.total.major_faults + (now.major_faults - this.started.major_faults)
 	}
 }
 
 fn (this &PerfSoftwareEvent) count(sample proc.TaskPerfSample) u64 {
-	return if this.config == perf_count_sw_context_switches { sample.switches } else { sample.elapsed_ns }
+	return match this.config {
+		perf_count_sw_context_switches { sample.switches }
+		perf_count_sw_minor_faults { sample.minor_faults }
+		perf_count_sw_major_faults { sample.major_faults }
+		else { sample.elapsed_ns }
+	}
 }
 
 fn (mut this PerfSoftwareEvent) read(_handle voidptr, buf voidptr, _loc u64, count u64) ?i64 {
@@ -211,7 +220,7 @@ fn perf_software_attr(address u64) ?PerfSoftwareAttr {
 	}
 	config := unsafe { *&u64(attr + 8) }
 	if unsafe { *&u32(attr) != perf_type_software }
-		|| (config != perf_count_sw_task_clock && config != perf_count_sw_context_switches) {
+		|| config !in [perf_count_sw_task_clock, perf_count_sw_context_switches, perf_count_sw_minor_faults, perf_count_sw_major_faults]! {
 		errno.set(errno.enoent)
 		return none
 	}
