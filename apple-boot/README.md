@@ -240,3 +240,72 @@ An M4 or M5 does not say where an SError came from: the registers that hold it
 are locked there, and the kernel does not touch them. With
 `vinix.serror=report`, which `build-image` puts on the command line, it reports
 the first SErrors and refused register reads and carries on.
+
+## Google Pixel 6a (Bluejay)
+
+The bring-up image runs Vinix from RAM on one CPU and uses the bootloader's
+panel scanout for a software-rendered console. Its default PID 1 checks
+`/dev/fb0` and prints `Vinix boot complete.` after the timer wakes it.
+Touch input, internal storage, and phone peripherals remain future driver
+work. A physical Bluejay boot still needs verification.
+
+Build with V, Clang, LLD, LLVM binutils, and OpenSSL on the host. Run these
+commands from the Vinix checkout after fetching the pinned kernel
+dependencies with `kernel/get-deps` if needed.
+
+```sh
+make -C kernel ARCH=aarch64 ARM64_MARCH=armv8.2-a CC=clang -j8
+make -C apple-boot fdt
+apple-boot/pixel6a --kernel kernel/bin/vinix --output /tmp/vinix-bluejay-boot.img
+```
+
+If LLVM is outside the default Homebrew path, pass `LLVM=/path/to/llvm/bin`
+to the loader build and `AR=/path/to/llvm/bin/llvm-ar` to the kernel build.
+The packer emits an Android v4 image with an AVB SHA256/RSA2048 hash footer.
+It generates a temporary development key by default. Pass `--key` to sign
+with an existing RSA-2048 development key. `--initramfs` accepts a compact
+Vinix ustar archive, optionally gzip-compressed, with its own `/sbin/init`.
+The complete payload has to fit the 64 MiB Bluejay boot partition.
+[AOSP boot image header](https://source.android.com/docs/core/architecture/bootloader/boot-image-header),
+[GS101 board configuration](https://android.googlesource.com/device/google/gs101/+/8a765c00b608f32f07976a82ead9cc13bf1c8652/BoardConfig-common.mk).
+
+On an already-unlocked Pixel 6a, enter the bootloader with Power and Volume
+Down. Confirm that the product is `bluejay`, then boot the image once over
+USB. Unlocking a locked phone erases its data. A separate Bluejay project
+observed temporary fastboot boot with a development-signed AVB footer on
+bootloader `bluejay-16.3-13642543`.
+[Google's bootloader unlock documentation](https://source.android.com/docs/core/architecture/bootloader/locking_unlocking),
+[PixOS Bluejay hardware results](https://pixos-project.github.io/pixelios-site/devices/google/bluejay/GATE0_RESULTS/).
+
+```sh
+fastboot getvar product
+fastboot boot /tmp/vinix-bluejay-boot.img
+```
+
+The loader consumes the live device tree from the phone's active
+`vendor_boot` and overlays. It reuses Vinix's ELF loader and Limine handoff,
+and uses the high RAM banks reported by firmware for allocations. Vinix's
+existing GICv3, ARM timer, and simple framebuffer drivers handle the
+interrupts and CPU rendering. The Bluejay-specific handoff stops the cluster
+watchdogs and restores the DECON trigger so the firmware's scanout can pick
+up new pixels. The stock-tree fallback uses the 1080×2400 framebuffer at
+`0xfac00000` observed on Bluejay.
+[Google's Bluejay device tree](https://android.googlesource.com/kernel/devices/google/bluejay/+/refs/heads/android-gs-bluejay-6.1-android16/dts/gs101-bluejay-mp1_0.dts),
+[Linux GS101 device tree](https://github.com/torvalds/linux/blob/master/arch/arm64/boot/dts/exynos/google/gs101.dtsi),
+[Linux Samsung watchdog driver](https://github.com/torvalds/linux/blob/master/drivers/watchdog/s3c2410_wdt.c),
+[postmarketOS DECON trigger](https://gitlab.com/postmarketOS/pmaports/-/blob/v26.06/device/testing/soc-google-gs101/00-enable-fb.sh).
+
+Run the host regression with QEMU, DTC, and OpenSSL. It checks the Android
+container and AVB signature, boots its exact ARM64 payload from both EL1 and
+EL2 on Cortex-A55, and checks what the software console wrote to RAM.
+
+```sh
+apple-boot/tests/qemu_fdt kernel/bin/vinix apple-boot/build /tmp/vinix-bluejay-test
+```
+
+The 2026-12-02 host run passed both QEMU entries on `e165664bc` with
+the port in this change. The image, serial logs, framebuffer dumps, and
+checksums are in
+`/Users/alex/.local/state/vinix/bluejay-boot-20261202.tar.gz`.
+The archive SHA-256 is
+`35e0b6a394cdb1e65ce923f99d26669a18b3d741331b486a6927bf297cf6b0a2`.

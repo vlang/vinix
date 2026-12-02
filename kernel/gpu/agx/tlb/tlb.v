@@ -6,8 +6,11 @@ module tlb
 // drivers/gpu/drm/asahi/mem.rs in Omarchy's linux-aurora driver.
 // Both barriers are required: publish the PTE/root before invalidating, then
 // wait for completion before firmware uses the new mapping or backing is freed.
+// Enable the extension in these Apple-only instruction blocks so other ARM64
+// boards can build the kernel for a CPU without it.
 pub fn invalidate_all() {
 	asm volatile aarch64 {
+		.arch_extension tlb-rmi
 		dsb sy
 		tlbi vmalle1os
 		dsb sy
@@ -21,6 +24,7 @@ pub fn invalidate_all() {
 pub fn invalidate_asid(asid u8) {
 	operand := u64(asid) << 48
 	asm volatile aarch64 {
+		.arch_extension tlb-rmi
 		dsb sy
 		tlbi aside1os, operand
 		dsb sy
@@ -41,12 +45,14 @@ pub fn invalidate_range(asid u8, address u64, size u64) {
 		operand := plan.operand(index) or { break }
 		if plan.page {
 			asm volatile aarch64 {
+				.arch_extension tlb-rmi
 				tlbi vae1os, operand
 				; ; r (operand)
 				; memory
 			}
 		} else {
 			asm volatile aarch64 {
+				.arch_extension tlb-rmi
 				tlbi rvae1os, operand
 				; ; r (operand)
 				; memory

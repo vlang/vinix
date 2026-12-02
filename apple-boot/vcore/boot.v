@@ -150,6 +150,7 @@ pub mut:
 	memmap            &Memmap_entry
 	memmap_count      u32
 	boot_time         u64
+	loader_name       &char
 }
 
 // Fills every request the loaded kernel carries; returns how many.
@@ -915,7 +916,11 @@ pub fn answer(inputs &Limine_inputs, arena &Arena, request &u8, id u64) {
 			u64(0xf55038d8e2a1202f) {
 				response := &u64(arena_take(arena, u64(24)))
 				response[0] = u64(0)
-				response[1] = hhdm(voidptr(copy_string(arena, c'Vinix Apple loader')))
+				mut name := &char(c'Vinix Apple loader')
+				if inputs.loader_name != nil {
+					name = inputs.loader_name
+				}
+				response[1] = hhdm(voidptr(copy_string(arena, name)))
 				response[2] = hhdm(voidptr(copy_string(arena, c'1')))
 				set_response(request, voidptr(response))
 			}

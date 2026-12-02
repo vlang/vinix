@@ -170,6 +170,7 @@ struct limine_inputs {
     const struct memmap_entry *memmap;
     unsigned memmap_count;
     uint64_t boot_time;
+    const char *loader_name;
 };
 
 /* Fills every request the loaded kernel carries; returns how many. */

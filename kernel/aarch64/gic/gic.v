@@ -27,10 +27,13 @@ const gicr_base_phys = u64(0x080a0000)
 
 // GICD register offsets
 const gicd_ctlr = u64(0x0000)
+const gicd_typer = u64(0x0004)
+const gicd_icenabler = u64(0x0180)
 
 // GICD_CTLR bits
 const gicd_ctlr_enable_grp1_ns = u64(1) << 1
 const gicd_ctlr_are_ns = u64(1) << 4
+const gicd_ctlr_rwp = u32(1) << 31
 
 // GICR register offsets, from the base of one CPU's redistributor frame. The
 // ones past 0x10000 are in the frame's second 64 KiB page, which is where a
@@ -217,12 +220,19 @@ pub fn initialise(hhdm u64) {
 	start()
 }
 
-// Bring up a GIC at the addresses firmware reported (the ACPI MADT on a UEFI
-// machine such as VirtualBox's). They are anywhere in the physical address
-// space, so they are mapped as Device memory first.
-pub fn initialise_at(dist_phys u64, redist_phys u64, redist_len u64) {
+// Map the GIC layout described by ACPI or a flattened device tree.
+pub fn initialise_at(dist_phys u64, redist_phys u64, redist_len u64, mask_firmware_spis bool) {
 	gicd_base = memory.map_mmio(dist_phys, 0x10000)
 	gicr_base = memory.map_mmio(redist_phys, if redist_len != 0 { redist_len } else { gicr_stride })
+	if mask_firmware_spis {
+		// A phone bootloader can leave SPIs enabled from its own drivers.
+		// Mask them before the distributor starts delivering to Vinix.
+		groups := (gicd_read32(gicd_typer) & 0x1f) + 1
+		for group := u32(1); group < groups; group++ {
+			gicd_write32(gicd_icenabler + u64(group) * 4, u32(0xffffffff))
+		}
+		for gicd_read32(gicd_ctlr) & gicd_ctlr_rwp != 0 {}
+	}
 	start()
 }
 

@@ -882,6 +882,12 @@ fn restore_fpu_state(state voidptr) {
 pub const psci_system_off = u64(0x84000008)
 pub const psci_system_reset = u64(0x84000009)
 
+__global psci_uses_smc = false
+
+pub fn configure_psci_smc() {
+	psci_uses_smc = true
+}
+
 fn C.vinix_psci_hvc(function_id u64) u64
 
 fn C.vinix_psci_smc(function_id u64) u64
@@ -903,7 +909,7 @@ pub fn psci_call(function_id u64) {
 	// hvc issued from EL2 is taken to EL2, which is this kernel itself, so it
 	// would land in the early fault vectors and look like a crash rather than
 	// a PSCI call. Only a kernel at EL1 has a hypervisor below to answer it.
-	if current_el() >= 2 {
+	if psci_uses_smc || current_el() >= 2 {
 		C.vinix_psci_smc(function_id)
 		return
 	}

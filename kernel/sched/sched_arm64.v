@@ -1569,9 +1569,8 @@ fn await_impl(trace_gpu_handoff bool) {
 
 		if cpuidle.waits(virtual_idle) && !proc.scheduling_policies_in_use() {
 			if !virtual_idle {
-				// WFI on hardware, asked for with vinix.apple_idle=wfi: the
-				// input this loop polls is looked at once per wake instead
-				// of continuously, and the idle timer wakes it every tick.
+				// Poll platform input once per wake. The idle timer wakes
+				// the CPU every tick.
 				poll_platform_input()
 			}
 			// The WFI this loop has always executed here, now chosen, timed

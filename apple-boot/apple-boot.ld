@@ -16,6 +16,7 @@ SECTIONS
     . = 0;
     loader_base = .;
 
+    .image_header : { KEEP(*(.image_header)) }
     .init : { KEEP(*(.init)) }
     .text : ALIGN(16) { *(.text .text.*) }
     .rodata : ALIGN(16) { *(.rodata .rodata.*) *(.srodata .srodata.*) }

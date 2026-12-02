@@ -27,8 +27,9 @@ V_CFLAGS := -nostdinc -isystem ../kernel/freestnd-c-hdrs -Isrc -DAPPLE_BOOT_FREE
 LDFLAGS := -T apple-boot.ld -pie --no-dynamic-linker -z norelro --pack-dyn-relocs=none \
 	--gc-sections --no-undefined
 
-.PHONY: all test clean
+.PHONY: all fdt test clean
 all: $(BUILD)/vinix-apple-loader.bin
+fdt: $(BUILD)/vinix-fdt-loader.bin $(BUILD)/vinix-fdt-init
 
 $(BUILD)/obj/%.o: src/%.c src/*.h
 	@mkdir -p $(dir $@)
@@ -50,6 +51,27 @@ $(BUILD)/vinix-apple-loader.elf: $(OBJECTS) apple-boot.ld
 
 $(BUILD)/vinix-apple-loader.bin: $(BUILD)/vinix-apple-loader.elf
 	$(OBJCOPY) -O binary --strip-debug $< $@
+
+$(BUILD)/obj/start-fdt.o: src/start-fdt.S
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/vinix-fdt-loader.elf: $(BUILD)/obj/start-fdt.o $(BUILD)/obj/vcore.o apple-boot.ld
+	$(LD) $(LDFLAGS) -o $@ $(filter %.o,$^)
+
+$(BUILD)/vinix-fdt-loader.bin: $(BUILD)/vinix-fdt-loader.elf
+	$(OBJCOPY) -O binary --strip-debug $< $@
+
+$(BUILD)/obj/init-entry.o: src/init-fdt.S
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/obj/init-syscall.o: ../build-support/init-aarch64/syscall_abi.S
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/vinix-fdt-init: $(BUILD)/obj/init-entry.o $(BUILD)/obj/init-syscall.o $(BUILD)/obj/vcore.o
+	$(LD) --static --gc-sections --strip-all -z max-page-size=0x4000 -o $@ $^
 
 $(BUILD)/obj/vcore-host.c: $(VFILES) compile-v compile-v.v hostcompiler/core.v
 	@mkdir -p $(dir $@)

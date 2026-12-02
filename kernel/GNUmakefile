@@ -135,6 +135,9 @@ override CC_IS_CLANG := $(shell ! $(CC) --version 2>/dev/null | grep 'clang' >/d
 # Architecture-specific configuration.
 ifeq ($(ARCH),aarch64)
 
+ARM64_MARCH ?= armv8.4-a
+ARM64_C_CONFIG_STAMP := obj/.arm64-march-$(ARM64_MARCH)
+
 # If the C compiler is Clang, set the target as needed.
 ifeq ($(CC_IS_CLANG),1)
     override CC += \
@@ -158,7 +161,7 @@ override CFLAGS += \
     -ffunction-sections \
     -fdata-sections \
     -fno-strict-aliasing \
-    -march=armv8.4-a \
+    -march=$(ARM64_MARCH) \
     -mgeneral-regs-only
 
 # On macOS, clang injects platform flags that break bare-metal ELF linking.
@@ -597,6 +600,14 @@ $(V_CONFIG_STAMP):
 	mkdir -p obj
 	rm -f obj/.v-config-*
 	touch $@
+
+ifeq ($(ARCH),aarch64)
+$(ARM64_C_CONFIG_STAMP):
+	mkdir -p obj
+	rm -f obj/.arm64-march-*
+	touch $@
+$(OBJ) obj/blob.c.o cc-runtime-$(ARCH)/cc-runtime.a: $(ARM64_C_CONFIG_STAMP)
+endif
 
 # The native capture entry follows the same switch as its V implementation.
 obj/asm/aarch64/alloc_track.S.o obj/asm/x86_64/alloc_track.S.o: $(V_CONFIG_STAMP)

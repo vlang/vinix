@@ -17,6 +17,9 @@
 // timer and the scheduler's SGI both wake it, and a host that parks an idle
 // vCPU is the whole point.
 //
+// A platform with an FDT-described GIC also uses the architectural timer to
+// wake the boot CPU from WFI.
+//
 // On physical Apple hardware the loop polls instead, as it did, and no state
 // is offered. That is deliberate. The loop is also what polls the keyboard
 // and trackpad there, and Apple's interrupt controller has no targeted
@@ -41,9 +44,15 @@ import sched
 import aarch64.cpu
 
 __global (
-	cpuidle_started     bool
-	cpuidle_wfi_allowed bool
+	cpuidle_started      bool
+	cpuidle_wfi_allowed  bool
+	cpuidle_platform_wfi bool
 )
+
+// Platforms using the architectural timer and a GIC can wait for that timer.
+pub fn configure_platform_wfi() {
+	cpuidle_platform_wfi = true
+}
 
 // Whether the idle loop waits in WFI on this machine rather than polling.
 // `virtual` is the scheduler's own knowledge that it runs in a virtual
@@ -91,15 +100,15 @@ fn driver_start() {
 		}
 	}
 	virtual := sched.idle_is_virtual()
-	mut on_hardware := false
+	mut on_hardware := cpuidle_platform_wfi
 	if choice := devcore.boot_option('vinix.apple_idle=') {
-		on_hardware = choice == 'wfi'
+		on_hardware = on_hardware || choice == 'wfi'
 	}
 	if !virtual && !on_hardware {
 		print('cpuidle: no idle state on this hardware; the idle loop polls (vinix.apple_idle=wfi to try WFI)\n')
 		return
 	}
-	if !virtual {
+	if !virtual && !cpuidle_platform_wfi {
 		print('cpuidle: WFI on physical hardware by vinix.apple_idle=wfi; untested\n')
 	}
 	cpuidle_tick_hz = cpu.read_cntfrq_el0()

@@ -973,6 +973,13 @@ fn kmain() {
 			have_dt = true
 		}
 	}
+	if have_dt {
+		if psci := devicetree.find_compatible('arm,psci-0.2') {
+			if devicetree.get_string_prop(psci, 'method') or { '' } == 'smc' {
+				cpu.configure_psci_smc()
+			}
+		}
+	}
 	boot_stage(if have_dt { u32(5) } else { u32(6) })
 
 	// The framebuffer must survive the page-table switch: it is the first thing
@@ -987,6 +994,16 @@ fn kmain() {
 	// Init terminal (after vmm_init so page tables are active and framebuffer is mapped)
 	if !skip_early_term {
 		term.initialise()
+	}
+	if have_dt && !force_qemu_platform {
+		if serial := devicetree.find_compatible('arm,pl011') {
+			if regs := devicetree.get_translated_reg_ranges(serial) {
+				if regs.len > 0 && regs[0].base != 0 && regs[0].size >= 0x1000 {
+					uart.initialise(memory.map_mmio(regs[0].base, 0x1000))
+				}
+				unsafe { regs.free() }
+			}
+		}
 	}
 	print('\n=== Vinix aarch64 ===\n')
 	if !have_dt {
@@ -1099,10 +1116,13 @@ fn kmain() {
 		print('init gic (QEMU virt)...\n')
 		gic.initialise(memory.get_hhdm_offset())
 		print('gic done\n')
+	} else if !use_aic && have_dt && initialise_fdt_gic() {
+		cpuidle.configure_platform_wfi()
+		print('gic done (FDT)\n')
 	} else if acpi_platform {
 		if g := firmware.gic() {
 			C.kprintf(c'init gic (ACPI: GICD 0x%llx, GICR 0x%llx)...\n', u64(g.dist), u64(g.redist))
-			gic.initialise_at(g.dist, g.redist, g.redist_len)
+			gic.initialise_at(g.dist, g.redist, g.redist_len, false)
 			print('gic done\n')
 		} else {
 			print('no GIC in the MADT\n')
@@ -1169,4 +1189,16 @@ fn kmain() {
 	print('spawn done, calling await...\n')
 
 	sched.enter_idle()
+}
+
+fn initialise_fdt_gic() bool {
+	node := devicetree.find_compatible('arm,gic-v3') or { return false }
+	regs := devicetree.get_translated_reg_ranges(node) or { return false }
+	defer { unsafe { regs.free() } }
+	if regs.len < 2 || regs[0].base == 0 || regs[0].size < 0x10000
+		|| regs[1].base == 0 || regs[1].size < 0x20000 {
+		return false
+	}
+	gic.initialise_at(regs[0].base, regs[1].base, regs[1].size, true)
+	return true
 }
