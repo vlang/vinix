@@ -58,7 +58,9 @@ types. Each approval authorizes one send or one incoming transfer.
 The panel records an explicit cancellation once when it revokes a pending
 transfer. A send gets a completion record after the server writes the full
 response to the authenticated file-transfer socket. Saving an incoming file
-records success at the destination chosen in the local picker.
+records success at the destination chosen in the local picker. An audio
+completion records that the playback worker drained the clip for a live
+grant. The desktop can observe this even if its upload reply is still queued.
 
 | Event | When recorded |
 | --- | --- |
@@ -73,6 +75,7 @@ records success at the destination chosen in the local picker.
 | `screen_share_audio_receive_cancelled` | Cancel a pending or playing audio clip |
 | `screen_share_file_send_completed` | Finish writing the response to the file-transfer socket |
 | `screen_share_file_receive_saved` | Publish an incoming file at the locally chosen destination |
+| `screen_share_audio_playback_completed` | Observe that the active worker drained an approved audio clip |
 
 Each record uses the fixed component, event type, timestamps, boot identity
 and schema version, with both the PID and numeric detail fields set to zero.

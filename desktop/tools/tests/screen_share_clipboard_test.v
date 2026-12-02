@@ -596,4 +596,5 @@ fn test_audio_clip_needs_local_panel_action_and_revokes_on_close() ! {
 	assert !os.exists(endpoint)
 	require_screen_share_records(desktop.home, .screen_share_audio_receive_approved, 3, ['screen-share-audio'])!
 	require_screen_share_records(desktop.home, .screen_share_audio_receive_cancelled, 1, ['screen-share-audio'])!
+	require_screen_share_records(desktop.home, .screen_share_audio_playback_completed, 0, [])!
 }

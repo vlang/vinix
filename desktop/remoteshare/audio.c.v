@@ -35,9 +35,17 @@ mut:
 	phase    AudioPhase
 	worker   int
 	guard    int = -1
+	playback_completed bool
 }
 
 pub fn (s &Server) audio_phase() AudioPhase { return s.audio.phase }
+
+// Consume the observed playback result independently of the upload reply.
+pub fn (mut s Server) take_audio_playback_completed() bool {
+	completed := s.audio.playback_completed
+	s.audio.playback_completed = false
+	return completed
+}
 
 pub fn (s &Server) audio_poll_fd() int {
 	return if s.audio.transfer.peer >= 0 { s.audio.transfer.peer } else { s.audio.transfer.listener.fd }
@@ -154,6 +162,7 @@ fn (mut a AudioPlayback) tick(viewer int, now i64) {
 			a.finish(.failed)
 			return
 		}
+		a.playback_completed = true
 	}
 	if !a.transfer.acknowledge(now) {
 		a.finish(.failed)

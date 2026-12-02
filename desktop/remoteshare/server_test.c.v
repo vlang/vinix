@@ -832,3 +832,49 @@ fn test_audio_clip_consent_bounds_and_revoke() ! {
 	assert server.audio_phase() == .idle
 	assert !os.exists(endpoint)
 }
+
+fn test_audio_playback_completion_does_not_wait_for_the_upload_reply() ! {
+	mut server := Server{}
+	mut rfb := connect_test_peer(mut server, 100)!
+	defer {
+		server.stop()
+		rfb.close()
+	}
+	pixels := [u32(0)]!
+	frame := Frame{ pixels: unsafe { &pixels[0] }, width: 1, height: 1, stride: 1 }
+	finish_handshake(mut server, rfb.fd, frame, 200, .view_only)!
+	for status in [1, 0] {
+		mut pair := [2]i32{}
+		assert C.socketpair(C.AF_UNIX, C.SOCK_STREAM, 0, &pair[0]) == 0
+		assert sessionipc.desktop_set_nonblocking(pair[0], true)
+		// Leave the uploader connected while exhausting its response queue.
+		padding := [4096]u8{}
+		for C.write(pair[0], &padding[0], u32(padding.len)) > 0 {}
+		for C.write(pair[0], &padding[0], 1) > 0 {}
+		assert C.errno in [C.EAGAIN, C.EWOULDBLOCK]!
+		worker := C.fork()
+		assert worker >= 0
+		if worker == 0 { C._exit(status) }
+		server.audio = AudioPlayback{
+			phase: .playing
+			worker: worker
+			transfer: FileUpload{ peer: pair[0], phase: .acknowledging, deadline: 1000 }
+		}
+		deadline := sessionipc.monotonic_millis() + 1000
+		for server.audio.worker > 0 && sessionipc.monotonic_millis() < deadline {
+			server.tick(frame, false, 210)
+			time.sleep(time.millisecond)
+		}
+		assert server.audio.worker == 0
+		if status == 0 {
+			assert server.audio.phase == .playing && server.audio.transfer.acknowledged == 0
+			assert server.take_audio_playback_completed()
+		} else {
+			assert server.audio.phase == .failed
+		}
+		assert !server.take_audio_playback_completed()
+		sessionipc.desktop_close(pair[1])
+		server.tick(frame, false, 211)
+		assert server.audio.phase == .failed && !server.take_audio_playback_completed()
+	}
+}

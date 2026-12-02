@@ -225,6 +225,7 @@ fn audio_test(mut server remoteshare.Server, ready_pipe int, frame remoteshare.F
 	if server.audio_phase() != .failed || os.exists(audio_path) {
 		return error('audio upload disconnect left an active playback grant')
 	}
+	if server.take_audio_playback_completed() { return error('interrupted clip reported completion') }
 	cleanup := sessionipc.monotonic_millis() + 3000
 	for sessionipc.monotonic_millis() < cleanup && !os.exists(audio_path) {
 		server.tick(frame, false, sessionipc.monotonic_millis())
@@ -235,9 +236,12 @@ fn audio_test(mut server remoteshare.Server, ready_pipe int, frame remoteshare.F
 	mut sender := windowfb.connect(audio_path)!
 	defer { sender.close() }
 	submit_clip(mut server, frame, sender.fd, 12_000, 7000)!
+	if server.take_audio_playback_completed() { return error('audio upload reported playback before drain') }
 	deadline := sessionipc.monotonic_millis() + 8000
+	mut completions := 0
 	for sessionipc.monotonic_millis() < deadline && server.audio_phase() in [.waiting, .playing]! {
 		server.tick(frame, false, sessionipc.monotonic_millis())
+		if server.take_audio_playback_completed() { completions++ }
 		time.sleep(2 * time.millisecond)
 	}
 	if server.audio_phase() != .complete || os.exists(audio_path) {
@@ -245,6 +249,10 @@ fn audio_test(mut server remoteshare.Server, ready_pipe int, frame remoteshare.F
 	}
 	if read_bytes(sender.fd, 12)!.bytestr() != 'HTTP/1.0 204' {
 		return error('sender did not receive playback acknowledgement')
+	}
+	server.tick(frame, false, sessionipc.monotonic_millis())
+	if completions != 1 || server.take_audio_playback_completed() {
+		return error('completed clip did not report exactly one playback completion')
 	}
 }
 

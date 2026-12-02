@@ -109,6 +109,10 @@ while SSH stays connected. The final recording must contain the first
 clip's tone, only part of the second clip's prefix, and zero frames of
 its tail or the denied tone.
 
+The guest also checks that the desktop wrote exactly one private playback
+completion event, with fixed fields and zero numeric detail. The clip that
+lock interrupted contributes no completion.
+
 ### One-shot incoming file
 
 Use `--file` with host curl and a desktop build that supports incoming files.

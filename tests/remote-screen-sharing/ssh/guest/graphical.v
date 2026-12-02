@@ -4,6 +4,7 @@ module main
 import desktop.sessionipc
 import net
 import os
+import x.json2
 
 fn configure_graphical_password() ! {
 	// The fixture creates disposable credentials. Use the same work factor as
@@ -55,7 +56,7 @@ fn read_desktop_frame(mut viewer net.TcpConn) ! {
 	if pixels.all(it == 0) { return error('compositor framebuffer was blank') }
 }
 
-fn graphical_audio(path string, active string) ! {
+fn graphical_audio(path string, active string, uid u32) ! {
 	audio := path + '-audio'
 	if os.exists(audio) { return error('audio socket existed before the local consent action') }
 	wait_path(audio, true, sessionipc.monotonic_millis() + 20000)!
@@ -67,6 +68,28 @@ fn graphical_audio(path string, active string) ! {
 	wait_path(active, false, sessionipc.monotonic_millis() + 10000)!
 	wait_path(audio, false, sessionipc.monotonic_millis() + 3000)!
 	report('GRAPHICAL SSH lock retired outstanding audio consent')
+	journal := '/home/${owner}/.vinix-diagnostics/events.jsonl'
+	info := os.lstat(journal)!
+	if info.uid != uid || info.mode & 0o777 != 0o600 {
+		return error('audio completion journal is not owner-only')
+	}
+	mut completions := 0
+	for line in os.read_lines(journal)! {
+		record := json2.decode[json2.Any](line)!.as_map()
+		if record['kind']!.str() != 'screen_share_audio_playback_completed' { continue }
+		for field in record.keys() {
+			if field !in ['version', 'time_unix', 'uptime_ms', 'kind', 'component', 'pid', 'value', 'boot_id']! {
+				return error('audio completion exposed a private field')
+			}
+		}
+		if record['version']!.str() != '1' || record['component']!.str() != 'screen-share'
+			|| record['pid']!.str() != '0' || record['value']!.str() != '0' {
+			return error('audio completion journal fields changed')
+		}
+		completions++
+	}
+	if completions != 1 { return error('expected one private playback completion, got ${completions}') }
+	report('GRAPHICAL SSH completed clip recorded once and locked clip omitted')
 }
 
 fn graphical_file(path string, active string, uid u32) ! {
@@ -120,10 +143,10 @@ fn graphical_share(uid u32) ! {
 	wait_path(path, true, sessionipc.monotonic_millis() + 20000)!
 	$if external_graphical_ssh ? {
 		report('GRAPHICAL SSH invitation ready')
-		wait_path(path, false, sessionipc.monotonic_millis() + 10000)!
+		wait_path(path, false, sessionipc.monotonic_millis() + 30000)!
 		report('GRAPHICAL SSH viewer waiting for local consent')
 		$if graphical_ssh_audio ? {
-			graphical_audio(path, active)!
+			graphical_audio(path, active, uid)!
 		} $else $if graphical_ssh_file ? {
 			graphical_file(path, active, uid)!
 		} $else {

@@ -227,12 +227,13 @@ fn count_matching_pixels(remote hwhost.Picture, local hwhost.Picture) !int {
 
 fn start_ssh_forward(state string, port u16, key_name string, user string, forward string, ready string, log_path string) !hwhost.Child {
 	mut tunnel := hwhost.start_child(['ssh', '-F', '/dev/null', '-n', '-v', '-N',
-		'-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'ExitOnForwardFailure=yes',
+		'-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ExitOnForwardFailure=yes',
 		'-o', 'StrictHostKeyChecking=yes', '-o', 'GlobalKnownHostsFile=/dev/null',
 		'-o', 'UserKnownHostsFile=${state}/known_hosts', '-o', 'IdentitiesOnly=yes',
 		'-o', 'IdentityAgent=none', '-p', port.str(), '-i', '${state}/fixture-${key_name}',
 		'-L', forward, '${user}@127.0.0.1'], {}, log_path)!
-	deadline := time.sys_mono_now() + 8 * time.second
+	// Give the guest's authenticated forwarding setup time to finish under TCG.
+	deadline := time.sys_mono_now() + 25 * time.second
 	for !tunnel.poll() && !hwhost.interrupted() && time.sys_mono_now() < deadline {
 		log := os.read_file(log_path) or { '' }
 		if log.contains('Authenticated to ') && log.contains(ready) { return tunnel }
@@ -348,6 +349,7 @@ fn external_audio(mut monitor qmpclient.Monitor, mut child os.Process, state str
 	audible := wait_audio_before_lock(mut interrupted, state)!
 	key(mut monitor, ['meta_l', 'l'])!
 	wait_marker(mut child, state, 'GRAPHICAL SSH lock retired outstanding audio consent')!
+	wait_marker(mut child, state, 'GRAPHICAL SSH completed clip recorded once and locked clip omitted')!
 	deadline := time.sys_mono_now() + 2 * time.second
 	for !interrupted.poll() && !hwhost.interrupted() && time.sys_mono_now() < deadline {
 		time.sleep(10 * time.millisecond)
