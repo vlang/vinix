@@ -196,19 +196,25 @@ v -cc cc -path '@vlib|@vmodules|.|tools/accounts|build-support' run \
     /tmp/vinix-system-update "$new_fixture_directory"
 ```
 
-The trial media fixture uses the same release tools and a built x86-64 Vinix
-kernel. It builds production-shaped optical images, runs select and restore,
-and starts each fresh UEFI guest from the same read-only optical path. Each
-guest requests its challenge over a private serial socket and captures the
-receipt with `vinix-admin`. The workstation verifies the three boots and
-rejects reused challenges, a receipt for an unselected image and a previous
-generation's image-ID measurement.
+The trial media fixture uses the same release tools and a built Vinix kernel.
+It assembles optical images with the production ISO builders, runs select and
+restore, and starts each fresh UEFI guest from the same read-only optical
+path. Each guest requests its challenge over a private serial socket and
+captures the receipt with `vinix-admin`. The workstation verifies the three
+boots and rejects reused challenges, a receipt for an unselected image and a
+previous generation's image-ID measurement.
 
 ```sh
 v -cc cc -path '@vlib|@vmodules|.|tools/accounts|tests/hardware-platform' run \
     tests/system-update-media /tmp/vinix-system-update "$image_manifest" \
     "$release_signature" "$x86_64_kernel" "$new_media_fixture_directory"
 ```
+
+The fixture defaults to x86-64. For AArch64, pass the AArch64 kernel and
+append `--arch aarch64`. The AArch64 run uses the patched Limine EFI loader
+at `boot-image/limine-bin/BOOTAA64.EFI` or at `VINIX_AARCH64_ISO_EFI` when
+set. Both runs use the hardware test suite's compiler and emulator options.
+[Hardware platform tests](../tests/hardware-platform/README.md)
 
 Revision `98dd8f17a` passed the two review cases and the existing release
 signature test. The integration fixture verified signed x86-64 and AArch64
@@ -263,3 +269,20 @@ The complete fixture workspace, tool builds and logs were verified against
 `~/.local/state/vinix/section18-trial-boot-receipt/trial-boot-receipt.tar.zst`.
 The archive has SHA-256
 `4597ad3fd378286a3e428df3e0611ffa322779f44a99c3c5bc761f681173d60d`.
+
+### AArch64 optical trial qualification
+
+Fixture revision `5f94d26d2` passed three read-only UEFI optical boots on
+AArch64 HVF and reran all three on x86-64 TCG with the existing invocation.
+For each architecture, `boot.iso` selected the original, the candidate and
+the restored original. Each guest ran `vinix-admin updates trial-receipt`
+as UID and GID 1000. The verifier rejected stale challenges, a receipt for
+an unselected generation and a stale image-ID digest. Both staged and source
+ISO bundles matched their signed checksums after the restore. The three
+focused update and release signature test files also passed.
+
+The complete fixture workspaces, input binaries and digests, source patch
+and logs were verified against the archive at
+`~/.local/state/vinix/section18-arm-trial-optical/signed-optical-trials.tar.zst`.
+The compressed archive has SHA-256
+`15b0653527503444168605095d59469d72ac91ff005e6e4827d65de8a662beac`.
