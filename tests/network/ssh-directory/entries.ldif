@@ -10,6 +10,13 @@ sn: Test
 uid: alice
 mail: Alice.Cert@example.test
 
+dn: cn=Bob,dc=example,dc=test
+objectClass: inetOrgPerson
+cn: Bob
+sn: Test
+uid: bob
+mail: Bob.Cert@example.test
+
 dn: cn=Case,dc=example,dc=test
 objectClass: inetOrgPerson
 cn: Case

@@ -15,7 +15,7 @@ import time
 
 fn C.fstat(int, &C.stat) int
 
-const usage = 'Usage\n  vinix-ssh-directory HOST PORT TRUST_PEM BASE_DN ACCOUNT\n  vinix-ssh-directory --reconcile HOST PORT TRUST_PEM BASE_DN < ENROLLMENT.tsv\n'
+const usage = 'Usage\n  vinix-ssh-directory HOST PORT TRUST_PEM BASE_DN ACCOUNT\n  vinix-ssh-directory --reconcile HOST PORT TRUST_PEM BASE_DN < ENROLLMENT.tsv\n  vinix-ssh-directory --reconcile-batch HOST PORT TRUST_PEM BASE_DN < ENROLLMENTS.tsv\n  vinix-ssh-directory --select-review ACCOUNT < BATCH.tsv\n'
 const ca_limit = 128 * 1024
 const wire_timeout = 10 * time.second
 
@@ -86,35 +86,65 @@ fn lookup(host string, port int, pem string, base string, account string, enroll
 	return exchange(mut ssl, base, account, enrolled_principal)
 }
 
+struct Directory {
+	host   string
+	port   int
+	pem    string
+	source accountcore.SshDirectorySource
+}
+
+fn (directory Directory) reconcile(snapshot accountcore.SshEnrollmentSnapshot) !accountcore.SshDirectoryReview {
+	if !accountcore.valid_ssh_directory_principal(snapshot.principal) {
+		return error('enrollment principal must be a valid directory mail value')
+	}
+	found, mapping := lookup(directory.host, directory.port, directory.pem, directory.source.base,
+		snapshot.account, snapshot.principal)!
+	result := if !found { 'absent' } else if mapping.principal == snapshot.principal { 'match' } else { 'drift' }
+	return accountcore.SshDirectoryReview{
+		source:    directory.source
+		result:    result
+		principal: if found { mapping.principal } else { '-' }
+		snapshot:  snapshot
+	}
+}
+
 fn run(arguments []string) ! {
 	if arguments.len == 0 || arguments == ['--help'] || arguments == ['help'] {
 		print(usage)
 		return
 	}
-	reconcile := arguments[0] == '--reconcile'
+	if arguments[0] == '--select-review' {
+		if arguments.len != 2 || !accountcore.valid_name(arguments[1]) { return error(usage) }
+		print(select_review(accountcore.read_ssh_reconciliation_batch_fd(0)!, arguments[1])!)
+		return
+	}
+	batch := arguments[0] == '--reconcile-batch'
+	reconcile := batch || arguments[0] == '--reconcile'
 	args := if reconcile { arguments[1..] } else { arguments }
 	if args.len != (if reconcile { 4 } else { 5 }) { return error(usage) }
 	host, port, trust, base := args[0], directory_port(args[1])!, args[2], args[3]
 	if !valid_host(host) { return error('expected a DNS name or IPv4 address for the LDAP server') }
 	if !valid_base(base) { return error('invalid LDAP search base') }
 	pem := read_trust(trust)!
-	provenance := 'server\t${host}:${port}\ntrust-sha256\t${sha256.hexhash(pem)}\nbase\t${base}'
+	source := accountcore.SshDirectorySource{
+		server:       '${host}:${port}'
+		trust_digest: sha256.hexhash(pem)
+		base:         base
+	}
+	if batch {
+		print(review_batch(Directory{host, port, pem, source}, accountcore.read_ssh_reconciliation_batch_fd(0)!)!)
+		return
+	}
 	if reconcile {
 		snapshot := accountcore.parse_ssh_enrollment_snapshot(accountcore.read_ssh_reconciliation_fd(0)!)!
-		if !valid_directory_principal(snapshot.principal) {
-			return error('enrollment principal must be a valid directory mail value')
-		}
-		found, review := lookup(host, port, pem, base, snapshot.account, snapshot.principal)!
-		result := if !found { 'absent' } else if review.principal == snapshot.principal { 'match' } else { 'drift' }
-		principal := if found { review.principal } else { '-' }
-		print('${accountcore.ssh_directory_review_header}\n${provenance}\nresult\t${result}\ndirectory-principal\t${principal}\n${snapshot.encode()}')
+		print(Directory{host, port, pem, source}.reconcile(snapshot)!.encode())
 		return
 	}
 	account := args[4]
 	if !accountcore.valid_name(account) { return error('invalid Vinix account name') }
 	found, review := lookup(host, port, pem, base, account, '')!
 	if !found { return error('directory match not found') }
-	println('vinix-ssh-directory\t1\n${provenance}\naccount\t${review.account}\nprincipal\t${review.principal}')
+	println('vinix-ssh-directory\t1\n${source.encode()}\naccount\t${review.account}\nprincipal\t${review.principal}')
 }
 
 fn main() {

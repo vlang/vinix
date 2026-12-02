@@ -13,8 +13,36 @@ pub:
 	revision    string
 }
 
+pub struct SshDirectorySource {
+pub:
+	server       string
+	trust_digest string
+	base         string
+}
+
+pub struct SshDirectoryReview {
+pub:
+	source    SshDirectorySource
+	result    string
+	principal string
+	snapshot  SshEnrollmentSnapshot
+}
+
 pub fn (record SshEnrollmentSnapshot) encode() string {
 	return '${ssh_enrollment_header}\t${record.account}\t${record.uid}\t${record.principal}\t${record.fingerprint}\t${record.revision}\n'
+}
+
+pub fn (source SshDirectorySource) encode() string {
+	return 'server\t${source.server}\ntrust-sha256\t${source.trust_digest}\nbase\t${source.base}'
+}
+
+pub fn (review SshDirectoryReview) encode() string {
+	return '${ssh_directory_review_header}\n${review.source.encode()}\nresult\t${review.result}\ndirectory-principal\t${review.principal}\n${review.snapshot.encode()}'
+}
+
+pub fn valid_ssh_directory_principal(principal string) bool {
+	return valid_ssh_principal(principal) && principal.count('@') == 1
+		&& !principal.starts_with('@') && !principal.ends_with('@')
 }
 
 fn valid_sha256_hex(value string) bool {
@@ -44,23 +72,54 @@ pub fn parse_ssh_enrollment_snapshot(text string) !SshEnrollmentSnapshot {
 		|| !valid_ssh_principal(principal) || fingerprint.len != 50
 		|| !fingerprint.starts_with('SHA256:')
 		|| fingerprint[7..].bytes().any((it < `a` || it > `z`) && (it < `A` || it > `Z`)
-		&& (it < `0` || it > `9`) && it != `+` && it != `/`) || !valid_sha256_hex(revision) {
+			&& (it < `0` || it > `9`) && it != `+` && it != `/`) || !valid_sha256_hex(revision) {
 		return error('invalid SSH enrollment snapshot')
 	}
 	return SshEnrollmentSnapshot{account, uid, principal, fingerprint, revision}
 }
 
-// The administrator reviews the directory provenance before applying a result.
-// Only an absence report can reach the local enrollment comparison.
-pub fn parse_ssh_directory_absence(text string) !SshEnrollmentSnapshot {
+pub fn parse_ssh_directory_review(text string) !SshDirectoryReview {
 	lines := text.split('\n')
 	if lines.len != 8 || lines[0] != ssh_directory_review_header || lines[7] != ''
 		|| !valid_review_field(lines[1], 'server\t', 259)
 		|| !lines[2].starts_with('trust-sha256\t')
 		|| !valid_sha256_hex(lines[2]['trust-sha256\t'.len..])
 		|| !valid_review_field(lines[3], 'base\t', 512)
-		|| lines[4] != 'result\tabsent' || lines[5] != 'directory-principal\t-' {
+		|| !lines[4].starts_with('result\t') || !lines[5].starts_with('directory-principal\t') {
+		return error('expected one SSH directory review')
+	}
+	snapshot := parse_ssh_enrollment_snapshot(lines[6] + '\n')!
+	result := lines[4]['result\t'.len..]
+	principal := lines[5]['directory-principal\t'.len..]
+	valid := match result {
+		'absent' { principal == '-' }
+		'match' { valid_ssh_directory_principal(principal) && principal == snapshot.principal }
+		'drift' { valid_ssh_directory_principal(principal) && principal != snapshot.principal }
+		else { false }
+	}
+	if !valid {
+		return error('SSH directory result and principal disagree')
+	}
+	return SshDirectoryReview{
+		source:    SshDirectorySource{
+			server:       lines[1]['server\t'.len..]
+			trust_digest: lines[2]['trust-sha256\t'.len..]
+			base:         lines[3]['base\t'.len..]
+		}
+		result:    result
+		principal: principal
+		snapshot:  snapshot
+	}
+}
+
+// The administrator reviews the directory provenance before applying a result.
+// Only an absence report can reach the local enrollment comparison.
+pub fn parse_ssh_directory_absence(text string) !SshEnrollmentSnapshot {
+	review := parse_ssh_directory_review(text) or {
 		return error('expected one reviewed SSH directory absence report')
 	}
-	return parse_ssh_enrollment_snapshot(lines[6] + '\n')
+	if review.result != 'absent' {
+		return error('expected one reviewed SSH directory absence report')
+	}
+	return review.snapshot
 }

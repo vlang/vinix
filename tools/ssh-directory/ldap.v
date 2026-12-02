@@ -161,15 +161,10 @@ fn parse_entry(input []u8, account string) !Review {
 		}
 	}
 	if uid != account { return error('LDAP uid does not exactly match the requested account') }
-	if !valid_directory_principal(principal) {
+	if !accountcore.valid_ssh_directory_principal(principal) {
 		return error('LDAP mail is not a valid SSH principal')
 	}
 	return Review{uid, principal}
-}
-
-fn valid_directory_principal(principal string) bool {
-	return accountcore.valid_ssh_principal(principal) && principal.count('@') == 1
-		&& !principal.starts_with('@') && !principal.ends_with('@')
 }
 
 fn search_unique(mut ssl openssl.SSLConn, id u8, base string, field string, value string, account string) !(bool, Review) {

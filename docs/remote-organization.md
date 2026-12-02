@@ -111,6 +111,27 @@ organization SSH enrollment. Local accounts, passwords, groups and home
 directories remain available. Restaging an enrollment requires a fresh
 review, even when the principal and authority stay the same.
 
+### Review a batch of existing enrollments
+
+Combine the snapshots for up to 16 distinct accounts from the same Vinix
+host. The workstation checks every snapshot with the same directory server,
+trust bundle and search base. A successful batch contains one complete
+review per account in input order. Any invalid snapshot, ambiguous match
+or LDAP failure aborts the batch before it writes a report.
+
+```sh
+cat alice.enrollment.tsv bob.enrollment.tsv > enrollments.tsv
+/tmp/vinix-ssh-directory --reconcile-batch directory.example.org 636 ldap-ca.pem \
+    'ou=people,dc=example,dc=org' < enrollments.tsv > batch.review.tsv
+/tmp/vinix-ssh-directory --select-review alice < batch.review.tsv > alice.review.tsv
+```
+
+The selector verifies the report count, each review and the shared directory
+provenance before extracting one existing-format report. Review that report,
+confirm any withdrawal with the organization, and explicitly apply a selected
+`absent` result on the original Vinix host with `ssh-revoke-reviewed`. The
+host rechecks the selected enrollment's UID and generation before removing it.
+
 ## Check and renew a user certificate
 
 To check a candidate Ed25519 user certificate against the current enrollment,
@@ -305,6 +326,10 @@ principal drift, absence, and refusal for LDAP ambiguity and failures.
 They check that stale or misaddressed reports leave enrollments intact and
 that a reviewed revocation preserves local account data and neighboring
 enrollments.
+
+The batch cases check match, drift and absence together, an ambiguous lookup
+after an earlier absence, inconsistent or truncated reports, and application
+of a selected review through the same local UID and generation check.
 
 The ten live cases passed on macOS with the packaged OpenLDAP server using
 revision `65103efd1`. Four parser checks passed with AddressSanitizer and

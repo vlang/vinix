@@ -185,6 +185,13 @@ pub fn read_ssh_reconciliation_fd(fd int) !string {
 	return read_ssh_public_fd(fd, mut data[..], 'SSH reconciliation input')
 }
 
+pub const max_ssh_reconciliation_batch = 16
+
+pub fn read_ssh_reconciliation_batch_fd(fd int) !string {
+	mut data := []u8{len: max_ssh_reconciliation_batch * 2048 + 65}
+	return read_ssh_public_fd(fd, mut data, 'SSH reconciliation batch')
+}
+
 fn read_ssh_public_fd(fd int, mut data []u8, kind string) !string {
 	mut length := 0
 	for length < data.len {

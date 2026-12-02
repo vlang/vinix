@@ -76,7 +76,7 @@ fn exercise_reconciliation(f Fixture) ! {
 	mut passwd := 'root:x:0:0:root:/root:/bin/sh\n'
 	mut group := 'root:x:0:\nwheel:x:10:deprovisioned\n'
 	mut shadow := 'root:!:::::::\n'
-	for index, name in ['alice', 'deprovisioned', 'duplicate', 'first', 'multiple', 'missing', 'case', 'oldalice'] {
+	for index, name in ['alice', 'deprovisioned', 'duplicate', 'first', 'multiple', 'missing', 'case', 'oldalice', 'bob'] {
 		uid := 1000 + index
 		passwd += '${name}:x:${uid}:${uid}:Fixture:/home/${name}:/bin/sh\n'
 		group += '${name}:x:${uid}:\n'
@@ -108,8 +108,9 @@ fn exercise_reconciliation(f Fixture) ! {
 	}
 	original := f.enrolled('absent-original', 'deprovisioned', 'departed@example.test')!
 	stale_report := f.query(ReconciliationCase{ name: 'absent-original', result: 'absent' }, original)!
+	stale_selection := exercise_batch(f, original, stale_report)!
 	restaged := f.enrolled('absent-restaged', 'deprovisioned', 'departed@example.test')!
-	f.refuse_revocation('stale', 'deprovisioned', restaged, stale_report)!
+	f.refuse_revocation('stale', 'deprovisioned', restaged, stale_selection)!
 	println('PASS reconcile-stale-after-identical-restage')
 	f.query(ReconciliationCase{ name: 'multiple-snapshots' }, restaged + restaged)!
 	f.query(ReconciliationCase{ name: 'oversized-snapshot' }, 'x'.repeat(2049))!
@@ -120,7 +121,12 @@ fn exercise_reconciliation(f Fixture) ! {
 	f.refuse_revocation('wrong-uid', 'deprovisioned', restaged, report.replace('\t1001\t', '\t1002\t'))!
 	f.refuse_revocation('duplicate-report', 'deprovisioned', restaged, report + report)!
 	println('PASS reconcile-pinned-target')
-	removed := f.account_command('apply', ['ssh-revoke-reviewed', 'deprovisioned'], report)!
+	batch := f.batch_command('fresh', restaged, 'ca.pem')!
+	selection := f.select_batch('fresh', 'deprovisioned', batch.stdout)!
+	if batch.status != 0 || selection.status != 0 || selection.stdout != report {
+		return error('current batch selection failed')
+	}
+	removed := f.account_command('apply', ['ssh-revoke-reviewed', 'deprovisioned'], selection.stdout)!
 	status := f.account_command('status-after', ['ssh-status', 'deprovisioned'], '')!
 	replayed := f.account_command('replay', ['ssh-revoke-reviewed', 'deprovisioned'], report)!
 	if removed.status != 0 || status.status != 0 || status.stdout != 'deprovisioned\t1001\tnot enrolled\n'
