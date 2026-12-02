@@ -13,7 +13,8 @@ import x.json2
 
 fn C.isatty(int) int
 
-const fixture_lock = '{"format":2,"architecture":"aarch64","packages":["editor"],"locked":[{"id":"editor","version":"1.2.3","architecture":"aarch64","repository":"organization","public_key":"' + 'c'.repeat(64) + '","minimum_sequence":1,"metadata_sha256":"' + 'd'.repeat(64) + '"}]}\n'
+const fixture_pin = '"architecture":"aarch64","repository":"organization","public_key":"' + 'c'.repeat(64) + '","minimum_sequence":1,"metadata_sha256":"' + 'd'.repeat(64) + '"'
+const fixture_lock = '{"format":2,"architecture":"aarch64","packages":["editor"],"locked":[{"id":"editor","version":"1.2.3",' + fixture_pin + '},{"id":"runtime","version":"2.3.4",' + fixture_pin + '}]}\n'
 const lock_location = '/home/alex/approved.json'
 
 fn public_key(byte u8) string {
@@ -47,19 +48,25 @@ fn review_reply(name string) pkgprotocol.Review {
 	}
 }
 
-fn audit_reply(digest string, drift bool) pkgprotocol.DeploymentAudit {
+fn audit_reply(digest string, drift bool, mode string) pkgprotocol.DeploymentAudit {
+	mut rows := [pkgprotocol.DeploymentAuditRow{
+		id:                'editor'
+		status:            if drift { 'missing' } else { 'match' }
+		expected_version:  '1.2.3'
+		installed_version: if drift { '' } else { '1.2.3' }
+	}]
+	if mode != 'missing-dependency' {
+		version := if mode == 'wrong-dependency' { '3.4.5' } else { '2.3.4' }
+		rows << pkgprotocol.DeploymentAuditRow{id: 'runtime', status: 'match',
+			expected_version: version, installed_version: version}
+	}
 	return pkgprotocol.DeploymentAudit{
 		format:            1
 		generation:        3
 		architecture:      'aarch64'
 		deployment_sha256: digest
 		matches:           !drift
-		rows:              [pkgprotocol.DeploymentAuditRow{
-			id:                'editor'
-			status:            if drift { 'missing' } else { 'match' }
-			expected_version:  '1.2.3'
-			installed_version: if drift { '' } else { '1.2.3' }
-		}]
+		rows: rows
 	}
 }
 
@@ -106,12 +113,13 @@ fn fake_ssh(args []string) !int {
 		}
 		if command == ['--json', 'deployment-add-audit', lock_location, digest] {
 			if mode == 'failed-audit' && name == 'first' { return 255 }
+			if mode == 'failed-save' && name == 'second' { return 255 }
 			drift := name == 'second'
 			println(json2.encode(audit_reply(if mode == 'wrong-audit' {
 				'e'.repeat(64)
 			} else {
 				digest
-			}, drift)))
+			}, drift, if name == 'second' { mode } else { '' })))
 			return if drift { 3 } else { 0 }
 		}
 	}
@@ -149,6 +157,56 @@ fn capture_terminal(fleet string, args []string, env map[string]string, work str
 fn calls(log string) !int {
 	if !os.exists(log) { return 0 }
 	return os.read_lines(log)!.len
+}
+
+fn qualify_saved_audit(fleet string, work string, approved string, log string, mut env map[string]string) ! {
+	config := work + '/inventory.tsv'
+	deployment := work + '/lock.json'
+	output := work + '/saved-audit'
+	args := ['audit-save', config, work + '/receipt', approved, deployment, output, 'first', 'second']
+	initial_calls := calls(log)!
+	os.write_file(deployment, fixture_lock + ' ')!
+	bad_lock := capture(fleet, args, env)!
+	check(bad_lock.status == 1 && bad_lock.stderr.contains('local deployment lock differs')
+		&& calls(log)! == initial_calls && !os.exists(output), 'a modified local lock reached SSH')!
+	os.write_file(deployment, fixture_lock)!
+	for index, mode in ['failed-save', 'missing-dependency', 'wrong-dependency'] {
+		env['VINIX_FLEET_FIXTURE_MODE'] = mode
+		result := capture(fleet, args, env)!
+		check(result.status == 1 && result.stdout == '' && !os.exists(output)
+			&& calls(log)! == initial_calls + (index + 1) * 2, 'an incomplete audit was saved: ${mode}')!
+		if mode != 'failed-save' {
+			check(result.stderr.contains('complete locked package set'), 'an incorrect dependency reached the saved audit')!
+		}
+	}
+	env['VINIX_FLEET_FIXTURE_MODE'] = ''
+	saved := capture(fleet, args, env)!
+	path := output + '/audit.tsv'
+	text := os.read_file(path)!
+	digest := sha256.hexhash(text)
+	after_save := calls(log)!
+	check(saved.status == 3 && saved.stdout.contains('Audit SHA-256 ${digest}')
+		&& os.stat(output)!.mode & 0o777 == 0o700 && after_save == initial_calls + 8, 'drift was not saved with its digest')!
+	check(capture(fleet, args, env)!.status == 1 && os.read_file(path)! == text,
+		'saved audit was overwritten')!
+	inspect := ['inspect-audit', output, deployment, digest]
+	seen := capture(fleet, inspect, env)!
+	check(seen.status == 3 && seen.stdout.contains('Audit SHA-256 ${digest}')
+		&& seen.stdout.contains('Approved fleet receipt SHA-256 ${approved}')
+		&& seen.stdout.contains('first match') && seen.stdout.contains('second drift')
+		&& seen.stdout.contains('"id":"runtime"') && calls(log)! == after_save,
+		'offline inspection lost the saved audit: ${seen.stdout}${seen.stderr}')!
+	mut rows := text.trim_right('\n').split('\n')
+	fields := rows.last().split('\t')
+	rows[rows.len - 1] = fields[..6].join('\t') + '\t' + base64.encode_str(json2.encode(audit_reply(
+		sha256.hexhash(fixture_lock), true, 'missing-dependency')))
+	os.write_file(path, rows.join('\n') + '\n')!
+	check(capture(fleet, inspect, env)!.stderr.contains('audit differs from the approved SHA-256'),
+		'the saved SHA-256 did not detect an edited audit')!
+	partial := capture(fleet, inspect[..inspect.len - 1], env)!
+	check(partial.status == 1 && partial.stdout == '' && partial.stderr.contains('complete locked package set')
+		&& calls(log)! == after_save, 'offline inspection accepted missing locked dependencies')!
+	os.write_file(path, text)!
 }
 
 fn qualify(fleet string, work string) ! {
@@ -238,7 +296,8 @@ fn qualify(fleet string, work string) ! {
 	env['VINIX_FLEET_FIXTURE_MODE'] = 'wrong-audit'
 	check(capture(fleet, audit, env)!.status == 1 && calls(log)! == 13,
 		'audit accepted a different lock digest')!
-	println('FLEET PASS review, inspect, terminal apply, route pinning and retry audit')
+	qualify_saved_audit(fleet, work, digest, log, mut env)!
+	println('FLEET PASS review, inspect, terminal apply, route pinning, retry audit and saved lock coverage')
 }
 
 fn main() {

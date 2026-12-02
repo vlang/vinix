@@ -53,9 +53,13 @@ fn checked_review(host fleetcore.Host, report string, architecture string, names
 }
 
 fn receipt_text(receipt Receipt) !string {
-	mut lines := [receipt_header,
-		[receipt.architecture, receipt.lock_sha256, receipt.names.join(',')].join('\t')]
-	for entry in receipt.entries {
+	return receipt_lines(receipt_header, [receipt.architecture, receipt.lock_sha256,
+		receipt.names.join(',')], receipt.entries)
+}
+
+fn receipt_lines(header string, fields []string, entries []Entry) !string {
+	mut lines := [header, fields.join('\t')]
+	for entry in entries {
 		lines << entry.host.row() + '\t' + base64.encode_str(entry.report)
 	}
 	text := lines.join('\n') + '\n'
@@ -64,21 +68,35 @@ fn receipt_text(receipt Receipt) !string {
 }
 
 fn parse_receipt(text string) !Receipt {
-	if text.len == 0 || text.len > receipt_limit || !text.ends_with('\n') {
-		return error('invalid fleet receipt size or terminator')
-	}
-	lines := text[..text.len - 1].split_nth('\n', fleetcore.batch_limit + 3)
-	if lines.len < 3 || lines.len > fleetcore.batch_limit + 2 || lines[0] != receipt_header {
-		return error('invalid fleet receipt header or host count')
-	}
+	lines := split_receipt(text, receipt_header)!
 	header := lines[1].split_nth('\t', 4)
 	if header.len != 3 || header[0] !in ['aarch64', 'x86_64']! || !pkgcore.digest_valid(header[1]) {
 		return error('invalid fleet receipt deployment fields')
 	}
 	names := header[2].split_nth(',', 4097)
 	validate_names(names)!
-	mut entries := []Entry{}
-	for line in lines[2..] {
+	entries := parse_entries(lines[2..])!
+	for entry in entries {
+		mut review := checked_review(entry.host, entry.report, header[0], names)!
+		review.close()
+	}
+	return Receipt{ architecture: header[0], lock_sha256: header[1], names: names, entries: entries }
+}
+
+fn split_receipt(text string, header string) ![]string {
+	if text.len == 0 || text.len > receipt_limit || !text.ends_with('\n') {
+		return error('invalid fleet receipt size or terminator')
+	}
+	lines := text[..text.len - 1].split_nth('\n', fleetcore.batch_limit + 3)
+	if lines.len < 3 || lines.len > fleetcore.batch_limit + 2 || lines[0] != header {
+		return error('invalid fleet receipt header or host count')
+	}
+	return lines
+}
+
+fn parse_entries(lines []string) ![]Entry {
+	mut entries := []Entry{cap: lines.len}
+	for line in lines {
 		fields := line.split_nth('\t', 8)
 		if fields.len != 7 || fields[6].len > (ssh_report_limit + 2) / 3 * 4 {
 			return error('invalid fleet receipt host row or report size')
@@ -88,12 +106,10 @@ fn parse_receipt(text string) !Receipt {
 		if base64.encode_str(report) != fields[6] {
 			return error('invalid fleet receipt report encoding')
 		}
-		mut review := checked_review(host, report, header[0], names)!
-		review.close()
 		entries << Entry{ host: host, report: report }
 	}
 	fleetcore.validate_hosts(entries.map(it.host))!
-	return Receipt{ architecture: header[0], lock_sha256: header[1], names: names, entries: entries }
+	return entries
 }
 
 fn load_receipt(directory string) !(Receipt, string) {

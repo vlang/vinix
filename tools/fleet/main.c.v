@@ -16,7 +16,7 @@ fn C.isatty(int) int
 const remote_tool = '/usr/bin/vinix-package'
 const ssh_report_limit = 512 * 1024
 const receipt_limit = 8 * 1024 * 1024
-const usage = 'Usage\n  vinix-fleet review INVENTORY LOCK NEW_RECEIPT_DIR HOST [HOST ...]\n  vinix-fleet inspect RECEIPT_DIR\n  vinix-fleet audit INVENTORY RECEIPT_DIR SHA256 HOST [HOST ...]\n  vinix-fleet apply INVENTORY RECEIPT_DIR SHA256 HOST\n'
+const usage = 'Usage\n  vinix-fleet review INVENTORY LOCK NEW_RECEIPT_DIR HOST [HOST ...]\n  vinix-fleet inspect RECEIPT_DIR\n  vinix-fleet audit INVENTORY RECEIPT_DIR SHA256 HOST [HOST ...]\n  vinix-fleet audit-save INVENTORY RECEIPT_DIR SHA256 LOCK NEW_AUDIT_DIR HOST [HOST ...]\n  vinix-fleet inspect-audit AUDIT_DIR LOCK [AUDIT_SHA256]\n  vinix-fleet apply INVENTORY RECEIPT_DIR SHA256 HOST\n'
 
 fn read_ssh(args []string) !sourcecommand.Output {
 	return sourcecommand.capture(args, os.environ(), 120, ssh_report_limit, unsafe { nil })
@@ -72,34 +72,32 @@ fn review_fleet(args []string) ! {
 	println('Captured ${entries.len} host reviews. Receipt SHA-256 ${sha256.hexhash(text)}')
 }
 
+fn request_audit(ssh string, pins string, receipt Receipt, host fleetcore.Host) !pkgprotocol.DeploymentAudit {
+	result := read_ssh(fleetcore.ssh_arguments(ssh, pins, host, .disabled, [remote_tool, '--json', 'deployment-add-audit',
+		host.lock_path, receipt.lock_sha256])) or { return error('${host.name} audit unavailable: ${err}') }
+	if result.status !in [0, 3]! { return failed_ssh(host, result) }
+	mut report := pkgprotocol.decode_deployment_audit(result.stdout) or {
+		return error('${host.name} returned an invalid audit: ${err}')
+	}
+	if report.deployment_sha256 != receipt.lock_sha256 || report.architecture != receipt.architecture
+		|| report.matches != (result.status == 0) || !audit_covers_roots(report.rows, receipt.names) {
+		report.close()
+		return error('${host.name} returned an audit for different inputs')
+	}
+	return report
+}
+
 fn audit_fleet(ssh string, pins string, receipt Receipt, hosts []fleetcore.Host) int {
 	mut code := 0
 	for host in hosts {
-		result := read_ssh(fleetcore.ssh_arguments(ssh, pins, host, .disabled, [remote_tool, '--json', 'deployment-add-audit',
-			host.lock_path, receipt.lock_sha256])) or {
-			eprintln('${host.name} audit unavailable: ${err}')
-			code = 1
-			continue
-		}
-		if result.status !in [0, 3]! {
-			eprintln(failed_ssh(host, result))
-			code = 1
-			continue
-		}
-		mut report := pkgprotocol.decode_deployment_audit(result.stdout) or {
-			eprintln('${host.name} returned an invalid audit: ${err}')
-			code = 1
-			continue
-		}
-		defer { report.close() }
-		if report.deployment_sha256 != receipt.lock_sha256 || report.architecture != receipt.architecture
-			|| report.matches != (result.status == 0) || !audit_covers_roots(report.rows, receipt.names) {
-			eprintln('${host.name} returned an audit for different inputs')
+		mut report := request_audit(ssh, pins, receipt, host) or {
+			eprintln(err)
 			code = 1
 			continue
 		}
 		println('${host.name} ${if report.matches { 'match' } else { 'drift' }} ${json2.encode(report)}')
 		if !report.matches && code == 0 { code = 3 }
+		report.close()
 	}
 	return code
 }
@@ -124,19 +122,24 @@ fn apply_host(ssh string, pins string, receipt Receipt, host fleetcore.Host) ! {
 	println('${host.name} apply confirmed')
 }
 
-fn read_operation(operation string, args []string) !int {
-	if !pkgcore.digest_valid(args[2]) {
+fn approved_hosts(inventory string, directory string, approved string, names []string) !(Receipt, []fleetcore.Host) {
+	if !pkgcore.digest_valid(approved) {
 		return error('supply the complete receipt SHA-256 from inspect')
 	}
-	receipt, digest := load_receipt(args[1])!
-	if digest != args[2] { return error('the receipt differs from the approved SHA-256') }
-	hosts := fleetcore.select_hosts(receipt.entries.map(it.host), args[3..])!
-	current := fleetcore.select_hosts(fleetcore.read_inventory(args[0])!, args[3..])!
+	receipt, digest := load_receipt(directory)!
+	if digest != approved { return error('the receipt differs from the approved SHA-256') }
+	hosts := fleetcore.select_hosts(receipt.entries.map(it.host), names)!
+	current := fleetcore.select_hosts(fleetcore.read_inventory(inventory)!, names)!
 	for index, host in hosts {
 		if host != current[index] {
 			return error('${host.name} differs from the reviewed inventory entry')
 		}
 	}
+	return receipt, hosts
+}
+
+fn read_operation(operation string, args []string) !int {
+	receipt, hosts := approved_hosts(args[0], args[1], args[2], args[3..])!
 	if operation == 'apply' && (C.isatty(0) != 1 || C.isatty(1) != 1) {
 		return error('apply requires an interactive terminal for Vinix administrator approval')
 	}
@@ -174,6 +177,14 @@ fn run(args []string) !int {
 		'audit', 'apply' {
 			if args.len < 5 || (args[0] == 'apply' && args.len != 5) { return error(usage) }
 			return read_operation(args[0], args[1..])
+		}
+		'audit-save' {
+			if args.len < 7 { return error(usage) }
+			return save_audit(args[1..])
+		}
+		'inspect-audit' {
+			if args.len !in [3, 4]! { return error(usage) }
+			return inspect_audit(args[1], args[2], if args.len == 4 { args[3] } else { '' })
 		}
 		else { return error(usage) }
 	}

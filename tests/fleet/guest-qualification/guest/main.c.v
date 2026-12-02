@@ -105,9 +105,10 @@ fn setup_packages() ! {
 fn verify_packages(uid u32) ! {
 	mut state := pkgprotocol.decode_deployment_document(checked([package_tool, 'deployment-snapshot'], '')!)!
 	defer { state.close() }
-	if state.packages != ['fleet-baseline', 'fleet-editor'] || state.locked.len != 2
+	if state.packages != ['fleet-baseline', 'fleet-editor']
+		|| state.locked.map(it.id) != ['fleet-baseline', 'fleet-common', 'fleet-editor']
 		|| state.locked.any(it.version != '1.0.0' || it.repository != 'fleet-fixture') {
-		return error('additions did not preserve the unrelated installed baseline')
+		return error('additions did not install the locked dependency and preserve the unrelated baseline')
 	}
 	checked([package_tool, 'verify'], '')!
 	audit := os.read_file('/var/log/vinix/auth.log')!

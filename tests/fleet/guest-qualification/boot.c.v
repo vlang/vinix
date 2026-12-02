@@ -26,7 +26,7 @@ fn build_repository(arch string, state string, stage string) ! {
 	repository := stage + repo_path
 	source := state + '/source'
 	os.mkdir(source)!
-	for id in ['fleet-baseline', 'fleet-editor'] {
+	for id in ['fleet-baseline', 'fleet-common', 'fleet-editor'] {
 		os.write_file(source + '/payload', '${id} payload\x00\xff\n')!
 		manifest := state + '/${id}.json'
 		os.write_file(manifest, json2.encode(pkgcore.Package{
@@ -36,6 +36,9 @@ fn build_repository(arch string, state string, stage string) ! {
 			name:         id
 			kind:         'data'
 			license:      'MIT'
+			dependencies: if id == 'fleet-editor' {
+				[pkgcore.Dependency{id: 'fleet-common', minimum: '1.0.0'}]
+			} else { []pkgcore.Dependency{} }
 		}))!
 		mut packed := pkgcore.pack(manifest, source, repository)!
 		packed.close()

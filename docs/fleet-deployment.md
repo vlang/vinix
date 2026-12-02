@@ -83,6 +83,31 @@ hosts if one is unavailable. Exit status 0 means all selected hosts match,
 unavailable. Audit checks installed metadata. Use the package service's health
 command to verify payload integrity.
 
+### Save package coverage for later inspection
+
+Keep the exact deployment lock used for review. `audit-save` verifies the
+approved review digest, the selected inventory rows, and the local lock bytes
+before contacting SSH. It checks that each host returns one row per locked
+package with the expected version, including dependencies. A complete result
+is saved to a new private directory even when it records drift. An unavailable
+host or incomplete report prevents publication.
+
+```sh
+/tmp/vinix-fleet audit-save inventory.tsv nightly-review "$approved_receipt_sha256" \
+    editor-lock.json nightly-coverage lab-one lab-two
+/tmp/vinix-fleet inspect-audit nightly-coverage editor-lock.json "$audit_sha256"
+```
+
+Save `audit_sha256` from the first command alongside the reviewed digest.
+`inspect-audit` works offline. It checks the lock and every row again, then
+prints the audit and review digests, the pinned hosts, and their complete
+reports. Supply the saved audit digest to detect edits. The optional digest
+can be omitted to see the digest of a structurally valid record.
+
+Both commands return 0 for a complete match, 3 for complete coverage with
+drift, and 1 on failure. The recorded generations and package rows describe
+installed metadata at the time each host was checked.
+
 ## Verification
 
 The local fixture drives the compiled fleet command with a controlled SSH
@@ -91,7 +116,9 @@ remote argument, and runs the installed OpenSSH client in `-G` mode to evaluate
 the generated options without connecting. It covers wrong review modes,
 invalid inventory entries, atomic publication after all reviews, changed pins,
 receipt mismatch, apply refusal outside a terminal, lost completion, and
-per-host audit results.
+per-host audit results. The saved audit checks also cover omitted dependencies,
+wrong expected versions, tampered records, and refusal to publish after a later
+host fails.
 
 ```sh
 v -cc cc -path '@vlib|@vmodules|.' -o /tmp/fleet-fixture tests/fleet/run.c.v

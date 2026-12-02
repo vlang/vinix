@@ -9,6 +9,7 @@ import tools.packages.pkgcore
 const inventory_limit = 64
 pub const batch_limit = 8
 pub const receipt_file = 'review.tsv'
+pub const audit_file = 'audit.tsv'
 
 pub struct Host {
 pub:
@@ -126,12 +127,20 @@ pub fn private_directory(directory string) ! {
 }
 
 pub fn write_receipt(directory string, text string) ! {
+	write_receipt_file(directory, receipt_file, text)!
+}
+
+pub fn write_audit(directory string, text string) ! {
+	write_receipt_file(directory, audit_file, text)!
+}
+
+fn write_receipt_file(directory string, filename string, text string) ! {
 	os.mkdir(directory, mode: 0o700)!
 	private_directory(directory) or {
 		os.rmdir(directory) or {}
 		return err
 	}
-	pkgcore.atomic_write_new(os.join_path(directory, receipt_file), text) or {
+	pkgcore.atomic_write_new(os.join_path(directory, filename), text) or {
 		os.rmdir(directory) or {}
 		return err
 	}

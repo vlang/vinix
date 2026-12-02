@@ -104,8 +104,11 @@ fn require_status(result sourcecommand.Output, status int, markers []string) ! {
 
 fn (fixture &Fixture) audit(audit []string, digest string, matches []bool) ! {
 	result := fixture.command('audit', audit)!
+	check_audit_rows(result, result.stdout.split_into_lines(), digest, matches)!
+}
+
+fn check_audit_rows(result sourcecommand.Output, lines []string, digest string, matches []bool) ! {
 	status := if matches.all(it) { 0 } else { 3 }
-	lines := result.stdout.split_into_lines()
 	if result.status != status || lines.len != matches.len {
 		return error('incorrect fleet audit result: ${result.status} ${result.stdout}${result.stderr}')
 	}
@@ -116,12 +119,27 @@ fn (fixture &Fixture) audit(audit []string, digest string, matches []bool) ! {
 		if !line.starts_with(prefix) { return error('missing audit for ${name}: ${line}') }
 		mut report := pkgprotocol.decode_deployment_audit(line[prefix.len..])!
 		defer { report.close() }
-		if report.matches != matched || report.deployment_sha256 != digest || report.rows.len != 1
-			|| report.rows[0].id != 'fleet-editor' || report.rows[0].expected_version != '1.0.0'
-			|| report.rows[0].status != (if matched { 'match' } else { 'missing' }) {
+		if report.matches != matched || report.deployment_sha256 != digest
+			|| report.rows.map(it.id) != ['fleet-common', 'fleet-editor']
+			|| report.rows.any(it.expected_version != '1.0.0'
+			|| it.status != (if matched { 'match' } else { 'missing' })) {
 			return error('incorrect audit details for ${name}: ${line}')
 		}
 	}
+}
+
+fn (fixture &Fixture) saved_audit(arguments []string, label string, lock_digest string, matches []bool) ! {
+	output := fixture.work + '/audit-' + label
+	result := fixture.command('save ${label} coverage', ['audit-save', ...arguments[..4], output, ...arguments[4..]])!
+	data := os.read_file(output + '/audit.tsv')!
+	digest := sha256.hexhash(data)
+	status := if matches.all(it) { 0 } else { 3 }
+	require_status(result, status, ['Captured 2 host audits.', 'Audit SHA-256 ${digest}'])!
+	inspected := fixture.command('inspect ${label} coverage', ['inspect-audit', output, arguments[3], digest])!
+	require_status(inspected, status, ['Approved fleet receipt SHA-256 ${arguments[2]}'])!
+	lines := inspected.stdout.split_into_lines().filter(it.starts_with('first match {')
+		|| it.starts_with('first drift {') || it.starts_with('second match {') || it.starts_with('second drift {'))
+	check_audit_rows(inspected, lines, lock_digest, matches)!
 }
 
 fn (fixture &Fixture) deploy(first &Target, second &Target) ! {
@@ -134,7 +152,8 @@ fn (fixture &Fixture) deploy(first &Target, second &Target) ! {
 	bytes := first.remote(work, ['/usr/bin/vinix-package', 'deployment-lock', 'fleet-editor'], env)!
 	mut document := pkgprotocol.decode_deployment_document(bytes)!
 	defer { document.close() }
-	if document.format != 2 || document.packages != ['fleet-editor'] || document.locked.len != 1 {
+	if document.format != 2 || document.packages != ['fleet-editor']
+		|| document.locked.map(it.id) != ['fleet-common', 'fleet-editor'] {
 		return error('invalid deployment lock produced by guest package CLI')
 	}
 	os.write_file(deployment_path, bytes)!
@@ -169,21 +188,31 @@ fn (fixture &Fixture) deploy(first &Target, second &Target) ! {
 		}
 	}
 	audit := ['audit', inventory, receipt, digest, first.name, second.name]
+	saved_audit := [inventory, receipt, digest, deployment_path, first.name, second.name]
 	apply_first := ['apply', inventory, receipt, digest, first.name]
 	fixture.audit(audit, lock_digest, [false, false])!
+	fixture.saved_audit(saved_audit, 'before', lock_digest, [false, false])!
 	require_status(fixture.apply(apply_first, wrong_password)!, 1, ['password was rejected'])!
 	fixture.audit(audit, lock_digest, [false, false])!
 	changed := work + '/changed-lock.json'
 	os.write_file(changed, bytes + ' ')!
+	second.stage_lock(work, env, changed)!
+	partial := work + '/audit-partial'
+	require_status(fixture.command('refuse partial coverage', ['audit-save', inventory, receipt, digest,
+		deployment_path, partial, first.name, second.name])!, 1, ['second returned status', 'SHA-256 differs'])!
+	if os.exists(partial) { return error('second host failure published a partial audit') }
+	second.stage_lock(work, env, deployment_path)!
 	first.stage_lock(work, env, changed)!
 	require_status(fixture.apply(apply_first, test_password)!, 1, ['SHA-256 differs'])!
 	first.stage_lock(work, env, deployment_path)!
 	fixture.audit(audit, lock_digest, [false, false])!
 	require_status(fixture.apply(apply_first, test_password)!, 0, ['first apply confirmed'])!
 	fixture.audit(audit, lock_digest, [true, false])!
+	fixture.saved_audit(saved_audit, 'first', lock_digest, [true, false])!
 	require_status(fixture.apply(['apply', inventory, receipt, digest, second.name], test_password)!, 0,
 		['second apply confirmed'])!
 	fixture.audit(audit, lock_digest, [true, true])!
+	fixture.saved_audit(saved_audit, 'after', lock_digest, [true, true])!
 }
 
 fn run() ! {
