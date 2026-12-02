@@ -143,6 +143,11 @@ qualified its resulting CMake 3.31.1 SDK on AArch64 in two private workspaces as
 UID/GID 1000. This is developer test staging; public package distribution and
 wider toolchain/platform qualification retain their own workflows.
 
+For the x86-64 development guest, the Alpine compiler stager accepts
+`--cxx` when its overlay includes matching G++ and libstdc++ development
+packages. It supplies `cc` and `c++` launchers for the staged SDK.
+[Native C and C++ SDK setup](../../tests/development/c-cpp.md#reproduce)
+
 [stage-go.v](stage-go.v) prepares a portable reference prefix from an existing
 native Go overlay, using `usr/lib/go` and its ordinary `lib/ld-musl-ARCH.so.1`:
 

@@ -658,6 +658,8 @@ excluded before copying. The SDK is prepared input, not downloaded or built by
 this controller. Compiler workloads receive 2 GiB of guest RAM.
 The musl loader link is normalized to its adjacent `libc.so`, so the copied
 SDK and runtime are portable closures that `vinix-build` can pin.
+The [x86-64 GCC and G++ setup](c-cpp.md#reproduce) stages a native compiler
+prefix from pinned Alpine packages for the same C and C++ gate.
 
 As UID/GID 1000, the fixture invokes `vinix-qualify --require-vinix` for `c,cpp`.
 Both projects must compile with symbols, create/join a thread, write/read a
