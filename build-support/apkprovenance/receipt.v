@@ -10,6 +10,7 @@ import tarstream
 
 pub const network_receipt_path = '/usr/share/vinix/provenance/alpine-network.json'
 pub const toolchain_receipt_path = '/usr/share/vinix/provenance/alpine-toolchain.json'
+pub const developer_tools_receipt_path = '/usr/share/vinix/provenance/alpine-developer-tools.json'
 pub const utilities_receipt_path = '/usr/share/vinix/provenance/alpine-utilities.json'
 pub const x11_receipt_path = '/usr/share/vinix/provenance/alpine-x11.json'
 pub const x11_legacy_glx_receipt_path = '/usr/share/vinix/provenance/alpine-x11-legacy-glx.json'

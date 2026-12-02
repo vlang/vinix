@@ -48,6 +48,7 @@ fn test_image_receipts_match_payload_independently() ! {
 	provenance_archive(path, {
 		apkprovenance.network_receipt_path:        matching
 		apkprovenance.toolchain_receipt_path:      overwritten
+		apkprovenance.developer_tools_receipt_path: matching
 		apkprovenance.utilities_receipt_path:      matching
 		apkprovenance.x11_receipt_path:            matching
 		apkprovenance.x11_legacy_glx_receipt_path: overwritten
@@ -66,6 +67,9 @@ fn test_image_receipts_match_payload_independently() ! {
 	image := capture_archive(path, Artifact{}, 'x86_64', none)!
 	network := image.alpine_network or { return error('missing Alpine network provenance') }
 	toolchain := image.alpine_toolchain or { return error('missing Alpine toolchain provenance') }
+	developer_tools := image.alpine_developer_tools or {
+		return error('missing Alpine developer tools provenance')
+	}
 	utilities := image.alpine_utilities or { return error('missing Alpine utilities provenance') }
 	x11 := image.alpine_x11 or { return error('missing Alpine X11 provenance') }
 	legacy_glx := image.alpine_x11_legacy_glx or { return error('missing Alpine legacy GLX provenance') }
@@ -84,6 +88,8 @@ fn test_image_receipts_match_payload_independently() ! {
 	assert network.packages[0].matching_files == ['/usr/bin/example']
 	assert toolchain.receipt_sha256 == sha256.hexhash(overwritten)
 	assert toolchain.packages[0].matching_files.len == 0
+	assert developer_tools.receipt_sha256 == sha256.hexhash(matching)
+	assert developer_tools.packages[0].matching_files == ['/usr/bin/example']
 	assert utilities.packages[0].matching_files == ['/usr/bin/example']
 	assert x11.receipt_sha256 == sha256.hexhash(matching)
 	assert x11.packages[0].matching_files == ['/usr/bin/example']
@@ -140,6 +146,7 @@ fn test_image_preserves_legacy_manifests() ! {
 	legacy_text := json2.encode(legacy)
 	assert !legacy_text.contains('alpine_network')
 	assert !legacy_text.contains('alpine_toolchain')
+	assert !legacy_text.contains('alpine_developer_tools')
 	assert !legacy_text.contains('alpine_utilities')
 	assert !legacy_text.contains('alpine_minirootfs')
 	assert !legacy_text.contains('alpine_x11')
@@ -161,6 +168,7 @@ fn test_image_preserves_legacy_manifests() ! {
 	network_text := json2.encode(network)
 	assert network_text.contains('alpine_network')
 	assert !network_text.contains('alpine_toolchain')
+	assert !network_text.contains('alpine_developer_tools')
 	assert !network_text.contains('alpine_utilities')
 	assert !network_text.contains('alpine_minirootfs')
 	assert !network_text.contains('alpine_x11')

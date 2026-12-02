@@ -137,6 +137,10 @@ if [ ! -x "$STAGING/bin/bash" ]; then
     exit 1
 fi
 
+"$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/alpine-provenance.v" \
+    stage developer-tools "$STAGING" "$ALPINE_ARCH" "$ALPINE_MIRROR" \
+    "$BUILD_DIR/packages" "$DOWNLOADS"
+
 echo
 echo "staged: $(du -sh "$STAGING" | cut -f1)"
 echo "packages: $(wc -l < "$BUILD_DIR/packages" | tr -d ' ')"

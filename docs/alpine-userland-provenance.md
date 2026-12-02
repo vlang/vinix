@@ -52,6 +52,7 @@ the path and SHA-256 of each regular file in the APK.
 | --- | --- | --- | --- |
 | AArch64 toolchain | `build-base vim btop` | `alpine-toolchain.json` | `alpine_toolchain` |
 | amd64 toolchain | `build-base` | `alpine-toolchain.json` | `alpine_toolchain` |
+| AArch64 developer tools | Native development overlay | `alpine-developer-tools.json` | `alpine_developer_tools` |
 | AArch64 utilities | `zsh vim btop` | `alpine-utilities.json` | `alpine_utilities` |
 | amd64 utilities | `zsh vim btop libuuid` | `alpine-utilities.json` | `alpine_utilities` |
 
@@ -74,6 +75,30 @@ trimmed for image size, files replaced by overlays or the rebuilt musl loader,
 and paths stored as links. The toolchain, utilities and network tools closures
 have their own receipts. Additional overlays and upstream signature
 verification remain open. [Verify the ISO and its inventory](release-management.md#verify-an-image-and-its-inventory)
+
+### AArch64 developer tools overlay
+
+`scripts/build-developer-tools-aarch64.sh` stages its own Alpine v3.21
+receipt. The closure covers CMake, GDB, Git, Bash, Radare2 and the other
+native development tools with their resolved dependencies. Rebuild the
+overlay and then the full userland to carry its receipt into a full AArch64
+desktop ISO. Compact toolchain provenance continues to use `alpine_toolchain`.
+
+`alpine_developer_tools` identifies original APK paths that still match the
+final image. It records the selected archive, recipe and declared license
+even when a path has moved. For example, staging moves GNU `grep` from
+`/bin/grep` to `/usr/bin/grep`, whose digest appears in the image inventory.
+The overlay's Ninja command alias and the locally built smoke controller
+also have independent image inventory entries.
+
+The fixture assembles an unbooted AArch64 ISO from the entire staged overlay
+and checks it with the release manifest verifier.
+
+```sh
+v -cc clang -path '@vlib|@vmodules|.|build-support' \
+  run tests/iso-developer-tools-provenance IMAGE_MANIFEST \
+  build-aarch64-developer-tools/staging AARCH64_KERNEL NEW_STATE_DIR
+```
 
 ## X11 and legacy GLX
 
