@@ -2969,6 +2969,9 @@ records the native workflows and the remaining acceptance gates.
   produced byte-identical kernel ELFs in two ordinary-account workspaces
   per architecture. All four originals booted with their debug information
   intact.
+  The [installed ARM64 kernel build](tests/development/installed-system.md#aarch64-installed-kernel-run-on-2-december-2026)
+  rebuilt the same ELF as UID/GID 1000 on VJFS, verified it after a cold boot,
+  and booted that exact ELF from the installed disk.
   [Installed-system builds](tests/development/installed-system.md) compiled
   and tested the shipped `lscpu` as UID/GID 1000 on both architectures.
   Each system ran its persisted executable after a second disk-only boot.
