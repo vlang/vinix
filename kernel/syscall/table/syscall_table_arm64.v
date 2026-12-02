@@ -386,6 +386,7 @@ pub fn init_syscall_table() {
 	syscall_table[128] = voidptr(syscall_restart_syscall) // __NR_restart_syscall
 	syscall_table[138] = voidptr(userland.syscall_rt_sigqueueinfo) // __NR_rt_sigqueueinfo
 	syscall_table[240] = voidptr(userland.syscall_rt_tgsigqueueinfo) // __NR_rt_tgsigqueueinfo
+	syscall_table[241] = voidptr(file.syscall_perf_event_open) // __NR_perf_event_open
 	syscall_table[34] = voidptr(fs.syscall_mkdirat) // __NR_mkdirat
 	syscall_table[35] = voidptr(fs.syscall_unlinkat) // __NR_unlinkat
 	syscall_table[36] = voidptr(fs.syscall_symlinkat) // __NR_symlinkat

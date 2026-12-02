@@ -1,0 +1,376 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+module fixture
+
+#include <errno.h>
+#include <fcntl.h>
+#include <grp.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/mount.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+@[typedef]
+struct C.pthread_t {}
+
+@[typedef]
+struct C.pthread_barrier_t {}
+struct C.timespec { tv_sec i64 tv_nsec i64 }
+
+fn C.syscall(i64, ...) i64
+fn C.fcntl(i32, i32, ...) i32
+fn C.ioctl(i32, u64, ...) i32
+fn C.read(i32, voidptr, u64) i64
+fn C.write(i32, voidptr, u64) i64
+fn C.open(&char, i32, ...) i32
+fn C.close(i32) i32
+fn C.dup(i32) i32
+fn C.dup2(i32, i32) i32
+fn C.fork() i32
+fn C.getppid() i32
+fn C.getuid() u32
+fn C.getgid() u32
+fn C.waitpid(i32, &i32, i32) i32
+fn C.WIFEXITED(i32) bool
+fn C.WEXITSTATUS(i32) i32
+fn C.execv(&char, voidptr) i32
+fn C.pthread_create(&C.pthread_t, voidptr, fn (voidptr) voidptr, voidptr) i32
+fn C.pthread_join(C.pthread_t, voidptr) i32
+fn C.pthread_barrier_init(&C.pthread_barrier_t, voidptr, u32) i32
+fn C.pthread_barrier_wait(&C.pthread_barrier_t) i32
+fn C.pthread_barrier_destroy(&C.pthread_barrier_t) i32
+fn C.clock_gettime(i32, &C.timespec) i32
+fn C.usleep(u32) i32
+fn C.setgroups(u32, voidptr) i32
+fn C.setgid(u32) i32
+fn C.setuid(u32) i32
+fn C.mount(&char, &char, &char, u64, voidptr) i32
+fn C.strcmp(&char, &char) i32
+fn C.sscanf(&char, &char, ...) i32
+fn C.puts(&char) i32
+fn C.printf(&char, ...) i32
+fn C.fflush(voidptr) i32
+fn C.__errno_location() &i32
+fn C._exit(i32)
+fn C.pause() i32
+
+const ioc_enable = u64(0x2400)
+const ioc_disable = u64(0x2401)
+const ioc_reset = u64(0x2403)
+const cloexec = u64(1 << 3)
+const continuation_fd = i32(40)
+const discarded_fd = i32(41)
+const replaced_fd = i32(55)
+const replacements = 400
+const slab_classes = 18
+
+struct Attr {
+mut:
+	type_ u32 = 1
+	size  u32 = 128
+	config u64 = 1
+	period u64
+	sample_type u64
+	read_format u64
+	flags u64 = 1 // disabled
+	reserved [10]u64
+}
+
+struct SlabCounts {
+mut:
+	count int
+	sizes [slab_classes]u64
+	live  [slab_classes]u64
+}
+
+struct ReplaceContext {
+	fallback i32
+mut:
+	ready C.pthread_barrier_t
+}
+
+fn errno() i32 { return unsafe { *C.__errno_location() } }
+
+fn fail(stage i32) {
+	unsafe {
+		C.printf(c'FAIL: perf task clock stage=%d errno=%d\n', stage, errno())
+		C.fflush(nil)
+		C._exit(1)
+	}
+}
+
+fn open_clock(attr &Attr, pid i32, cpu i32, group i32, flags u64) i32 {
+	return i32(C.syscall(C.SYS_perf_event_open, attr, i64(pid), i64(cpu), i64(group), flags))
+}
+
+fn read_count(fd i32) u64 {
+	mut count := u64(0)
+	if unsafe { C.read(fd, &count, sizeof(u64)) } != i64(sizeof(u64)) { fail(1) }
+	return count
+}
+
+fn do_ioctl(fd i32, request u64) {
+	if C.ioctl(fd, request, u64(0)) != 0 { fail(2) }
+}
+
+fn clock_ns(which i32) u64 {
+	mut sample := C.timespec{}
+	if unsafe { C.clock_gettime(which, &sample) } != 0 { fail(3) }
+	return u64(sample.tv_sec) * 1000000000 + u64(sample.tv_nsec)
+}
+
+fn burn() {
+	end := clock_ns(C.CLOCK_THREAD_CPUTIME_ID) + 20000000
+	deadline := clock_ns(C.CLOCK_MONOTONIC) + 10000000000
+	for clock_ns(C.CLOCK_THREAD_CPUTIME_ID) < end {
+		if clock_ns(C.CLOCK_MONOTONIC) > deadline { fail(4) }
+		for _ in 0 .. 128 { C.syscall(C.SYS_getpid) }
+	}
+}
+
+fn wait_ok(pid i32) bool {
+	mut status := i32(0)
+	return unsafe { C.waitpid(pid, &status, 0) == pid && C.WIFEXITED(status) && C.WEXITSTATUS(status) == 0 }
+}
+
+fn counter_abi(linux bool) {
+	mut attr := Attr{}
+	if sizeof(Attr) != 128 || open_clock(unsafe { nil }, 0, -1, -1, 0) != -1 || errno() != C.EFAULT { fail(5) }
+	attr.size = 8
+	if open_clock(unsafe { &attr }, 0, -1, -1, 0) != -1 || errno() != C.E2BIG || attr.size < 64 { fail(6) }
+	attr.size = 0 // Original ABI shorthand.
+	fd := open_clock(unsafe { &attr }, 0, -1, -1, cloexec)
+	if fd < 0 || C.fcntl(fd, C.F_GETFD) != C.FD_CLOEXEC || read_count(fd) != 0 { fail(7) }
+	mut scratch := u64(0)
+	if unsafe { C.read(fd, &scratch, 7) } != -1 || errno() != C.ENOSPC { fail(8) }
+	if C.ioctl(fd, 0x24ff, u64(0)) != -1 || errno() != C.ENOTTY { fail(9) }
+	if open_clock(unsafe { &attr }, 0, -1, -1, 1 << 20) != -1 || errno() != C.EINVAL { fail(10) }
+	if !linux {
+		if open_clock(unsafe { &attr }, C.getppid(), -1, -1, 0) != -1 || errno() != C.EACCES { fail(11) }
+		attr.period = 1
+		if open_clock(unsafe { &attr }, 0, -1, -1, 0) != -1 || errno() != C.EOPNOTSUPP { fail(12) }
+	}
+	duplicate := C.dup(fd)
+	if duplicate < 0 || C.fcntl(duplicate, C.F_GETFD) != 0 || C.close(fd) != 0 { fail(13) }
+	do_ioctl(duplicate, ioc_enable)
+	burn()
+	first := read_count(duplicate)
+	if first < 15000000 { fail(14) }
+	C.usleep(50000)
+	if read_count(duplicate) > first + 20000000 { fail(53) }
+	do_ioctl(duplicate, ioc_enable)
+	burn()
+	do_ioctl(duplicate, ioc_disable)
+	stopped := read_count(duplicate)
+	if stopped < first + 15000000 { fail(15) }
+	C.usleep(20000)
+	if read_count(duplicate) != stopped { fail(16) }
+	child := C.fork()
+	if child < 0 { fail(17) }
+	if child == 0 {
+		if read_count(duplicate) != stopped { fail(18) }
+		do_ioctl(duplicate, ioc_reset)
+		if read_count(duplicate) != 0 { fail(19) }
+		C._exit(0)
+	}
+	if !wait_ok(child) || read_count(duplicate) != 0 || C.close(duplicate) != 0 { fail(20) }
+}
+
+fn worker(context voidptr) voidptr {
+	attr := Attr{flags: 0}
+	tid := i32(C.syscall(C.SYS_gettid))
+	fd := open_clock(unsafe { &attr }, tid, -1, -1, cloexec)
+	if fd < 0 { fail(21) }
+	burn()
+	unsafe { *&i32(context) = fd }
+	return unsafe { nil }
+}
+
+fn final_count() {
+	mut fd := i32(-1)
+	mut worker_id := C.pthread_t{}
+	if unsafe { C.pthread_create(&worker_id, nil, worker, &fd) != 0 || C.pthread_join(worker_id, nil) != 0 } || fd < 0 { fail(22) }
+	final := read_count(fd)
+	burn()
+	if final < 15000000 || read_count(fd) != final { fail(23) }
+	do_ioctl(fd, ioc_reset)
+	if read_count(fd) != 0 || C.close(fd) != 0 { fail(24) }
+}
+
+fn exec_with_clock() {
+	attr := Attr{flags: 0}
+	fd := open_clock(unsafe { &attr }, 0, -1, -1, 0)
+	if fd < 0 || C.dup2(fd, continuation_fd) != continuation_fd
+		|| C.fcntl(fd, C.F_DUPFD_CLOEXEC, discarded_fd) != discarded_fd || C.close(fd) != 0 { fail(26) }
+	unsafe {
+		argv := [c'/sbin/init', c'--perf-exec', &char(nil)]!
+		C.execv(c'/sbin/init', voidptr(&argv[0]))
+	}
+	fail(27)
+}
+
+fn exec_worker(_ voidptr) voidptr {
+	exec_with_clock()
+	return unsafe { nil }
+}
+
+fn exec_counter(from_worker bool) {
+	child := C.fork()
+	if child < 0 { fail(25) }
+	if child == 0 {
+		if !from_worker { exec_with_clock() }
+		mut worker_id := C.pthread_t{}
+		if unsafe { C.pthread_create(&worker_id, nil, exec_worker, nil) } != 0 { fail(54) }
+		unsafe { C.pthread_join(worker_id, nil) }
+		fail(55)
+	}
+	if !wait_ok(child) { fail(28) }
+}
+
+fn replace_fd(fd i32) {
+	if C.syscall(C.SYS_dup3, i64(fd), i64(replaced_fd), i64(0)) != i64(replaced_fd) { fail(36) }
+}
+
+fn replacing_worker(argument voidptr) voidptr {
+	mut context := unsafe { &ReplaceContext(argument) }
+	attr := Attr{}
+	for _ in 0 .. replacements {
+		fd := open_clock(unsafe { &attr }, 0, -1, -1, 0)
+		if fd < 0 { fail(37) }
+		replace_fd(fd)
+		if C.close(fd) != 0 { fail(38) }
+		C.pthread_barrier_wait(unsafe { &context.ready })
+		// This drops the last event reference while replacing the FD number.
+		replace_fd(context.fallback)
+	}
+	return unsafe { nil }
+}
+
+fn concurrent_replace() {
+	fallback := C.open(c'/sbin/init', C.O_RDONLY)
+	if fallback < 0 { fail(39) }
+	replace_fd(fallback)
+	first := C.open(c'/proc/self/fd/55', C.O_RDONLY)
+	if first < 0 || C.close(first) != 0 { fail(40) }
+	mut context := ReplaceContext{fallback: fallback}
+	if C.pthread_barrier_init(unsafe { &context.ready }, unsafe { nil }, 2) != 0 { fail(58) }
+	mut worker_id := C.pthread_t{}
+	if unsafe { C.pthread_create(&worker_id, nil, replacing_worker, &context) } != 0 { fail(41) }
+	mut regular_targets := 0
+	for index in 0 .. 500 {
+		if index < replacements { C.pthread_barrier_wait(unsafe { &context.ready }) }
+		// The anonymous event has no filesystem node. Exercise the lookup
+		// during replacement and check that both threads make progress.
+		fd := C.open(c'/proc/self/fd/55', C.O_RDONLY)
+		if fd >= 0 {
+			if C.close(fd) != 0 { fail(42) }
+			regular_targets++
+		}
+	}
+	if unsafe { C.pthread_join(worker_id, nil) } != 0 || C.pthread_barrier_destroy(unsafe { &context.ready }) != 0 { fail(44) }
+	last := C.open(c'/proc/self/fd/55', C.O_RDONLY)
+	if last < 0 || C.close(last) != 0 || C.close(replaced_fd) != 0 || C.close(fallback) != 0 { fail(43) }
+	C.printf(c'PERF TASK CLOCK: 400 replacements, 500 procfs lookups, %d regular targets\n', regular_targets)
+}
+
+fn slab_snapshot() SlabCounts {
+	mut input := [4096]u8{}
+	fd := C.open(c'/proc/slabinfo', C.O_RDONLY)
+	if fd < 0 { fail(45) }
+	used := unsafe { C.read(fd, &input[0], input.len - 1) }
+	if used <= 0 || used >= input.len - 1 || C.close(fd) != 0 { fail(46) }
+	mut counts := SlabCounts{}
+	for index in 1 .. int(used) {
+		if unsafe { input[index - 1] != `\n` || input[index] != `s` } { continue }
+		mut size := u64(0)
+		mut live := u64(0)
+		if counts.count >= slab_classes || unsafe { C.sscanf(&char(&input[index]), c'size-%*u %lu %lu', &size, &live) } != 2 || size == 0 {
+			fail(47)
+		}
+		unsafe {
+			counts.sizes[counts.count] = size
+			counts.live[counts.count] = live
+		}
+		counts.count++
+	}
+	if counts.count !in [14, slab_classes] { fail(48) }
+	return counts
+}
+
+fn churn(count int) {
+	attr := Attr{}
+	for _ in 0 .. count {
+		fd := open_clock(unsafe { &attr }, 0, -1, -1, 0)
+		if fd < 0 { fail(49) }
+		duplicate := C.dup(fd)
+		if duplicate < 0 { fail(50) }
+		do_ioctl(duplicate, ioc_enable)
+		read_count(duplicate)
+		do_ioctl(duplicate, ioc_reset)
+		if C.close(fd) != 0 || C.close(duplicate) != 0 { fail(51) }
+	}
+}
+
+fn measure_churn() {
+	churn(32)
+	before := slab_snapshot()
+	churn(512)
+	after := slab_snapshot()
+	if before.count != after.count { fail(56) }
+	for index in 0 .. before.count {
+		size := unsafe { before.sizes[index] }
+		if size != unsafe { after.sizes[index] } { fail(57) }
+		old := unsafe { before.live[index] }
+		live := unsafe { after.live[index] }
+		C.printf(c'PERF TASK CLOCK SLAB: size=%lu live=%lu/%lu\n', size, old, live)
+		if live > old + 8 { fail(52) }
+	}
+}
+
+fn prepare_linux() {
+	if unsafe { C.mount(c'proc', c'/proc', c'proc', 0, nil) } != 0 && errno() != C.EBUSY { fail(29) }
+	fd := C.open(c'/proc/sys/kernel/perf_event_paranoid', C.O_WRONLY)
+	if fd < 0 || C.write(fd, c'0\n', 2) != 2 || C.close(fd) != 0 { fail(30) }
+}
+
+@[export: 'main']
+pub fn run(argc i32, argv &&char) i32 {
+	if argc == 2 && unsafe { C.strcmp(argv[1], c'--perf-exec') == 0 } {
+		if C.fcntl(discarded_fd, C.F_GETFD) != -1 || errno() != C.EBADF { fail(31) }
+		before := read_count(continuation_fd)
+		burn()
+		if read_count(continuation_fd) < before + 15000000 { fail(32) }
+		return 0
+	}
+	linux := argc == 2 && unsafe { C.strcmp(argv[1], c'--linux-control') == 0 }
+	if linux { prepare_linux() }
+	child := C.fork()
+	if child < 0 { fail(33) }
+	if child == 0 {
+		if unsafe { C.setgroups(0, nil) } != 0 || C.setgid(1000) != 0 || C.setuid(1000) != 0
+			|| C.getuid() != 1000 || C.getgid() != 1000 { fail(34) }
+		counter_abi(linux)
+		final_count()
+		exec_counter(false)
+		exec_counter(true)
+		if !linux {
+			concurrent_replace()
+			measure_churn()
+		}
+		unsafe { C.fflush(nil) }
+		C._exit(0)
+	}
+	if !wait_ok(child) { fail(35) }
+	C.puts(c'PERF TASK CLOCK: PASS UID/GID 1000')
+	unsafe { C.fflush(nil) }
+	if linux {
+		C.syscall(C.SYS_reboot, u64(0xfee1dead), u64(672274793), u64(0x4321fedc), u64(0))
+		return 1
+	}
+	for { C.pause() }
+	return 0
+}

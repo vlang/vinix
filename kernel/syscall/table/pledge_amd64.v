@@ -93,7 +93,7 @@ fn pledge_needs(nr u64, a [6]u64) u64 {
 		251 { p_proc } // ioprio_set
 		252, 253, 255 { pledge_stdio } // ioprio_get, inotify_init, inotify_rm_watch
 		254 { p_rpath } // inotify_add_watch
-		256, 279, 424, 434, 440, 448 { p_proc } // migrate_pages, move_pages, pidfd_*, process_madvise, process_mrelease
+		256, 279, 298, 424, 434, 440, 448 { p_proc } // migrate_pages, move_pages, perf_event_open, pidfd_*, process_madvise, process_mrelease
 		// pselect6, ppoll, set_robust_list, get_robust_list, splice, tee,
 		// sync_file_range, vmsplice.
 		270, 271, 273...278 { pledge_stdio }

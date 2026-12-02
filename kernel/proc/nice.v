@@ -32,6 +32,7 @@ fn retire_leader_nice_locked(t &Thread) {
 pub fn detach_exiting_thread(mut t Thread, replacement &Process) {
 	lock_table()
 	retire_leader_nice_locked(t)
+	retire_task_perf_clock(mut t)
 	t.process = unsafe { replacement }
 	unlock_table()
 }

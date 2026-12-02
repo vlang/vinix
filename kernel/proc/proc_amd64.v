@@ -86,6 +86,7 @@ pub mut:
 	tid           int
 	ns_tid        int
 	inspection_id u64
+	perf_clock &TaskPerfClock = unsafe { nil }
 	syscall_sample SyscallSample
 	// Correlates a selected seccomp action with this syscall's result.
 	audit_sequence u64

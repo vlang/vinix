@@ -334,6 +334,7 @@ fn stop_claimed_thread(mut victim proc.Thread) {
 	// Waits until it is off every CPU and gives its
 	// stacks back.
 	sched.stop_thread_for_good(victim)
+	proc.retire_task_perf_clock(mut victim)
 	futex.release_pi_owner(victim, victim.process.pagemap)
 	fs.release_thread_fs(mut victim)
 	proc.free_tid(victim.tid)

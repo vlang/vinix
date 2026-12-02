@@ -424,6 +424,7 @@ pub fn init_syscall_table() {
 	syscall_table[219] = voidptr(syscall_restart_syscall) // restart_syscall
 	syscall_table[129] = voidptr(userland.syscall_rt_sigqueueinfo) // rt_sigqueueinfo
 	syscall_table[297] = voidptr(userland.syscall_rt_tgsigqueueinfo) // rt_tgsigqueueinfo
+	syscall_table[298] = voidptr(file.syscall_perf_event_open) // perf_event_open
 	syscall_table[251] = voidptr(proc.syscall_ioprio_set) // ioprio_set
 	syscall_table[252] = voidptr(proc.syscall_ioprio_get) // ioprio_get
 	syscall_table[253] = voidptr(syscall_linux_inotify_init) // inotify_init
