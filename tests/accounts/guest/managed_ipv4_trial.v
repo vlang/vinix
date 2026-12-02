@@ -10,9 +10,9 @@ const trial_cli = [admin_program, 'network']
 const trial_control = '/run/vinix-ipv4-trial/confirm.sock'
 const unreachable_profile = '10.0.2.30/29,10.0.2.25'
 
-fn trial_confirm_wire_denial(fingerprint string) int {
+fn trial_wire_denial(operation string, fingerprint string) int {
 	mut response := authclient.ask_root(authclient.default_socket, authproto.op_run,
-		'network-ipv4-profile-confirm'.bytes(), []u8{}, []u8{}, fingerprint.bytes()) or { return 1 }
+		'network-ipv4-profile-${operation}'.bytes(), []u8{}, []u8{}, fingerprint.bytes()) or { return 1 }
 	defer { response.close() }
 	return if response.code == authproto.status_denied { 0 } else { 2 }
 }

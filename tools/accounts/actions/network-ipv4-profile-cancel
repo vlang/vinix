@@ -1,0 +1,6 @@
+description = Restore the previous live static IPv4 profile immediately
+auth = admin
+exec = /usr/sbin/vinix-system
+arg = ipv4
+arg = profile-cancel
+param = text

@@ -35,6 +35,8 @@ fn C._exit(int)
 
 const trial_directory = '/run/vinix-ipv4-trial'
 const trial_socket = trial_directory + '/confirm.sock'
+const trial_fingerprint_len = 64
+const trial_cancel_prefix = 'cancel '
 
 struct TrialAddress {
 mut:
@@ -54,6 +56,14 @@ struct Trial {
 	after       GatewayState
 	fingerprint string
 	seconds     int
+}
+
+enum TrialResult {
+	confirmed
+	restored
+	superseded
+	restore_failed
+	start_failed
 }
 
 fn trial_address() TrialAddress {
@@ -120,35 +130,63 @@ fn trial_stdio() bool {
 	return C.dup2(fd, 0) == 0 && C.dup2(fd, 1) == 1 && C.dup2(fd, 2) == 2
 }
 
-fn (trial Trial) confirm_request(listener int, control int, deadline i64) bool {
-	conn := C.accept4(listener, unsafe { nil }, unsafe { nil }, C.SOCK_NONBLOCK | C.SOCK_CLOEXEC)
-	if conn < 0 { return false }
-	defer { C.close(conn) }
-	authclient.require_root_peer(conn) or { return false }
-	// SOCK_SEQPACKET preserves the complete fingerprint as one message.
-	// Bound per-connection time even for a client that never sends it.
-	remaining := (deadline - time.sys_mono_now()) / time.millisecond
-	if remaining <= 0 || !wait_trial_input(conn, if remaining < 250 { int(remaining) } else { 250 }) {
-		return false
-	}
-	mut input := [65]u8{}
-	count := C.recv(conn, &input[0], input.len, C.MSG_DONTWAIT)
-	if count != 64 || unsafe { tos(&input[0], count) } != trial.fingerprint { return false }
-	current := read_live_ipv4(control) or { return false }
-	if current != trial.after || time.sys_mono_now() >= deadline { return false }
-	byte := u8(1)
-	return C.send(conn, unsafe { &byte }, 1, C.MSG_NOSIGNAL) == 1
+fn (trial Trial) restore(control int) TrialResult {
+	// Bind rollback to the candidate revision so a later administrator's
+	// change survives both an explicit cancellation and the deadline.
+	change_profile(control, ProfileChange{
+		expected: trial.after
+		address: trial.before.address
+		mask: trial.before.mask
+		gateway: trial.before.gateway
+	}) or { return if err.code() == C.EAGAIN { .superseded } else { .restore_failed } }
+	return .restored
 }
 
-fn (trial Trial) run(control int, listener int, startup int) int {
+fn (trial Trial) finish_request(listener int, control int, deadline i64) ?TrialResult {
+	conn := C.accept4(listener, unsafe { nil }, unsafe { nil }, C.SOCK_NONBLOCK | C.SOCK_CLOEXEC)
+	if conn < 0 { return none }
+	defer { C.close(conn) }
+	authclient.require_root_peer(conn) or { return none }
+	// A bare fingerprint still confirms. Cancellation uses a separate record
+	// format. The buffer exceeds both record sizes, so truncation cannot match.
+	remaining := (deadline - time.sys_mono_now()) / time.millisecond
+	if remaining <= 0 || !wait_trial_input(conn, if remaining < 250 { int(remaining) } else { 250 }) {
+		return none
+	}
+	mut input := [128]u8{}
+	count := C.recv(conn, &input[0], input.len, C.MSG_DONTWAIT)
+	cancel := count == trial_fingerprint_len + trial_cancel_prefix.len
+	offset := if cancel { trial_cancel_prefix.len } else { 0 }
+	if count != trial_fingerprint_len + offset
+		|| (cancel && unsafe { tos(&input[0], offset) } != trial_cancel_prefix)
+		|| unsafe { tos(&input[offset], trial_fingerprint_len) } != trial.fingerprint {
+		return none
+	}
+	byte := u8(1)
+	if cancel {
+		if time.sys_mono_now() >= deadline { return none }
+		result := trial.restore(control)
+		// A failed early restore leaves the deadline armed. A successful
+		// restore remains final even when the caller has already disconnected.
+		if result == .restore_failed { return none }
+		if result == .restored { C.send(conn, unsafe { &byte }, 1, C.MSG_NOSIGNAL) }
+		return result
+	}
+	current := read_live_ipv4(control) or { return none }
+	if current != trial.after || time.sys_mono_now() >= deadline { return none }
+	if C.send(conn, unsafe { &byte }, 1, C.MSG_NOSIGNAL) != 1 { return none }
+	return .confirmed
+}
+
+fn (trial Trial) run(control int, listener int, startup int) TrialResult {
 	C.signal(C.SIGPIPE, voidptr(1))
-	if C.setsid() < 0 || !trial_stdio() { return 4 }
+	if C.setsid() < 0 || !trial_stdio() { return .start_failed }
 	change_profile(control, ProfileChange{
 		expected: trial.before
 		address: trial.after.address
 		mask: trial.after.mask
 		gateway: trial.after.gateway
-	}) or { return 4 }
+	}) or { return .start_failed }
 	start := time.sys_mono_now()
 	deadline := start + i64(trial.seconds) * time.second
 	ack := u8(1)
@@ -157,20 +195,13 @@ fn (trial Trial) run(control int, listener int, startup int) int {
 	C.write(startup, unsafe { &ack }, 1)
 	for time.sys_mono_now() < deadline {
 		remaining := (deadline - time.sys_mono_now()) / time.millisecond
-		if wait_trial_input(listener, if remaining > 0 { int(remaining) } else { 0 })
-			&& trial.confirm_request(listener, control, deadline) {
-			return 0
+		if wait_trial_input(listener, if remaining > 0 { int(remaining) } else { 0 }) {
+			if result := trial.finish_request(listener, control, deadline) {
+				return result
+			}
 		}
 	}
-	// Use the expected post-apply state from the original successful CAS.
-	// Reading a fresh revision here could undo a different administrator's move.
-	change_profile(control, ProfileChange{
-		expected: trial.after
-		address: trial.before.address
-		mask: trial.before.mask
-		gateway: trial.before.gateway
-	}) or { return if err.code() == C.EAGAIN { 2 } else { 3 } }
-	return 1
+	return trial.restore(control)
 }
 
 fn start_profile_trial(control int, before GatewayState, fingerprint string, raw_profile string, duration string) ! {
@@ -207,11 +238,11 @@ fn start_profile_trial(control int, before GatewayState, fingerprint string, raw
 		result := Trial{before, after, fingerprint, seconds}.run(control, listener, channel[1])
 		C.close(channel[1])
 		C.unlink(&char(trial_socket.str))
-		if result != 4 {
+		if result != .start_failed {
 			diagnosticlog.report_system(diagnosticlog.event(.service_exited, 'ipv4-trial',
-				os.getpid(), result << 8))
+				os.getpid(), int(result) << 8))
 		}
-		C._exit(result)
+		C._exit(int(result))
 	}
 	C.close(channel[1])
 	defer { C.close(channel[0]) }
@@ -223,11 +254,11 @@ fn start_profile_trial(control int, before GatewayState, fingerprint string, raw
 	if !wait_trial_input(channel[0], 5000) || C.read(channel[0], &ack, 1) != 1 || ack != 1 {
 		return error('the IPv4 trial could not report startup. Check the live profile before retrying.')
 	}
-	println('eth0 trial applied for ${seconds} seconds. Confirm using fingerprint ${fingerprint}.')
+	println('eth0 trial applied for ${seconds} seconds. Confirm or cancel using fingerprint ${fingerprint}.')
 }
 
-fn confirm_profile_trial(fingerprint string) ! {
-	if fingerprint.len != 64 || fingerprint.bytes().any(!(it >= `0` && it <= `9`)
+fn finish_profile_trial(fingerprint string, cancel bool) ! {
+	if fingerprint.len != trial_fingerprint_len || fingerprint.bytes().any(!(it >= `0` && it <= `9`)
 		&& !(it >= `a` && it <= `f`)) {
 		return error('use the exact 64-digit IPv4 profile review fingerprint')
 	}
@@ -240,10 +271,11 @@ fn confirm_profile_trial(fingerprint string) ! {
 		return error('no active IPv4 profile trial')
 	}
 	authclient.require_root_peer(fd)!
+	request := if cancel { trial_cancel_prefix + fingerprint } else { fingerprint }
 	mut ack := u8(0)
-	if C.send(fd, fingerprint.str, uint(fingerprint.len), C.MSG_NOSIGNAL) != fingerprint.len
+	if C.send(fd, request.str, uint(request.len), C.MSG_NOSIGNAL) != request.len
 		|| !wait_trial_input(fd, 1500) || C.recv(fd, &ack, 1, C.MSG_DONTWAIT) != 1 || ack != 1 {
 		return error('the trial fingerprint is wrong, or the trial expired or was superseded')
 	}
-	println('eth0 trial confirmed for this boot.')
+	println(if cancel { 'eth0 trial cancelled and the previous profile restored.' } else { 'eth0 trial confirmed for this boot.' })
 }

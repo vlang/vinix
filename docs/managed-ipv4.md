@@ -119,14 +119,25 @@ Confirm with a freshly authorized administrator request before the deadline.
 vinix-admin network ipv4-profile-confirm FINGERPRINT
 ```
 
-Only one trial can run at a time. If confirmation never arrives, the
-watchdog restores the previous address, prefix and gateway together. It
-checks the exact applied revision before restoring. A later profile or
-gateway change supersedes the trial and is preserved. The authentication
-log records the initiating and confirming administrator commands. System
-diagnostics records an `ipv4-trial` supervisor exit. The wait status identifies
-confirmation (exit 0), restoration (1), supersession (2) or restoration
-failure (3).
+To restore the previous profile before the deadline, run the separately
+authorized cancellation command with the same fingerprint.
+
+```sh
+vinix-admin network ipv4-profile-cancel FINGERPRINT
+```
+
+Cancellation succeeds after the watchdog restores the previous address,
+prefix and gateway together. If the SSH connection to the candidate
+address closes during restoration, reconnect at the previous address.
+
+Only one trial can run at a time. The watchdog also restores the profile
+when the deadline passes without confirmation. Both restoration paths
+check the exact applied revision. A later profile or gateway change
+supersedes the trial and is preserved. The authentication log records the
+initiating, confirming and cancelling administrator commands. System
+diagnostics records an `ipv4-trial` supervisor exit. The wait status
+identifies confirmation (exit 0), restoration (1), supersession (2) or
+restoration failure (3).
 
 Confirmation keeps the profile active for the current attachment. If the
 watchdog process is killed, use the local console or reboot into the saved
@@ -142,6 +153,7 @@ v -path '@vlib|@vmodules|tests/hardware-platform' run tests/ipv4-profile/run.v \
 v -path '@vlib|@vmodules|.|tests/hardware-platform' run tests/accounts/run.v \
     --arch aarch64 --kernel /path/to/vinix --scenario managed-gateway \
     --scenario managed-ipv4-profile --scenario managed-ipv4-trial \
+    --scenario managed-ipv4-cancel \
     --state-dir /path/to/new-state
 ```
 

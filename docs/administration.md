@@ -109,6 +109,12 @@ Use `vinix-admin network routes` to see the published routes and gateways
 grouped by interface.
 [Network interface inventory](network-interface-inventory.md)
 
+Use `vinix-admin network ipv4-profile-cancel FINGERPRINT` during an active
+static IPv4 trial to restore the previous profile before the deadline. The
+command takes the original review fingerprint and requires administrator
+authorization. The audit log records the caller and result.
+[Managed IPv4 trial](managed-ipv4.md#try-a-live-profile-with-automatic-recovery)
+
 `vinix-admin diagnostics inspect PID` prints one JSON snapshot of the process.
 Use `vinix-diagnostics inspect PID --thread TID` to inspect a specific thread.
 `vinix-admin diagnostics stack PID` prints a private user-stack sample.

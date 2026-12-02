@@ -80,12 +80,12 @@ pub fn run(args []string) ! {
 	review := args.len == 2 && args[0] in ['gateway-review', 'profile-review']
 	apply := args.len == 3 && args[0] in ['gateway-apply', 'profile-apply']
 	trial := args.len == 4 && args[0] == 'profile-trial'
-	confirm := args.len == 2 && args[0] == 'profile-confirm'
-	if !status && !review && !apply && !trial && !confirm {
-		return error('usage: vinix-system ipv4 ACTION\n  gateway | gateway-review ADDRESS | gateway-apply FINGERPRINT ADDRESS\n  profile | profile-review ADDRESS/PREFIX,GATEWAY | profile-apply FINGERPRINT ADDRESS/PREFIX,GATEWAY\n  profile-trial FINGERPRINT ADDRESS/PREFIX,GATEWAY SECONDS | profile-confirm FINGERPRINT')
+	finish := args.len == 2 && args[0] in ['profile-confirm', 'profile-cancel']
+	if !status && !review && !apply && !trial && !finish {
+		return error('usage: vinix-system ipv4 ACTION\n  gateway | gateway-review ADDRESS | gateway-apply FINGERPRINT ADDRESS\n  profile | profile-review ADDRESS/PREFIX,GATEWAY | profile-apply FINGERPRINT ADDRESS/PREFIX,GATEWAY\n  profile-trial FINGERPRINT ADDRESS/PREFIX,GATEWAY SECONDS | profile-confirm FINGERPRINT | profile-cancel FINGERPRINT')
 	}
-	if (apply || trial || confirm) && C.geteuid() != 0 {
-		return error('only root may apply or confirm a live IPv4 change. Use vinix-auth.')
+	if (apply || trial || finish) && C.geteuid() != 0 {
+		return error('only root may apply, confirm or cancel a live IPv4 change. Use vinix-auth.')
 	}
 	fd := C.socket(C.AF_INET, C.SOCK_DGRAM | C.SOCK_CLOEXEC, 0)
 	if fd < 0 { return error('cannot open the IPv4 control socket: ${os.last_error()}') }
@@ -95,8 +95,8 @@ pub fn run(args []string) ! {
 		start_profile_trial(fd, state, args[1], args[2], args[3])!
 		return
 	}
-	if confirm {
-		confirm_profile_trial(args[1])!
+	if finish {
+		finish_profile_trial(args[1], args[0] == 'profile-cancel')!
 		return
 	}
 	if status {
