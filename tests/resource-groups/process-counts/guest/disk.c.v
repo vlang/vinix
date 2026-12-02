@@ -32,12 +32,15 @@ fn is_group_read_disk(fd i32) !bool {
 	}
 }
 
-fn transfer_group_disk() ! {
+fn group_disk_id(path string) !string {
+	device := u64(os.stat(path)!.rdev)
+	return '${C.major(device)}:${C.minor(device)}'
+}
+
+fn transfer_group_disk(first_device string, second_device string) ! {
 	// Identify disposable backing files before entering the measured group.
 	// VirtIO MMIO and SATA can enumerate their devices in different orders.
 	write_control(hierarchy + '/cgroup.procs', '0', 0)!
-	first_device := $if arm64 { '/dev/vda' } $else { '/dev/sd0' }
-	second_device := $if arm64 { '/dev/vdb' } $else { '/dev/sd1' }
 	first := open_read(first_device)!
 	defer { C.close(first) }
 	second := open_read(second_device)!
@@ -49,8 +52,8 @@ fn transfer_group_disk() ! {
 	reader := if read_first { first } else { second }
 	read_device := if read_first { first_device } else { second_device }
 	write_device := if read_first { second_device } else { first_device }
-	read_id := u64(os.stat(read_device)!.rdev)
-	write_control(leaf + '/io.max', '${C.major(read_id)}:${C.minor(read_id)} rbps=262144', 0)!
+	read_id := group_disk_id(read_device)!
+	write_control(leaf + '/io.max', '${read_id} rbps=262144 riops=1024', 0)!
 	write_control(leaf + '/cgroup.procs', '0', 0)!
 	writer := C.open(&char(write_device.str), C.O_RDWR | C.O_CLOEXEC, 0)
 	if writer < 0 { return error('open ${write_device}: errno ${last_error()}') }
@@ -68,6 +71,13 @@ fn transfer_group_disk() ! {
 	}
 }
 
+fn expect_disk_limit_devices(directory i32, device u64, data &u8, capacity int, expected int) ! {
+	count := activitygroupio.disk_limit_devices(directory, device, data, capacity) or {
+		return error('verified disk limit device count is unavailable')
+	}
+	if count != expected { return error('read ${count} devices with disk limits, expected ${expected}') }
+}
+
 fn check_group_disk_io() ! {
 	root := open_group(hierarchy)!
 	defer { C.close(root) }
@@ -77,8 +87,9 @@ fn check_group_disk_io() ! {
 	defer { C.close(descendant) }
 	device := u64(os.stat(parent + counts_name)!.dev)
 	mut data := [activitygroupio.disk_stat_read_limit]u8{}
-	if activitygroupio.disk_io(root, device, true, &data[0], data.len) != none {
-		return error('global root placeholder was presented as measured disk I/O')
+	if activitygroupio.disk_io(root, device, true, &data[0], data.len) != none
+		|| activitygroupio.disk_limit_devices(root, device, &data[0], data.len) != none {
+		return error('global root unexpectedly showed disk usage or limits')
 	}
 	idle := activitygroupio.disk_io(descendant, device, false, &data[0], data.len) or {
 		return error('real idle group did not publish disk counters')
@@ -86,10 +97,13 @@ fn check_group_disk_io() ! {
 	if idle != activitygroupio.DiskIo{} {
 		return error('real idle group did not show measured zero bytes and operations')
 	}
+	expect_disk_limit_devices(descendant, device, &data[0], data.len, 0)!
+	first_device := $if arm64 { '/dev/vda' } $else { '/dev/sd0' }
+	second_device := $if arm64 { '/dev/vdb' } $else { '/dev/sd1' }
 	pressure_before := group_pressure(descendant, device, &data[0])!
 	pid := i32(C.fork())
 	if pid == 0 {
-		transfer_group_disk() or {
+		transfer_group_disk(first_device, second_device) or {
 			report('disk worker: ${err}')
 			C._exit(1)
 		}
@@ -116,14 +130,42 @@ fn check_group_disk_io() ! {
 	if raw.split_into_lines().len != 2 {
 		return error('the descendant did not accrue I/O on both disks: ${raw}')
 	}
-	source := sibling + '/io.stat'
-	target := leaf + '/io.stat'
-	if C.mount(&char(source.str), &char(target.str), unsafe { nil }, u64(C.MS_BIND), unsafe { nil }) != 0 {
-		return error('bind disk counters: errno ${last_error()}')
+	expect_disk_limit_devices(descendant, device, &data[0], data.len, 1)!
+	expect_disk_limit_devices(workload, device, &data[0], data.len, 0)!
+	first_id := group_disk_id(first_device)!
+	second_id := group_disk_id(second_device)!
+	write_control(leaf + '/io.max', '${first_id} wbps=262144', 0)!
+	write_control(leaf + '/io.max', '${second_id} wiops=1024', 0)!
+	expect_disk_limit_devices(descendant, device, &data[0], data.len, 2)!
+	for name in ['io.stat', 'io.max']! {
+		source := sibling + '/' + name
+		target := leaf + '/' + name
+		if C.mount(&char(source.str), &char(target.str), unsafe { nil }, u64(C.MS_BIND), unsafe { nil }) != 0 {
+			return error('bind ${name}: errno ${last_error()}')
+		}
+		// Exercise the namespace-root safeguards on this real group too.
+		io := activitygroupio.disk_io(descendant, device, true, &data[0], data.len)
+		limits := activitygroupio.disk_limit_devices(descendant, device, &data[0], data.len)
+		if C.umount2(&char(target.str), 0) != 0 {
+			return error('unmount ${name}: errno ${last_error()}')
+		}
+		if name == 'io.stat' && (io != none || limits != ?int(2)) {
+			return error('accepted substituted disk usage or lost verified disk limits')
+		}
+		if name == 'io.max' && (io != ?activitygroupio.DiskIo(child) || limits != none) {
+			return error('accepted substituted disk limits or lost verified disk usage')
+		}
 	}
-	defer { C.umount2(&char(target.str), 0) }
-	if activitygroupio.disk_io(descendant, device, false, &data[0], data.len) != none {
-		return error('accepted disk I/O through a same-device bind mount')
+	write_control(parent + '/io.max', '${first_id} riops=1024', 0)!
+	write_control(leaf + '/io.max', '${first_id} rbps=max wbps=max riops=max wiops=max', 0)!
+	expect_disk_limit_devices(descendant, device, &data[0], data.len, 1)!
+	write_control(leaf + '/io.max', '${second_id} rbps=max wbps=max riops=max wiops=max', 0)!
+	expect_disk_limit_devices(descendant, device, &data[0], data.len, 0)!
+	expect_disk_limit_devices(workload, device, &data[0], data.len, 1)!
+	remaining := activitygroupio.disk_io(descendant, device, false, &data[0], data.len) or {
+		return error('clearing limits hid the disk totals')
 	}
+	if remaining != child { return error('clearing disk limits changed its cumulative totals') }
+	report('HWTEST CASE verified local disk limit devices 0 -> 1 -> 2 -> 1 -> 0, independent usage and same-device bind refusal PASS')
 	report('HWTEST GROUP DISK I/O PASS inclusive bytes and operations after exit, 2 devices, read=${child.read_bytes} write=${child.write_bytes} rios=${child.read_ops} wios=${child.write_ops}, same-device bind refused')
 }

@@ -732,6 +732,7 @@ fn check_child_namespace(group_fd i32, ancestor_fd i32, outside_identity i32, pa
 		|| io.read_ops == 0 || io.write_ops == 0 {
 		return error('group namespace root lost the disk activity of its exited descendant')
 	}
+	expect_disk_limit_devices(directory, device, &disk_data[0], disk_data.len, 1)!
 }
 
 fn check_namespaces(group_fd i32, ancestor_fd i32) ! {
@@ -771,6 +772,7 @@ fn check_namespaces(group_fd i32, ancestor_fd i32) ! {
 	report('HWTEST CASE ordinary UID read its namespace root whole-group OOM policy PASS')
 	report('HWTEST CASE ordinary UID read its namespace root swap usage and limit PASS')
 	report('HWTEST CASE ordinary UID read its namespace root disk totals PASS')
+	report('HWTEST CASE ordinary UID read its namespace root configured disk limit devices PASS')
 	report('HWTEST CASE ordinary UID read its namespace root task count, limit, peak and denials PASS')
 	report('HWTEST CASE caller PID and cgroup namespaces guard inherited count and identity descriptors PASS')
 }
@@ -780,6 +782,8 @@ fn check_retention(fd i32) ! {
 	defer { C.close(identity_fd) }
 	disk_fd := open_read(parent + '/io.stat')!
 	defer { C.close(disk_fd) }
+	disk_limit_fd := open_read(parent + '/io.max')!
+	defer { C.close(disk_limit_fd) }
 	oom_fd := open_read(leaf + '/memory.events')!
 	defer { C.close(oom_fd) }
 	oom_policy_fd := open_read(leaf + '/memory.oom.group')!
@@ -807,6 +811,7 @@ fn check_retention(fd i32) ! {
 			|| C.pread(task_denials_fd, unsafe { &buffer[0] }, 64, 0) != 6
 			|| C.pread(oom_fd, unsafe { &disk_data[0] }, disk_data.len, 0) <= 0
 			|| C.pread(oom_policy_fd, unsafe { &buffer[0] }, 64, 0) != 2
+			|| C.pread(disk_limit_fd, unsafe { &disk_data[0] }, disk_data.len, 0) <= 0
 			|| C.pread(disk_fd, unsafe { &disk_data[0] }, disk_data.len, 0) <= 0 {
 			return error('warmup read failed')
 		}
@@ -825,6 +830,7 @@ fn check_retention(fd i32) ! {
 				|| C.pread(task_denials_fd, unsafe { &buffer[0] }, 64, 0) != 6
 				|| C.pread(oom_fd, unsafe { &disk_data[0] }, disk_data.len, 0) <= 0
 				|| C.pread(oom_policy_fd, unsafe { &buffer[0] }, 64, 0) != 2
+				|| C.pread(disk_limit_fd, unsafe { &disk_data[0] }, disk_data.len, 0) <= 0
 				|| C.pread(disk_fd, unsafe { &disk_data[0] }, disk_data.len, 0) <= 0 {
 				return error('repeated read failed')
 			}

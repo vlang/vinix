@@ -162,6 +162,12 @@ a member exits and can include I/O from a group outside the process
 snapshot. An unsupported or unverifiable group displays a dash. A verified
 idle group reports zero.
 
+**Devices with local I/O limits** counts the device IDs with any finite
+byte or operation rate in the group's verified `io.max`. A group with no
+configured limits shows zero, and an unavailable setting shows a dash.
+An ancestor can still impose its own disk limits. Disk usage and local
+limits are sampled independently.
+
 **Subtree tasks** counts threads in the group and its descendants. **Group
 task limit** shows the configured limit, including zero or **Unlimited**.
 Ancestors can impose their own limits. **Peak tasks** shows the largest
@@ -229,10 +235,10 @@ accounting ID and the group's path. Older kernels and inaccessible or
 unverified cgroup mounts use sampled counts.
 
 Activity Monitor opens `cpu.stat`, `cpu.max`, `resource.pressure`, `io.stat`,
-`memory.events`, `memory.oom.group`, `memory.swap.current`, `memory.swap.max`,
-`pids.current`, `pids.max`, `pids.peak` and `pids.events` relative to the same
-pinned directory as the verified process-count file. Live lookups refuse
-links and nested mounts.
+`io.max`, `memory.events`, `memory.oom.group`, `memory.swap.current`,
+`memory.swap.max`, `pids.current`, `pids.max`, `pids.peak` and `pids.events`
+relative to the same pinned directory as the verified process-count file.
+Live lookups refuse links and nested mounts.
 Reading the pressure snapshot avoids a fresh walk of process page tables.
 For the global cgroup root, Groups displays sampled CPU and resident memory
 and dashes for disk, memory controls, pressure and tasks. Its task count

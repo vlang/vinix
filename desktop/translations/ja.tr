@@ -2374,6 +2374,9 @@ activity.groups.disk_read_ops
 activity.groups.disk_write_ops
 ディスク書き込み回数
 -----
+activity.groups.disk_limit_devices
+ローカル I/O 制限のあるデバイス
+-----
 activity.groups.io_throttles
 ディスク制限回数
 -----

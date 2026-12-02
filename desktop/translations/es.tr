@@ -2375,6 +2375,9 @@ Operaciones de lectura
 activity.groups.disk_write_ops
 Operaciones de escritura
 -----
+activity.groups.disk_limit_devices
+Discos con límites de E/S locales
+-----
 activity.groups.io_throttles
 Límites de disco
 -----

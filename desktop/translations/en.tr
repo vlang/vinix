@@ -2375,6 +2375,9 @@ Disk read operations
 activity.groups.disk_write_ops
 Disk write operations
 -----
+activity.groups.disk_limit_devices
+Devices with local I/O limits
+-----
 activity.groups.io_throttles
 Disk throttle events
 -----

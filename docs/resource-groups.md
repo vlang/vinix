@@ -49,6 +49,12 @@ in microseconds from its verified `cpu.max`. `max` displays as **Unlimited**
 with its configured period, while unavailable fields display a dash.
 Ancestor quotas continue to constrain a group with an unlimited local quota.
 
+`io.max` lists the group's configured device rates. Activity Monitor's
+**Devices with local I/O limits** counts distinct device IDs with at least
+one finite read or write rate in bytes or operations per second. A group
+with a verified empty control shows zero. Ancestor disk limits can apply
+even when the local count is zero.
+
 `memory.events` counts OOM enforcement decisions in `oom` and the processes
 selected for `SIGKILL` in `oom_kill`. Each event is charged to the group whose
 `memory.max` triggered enforcement. With `memory.oom.group=1`, one event can

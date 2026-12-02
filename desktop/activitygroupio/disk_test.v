@@ -8,14 +8,14 @@ fn test_disk_io_accepts_empty_and_aggregates_distinct_devices() {
 	assert parse_disk_stat('254:0 rbytes=4096 wbytes=0 rios=1 wios=0\n254:16 rbytes=0 wbytes=8192 rios=0 wios=2\n')? ==
 		DiskIo{ read_bytes: 4096, write_bytes: 8192, read_ops: 1, write_ops: 2 }
 	mut full := ''
-	for device in 0 .. disk_stat_devices {
+	for device in 0 .. disk_controller_devices {
 		full += '4095:${1048575 - device} rbytes=1 wbytes=2 rios=3 wios=4\n'
 	}
 	assert parse_disk_stat(full)? == DiskIo{
-		read_bytes:  disk_stat_devices
-		write_bytes: 2 * disk_stat_devices
-		read_ops:    3 * disk_stat_devices
-		write_ops:   4 * disk_stat_devices
+		read_bytes:  disk_controller_devices
+		write_bytes: 2 * disk_controller_devices
+		read_ops:    3 * disk_controller_devices
+		write_ops:   4 * disk_controller_devices
 	}
 	assert parse_disk_stat(full + '0:0 rbytes=0 wbytes=0 rios=0 wios=0\n') == none
 	assert parse_disk_stat('8:0 rbytes=0 wbytes=0 rios=18446744073709551615 wios=18446744073709551615\n')? ==
@@ -52,4 +52,59 @@ fn test_disk_io_checks_the_control_device_and_buffer_size() ! {
 		DiskIo{ read_bytes: 4096, write_bytes: 8192, read_ops: 1, write_ops: 2 }
 	assert disk_io(directory, device + 1, false, &buffer[0], buffer.len) == none
 	assert disk_io(directory, device, false, &buffer[0], buffer.len - 1) == none
+}
+
+fn test_disk_limit_devices_count_each_positive_rate_device_once() {
+	assert parse_disk_limit_devices('')? == 0
+	assert parse_disk_limit_devices('8:0 rbps=max wbps=max riops=max wiops=max\n')? == 0
+	assert parse_disk_limit_devices('8:0 rbps=65536 wbps=max riops=100 wiops=max\n8:1 rbps=max wbps=1 riops=max wiops=max\n8:2 rbps=max wbps=max riops=max wiops=400\n')? == 3
+	assert parse_disk_limit_devices('8:0 rbps=max wbps=max riops=1024 wiops=max\n')? == 1
+	mut full := ''
+	for index in 0 .. disk_controller_devices {
+		full += '4095:${1048575 - index} rbps=18446744073709551615 wbps=18446744073709551615 riops=18446744073709551615 wiops=18446744073709551615\n'
+	}
+	assert full.len < disk_stat_read_limit
+	assert parse_disk_limit_devices(full)? == disk_controller_devices
+	assert parse_disk_limit_devices(full + '8:0 rbps=max wbps=max riops=max wiops=1\n') == none
+}
+
+fn test_disk_limit_devices_refuse_ambiguous_or_incomplete_rows() {
+	for invalid in ['\n', '8:0 rbps=max wbps=max riops=max wiops=1',
+		'4096:0 rbps=1 wbps=max riops=max wiops=max\n',
+		'8:1048576 rbps=1 wbps=max riops=max wiops=max\n',
+		'8:0 rbps=0 wbps=max riops=max wiops=max\n',
+		'8:0 rbps=-1 wbps=max riops=max wiops=max\n',
+		'8:0 rbps=18446744073709551616 wbps=max riops=max wiops=max\n',
+		'8:0 rbps=max wbps=max riops=max\n',
+		'8:0 rbps=1 rbps=2 riops=max wiops=max\n',
+		'8:0 rbps=1 wbps=2 riops=max wiops=max unit=ms\n',
+		'8:0 rbps=maximum wbps=max riops=max wiops=1\n',
+		'8:0 rbps=1 wbps=max riops=max wiops=max\n08:00 rbps=max wbps=1 riops=max wiops=max\n'] {
+		assert parse_disk_limit_devices(invalid) == none
+	}
+}
+
+fn test_disk_limit_devices_require_a_verified_control() ! {
+	root := os.join_path(os.temp_dir(), 'vinix-group-disk-limit-${os.getpid()}')
+	os.mkdir(root)!
+	defer { os.rmdir_all(root) or {} }
+	path := root + '/io.max'
+	device := u64(os.stat(root)!.dev)
+	directory := open_directory(root)
+	assert directory >= 0
+	defer { C.close(directory) }
+	mut buffer := [disk_stat_read_limit]u8{}
+	assert disk_limit_devices(directory, device, &buffer[0], buffer.len) == none
+	os.write_file(path, '')!
+	assert disk_limit_devices(directory, device, &buffer[0], buffer.len)? == 0
+	os.write_file(path, '8:0 rbps=max wbps=max riops=1 wiops=max\n')!
+	assert disk_limit_devices(directory, device, &buffer[0], buffer.len)? == 1
+	assert disk_limit_devices(directory, device + 1, &buffer[0], buffer.len) == none
+	assert disk_limit_devices(directory, device, &buffer[0], buffer.len - 1) == none
+	os.rename(path, path + '.moved')!
+	os.symlink(path + '.moved', path)!
+	assert disk_limit_devices(directory, device, &buffer[0], buffer.len) == none
+	os.rm(path)!
+	os.write_file(path, 'x'.repeat(buffer.len))!
+	assert disk_limit_devices(directory, device, &buffer[0], buffer.len) == none
 }

@@ -71,7 +71,14 @@ the host and checks that the read disk stayed unchanged. It also exercises
 zero I/O on an idle group, the unsupported global root, the real namespace
 root as UID 1000 and refusal of a same-device bind over `io.stat`.
 
+The verified `io.max` reader counts local limits as the fixture configures
+one device with two rates, adds a second device and clears both. The
+descendant reaches zero while its parent keeps a configured rate. Separate
+same-device binds over `io.max` and `io.stat` leave the other file readable,
+including disk usage through the namespace-root detection path. UID 1000
+can read the configured count at its real namespace root.
+
 After warming the read path and waiting for the reader grace period, it requires
 unchanged `/proc/slabinfo` across two consecutive batches of 1,000 count,
-identity, task control, `memory.events`, `memory.oom.group` and nonempty
-`io.stat` reads through retained descriptors.
+identity, task control, `memory.events`, `memory.oom.group` and nonempty disk
+usage and limit reads through retained descriptors.

@@ -2375,6 +2375,9 @@ activity.groups.disk_read_ops
 activity.groups.disk_write_ops
 Операции записи диска
 -----
+activity.groups.disk_limit_devices
+Диски с локальными лимитами
+-----
 activity.groups.io_throttles
 Ограничения диска
 -----

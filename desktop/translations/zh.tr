@@ -2374,6 +2374,9 @@ activity.groups.disk_read_ops
 activity.groups.disk_write_ops
 磁盘写入次数
 -----
+activity.groups.disk_limit_devices
+本组 I/O 限速设备
+-----
 activity.groups.io_throttles
 磁盘限流次数
 -----
