@@ -92,7 +92,8 @@ fn capture_receipt() ! {
 	read_serial(serial, unsafe { &nonce[0] }, 1)!
 	mode := nonce[0]
 	live := mode in [`+`, `!`]
-	start := if live { 0 } else { 1 }
+	ssh := mode == `S`
+	start := if live || ssh { 0 } else { 1 }
 	read_serial(serial, unsafe { &nonce[start] }, nonce.len - start)!
 	validate_nonce(mut nonce)!
 	path := c'/usr/bin/vinix-admin'
@@ -112,6 +113,7 @@ fn capture_receipt() ! {
 		capture_ready(unsafe { tos(&nonce[0], 64) })!
 	}
 	if live { serve_live_health(serial, mode == `!`)! }
+	if ssh { serve_ssh_health(serial)! }
 }
 
 fn capture(command string, args []string) (int, string, string) {

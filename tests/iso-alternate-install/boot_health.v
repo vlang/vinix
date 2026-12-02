@@ -36,6 +36,7 @@ struct HealthControl {
 	withhold_ready     bool
 	live               bool
 	stall              bool
+	ssh_client_key     string
 }
 
 enum HealthMode {
@@ -159,8 +160,10 @@ fn (t BootOnceTrial) wait_health_receipt(probe HealthProbe, mut serial unix.Stre
 					os.write_file(os.join_path(t.state, 'candidate-probe-withheld.txt'),
 						'The candidate announced readiness after verifying its persistent marker.\n')!
 				} else {
-					prefix := if control.stall { '!' } else if control.live { '+' } else { '' }
-					request := prefix + probe.challenge + '\n'
+					prefix := if control.ssh_client_key != '' { 'S' } else if control.stall { '!' }
+						else if control.live { '+' } else { '' }
+					mut request := prefix + probe.challenge + '\n'
+					if control.ssh_client_key != '' { request += control.ssh_client_key + '\n' }
 					if serial.write_string(request)! != request.len {
 						return error('partial serial health challenge')
 					}
@@ -201,8 +204,14 @@ fn (t BootOnceTrial) wait_health_receipt(probe HealthProbe, mut serial unix.Stre
 				if hwhost.now_ms() >= deadline {
 					return error('health deadline expired while verifying readiness for ${probe.release}')
 				}
-				if !control.live { return }
+				if !control.live && control.ssh_client_key == '' { return }
 				window.boot_id = first_frame.boot_id
+			}
+			if control.ssh_client_key != '' && line.starts_with(ssh_ready_prefix) {
+				if window.boot_id == '' { return error('SSH endpoint preceded verified first-frame evidence') }
+				os.write_file(os.join_path(t.state, probe.name + '.ssh-host-key'),
+					line[ssh_ready_prefix.len..] + '\n')!
+				return
 			}
 			if control.live && line == live_ready {
 				if window.boot_id == '' || window.announced { return error('unexpected live health prompt') }
@@ -228,7 +237,8 @@ fn (t BootOnceTrial) wait_health_receipt(probe HealthProbe, mut serial unix.Stre
 	if hwhost.interrupted() {
 		return hwhost.Interrupted{}
 	}
-	evidence := if control.live && window.boot_id != '' { ' live desktop samples' }
+	evidence := if control.ssh_client_key != '' && window.boot_id != '' { ' SSH endpoint' }
+		else if control.live && window.boot_id != '' { ' live desktop samples' }
 		else if control.previous_boot != '' && installed { ' first-frame evidence' }
 		else { '' }
 	return error('health deadline expired while waiting for ${probe.release}${evidence}')

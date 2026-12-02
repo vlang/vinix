@@ -178,6 +178,42 @@ broker remains available and reports the elapsed polling deadline. The
 supervisor requires an observed stall and verifies recovery on the original
 slot using the same QEMU process, firmware copy, and disk overlay.
 
+### Signed installed health over OpenSSH
+
+Build a fresh signed fixture with `--signed-ssh` and the packaged AMD64
+network root used by the fleet and [guest SSH fixtures](../installed-health-ssh/vinix-guest/README.md).
+The builder includes PAM OpenSSH, the Vinix account helpers and the
+session broker in the signed installation. Use a kernel with boot UUID
+support, disk-only installed receipts and QEMU Ethernet support.
+
+```sh
+/tmp/vinix-slot-test "$original_kernel" "$candidate_kernel" "$ovmf_vars" \
+    "$ssh_signed_evidence" --signed-ssh "$system_update" "$image_manifest" \
+    "$release_signature" "$amd64_network_root"
+/tmp/vinix-slot-test --boot-health-ssh /tmp/vinix-uefi-boot-once \
+    "$system_update" "$ssh_signed_evidence" "$ovmf_vars" "$new_state_dir"
+```
+
+The controller verifies the original readiness receipt, boots the
+candidate once from a writable disk overlay and verifies the candidate's
+installed and first-frame receipts over the owned serial connection.
+It sends a disposable client public key and pins the guest host key
+reported on that same connection. The guest generates its private key
+in a temporary filesystem. OpenSSH listens through a fresh QEMU
+loopback forward with password authentication and SSH forwarding disabled.
+
+After SSH confirms UID 1000 and the installed boot UUID, the workstation's
+`observe-installed-health` collects three spaced receipts from the
+production session broker. `select-healthy-promotion` then collects its own
+samples and switches a private OVMF template bank to the candidate. The test
+compares the bank's selected bytes and prepared working copy to the offline
+promotion of the same reviewed source. A fixture process drives the
+inherited compositor polls. The controller pauses that process over the
+serial connection and requires the SSH observer to reject a stalled receipt.
+The established disk and firmware input digests are checked again.
+The retained workspace includes the readiness receipts, verification
+logs, SSH endpoint and samples, QEMU arguments, and writable overlay.
+
 ### Promote a live-verified fixture slot
 
 Use the same signed evidence as the live desktop trial and a build of

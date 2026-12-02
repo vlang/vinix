@@ -61,7 +61,8 @@ fn retained_argv(host hwhost.Host, disk string, vars string) []string {
 
 fn boot_retained(host hwhost.Host, state string, disk string, vars string, spec Boot) ! {
 	log := os.join_path(state, spec.name + '.log')
-	receive_receipt(host, state, log, [...retained_argv(host, disk, vars), '-no-reboot'], spec)!
+	receive_receipt(host, state, log, [...retained_argv(host, disk, vars), ...spec.devices,
+		'-no-reboot'], spec)!
 }
 
 fn review_once(tool string, state string, name string, vars string) !BootOnceReview {
@@ -78,6 +79,10 @@ fn refuse(args []string, expected string) ! {
 }
 
 fn prepare_boot_once(args []string, require_ready bool) !BootOnceTrial {
+	return prepare_boot_once_with_devices(args, require_ready, [])
+}
+
+fn prepare_boot_once_with_devices(args []string, require_ready bool, devices []string) !BootOnceTrial {
 	tool, update, reference, template, state := os.abs_path(args[0]), os.abs_path(args[1]), os.abs_path(args[2]), os.abs_path(args[3]), os.abs_path(args[4])
 	os.mkdir(state, mode: 0o700)!
 	root := hwhost.find_root(@FILE)!
@@ -97,6 +102,7 @@ fn prepare_boot_once(args []string, require_ready bool) !BootOnceTrial {
 		name:      'boot-default'
 		expect:    'VINIX SLOT EXISTING ${original_tag}'
 		challenge: initial
+		devices:   devices
 	})!
 	verify_receipt(state, 'boot-default', reference, 'rollback-original', initial)!
 	reviewed := review_once(tool, state, 'review-original', source)!

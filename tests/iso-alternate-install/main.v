@@ -30,6 +30,7 @@ struct Boot {
 	alternate bool
 	interrupt bool
 	challenge string
+	devices []string
 }
 
 fn checked(args []string) ! {
@@ -81,7 +82,7 @@ fn disk_layout_digest(path string) ![]string {
 }
 
 fn build_iso(host hwhost.Host, state string, guest string, admin string, diagnostics string, session string,
-	kernel string, release string, entry string) !string {
+	kernel string, release string, entry string, ssh_payload string) !string {
 	stage := os.join_path(state, release)
 	extras := os.join_path(stage, 'extras', 'etc')
 	os.mkdir_all(extras)!
@@ -103,6 +104,7 @@ fn build_iso(host hwhost.Host, state string, guest string, admin string, diagnos
 		os.cp(diagnostics, boot_probe)!
 		os.chmod(boot_probe, 0o755)!
 	}
+	if ssh_payload != '' { checked(['cp', '-Rp', ssh_payload + '/.', os.dir(extras)])! }
 	archive := hwhost.build_initramfs(guest, 'alternate-install', stage,
 		os.dir(extras))!
 	assembled := hwhost.boot_media(host, kernel, archive, '', stage)!.last()
@@ -216,9 +218,13 @@ fn run() ! {
 	if os.args.len > 1 && os.args[1] == '--boot-health-staged' {
 		return boot_staged_promotion(os.args[2..])
 	}
-	signed := os.args.len == 9 && os.args[5] in ['--signed', '--signed-live']
+	if os.args.len > 1 && os.args[1] == '--boot-health-ssh' {
+		return boot_ssh_health(os.args[2..])
+	}
+	signed_ssh := os.args.len == 10 && os.args[5] == '--signed-ssh'
+	signed := signed_ssh || (os.args.len == 9 && os.args[5] in ['--signed', '--signed-live'])
 	if os.args.len != 5 && !signed {
-		return error('usage: run ORIGINAL_KERNEL CANDIDATE_KERNEL OVMF_VARS NEW_STATE_DIR [--signed|--signed-live SYSTEM_UPDATE IMAGE_MANIFEST RELEASE_SIGNATURE]')
+		return error('usage: run ORIGINAL_KERNEL CANDIDATE_KERNEL OVMF_VARS NEW_STATE_DIR [--signed|--signed-live SYSTEM_UPDATE IMAGE_MANIFEST RELEASE_SIGNATURE | --signed-ssh SYSTEM_UPDATE IMAGE_MANIFEST RELEASE_SIGNATURE NETWORK_ROOT]')
 	}
 	state := os.abs_path(os.args[4])
 	os.mkdir(state, mode: 0o700)!
@@ -229,7 +235,7 @@ fn run() ! {
 		os.join_path(state, 'guest'), 'init', ['.'], ['-enable-globals'])!
 	work := if signed { sourcecommand.temporary('vinix-slot-sign')! } else { '' }
 	defer { if work != '' { os.rmdir_all(work) or {} } }
-	signing := if signed { init_signing(host, state, work, os.args[6..])! } else { Signing{} }
+	signing := if signed { init_signing(host, state, work, os.args[6..9])! } else { Signing{} }
 	admin := if signed {
 		hwhost.build_program_with_flags(host, os.join_path(root, 'tools', 'accounts', 'admin.v'),
 			os.join_path(state, 'guest'), 'vinix-admin', ['.', 'tools/accounts'], ['-manualfree'])!
@@ -238,16 +244,17 @@ fn run() ! {
 		hwhost.build_program_with_flags(host, os.join_path(root, 'desktop', 'services', 'diagnostics'),
 			os.join_path(state, 'guest'), 'vinix-diagnostics', ['.'], ['-manualfree'])!
 	} else { '' }
-	session := if signed && os.args[5] == '--signed-live' {
+	session := if signed && (signed_ssh || os.args[5] == '--signed-live') {
 		hwhost.build_program_with_flags(host, os.join_path(root, 'desktop', 'services', 'session'),
 			os.join_path(state, 'guest'), 'vinix-session', ['.'], ['-manualfree', '-enable-globals'])!
 	} else { '' }
+	ssh_payload := if signed_ssh { stage_signed_ssh(host, state, os.real_path(os.args[9]))! } else { '' }
 	old := if signed { original_tag } else { 'original' }
 	next := if signed { candidate_tag } else { 'candidate' }
 	original := build_iso(host, state, guest, admin, diagnostics, session, os.real_path(os.args[1]), old,
-		old_entry)!
+		old_entry, ssh_payload)!
 	candidate := build_iso(host, state, guest, admin, diagnostics, session, os.real_path(os.args[2]), next,
-		next_entry)!
+		next_entry, ssh_payload)!
 	old_iso := if signed { signing.stage_iso(host, state, original, old, 'iso-preview-2026-11-28')! } else { StagedIso{path: original} }
 	new_iso := if signed { signing.stage_iso(host, state, candidate, next, old)! } else { StagedIso{path: candidate} }
 	disk := os.join_path(state, 'target.raw')
