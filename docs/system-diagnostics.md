@@ -6,6 +6,7 @@ accounts. Root can select its own session journal with `--session`.
 
 ```sh
 vinix-diagnostics show
+vinix-diagnostics tail 20 --current-boot
 vinix-diagnostics export > diagnostics.json
 vinix-diagnostics show --system
 vinix-diagnostics show --session
@@ -30,6 +31,11 @@ ordinary exit, it is the exit code. `service_exited` gives the wait status
 as seen by the supervisor. A `service_started` record means that its
 guardian was spawned, and a `service_stop_timeout` means that supervision
 escalated from termination to killing its process group.
+
+Use `tail N` to select the most recent matching records from the same retained
+snapshot. Choose a decimal count from 1 to 256. The command applies all filters
+before selecting the records, then emits them in journal order with the same
+JSON Lines schema as `show`.
 
 For session services, `service_restart_scheduled` gives the backoff in
 milliseconds. `service_restart_exhausted` gives the count of exits and
@@ -145,12 +151,12 @@ command for replay, explicit scope selection, or boot filtering.
 vinix-diagnostics follow 15 --current-boot --include-retained
 ```
 
-`--current-boot` limits `show`, `follow` and `export` to records with the current
-kernel UUID and requires that UUID to be readable. Untagged records are
-available in unfiltered reads.
+`--current-boot` limits `show`, `tail`, `follow` and `export` to records with
+the current kernel UUID and requires that UUID to be readable. Untagged records
+are available in unfiltered reads.
 
-`--kind KIND` selects one event type in `show`, `follow` or `export`.
-Use `kinds` to list the accepted names. `show` and `follow` also accept
+`--kind KIND` selects one event type in `show`, `tail`, `follow` or `export`.
+Use `kinds` to list the accepted names. `show`, `tail` and `follow` also accept
 `--component NAME` to select an exact component identifier. Each selected
 record must match every supplied filter. Journal permissions apply before
 records are read. A filter with no matches yields no private records or an
@@ -164,11 +170,11 @@ Application reports come from the desktop's owned process channels.
 
 ## Filter by boot and uptime
 
-Use `--boot-id UUID` with `show` or `export` to select one retained boot.
+Use `--boot-id UUID` with `show`, `tail` or `export` to select one retained boot.
 Copy the lowercase, hyphenated `boot_id` from the private journal. Use one
 boot selector per command.
 
-With `--current-boot` or `--boot-id`, `show` and `export` accept an inclusive lower bound
+With `--current-boot` or `--boot-id`, `show`, `tail` and `export` accept an inclusive lower bound
 `--uptime-from-ms MS`, an inclusive upper bound `--uptime-to-ms MS`, or both.
 The numbers match `uptime_ms` on each record. Use up to 19 decimal digits
 for a value between `0` and `9223372036854775807`. The lower bound must be
@@ -324,6 +330,17 @@ Run the journal's native tests and the desktop service integration suite.
 v -cc clang -gc none -manualfree -d track_heap -stats \
   -o /tmp/vinix-diagnostics-test desktop/diagnosticlog/store_test.v
 v -nocache run desktop/tools/test-services.v
+```
+
+Run the tail command against a private fixture on a native host as an ordinary
+user.
+
+```sh
+v -cc clang -gc none -manualfree -enable-globals \
+  -path '@vlib|@vmodules|.|tools/accounts' \
+  -o /tmp/vinix-diagnostics desktop/services/diagnostics
+v -cc clang -path '@vlib|@vmodules|.' \
+  run tests/diagnostics/tail-native.v /tmp/vinix-diagnostics
 ```
 
 The QEMU fixture exercises the production CLI and boot helper alias against

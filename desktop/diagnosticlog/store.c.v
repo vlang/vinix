@@ -24,6 +24,7 @@ const record_limit = 512
 const active_file = 'events.jsonl'
 const previous_file = 'events.previous.jsonl'
 const journal_busy_code = int(C.EWOULDBLOCK)
+pub const max_tail_records = 256
 
 pub struct Journal {
 	parent    string
@@ -245,44 +246,52 @@ fn stored_kind(raw string) ?Kind {
 	return none
 }
 
-fn visit_record(line string, options ScanOptions, visit fn (Event)) {
+fn decode_record(line string, options ScanOptions) ?Event {
 	record := json2.decode_standard[StoredEvent](line) or {
 		unsafe { err.free() }
-		return
+		return none
 	}
+	mut keep := false
 	defer {
 		unsafe {
 			record.kind.free()
-			record.component.free()
-			record.boot_id.free()
+			if !keep {
+				record.component.free()
+				record.boot_id.free()
+			}
 		}
 	}
 	if (options.boot_id != '' && record.boot_id != options.boot_id)
 		|| (options.component != '' && record.component != options.component) {
-		return
+		return none
 	}
 	if from := options.uptime_from_ms {
-		if record.uptime_ms < from { return }
+		if record.uptime_ms < from { return none }
 	}
 	if to := options.uptime_to_ms {
-		if record.uptime_ms > to { return }
+		if record.uptime_ms > to { return none }
 	}
-	kind := stored_kind(record.kind) or { return }
+	kind := stored_kind(record.kind)?
 	if wanted := options.kind {
-		if kind != wanted { return }
+		if kind != wanted { return none }
 	}
 	e := Event{record.version, record.time_unix, record.uptime_ms, kind, record.component,
 		record.pid, record.value, record.boot_id}
-	if e.valid() {
-		visit(e)
+	if !e.valid() { return none }
+	keep = true
+	return e
+}
+
+fn (e Event) release_decoded() {
+	unsafe {
+		e.component.free()
+		e.boot_id.free()
 	}
 }
 
-fn read_file(file File, beginning i64, options ScanOptions, visit fn (Event)) !i64 {
+fn read_file_buffer(file File, beginning i64) ![]u8 {
 	if beginning > file.size { return error('diagnostics journal was truncated during follow') }
-	if file.size == beginning { return beginning }
 	mut buffer := []u8{len: int(file.size - beginning)}
-	defer { unsafe { buffer.free() } }
 	mut offset := 0
 	for offset < buffer.len {
 		read := C.pread(file.fd, unsafe { &buffer[offset] }, u32(buffer.len - offset), beginning + offset)
@@ -290,18 +299,32 @@ fn read_file(file File, beginning i64, options ScanOptions, visit fn (Event)) !i
 			continue
 		}
 		if read <= 0 {
+			unsafe { buffer.free() }
 			return error('cannot read the diagnostics journal')
 		}
 		offset += int(read)
 	}
+	return buffer
+}
+
+fn record_from_line(buffer []u8, start int, end int, options ScanOptions) ?Event {
+	length := end - start
+	if length <= 0 || length >= record_limit || buffer[end - 1] != `}` { return none }
+	return decode_record(unsafe { tos(&buffer[start], length) }, options)
+}
+
+fn read_file(file File, beginning i64, options ScanOptions, visit fn (Event)) !i64 {
+	if file.size == beginning { return beginning }
+	buffer := read_file_buffer(file, beginning)!
+	defer { unsafe { buffer.free() } }
 	mut start := 0
 	for i, byte in buffer {
 		if byte != `\n` {
 			continue
 		}
-		length := i - start
-		if length > 0 && length < record_limit && buffer[i - 1] == `}` {
-			visit_record(unsafe { tos(&buffer[start], length) }, options, visit)
+		if event := record_from_line(buffer, start, i, options) {
+			visit(event)
+			event.release_decoded()
 		}
 		start = i + 1
 	}
@@ -370,6 +393,47 @@ pub fn (j Journal) scan(visit fn (Event), options ScanOptions) ! {
 	}
 	for file in files {
 		read_file(file, 0, options, visit)!
+	}
+}
+
+// Select the most recent matching records from one snapshot, then visit them
+// in retention order. Their identifiers are borrowed during the callback.
+pub fn (j Journal) tail(count int, visit fn (Event), options ScanOptions) ! {
+	if count < 1 || count > max_tail_records {
+		return error('diagnostics tail count must be 1 to ${max_tail_records}')
+	}
+	options.validate()!
+	files := j.files()!
+	defer {
+		files[0].close()
+		files[1].close()
+	}
+	mut records := []Event{cap: count}
+	defer {
+		for event in records {
+			event.release_decoded()
+		}
+		unsafe { records.free() }
+	}
+	for index := files.len - 1; index >= 0 && records.len < count; index-- {
+		if files[index].size == 0 { continue }
+		buffer := read_file_buffer(files[index], 0)!
+		defer { unsafe { buffer.free() } }
+		// Scan backward, treating the start of the file as a line boundary.
+		// Bytes after the last newline are incomplete and do not form a row.
+		mut end := buffer.len
+		for start := buffer.len - 1; start >= -1 && records.len < count; start-- {
+			if start >= 0 && buffer[start] != `\n` { continue }
+			if end < buffer.len {
+				if event := record_from_line(buffer, start + 1, end, options) {
+					records << event
+				}
+			}
+			end = start
+		}
+	}
+	for index := records.len - 1; index >= 0; index-- {
+		visit(records[index])
 	}
 }
 

@@ -29,6 +29,7 @@ fn test_explicit_boot_accepts_one_selector_in_retained_journal_commands() {
 
 fn test_include_retained_is_a_single_follow_option() {
 	for args in [['show', '--include-retained'], ['export', '--include-retained'],
+		['tail', '4', '--include-retained'],
 		['follow', '1', '--include-retained', '--include-retained']] {
 		view_journal(args) or {
 			assert err.msg().starts_with('usage: vinix-diagnostics ')
@@ -36,4 +37,24 @@ fn test_include_retained_is_a_single_follow_option() {
 		}
 		assert false, 'accepted invalid replay option ${args}'
 	}
+}
+
+fn test_tail_count_is_bounded_before_journal_access() {
+	if _ := view_journal(['tail']) {
+		assert false, 'accepted missing tail count'
+	} else {
+		assert err.msg().starts_with('usage: vinix-diagnostics tail N ')
+	}
+	for value in ['0', '257', '-1', '1.5', '999999999999999999999', '', '+1'] {
+		view_journal(['tail', value]) or {
+			assert err.msg() == 'diagnostics tail count must be 1 to 256'
+			continue
+		}
+		assert false, 'accepted invalid tail count ${value}'
+	}
+	view_journal(['tail', '256', '--uptime-from-ms', '0']) or {
+		assert err.msg() == 'diagnostics uptime bounds require --current-boot or --boot-id'
+		return
+	}
+	assert false, 'accepted unscoped tail uptime bounds'
 }

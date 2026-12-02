@@ -121,6 +121,53 @@ fn test_uptime_bounds_are_inclusive_and_boot_scoped() ! {
 	}
 }
 
+struct TailPids {
+mut:
+	values []int
+}
+
+fn test_tail_selects_matching_records_across_both_files_in_retention_order() ! {
+	home := private_home()!
+	defer { os.rmdir_all(home) or {} }
+	journal := session(home)!
+	mut pids := &TailPids{}
+	visit := fn [mut pids] (e Event) {
+		pids.values << e.pid
+	}
+	journal.tail(max_tail_records, visit)!
+	assert pids.values.len == 0
+	for count in [0, -1, max_tail_records + 1] {
+		if _ := journal.tail(count, visit) { assert false, 'accepted invalid tail count' }
+	}
+
+	journal.append(event(.boot_started, 'init', 0, 0))!
+	dir := os.join_path(home, '.vinix-diagnostics')
+	previous := os.join_path(dir, previous_file)
+	active := os.join_path(dir, active_file)
+	boot := '00112233-4455-4677-8899-aabbccddeeff'
+	base := Event{ ...event(.service_started, 'private-unit', 90, 0), boot_id: boot, uptime_ms: 500 }
+	first := Event{ ...base, pid: 31, uptime_ms: 250 }
+	second := Event{ ...base, pid: 86, uptime_ms: 200 }
+	other_boot := Event{ ...second, pid: 77, boot_id: 'fedcba98-7654-4321-a234-56789abcdef0' }
+	latest := Event{ ...base, pid: 5, uptime_ms: 300 }
+	other_component := Event{ ...latest, component: 'other-unit' }
+	other_kind := Event{ ...latest, kind: .service_exited }
+	os.write_file(previous, '${json_line(base)}\n${json_line(first)}\n${json_line(second)}\n${json_line(other_boot)}\n')!
+	os.chmod(previous, 0o600)!
+	os.write_file(active, '${json_line(latest)}\n${json_line(other_component)}\n${json_line(other_kind)}\n{}\n${json_line(first)}')!
+
+	options := ScanOptions{ boot_id: boot, component: base.component, kind: base.kind,
+		uptime_from_ms: 200, uptime_to_ms: 300 }
+	journal.tail(2, visit, options)!
+	assert pids.values == [86, 5]
+	pids.values.clear()
+	journal.tail(1, visit, options)!
+	assert pids.values == [5]
+	pids.values.clear()
+	journal.tail(max_tail_records, visit, options)!
+	assert pids.values == [31, 86, 5]
+}
+
 fn fill_for_rotation(active string) {
 	// Force the rotation edge without thousands of test-only sync calls.
 	fd := C.open(&char(active.str), C.O_RDWR | C.O_CLOEXEC, 0)
@@ -333,5 +380,25 @@ fn test_repeated_follow_samples_release_record_buffers() {
 		}
 		// json2 uses a one-byte EOF marker in each of the two JSON parses.
 		assert C.vinix_heap_end() <= 2 * 100
+	}
+}
+
+fn test_repeated_tail_releases_selected_records() {
+	$if track_heap ? {
+		home := private_home()!
+		defer { os.rmdir_all(home) or {} }
+		journal := session(home)!
+		for pid in 1 .. 4 {
+			journal.append(event(.service_started, 'private-service', pid, 0))!
+		}
+		ignore_event := fn (_ Event) {}
+		journal.tail(2, ignore_event)!
+		C.vinix_heap_begin()
+		for _ in 0 .. 100 {
+			journal.tail(2, ignore_event)!
+		}
+		// The two JSON parses already retain one EOF byte each per record.
+		retained := C.vinix_heap_end()
+		assert retained <= 6 * 100, 'tail retained ${retained} bytes'
 	}
 }
