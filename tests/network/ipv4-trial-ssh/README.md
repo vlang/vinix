@@ -58,3 +58,6 @@ transcripts and guest logs are at
 `arm-final` and `x86-final`. The complete retained workspace passed typed
 inventory read-back. The adjacent `section18-ipv4-ssh.7JKaNv.inventory.json`
 has SHA-256 `f1056b24ee3b35dd74c94e9d0ac86d0fb6a4fcc9c2d39c91576e754b1332d530`.
+
+The JSON status fixture also passed on both guest architectures using
+fresh production-staged account tools. [JSON status qualification](../../../docs/managed-ipv4.md#ipv4-trial-json-status-qualification)

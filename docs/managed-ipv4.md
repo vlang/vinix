@@ -328,3 +328,25 @@ address and another regained the prior address after the watchdog restored
 it. Both guests audited two trial starts and one confirmation from UID 1000.
 The run covered QEMU user networking on one physical host. Physical network
 qualification remains open. [Reproduction and retained evidence](../tests/network/ipv4-trial-ssh/README.md#qualification)
+
+### IPv4 trial JSON status qualification
+
+Revision `d5224212e` passed the `managed-ipv4-cancel` fixture on AArch64 HVF
+and x86-64 TCG with the retained live-profile kernels. Both guests checked
+active, superseded and inactive status, ordinary-account refusal, and caller
+attribution. The final fixture sent a denied run request directly to the
+authorization daemon to verify the resulting audit record, alongside the
+ordinary CLI refusal. All seven native test files passed. The two IPv4
+parser test files also passed with address and undefined-behavior sanitizers.
+
+The production account stager supplied the exact executables for both
+packaged OpenSSH runs. On each architecture a host-key-pinned connection
+recovered the fingerprint from JSON and confirmed the candidate. A separate
+trial expired and the restored address returned the exact inactive JSON
+object. The guest attributed both status reads and the confirmation to the
+SSH login UID.
+
+The archive matched the complete retained workspaces, including the initial
+account runs, final guests, production binaries, input hashes, and SSH
+transcripts. It is `~/.local/state/vinix/section18-ipv4-trial-json.UWlJvP.tar.gz`
+with SHA-256 `fb4b7e82e5ec6059e92486bb1295240558992ada377b689a509d600d9b7135b0`.

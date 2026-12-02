@@ -318,6 +318,14 @@ checked measured zero and unavailable values. The AArch64 graphics guest
 installed the exact build published by the standard sync hook.
 [Activity Monitor descendant group qualification](../tests/activity-monitor/README.md#group-descendant-count-qualification)
 
+The Groups view also reports configured limits on descendant count and
+nesting depth. Both guest architectures checked that the limits block group
+creation, and that ordinary accounts can read them in their cgroup
+namespace. The verified reader refused mounted substitutes independently.
+The AArch64 graphics guest installed the exact build published by the
+standard sync hook.
+[Activity Monitor topology limits qualification](../tests/activity-monitor/README.md#group-topology-limits-qualification)
+
 Both guests verified hierarchical CPU time through the kernel cgroup
 controller, including CPU use retained after a descendant exited. The
 descriptor checks refused a mounted substitute for the statistic. The
@@ -675,6 +683,13 @@ used it to confirm the trial. The authorization and cancellation checks also
 verified inactive and superseded states.
 [IPv4 trial status qualification](managed-ipv4.md#ipv4-trial-status-qualification)
 
+The versioned `ipv4-profile-trial-status-json` command reports the same
+trial state over the audited administrator action. Both architectures
+used a fingerprint recovered from JSON over a pinned SSH reconnect to
+confirm a trial. The local fixtures also checked supersession and refusal
+by the CLI, system tool and authorization daemon.
+[IPv4 trial JSON status qualification](managed-ipv4.md#ipv4-trial-json-status-qualification)
+
 Reviewed logical volume creation passed on AArch64 and x86-64. The fixture
 issued read-only and writable mapping requests through the installed admin
 command, denied an ordinary account, refused a changed review and occupied
@@ -1027,6 +1042,11 @@ The AArch64 nested QEMU stage recorded 56 source APKs. The ISO fixture
 matched both QEMU executables, omitted a deliberately replaced X11 library
 from the APK matches, and recorded the copied host firmware separately.
 [Nested QEMU system verification](alpine-userland-provenance.md#nested-qemu-system-verification)
+
+The AArch64 nested desktop disk records the pinned Alpine minirootfs in its
+initramfs. Readback matched all 88 regular files in the 15-package receipt,
+and the disk booted to the user creation screen at 1024×768.
+[Nested desktop disk verification](alpine-userland-provenance.md#nested-desktop-disk-verification)
 
 Both production V layers recorded the four Alpine TinyCC APKs and their
 declared licenses. The unbooted ISO fixtures matched the original package
