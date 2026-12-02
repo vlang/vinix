@@ -116,3 +116,48 @@ inventory, input checksums, and tool and source identities. A read-back check
 verified bytes, paths, file types, modes, and link targets for the complete
 archive root. The pinned source ISO and Limine archive are retained at the
 input paths recorded in the bundle.
+
+### Replay a desktop release on AArch64
+
+Pass the AArch64 desktop ISO and its recorded checksum to the same fixture.
+`--aarch64` enables the AArch64 assembler and boots both outputs with the
+supplied EDK2 firmware. The fixture uses HVF on Apple Silicon and falls back
+to TCG elsewhere. Set `VINIX_HWTEST_TCG=1` to select TCG on Apple Silicon.
+
+```sh
+v -cc cc -path '@vlib|@vmodules|build-support' \
+    run tests/iso-reproducibility/release/main.v /path/to/new-state "$PWD" "$revision" \
+    /path/to/vinix-arm64.iso "$iso_sha256" \
+    build-amd64-iso/limine/limine-binary-12.9.3.tar.gz \
+    --aarch64 /path/to/edk2-aarch64-code.fd
+```
+
+The fixture recovers the standalone boot archive and checks the native kernel
+and desktop ELFs. It compares the AArch64 EFI loader in the ISO filesystem with
+the one in the El Torito FAT image. Each cold build receives its own verified
+copies of the kernel, initramfs, Limine archive and EFI binary. The rebuilt
+image's fixed metadata, EFI loader and recovered kernel and initramfs digests
+are checked again. QEMU attaches each assembled image as a read-only optical
+disc and supplies the firmware framebuffer used by this desktop release.
+Each serial log must show all archive entries unpacked, `/sbin/init` starting,
+and the kernel loading the native desktop ELF at its recorded entry point.
+
+On December 2, 2026 the fixture assembled two 131,260,416-byte images at
+assembler revision `23101fb56087b17a0f2cd8013dab2c82ab308e1d` and epoch
+`1796196218`. Both have SHA-256
+`56e21a890302e91b667394257253a77bacbf2d5520f0b6c6e6413296effbf358`.
+The retained November 28 release ISO matched its recorded SHA-256. The
+kernel, recovered standalone archive and patched EFI loader matched separately
+retained inputs from that release. An independent inventory of the retained
+ISO verified all 3,052 initramfs entries. Both replayed images reached the
+native desktop ELF through EDK2 in QEMU 11.1.3 on Apple Silicon.
+The AMD64 default invocation reproduced its earlier image digest, and a
+wrong AArch64 source checksum was rejected before staging.
+
+The evidence for fixture revision `a5c5560ce` is retained at
+`~/.local/state/vinix/section18-arm-desktop-release-repro-23101fb56/arm-release-replay.tar.zst`
+with SHA-256 `c43db704eaa302d688d35c71649a46d653524f673ba8b95e27237e98f014dcd1`.
+It includes both assembled images and boot logs, the pinned source ISO,
+Limine archive and EDK2 firmware, the source file archive, and the verified
+inventory. A complete read-back of the archive matched the original proof
+workspace's bytes, paths, types, modes and link targets.
