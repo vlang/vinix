@@ -1,4 +1,4 @@
-# Live cgroup process counts, CPU time and memory charges
+# Live cgroup process counts and resource totals
 
 Build both production kernels in isolated worktrees. From the checkout root,
 run the guest with a fresh state directory for each architecture.
@@ -30,6 +30,13 @@ It checks growth and reclamation after exit, reuse of closed pressure
 subscriptions, refusal of a same-device bind over `resource.pressure` and
 ordinary-UID read access at a real cgroup namespace root.
 
+The I/O check adds two disposable, identified block disks. A descendant reads
+4 KiB from one disk and writes 4 KiB to the other. Its counters remain in its
+own and its ancestor's `io.stat` after exit. The fixture verifies the written
+bytes on the host and checks that the read disk stayed unchanged. It also
+exercises zero I/O on an idle group, the unsupported global root, the real
+namespace root as UID 1000 and refusal of a same-device bind over `io.stat`.
+
 After warming the read path and waiting for the reader grace period, it requires
-unchanged `/proc/slabinfo` across two consecutive batches of 1,000 count and
-identity reads through retained descriptors.
+unchanged `/proc/slabinfo` across two consecutive batches of 1,000 count,
+identity and nonempty `io.stat` reads through retained descriptors.

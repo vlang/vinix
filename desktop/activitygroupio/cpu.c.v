@@ -36,15 +36,23 @@ pub fn open_control(directory int, name &char) int {
 	}
 }
 
-fn verified_control_text(directory int, name &char, device u64, buffer &u8, capacity int) ?string {
+fn open_verified_control(directory int, name &char, device u64) ?int {
 	fd := open_control(directory, name)
 	if fd < 0 { return none }
-	defer { C.close(fd) }
 	mut stat := C.stat{}
 	if C.fstat(fd, unsafe { &stat }) != 0 || u64(stat.st_dev) != device
-		|| stat.st_mode & C.S_IFMT != C.S_IFREG { return none }
+		|| stat.st_mode & C.S_IFMT != C.S_IFREG {
+		C.close(fd)
+		return none
+	}
+	return fd
+}
+
+fn verified_control_text(directory int, name &char, device u64, buffer &u8, capacity int) ?string {
+	fd := open_verified_control(directory, name, device)?
+	defer { C.close(fd) }
 	length := C.read(fd, buffer, u32(capacity))
-	if length <= 0 || length >= capacity { return none }
+	if length < 0 || length >= capacity { return none }
 	return unsafe { tos(buffer, length) }
 }
 

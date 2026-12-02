@@ -154,6 +154,13 @@ snapshot is unavailable. Shared pages can contribute to multiple members'
 resident sets. GPU time uses sampled members. Sampled CPU and GPU times
 include work done before a member joined and can fall as members leave.
 
+**Disk reads** and **Disk writes** show cumulative physical-device bytes
+accounted to the group and its descendants, including I/O retained after a
+member exits. The totals come from a complete `io.stat` snapshot and can
+include I/O from a group that is absent from the process snapshot. An
+unsupported or unverifiable group displays a dash. A verified idle group
+reports zero.
+
 Group sampling runs while the view is active. It requires the process table
 and the procfs status before and after a membership read to agree on a nonzero
 accounting ID. The skipped count covers unavailable identities and records
@@ -164,12 +171,13 @@ and checks the device and inode on the actual count descriptor against
 accounting ID and the group's path. Older kernels and inaccessible or
 unverified cgroup mounts use sampled counts.
 
-Activity Monitor opens `cpu.stat` and `resource.pressure` relative to the
+Activity Monitor opens `cpu.stat`, `resource.pressure` and `io.stat` relative to the
 same pinned directory as the verified process-count file. Live lookups refuse
 links and nested mounts. Reading the pressure snapshot avoids a fresh walk of
 process page tables. The global cgroup root uses sampled CPU and resident
-memory. A cgroup namespace rooted in a real group can display its verified
-counters. The view lists groups represented in the process snapshot.
+memory and has no group disk totals. A cgroup namespace rooted in a real
+group can display its verified counters. The view lists groups represented
+in the process snapshot.
 
 The Activity host test runner includes `tests/activity_groups_test.v` for
 grouping, unavailable data, PID reuse, rendering and view navigation. The

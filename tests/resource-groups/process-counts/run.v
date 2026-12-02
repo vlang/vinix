@@ -6,18 +6,40 @@ import os
 
 fn main() {
 	suite := hwhost.Suite{
-		name:      'cgroup-process-counts'
-		guest:     'tests/resource-groups/process-counts/guest'
+		name:         'cgroup-process-counts'
+		guest:        'tests/resource-groups/process-counts/guest'
 		module_paths: ['.']
-		scenarios: [
+		scenarios:    [
 			hwhost.Scenario{
-				name:     'process-counts'
-				about:    'namespace-filtered process counts and verified group CPU and memory totals'
-				arches:   ['aarch64', 'x86_64']
-				qemu:     ['-smp', '1']
-				required: ['HWTEST START process-counts', 'HWTEST PASS process-counts']
-				ending:   .poweroff
-				timeout:  120
+				name:         'process-counts'
+				about:        'namespace-filtered process counts and verified group CPU, memory and disk I/O totals'
+				arches:       ['aarch64', 'x86_64']
+				qemu:         ['-smp', '1']
+				qemu_aarch64: ['-drive', 'if=none,id=groups-read,format=raw,file={state}/group-read.raw',
+					'-device', 'virtio-blk-device,drive=groups-read', '-drive',
+					'if=none,id=groups-write,format=raw,file={state}/group-write.raw', '-device',
+					'virtio-blk-device,drive=groups-write']
+				qemu_x86_64:  ['-drive', 'if=ide,format=raw,file={state}/group-read.raw', '-drive',
+					'if=ide,format=raw,file={state}/group-write.raw']
+				disks:        [
+					hwhost.Disk{
+						name:      'group-read.raw'
+						size_mib:  24
+						header:    'VINIX-CGROUP-R'
+						untouched: true
+					},
+					hwhost.Disk{ name: 'group-write.raw', size_mib: 24, header: 'VINIX-CGROUP-W' },
+				]
+				disk_bytes:   [hwhost.DiskBytes{
+					disk:   'group-write.raw'
+					offset: 16 * 1024 * 1024
+					text:   'VINIX-GROUP-DISK-IO'
+				}]
+				required:     ['HWTEST START process-counts', 'HWTEST GROUP DISK I/O PASS',
+					'HWTEST CASE ordinary UID read its namespace root disk totals PASS',
+					'HWTEST PASS process-counts']
+				ending:       .poweroff
+				timeout:      120
 			},
 		]
 	}

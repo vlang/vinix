@@ -5,7 +5,7 @@ import desktop.activitygroupio
 import ui2
 
 const activity_group_top = 38
-const activity_group_height = 73
+const activity_group_height = 112
 const activity_group_read_limit = 4096
 const activity_group_mount_limit = 32768
 const activity_group_count_file = 'cgroup.vinix.processes'
@@ -24,21 +24,24 @@ struct ActivityGroupAccounting {
 	counts       ActivityGroupCounts
 	cpu_ns       ?u64
 	memory_bytes ?u64
+	disk_bytes   ?activitygroupio.DiskBytes
 }
 
 struct ActivityGroupRow {
 mut:
-	path        string
-	count       int
-	member      int
-	live        ?ActivityGroupAccounting
-	cpu_ns      ?u64 = u64(0)
-	gpu_ns      ?u64 = u64(0)
-	rss_bytes   ?u64 = u64(0)
-	count_text  string
-	cpu_text    string
-	gpu_text    string
-	memory_text string
+	path            string
+	count           int
+	member          int
+	live            ?ActivityGroupAccounting
+	cpu_ns          ?u64 = u64(0)
+	gpu_ns          ?u64 = u64(0)
+	rss_bytes       ?u64 = u64(0)
+	count_text      string
+	cpu_text        string
+	gpu_text        string
+	memory_text     string
+	disk_read_text  string = '—'
+	disk_write_text string = '—'
 }
 
 struct ActivityGroups {
@@ -185,6 +188,7 @@ fn activity_group_read_accounting(path string, identity ActivityGroupIdentity, r
 		counts: counts
 		cpu_ns: if siblings_verified { activitygroupio.cpu_usage_ns(directory, identity.device, root_path, buffer) } else { none }
 		memory_bytes: if siblings_verified { activitygroupio.charged_memory_bytes(directory, identity.device, buffer) } else { none }
+		disk_bytes: if siblings_verified { activitygroupio.disk_bytes(directory, identity.device, root_path, buffer, activity_group_read_limit) } else { none }
 	}
 }
 
@@ -284,6 +288,10 @@ fn (mut groups ActivityGroups) sample(monitor &ActivityMonitor, proc_root string
 			row.count_text = '${direct} / ${subtree}'
 			if cpu_ns := live.cpu_ns { cpu_time = cpu_ns }
 			if charged := live.memory_bytes { memory_bytes = charged }
+			if bytes := live.disk_bytes {
+				row.disk_read_text = human_size(bytes.read)
+				row.disk_write_text = human_size(bytes.write)
+			}
 			unsafe {
 				direct.free()
 				subtree.free()
@@ -305,6 +313,8 @@ fn (mut groups ActivityGroups) clear() {
 			row.cpu_text.free()
 			row.gpu_text.free()
 			row.memory_text.free()
+			row.disk_read_text.free()
+			row.disk_write_text.free()
 		}
 	}
 	groups.skipped = 0
@@ -338,7 +348,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 	}
 	last := (scroll + viewport - activity_group_top) / activity_group_height + 1
 	end := if last < groups.rows.len { last } else { groups.rows.len }
-	mut children := frame_elements(2 + if end > first { (end - first) * 10 } else { 0 })
+	mut children := frame_elements(2 + if end > first { (end - first) * 14 } else { 0 })
 	if scroll < activity_group_top {
 		if groups.skipped > 0 {
 			count := groups.skipped.str()
@@ -381,7 +391,16 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 			children << ui2.label('', values[metric], ui2.rect(f64(x), f64(y + 38), f64(span), 20),
 				ui2.TextStyle{ color: body_text, size: 12 })
 		}
-		children << ui2.view('', ui2.rect(f64(pad), f64(y + 66), f64(inner), 1), ui2.BoxStyle{ bg: body_rule }, [])
+		disk_values := [row.disk_read_text, row.disk_write_text]!
+		for metric, title in ['activity.inspector.io.disk_read', 'activity.inspector.io.disk_write']! {
+			span := inner / disk_values.len
+			x := pad + metric * span
+			children << ui2.label('', tr(title), ui2.rect(f64(x), f64(y + 60), f64(span), 18),
+				ui2.TextStyle{ color: body_muted, size: 11 })
+			children << ui2.label('', disk_values[metric], ui2.rect(f64(x), f64(y + 78), f64(span), 20),
+				ui2.TextStyle{ color: body_text, size: 12 })
+		}
+		children << ui2.view('', ui2.rect(f64(pad), f64(y + 105), f64(inner), 1), ui2.BoxStyle{ bg: body_rule }, [])
 	}
 	return ui2.view('activity.groups', ui2.rect(0, 0, f64(width), f64(height)), ui2.BoxStyle{ bg: app_surface }, children)
 }

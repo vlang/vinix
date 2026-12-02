@@ -378,7 +378,13 @@ fn check_child_namespace(group_fd i32, ancestor_fd i32, outside_identity i32, pa
 	if activitygroupio.charged_memory_bytes(directory, device, &data[0]) == none {
 		return error('ordinary namespace member could not read its group charge')
 	}
-	report('HWTEST CASE ordinary UID read its namespace root memory charge PASS')
+	mut disk_data := [activitygroupio.disk_stat_read_limit]u8{}
+	bytes := activitygroupio.disk_bytes(directory, device, true, &disk_data[0], disk_data.len) or {
+		return error('ordinary namespace member could not read its group disk totals')
+	}
+	if bytes.read < group_disk_page || bytes.write < group_disk_page {
+		return error('group namespace root lost the disk activity of its exited descendant')
+	}
 }
 
 fn check_namespaces(group_fd i32, ancestor_fd i32) ! {
@@ -409,20 +415,26 @@ fn check_namespaces(group_fd i32, ancestor_fd i32) ! {
 	}
 	reap(pid, 0)!
 	expect_at(group_fd, 1, 1)!
+	report('HWTEST CASE ordinary UID read its namespace root memory charge PASS')
+	report('HWTEST CASE ordinary UID read its namespace root disk totals PASS')
 	report('HWTEST CASE caller PID and cgroup namespaces guard inherited count and identity descriptors PASS')
 }
 
 fn check_retention(fd i32) ! {
 	identity_fd := open_read('/proc/self/cgroup_identity')!
 	defer { C.close(identity_fd) }
+	disk_fd := open_read(parent + '/io.stat')!
+	defer { C.close(disk_fd) }
 	slab_fd := open_read('/proc/slabinfo')!
 	defer { C.close(slab_fd) }
 	mut buffer := [64]u8{}
+	mut disk_data := [activitygroupio.disk_stat_read_limit]u8{}
 	mut before := [4096]u8{}
 	mut after := [4096]u8{}
 	for _ in 0 .. 32 {
 		if C.pread(fd, unsafe { &buffer[0] }, 64, 0) != 19
-			|| C.pread(identity_fd, unsafe { &buffer[0] }, 64, 0) <= 0 {
+			|| C.pread(identity_fd, unsafe { &buffer[0] }, 64, 0) <= 0
+			|| C.pread(disk_fd, unsafe { &disk_data[0] }, disk_data.len, 0) <= 0 {
 			return error('warmup read failed')
 		}
 	}
@@ -433,7 +445,8 @@ fn check_retention(fd i32) ! {
 		baseline := C.pread(slab_fd, unsafe { &before[0] }, 4095, 0)
 		for _ in 0 .. 1000 {
 			if C.pread(fd, unsafe { &buffer[0] }, 64, 0) != 19
-				|| C.pread(identity_fd, unsafe { &buffer[0] }, 64, 0) <= 0 {
+				|| C.pread(identity_fd, unsafe { &buffer[0] }, 64, 0) <= 0
+				|| C.pread(disk_fd, unsafe { &disk_data[0] }, disk_data.len, 0) <= 0 {
 				return error('repeated read failed')
 			}
 		}
@@ -442,7 +455,7 @@ fn check_retention(fd i32) ! {
 		if final == baseline && unsafe { C.memcmp(&before[0], &after[0], usize(baseline)) } == 0 {
 			consecutive++
 			if consecutive == 2 {
-				report('HWTEST CASE two consecutive batches of 1000 count and identity reads kept all slab classes flat PASS')
+				report('HWTEST CASE two consecutive batches of 1000 count, identity and disk-stat reads kept all slab classes flat PASS')
 				return
 			}
 		} else {
@@ -477,11 +490,12 @@ fn run() ! {
 		|| read_at(group_fd, 19, 64)! != '' || os.stat(parent + counts_name)!.mode & 0o777 != 0o444 {
 		return error('partial-read, EOF or mode mismatch')
 	}
-	check_retention(group_fd)!
 	check_migration()!
 	check_threads()!
 	check_group_cpu()!
 	check_group_memory()!
+	check_group_disk_io()!
+	check_retention(group_fd)!
 	check_namespaces(group_fd, ancestor_fd)!
 }
 
