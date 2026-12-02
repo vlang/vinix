@@ -268,3 +268,31 @@ disk are retained in
 The adjacent `installed-ready.inventory.json` passed a full read-back
 of logical bytes, paths, sizes, modes, types and link targets. Its SHA-256 is
 `ed3510327dd5ca45888fe436f9580879609d8b482594d02e8a0266501a0bc425`.
+
+### Supervised first-frame qualification
+
+Revision `408f11b7d` passed x86-64 QEMU 11.1.3 TCG with OVMF using the
+readiness fixture above. The original disk passed a complete inventory check
+before both runs. Each run attached that disk through a writable QCOW2
+overlay and fetched a fresh original-slot first-frame receipt for its baseline.
+
+The healthy run verified the candidate's installed measurement and first-frame
+receipt in 5.426 seconds. In the second run the installed receipt passed and the
+supervisor withheld the first-frame message. At 35.029 seconds the deadline
+expired and QMP acknowledged one host reset. The original returned a verified
+first-frame receipt for a fresh challenge and boot UUID. The reset and
+restored receipt checks used the same QEMU process, VARS copy and disk overlay.
+Both runs preserved `BootOrder`, consumed `BootNext`, and preserved the source
+disk and reviewed VARS hashes.
+
+The earlier one-shot mode and both plain installed-receipt supervisor outcomes
+passed again. The readiness mode refused the legacy fault flag and an invalid
+deadline before creating state. Five native V test files passed. The guest
+fixture drove the production boot helper through the console graphics
+transition. Continuous desktop health supervision remains open.
+
+The scoped patch, binary digests, overlays, and all serial and QMP traces
+are retained in `~/.local/state/vinix/section18-readiness-supervisor.0jLzT5/proof`.
+The adjacent `readiness-supervisor.inventory.json` passed complete read-back
+of paths, bytes, sizes, modes, types and targets. Its SHA-256 is
+`8510fae65e6ce3cfb276e3263ab313323f6296ec10a4bb40e017a13f7aee2813`.
