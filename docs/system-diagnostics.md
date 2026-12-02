@@ -138,6 +138,22 @@ codes or process IDs. Kernel messages, command arguments, environment
 variables, application stdout and credentials are outside the journal schema.
 Application reports come from the desktop's owned process channels.
 
+## Filter by uptime within the current boot
+
+With `--current-boot`, `show` and `export` accept an inclusive lower bound
+`--uptime-from-ms MS`, an inclusive upper bound `--uptime-to-ms MS`, or both.
+The numbers match `uptime_ms` on each record. Use up to 19 decimal digits
+for a value between `0` and `9223372036854775807`. The lower bound must be
+at most the upper bound. Equal bounds select records with that exact uptime.
+The other journal filters and scope permissions still apply. Export returns
+counts by event type for the selected interval.
+
+```sh
+vinix-diagnostics show --system --current-boot --uptime-to-ms 90000
+vinix-diagnostics export --current-boot --kind process_crash \
+    --uptime-from-ms 60000 --uptime-to-ms 120000
+```
+
 ## Inspect a process or thread
 
 Use `inspect` for a single observation of a native, hosted or unsupervised

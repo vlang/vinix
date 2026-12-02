@@ -261,6 +261,12 @@ fn visit_record(line string, options ScanOptions, visit fn (Event)) {
 		|| (options.component != '' && record.component != options.component) {
 		return
 	}
+	if from := options.uptime_from_ms {
+		if record.uptime_ms < from { return }
+	}
+	if to := options.uptime_to_ms {
+		if record.uptime_ms > to { return }
+	}
 	kind := stored_kind(record.kind) or { return }
 	if wanted := options.kind {
 		if kind != wanted { return }
@@ -319,14 +325,22 @@ fn (j Journal) snapshot(dir int) ![2]File {
 @[params]
 pub struct ScanOptions {
 pub:
-	boot_id   string
-	kind      ?Kind
-	component string
+	boot_id        string
+	kind           ?Kind
+	component      string
+	uptime_from_ms ?i64
+	uptime_to_ms   ?i64
 }
 
 fn (options ScanOptions) validate() ! {
 	if options.boot_id != '' && !valid_boot_id(options.boot_id) {
 		return error('invalid diagnostics boot filter')
+	}
+	if options.uptime_from_ms != none || options.uptime_to_ms != none {
+		if options.boot_id == '' { return error('a boot identifier is required for diagnostics uptime bounds') }
+		from := options.uptime_from_ms or { i64(0) }
+		to := options.uptime_to_ms or { max_i64 }
+		if from < 0 || to < from { return error('diagnostics uptime bounds must be nonnegative and in order') }
 	}
 	if options.component != '' && !valid_component_name(options.component) {
 		return error('invalid diagnostics component filter')

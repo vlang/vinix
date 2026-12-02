@@ -95,6 +95,32 @@ fn test_boot_filter_keeps_legacy_rows_available_and_export_private() {
 	assert json_line(Event{ ...live, boot_id: 'forged' }) == ''
 }
 
+fn test_uptime_bounds_are_inclusive_and_boot_scoped() ! {
+	home := private_home()!
+	defer { os.rmdir_all(home) or {} }
+	journal := session(home)!
+	journal.append(event(.boot_started, 'init', 0, 0))!
+	boot := '00112233-4455-4677-8899-aabbccddeeff'
+	older := 'fedcba98-7654-4321-a234-56789abcdef0'
+	path := os.join_path(home, '.vinix-diagnostics', active_file)
+	base := event(.service_started, 'private-unit', 711, 0)
+	mut records := []string{}
+	for uptime in [i64(0), 19, 20, 30, 31, max_i64]! {
+		records << json_line(Event{ ...base, boot_id: boot, uptime_ms: uptime })
+	}
+	records << json_line(Event{ ...base, boot_id: older, uptime_ms: 20 })
+	records << json_line(Event{ ...base, uptime_ms: 20 })
+	os.write_file(path, records.join('\n') + '\n')!
+	assert journal.summary(boot_id: boot, uptime_from_ms: 20, uptime_to_ms: 30)!.events == [Count{.service_started, 2}]
+	assert journal.summary(boot_id: boot, uptime_to_ms: 0)!.events == [Count{.service_started, 1}]
+	assert journal.summary(boot_id: boot, uptime_from_ms: max_i64)!.events == [Count{.service_started, 1}]
+	assert journal.summary(boot_id: boot, uptime_from_ms: 21, uptime_to_ms: 29)!.events.len == 0
+	for options in [ScanOptions{uptime_from_ms: 0}, ScanOptions{boot_id: boot, uptime_to_ms: -1},
+		ScanOptions{boot_id: boot, uptime_from_ms: -1}, ScanOptions{boot_id: boot, uptime_from_ms: 30, uptime_to_ms: 20}] {
+		if _ := journal.summary(options) { assert false, 'accepted invalid uptime bounds' }
+	}
+}
+
 fn fill_for_rotation(active string) {
 	// Force the rotation edge without thousands of test-only sync calls.
 	fd := C.open(&char(active.str), C.O_RDWR | C.O_CLOEXEC, 0)

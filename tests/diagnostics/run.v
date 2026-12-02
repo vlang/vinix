@@ -8,6 +8,7 @@ fn main() {
 	mut binaries := []hwhost.RootBinary{}
 	mut files := []hwhost.RootFile{}
 	mut required := ['HWTEST START diagnostics', 'HWTEST DIAGNOSTICS FOLLOW PASS', 'HWTEST DIAGNOSTICS FILTER PASS',
+		'HWTEST DIAGNOSTICS UPTIME PASS',
 		'HWTEST PASS diagnostics']
 	if fixture := os.getenv_opt('VINIX_APP_DIAGNOSTICS_BINARY') {
 		binaries << hwhost.RootBinary{source: fixture, path: 'usr/bin/vinix-app-diagnostics-fixture'}
