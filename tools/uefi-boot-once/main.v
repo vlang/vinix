@@ -7,7 +7,9 @@ import os
 
 const usage = 'Usage
   vinix-uefi-boot-once review OVMF_VARS CURRENT_ESP NEXT_ESP
-  vinix-uefi-boot-once stage FINGERPRINT OVMF_VARS CURRENT_ESP NEXT_ESP NEW_VARS'
+  vinix-uefi-boot-once stage FINGERPRINT OVMF_VARS CURRENT_ESP NEXT_ESP NEW_VARS
+  vinix-uefi-boot-once review-promote OVMF_VARS CURRENT_ESP NEXT_ESP
+  vinix-uefi-boot-once stage-promote FINGERPRINT OVMF_VARS CURRENT_ESP NEXT_ESP NEW_VARS'
 
 struct Selection {
 	format        int = 1
@@ -23,7 +25,7 @@ struct Review {
 	fingerprint string
 }
 
-fn review(image []u8, current string, next string) !(Review, int) {
+fn select_slots(image []u8, current string, next string) !(Selection, Variables) {
 	current_esp := normalize_uuid(current)!
 	next_esp := normalize_uuid(next)!
 	if current_esp == next_esp {
@@ -52,16 +54,20 @@ fn review(image []u8, current string, next string) !(Review, int) {
 	if candidates.len != 1 {
 		return error('expected exactly one enabled Vinix boot option for the candidate EFI partition')
 	}
-	record := boot_next(candidates[0])
-	if vars.append_at + record.len > variable_region_end {
-		return error('firmware variable store has no space for BootNext')
-	}
 	selection := Selection{
 		source_sha256: sha256.hexhash(image.bytestr())
 		current_esp:   current_esp
 		next_esp:      next_esp
 		boot_order:    order
 		next_option:   candidates[0]
+	}
+	return selection, vars
+}
+
+fn review(image []u8, current string, next string) !(Review, int) {
+	selection, vars := select_slots(image, current, next)!
+	if vars.append_at + boot_next(selection.next_option).len > variable_region_end {
+		return error('firmware variable store has no space for BootNext')
 	}
 	fingerprint := sha256.hexhash(json2.encode(selection))
 	return Review{selection, fingerprint}, vars.append_at
@@ -85,6 +91,11 @@ fn run(args []string) ! {
 		println(json2.encode(plan))
 	} else if args.len == 6 && args[0] == 'stage' {
 		stage(args[1], args[2], args[3], args[4], args[5])!
+	} else if args.len == 4 && args[0] == 'review-promote' {
+		plan := plan_promotion(read_image(args[1])!, args[2], args[3])!
+		println(json2.encode(plan.review))
+	} else if args.len == 6 && args[0] == 'stage-promote' {
+		stage_promotion(args[1], args[2], args[3], args[4], args[5])!
 	} else {
 		return error(usage)
 	}

@@ -73,12 +73,16 @@ fn fixture_option(last u8, attributes u8) []u8 {
 }
 
 fn healthy_options(candidate_flags u8) []u8 {
+	return options_with_order(candidate_flags, [u8(1), 0, 10, 0])
+}
+
+fn options_with_order(candidate_flags u8, order []u8) []u8 {
 	mut image := fixture_image()
 	mut at := firmware_header_size + store_header_bytes
 	for row in [
 		fixture_record('Boot0001', fixture_option(0x78, 1)),
 		fixture_record('Boot000A', fixture_option(0x79, candidate_flags)),
-		fixture_record('BootOrder', [u8(1), 0, 10, 0]),
+		fixture_record('BootOrder', order),
 	] {
 		copy_bytes(mut image, at, row)
 		at += row.len
@@ -145,4 +149,100 @@ fn test_malformed_record_and_interrupted_firmware_writes_are_refused() {
 	image[at + 2] = 0x3f
 	put_le(mut image, at + 40, 4, 0xffffffff)
 	refuse_review(image, current_uuid, alternate_uuid, 'record bounds')
+}
+
+fn test_promotion_replaces_only_boot_order_and_keeps_the_old_default() ! {
+	image := options_with_order(1, [u8(1), 0, 42, 0, 10, 0, 0, 0])
+	legacy, at := review(image, current_uuid, alternate_uuid)!
+	plan := plan_promotion(image, current_uuid.to_upper(), alternate_uuid)!
+	assert plan.review.selection.operation == 'promote'
+	assert plan.review.selection.source_sha256 == legacy.selection.source_sha256
+	assert plan.review.selection.current_esp == current_uuid
+	assert plan.review.selection.next_esp == alternate_uuid
+	assert plan.review.selection.boot_order == [u16(1), 42, 10, 0]
+	assert plan.review.selection.proposed_boot_order == [u16(10), 1, 42, 0]
+	assert plan.review.selection.next_option == 10
+	assert plan.review.fingerprint != legacy.fingerprint
+	assert plan.review.fingerprint == plan_promotion(image, current_uuid, alternate_uuid)!.review.fingerprint
+
+	dir := os.join_path(os.temp_dir(), 'vinix-uefi-promotion-' + rand.uuid_v4())
+	os.mkdir(dir, mode: 0o700)!
+	defer { os.rmdir_all(dir) or {} }
+	input := os.join_path(dir, 'original.fd')
+	output := os.join_path(dir, 'promoted.fd')
+	os.write_file_array(input, image)!
+	stage_promotion(plan.review.fingerprint, input, current_uuid, alternate_uuid, output)!
+	assert os.stat(output)!.mode & 0o777 == 0o600
+	promoted := read_image(output)!
+	retired := read_variables(image)!.order_at + 2
+	replacement := fixture_record('BootOrder', [u8(10), 0, 1, 0, 42, 0, 0, 0])
+	assert promoted[..retired] == image[..retired]
+	assert image[retired] == 0x3f && promoted[retired] == 0x3c
+	assert promoted[retired + 1..at] == image[retired + 1..at]
+	assert promoted[at..at + replacement.len] == replacement
+	assert promoted[at + replacement.len..] == image[at + replacement.len..]
+	assert read_image(input)! == image
+	reversed := plan_promotion(promoted, alternate_uuid, current_uuid)!
+	assert reversed.review.selection.proposed_boot_order == [u16(1), 10, 42, 0]
+}
+
+fn refuse_promotion(image []u8, expected string) {
+	plan_promotion(image, current_uuid, alternate_uuid) or {
+		assert err.msg().contains(expected)
+		return
+	}
+	assert false, 'expected ${expected}'
+}
+
+fn test_promotion_refuses_missing_duplicate_or_pending_entries() ! {
+	refuse_promotion(options_with_order(1, [u8(1), 0]), 'missing from BootOrder')
+	refuse_promotion(options_with_order(1, [u8(1), 0, 10, 0, 10, 0]), 'duplicate boot option')
+	refuse_promotion(options_with_order(1, [u8(1), 0, 2, 0, 2, 0, 10, 0]), 'duplicate boot option')
+	mut image := healthy_options(1)
+	_, at := review(image, current_uuid, alternate_uuid)!
+	copy_bytes(mut image, at, fixture_record('Boot0010', fixture_option(0x79, 1)))
+	refuse_promotion(image, 'exactly one enabled')
+	copy_bytes(mut image, at, []u8{len: variable_region_end - at, init: 0xff})
+	copy_bytes(mut image, at, fixture_record('BootNext', [u8(10), 0]))
+	refuse_promotion(image, 'pending BootNext')
+	image[ftw_offset + 32] = 0xfe
+	refuse_promotion(image, 'fault-tolerant write queue')
+}
+
+fn test_promotion_requires_space_for_a_complete_replacement() ! {
+	mut image := healthy_options(1)
+	_, at := review(image, current_uuid, alternate_uuid)!
+	name := 'Scratch'
+	data_size := variable_region_end - at - record_header_bytes - wide(name).len - boot_next(10).len
+	copy_bytes(mut image, at, fixture_record(name, []u8{len: data_size}))
+	_, _ := review(image, current_uuid, alternate_uuid)!
+	refuse_promotion(image, 'no space for a replacement BootOrder')
+}
+
+fn test_promotion_refuses_stale_or_wrong_operation_approval_and_never_replaces_output() ! {
+	mut image := healthy_options(1)
+	legacy, _ := review(image, current_uuid, alternate_uuid)!
+	plan := plan_promotion(image, current_uuid, alternate_uuid)!
+	dir := os.join_path(os.temp_dir(), 'vinix-uefi-promotion-' + rand.uuid_v4())
+	os.mkdir(dir, mode: 0o700)!
+	defer { os.rmdir_all(dir) or {} }
+	input := os.join_path(dir, 'original.fd')
+	output := os.join_path(dir, 'promoted.fd')
+	os.write_file_array(input, image)!
+	stage_promotion(legacy.fingerprint, input, current_uuid, alternate_uuid, output) or {
+		assert err.msg().contains('differs from review')
+	}
+	assert !os.exists(output)
+	image[variable_region_end] = 0xfe
+	os.write_file_array(input, image)!
+	stage_promotion(plan.review.fingerprint, input, current_uuid, alternate_uuid, output) or {
+		assert err.msg().contains('differs from review')
+	}
+	assert !os.exists(output)
+	os.write_file(output, 'keep me')!
+	current := plan_promotion(image, current_uuid, alternate_uuid)!
+	stage_promotion(current.review.fingerprint, input, current_uuid, alternate_uuid, output) or {
+		assert err.msg().contains('output path already exists')
+	}
+	assert os.read_file(output)! == 'keep me'
 }

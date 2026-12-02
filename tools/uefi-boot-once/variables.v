@@ -18,6 +18,7 @@ const vinix_loader = '\\efi\\boot\\bootx64.efi'
 struct Variables {
 mut:
 	order     []u8
+	order_at  int
 	boots     map[u16][]u8
 	append_at int
 }
@@ -211,6 +212,7 @@ fn read_variables(image []u8) !Variables {
 					return error('invalid or duplicate BootOrder')
 				}
 				variables.order = data
+				variables.order_at = start - record_header_bytes
 			}
 			'OsIndications' {
 				if attributes != 7 || indications || data.len != 8 || le(data, 0, 8) != 0 {
@@ -235,8 +237,13 @@ fn read_variables(image []u8) !Variables {
 }
 
 fn boot_next(id u16) []u8 {
-	name := wide('BootNext')
-	mut record := []u8{len: align4(record_header_bytes + name.len + 2), init: 0xff}
+	return boot_variable('BootNext', [id])
+}
+
+fn boot_variable(variable string, options []u16) []u8 {
+	name := wide(variable)
+	data_size := options.len * 2
+	mut record := []u8{len: align4(record_header_bytes + name.len + data_size), init: 0xff}
 	for i in 0 .. record_header_bytes {
 		record[i] = 0
 	}
@@ -244,13 +251,15 @@ fn boot_next(id u16) []u8 {
 	record[2] = 0x3f
 	record[4] = 7
 	put_le(mut record, 36, 4, u64(name.len))
-	record[40] = 2
+	put_le(mut record, 40, 4, u64(data_size))
 	for i, byte in hex.decode(global_guid) or { panic(err) } {
 		record[44 + i] = byte
 	}
 	for i, byte in name {
 		record[record_header_bytes + i] = byte
 	}
-	put_le(mut record, record_header_bytes + name.len, 2, id)
+	for i, option in options {
+		put_le(mut record, record_header_bytes + name.len + i * 2, 2, option)
+	}
 	return record
 }
