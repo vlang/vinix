@@ -461,6 +461,33 @@ are in `~/.local/state/vinix/section18-group-mem.iZeVyO`. The verified
 sibling inventory has SHA-256
 `04df5d7a871c5923506f4f1d53f6003d6a1b166a2af96cb1718b58e7d0110d85`.
 
+### Group memory OOM qualification
+
+Revision `db6f54c63` passed on AArch64 HVF and x86-64 TCG with the retained
+`ad2b8822b` cgroup kernels. Both guests measured zero events and targets
+before enforcement. A single process killed by the leaf limit left one
+event and one target after exit and limit reset, with zeroes at the
+ancestor. With `memory.oom.group=1`, one event selected two processes.
+The global root showed unavailable counters, UID 1000 could read its real
+namespace root and the reader refused a same-device bind. Two consecutive
+1,000-read batches including `memory.events` kept slab classes flat. Both
+guests shut down on their own.
+
+All eight group reader cases, 81 Activity integration cases and 16 heap and
+lifetime cases passed. The tests checked both labels in all six desktop
+languages, a narrow scrolled Groups view and zero retained bytes over 24
+Groups refreshes. The standard hook published the static AArch64 app from
+the feature revision. The version marker `2940842753 18431176` matched the
+checksum of the executable served by the host package store. The
+read-back binary has SHA-256
+`f8e6e7bc0648edadc8a43cec7c9ef69b11104d68f3a01eb7f3bbff268a691d36`.
+Publication verification ended at the host sync endpoint.
+
+The source patch, kernel pins, guest workspaces, native logs and published
+app are in `~/.local/state/vinix/section18-group-oom.e3gE9k`. The verified
+sibling `.inventory.json` has SHA-256
+`a40d012a87e1afa8af257bb46ae99a6670482383dae18eec8cb6410caca23ef6`.
+
 ### Group swap qualification
 
 Revision `c8e262fc1` passed the `process-counts` fixture on AArch64 HVF
