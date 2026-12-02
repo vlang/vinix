@@ -2360,6 +2360,12 @@ Memory pressure
 activity.groups.cpu_throttles
 CPU throttle events
 -----
+activity.groups.cpu_user_time
+User CPU time
+-----
+activity.groups.cpu_system_time
+System CPU time
+-----
 activity.groups.cpu_throttle_time
 Scheduled CPU throttle time
 -----

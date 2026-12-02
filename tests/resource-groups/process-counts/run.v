@@ -36,6 +36,7 @@ fn main() {
 					text:   'VINIX-GROUP-DISK-IO'
 				}]
 				required:     ['HWTEST START process-counts', 'HWTEST GROUP DISK I/O PASS inclusive bytes and operations after exit',
+					'HWTEST CASE verified split CPU time after exit',
 					'HWTEST CASE group pressure reported CPU throttle events',
 					'HWTEST CASE verified scheduled CPU throttle time',
 					'HWTEST CASE verified finite and unlimited CPU quotas, periods and same-device bind refusal PASS',
@@ -48,6 +49,7 @@ fn main() {
 					'HWTEST CASE verified OOM counters refuse a same-device bind PASS',
 					'HWTEST CASE verified OOM policy 0 -> 1 -> 0, independent counters and same-device bind refusal PASS',
 					'HWTEST CASE verified hierarchical swap charge, configured limits and same-device bind refusal PASS',
+					'HWTEST CASE ordinary UID read its namespace root split CPU time PASS',
 					'HWTEST CASE ordinary UID read its namespace root pressure PASS',
 					'HWTEST CASE ordinary UID read its namespace root memory limits and events PASS',
 					'HWTEST CASE ordinary UID read its namespace root OOM counters PASS',

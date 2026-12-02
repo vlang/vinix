@@ -156,6 +156,22 @@ fn group_memory_controls(directory i32, device u64, buffer &u8) !MemoryControlCh
 	}
 }
 
+fn check_group_cpu_split(before activitygroupio.CpuTimes, after activitygroupio.CpuTimes) !(u64, u64) {
+	user_before := before.user_ns or { return error('group has no initial user CPU time') }
+	system_before := before.system_ns or { return error('group has no initial system CPU time') }
+	user_after := after.user_ns or { return error('group lost measured user CPU time after exit') }
+	system_after := after.system_ns or { return error('group lost measured system CPU time after exit') }
+	if user_after <= user_before || system_after <= system_before {
+		return error('CPU time did not grow in both modes: user ${user_before} -> ${user_after}, system ${system_before} -> ${system_after}')
+	}
+	total := after.usage_ns or { return error('group has no measured total CPU time') }
+	// cpu.stat floors the total and each component to microseconds separately.
+	if user_after + system_after > total || total - (user_after + system_after) > 1000 {
+		return error('split CPU time did not match the group total')
+	}
+	return user_after - user_before, system_after - system_before
+}
+
 fn check_group_cpu() ! {
 	ancestor := open_group(hierarchy)!
 	defer { C.close(ancestor) }
@@ -171,7 +187,8 @@ fn check_group_cpu() ! {
 	if activitygroupio.cpu_limit(ancestor, device, &data[0]) != none {
 		return error('global root exposed a configured CPU quota')
 	}
-	parent_before := activitygroupio.cpu_times(workload, device, false, &data[0]).usage_ns or {
+	initial_parent_cpu := activitygroupio.cpu_times(workload, device, false, &data[0])
+	parent_before := initial_parent_cpu.usage_ns or {
 		return error('workload has no measured CPU time')
 	}
 	initial_cpu := activitygroupio.cpu_times(descendant, device, false, &data[0])
@@ -204,13 +221,20 @@ fn check_group_cpu() ! {
 		return error('descendant lost measured CPU time after exit')
 	}
 	throttled_after := final_cpu.throttled_ns or { return error('descendant lost throttle duration after exit') }
-	parent_after := activitygroupio.cpu_times(workload, device, false, &data[0]).usage_ns or {
+	final_parent_cpu := activitygroupio.cpu_times(workload, device, false, &data[0])
+	parent_after := final_parent_cpu.usage_ns or {
 		return error('workload lost measured CPU time after exit')
 	}
 	if leaf_after <= leaf_before || parent_after < parent_before
 		|| parent_after - parent_before < leaf_after - leaf_before {
 		return error('unexpected inclusive CPU time: parent ${parent_before} -> ${parent_after}, leaf ${leaf_before} -> ${leaf_after}')
 	}
+	leaf_user, leaf_system := check_group_cpu_split(initial_cpu, final_cpu)!
+	parent_user, parent_system := check_group_cpu_split(initial_parent_cpu, final_parent_cpu)!
+	if parent_user + 1000 < leaf_user || parent_system + 1000 < leaf_system {
+		return error('ancestor has less CPU activity than its descendant in at least one mode')
+	}
+	report('HWTEST CASE verified split CPU time after exit: leaf ${leaf_user} user / ${leaf_system} system ns, ancestor ${parent_user} user / ${parent_system} system ns PASS')
 	after := group_pressure(descendant, device, &data[0])!
 	if after.cpu_throttles <= before.cpu_throttles {
 		return error('group pressure did not record CPU quota throttling')
@@ -705,6 +729,10 @@ fn check_child_namespace(group_fd i32, ancestor_fd i32, outside_identity i32, pa
 		return error('could not become the ordinary group reader')
 	}
 	check_identity('/proc/self', parent, '/')!
+	ordinary_cpu := activitygroupio.cpu_times(directory, device, true, &data[0])
+	if ordinary_cpu.user_ns == none || ordinary_cpu.system_ns == none {
+		return error('ordinary namespace member could not read its split CPU time')
+	}
 	if activitygroupio.charged_memory_bytes(directory, device, &data[0]) == none {
 		return error('ordinary namespace member could not read its group charge')
 	}
@@ -765,6 +793,7 @@ fn check_namespaces(group_fd i32, ancestor_fd i32) ! {
 	}
 	reap(pid, 0)!
 	expect_at(group_fd, 1, 1)!
+	report('HWTEST CASE ordinary UID read its namespace root split CPU time PASS')
 	report('HWTEST CASE ordinary UID read its namespace root memory charge PASS')
 	report('HWTEST CASE ordinary UID read its namespace root pressure PASS')
 	report('HWTEST CASE ordinary UID read its namespace root memory limits and events PASS')

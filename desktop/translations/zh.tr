@@ -2359,6 +2359,12 @@ activity.groups.memory_pressure
 activity.groups.cpu_throttles
 CPU 限流次数
 -----
+activity.groups.cpu_user_time
+用户态 CPU 时间
+-----
+activity.groups.cpu_system_time
+内核态 CPU 时间
+-----
 activity.groups.cpu_throttle_time
 CPU 预计限流时间
 -----

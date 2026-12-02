@@ -29,9 +29,10 @@ is refused while the verified siblings remain readable.
 
 The fixture also exercises Activity Monitor's cgroup CPU reader on the real
 controller files. A workload in a descendant runs and exits. Its measured CPU
-time remains in the ancestor and descendant counters. A cgroup namespace root
-can read its group's CPU time. The global root's placeholder and a same-device
-bind over `cpu.stat` are refused.
+time remains in the ancestor and descendant counters. The user and system
+components both increase and match the total to microsecond precision. UID
+1000 can read the split at its cgroup namespace root. The global root's
+placeholder and a same-device bind over `cpu.stat` are refused.
 
 The memory check commits 4 MiB of anonymous memory in a descendant and reads
 Activity Monitor's pressure snapshot from the descendant and its ancestor.

@@ -5,7 +5,7 @@ import desktop.activitygroupio
 import ui2
 
 const activity_group_top = 38
-const activity_group_height = 592
+const activity_group_height = 632
 const activity_group_empty_height = 22
 const activity_group_read_limit = 4096
 const activity_group_mount_limit = 32768
@@ -24,6 +24,8 @@ struct ActivityGroupCounts {
 struct ActivityGroupAccounting {
 	counts       ActivityGroupCounts
 	cpu_ns       ?u64
+	cpu_user_ns  ?u64
+	cpu_system_ns ?u64
 	cpu_throttled_ns ?u64
 	cpu_limit    ?activitygroupio.CpuLimit
 	memory_bytes ?u64
@@ -48,6 +50,8 @@ mut:
 	rss_bytes       ?u64 = u64(0)
 	count_text      string
 	cpu_text        string
+	cpu_user_text   string = '—'
+	cpu_system_text string = '—'
 	gpu_text        string
 	memory_text     string
 	memory_high_text        string = '—'
@@ -227,6 +231,8 @@ fn activity_group_read_accounting(path string, identity ActivityGroupIdentity, r
 	return ActivityGroupAccounting{
 		counts: counts
 		cpu_ns: cpu.usage_ns
+		cpu_user_ns: cpu.user_ns
+		cpu_system_ns: cpu.system_ns
 		cpu_throttled_ns: cpu.throttled_ns
 		cpu_limit: if siblings_verified { activitygroupio.cpu_limit(directory, identity.device, buffer) } else { none }
 		memory_bytes: pressure.memory_bytes
@@ -291,7 +297,7 @@ fn activity_group_time(value ?u64) string {
 	return '${time} s'
 }
 
-fn activity_group_throttle_time(value ?u64) string {
+fn activity_group_precise_time(value ?u64) string {
 	ns := value or { return '—' }
 	if ns == 0 || ns >= 10_000_000 { return activity_group_time(value) }
 	return activity_group_microseconds(ns / 1000)
@@ -348,7 +354,9 @@ fn (mut groups ActivityGroups) sample(monitor &ActivityMonitor, proc_root string
 			subtree := live.counts.subtree.str()
 			row.count_text = '${direct} / ${subtree}'
 			if cpu_ns := live.cpu_ns { cpu_time = cpu_ns }
-			row.cpu_throttle_time_text = activity_group_throttle_time(live.cpu_throttled_ns)
+			row.cpu_user_text = activity_group_precise_time(live.cpu_user_ns)
+			row.cpu_system_text = activity_group_precise_time(live.cpu_system_ns)
+			row.cpu_throttle_time_text = activity_group_precise_time(live.cpu_throttled_ns)
 			if limit := live.cpu_limit {
 				if quota := limit.quota_us { row.cpu_quota_text = activity_group_microseconds(quota) }
 				row.cpu_period_text = activity_group_microseconds(limit.period_us)
@@ -400,6 +408,8 @@ fn (mut groups ActivityGroups) clear() {
 			row.path.free()
 			row.count_text.free()
 			row.cpu_text.free()
+			row.cpu_user_text.free()
+			row.cpu_system_text.free()
 			row.gpu_text.free()
 			row.memory_text.free()
 			row.memory_high_text.free()
@@ -490,7 +500,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 	}
 	last := (scroll + viewport - activity_group_top) / activity_group_height + 1
 	end := if last < groups.rows.len { last } else { groups.rows.len }
-	mut children := frame_elements(2 + if end > first { (end - first) * 58 } else { 0 })
+	mut children := frame_elements(2 + if end > first { (end - first) * 62 } else { 0 })
 	if scroll < activity_group_top {
 		if groups.skipped > 0 {
 			count := groups.skipped.str()
@@ -533,9 +543,11 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 			children << ui2.label('', values[metric], ui2.rect(f64(x), f64(y + 38), f64(span), 20),
 				ui2.TextStyle{ color: body_text, size: 12 })
 		}
-		disk_values := [row.disk_read_text, row.disk_write_text, row.disk_read_ops_text,
+		detail_values := [row.cpu_user_text, row.cpu_system_text,
+			row.disk_read_text, row.disk_write_text, row.disk_read_ops_text,
 			row.disk_write_ops_text, row.disk_limit_devices_text]!
-		for metric, title in ['activity.inspector.io.disk_read', 'activity.inspector.io.disk_write',
+		for metric, title in ['activity.groups.cpu_user_time', 'activity.groups.cpu_system_time',
+			'activity.inspector.io.disk_read', 'activity.inspector.io.disk_write',
 			'activity.groups.disk_read_ops', 'activity.groups.disk_write_ops',
 			'activity.groups.disk_limit_devices']! {
 			span := inner / 2
@@ -543,7 +555,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 			top := y + 60 + (metric / 2) * 40
 			children << ui2.label('', tr(title), ui2.rect(f64(x), f64(top), f64(span), 18),
 				ui2.TextStyle{ color: body_muted, size: 11 })
-			children << ui2.label('', disk_values[metric], ui2.rect(f64(x), f64(top + 18), f64(span), 20),
+			children << ui2.label('', detail_values[metric], ui2.rect(f64(x), f64(top + 18), f64(span), 20),
 				ui2.TextStyle{ color: body_text, size: 12 })
 		}
 		pressure_values := [row.pressure_text(), row.io_throttles_text, row.cpu_throttles_text,
@@ -552,7 +564,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 			'activity.groups.cpu_throttles', 'activity.groups.cpu_throttle_time']! {
 			span := inner / 2
 			x := pad + (metric % 2) * span
-			top := y + 180 + (metric / 2) * 40
+			top := y + 220 + (metric / 2) * 40
 			children << ui2.label('', tr(title), ui2.rect(f64(x), f64(top), f64(span), 18),
 				ui2.TextStyle{ color: body_muted, size: 11 })
 			children << ui2.label('', pressure_values[metric], ui2.rect(f64(x), f64(top + 18), f64(span), 20),
@@ -580,7 +592,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 			if title == '' { continue }
 			span := inner / 2
 			x := pad + (metric % 2) * span
-			top := y + 260 + (metric / 2) * 40
+			top := y + 300 + (metric / 2) * 40
 			children << ui2.label('', tr(title), ui2.rect(f64(x), f64(top), f64(span), 18),
 				ui2.TextStyle{ color: body_muted, size: 11 })
 			children << ui2.label('', control_values[metric], ui2.rect(f64(x), f64(top + 18), f64(span), 20),

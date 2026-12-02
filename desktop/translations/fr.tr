@@ -2359,6 +2359,12 @@ Pression mémoire
 activity.groups.cpu_throttles
 Limitations CPU
 -----
+activity.groups.cpu_user_time
+Temps CPU utilisateur
+-----
+activity.groups.cpu_system_time
+Temps CPU système
+-----
 activity.groups.cpu_throttle_time
 Durée de bridage CPU prévue
 -----

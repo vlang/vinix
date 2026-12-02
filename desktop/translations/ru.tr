@@ -2360,6 +2360,12 @@ activity.groups.memory_pressure
 activity.groups.cpu_throttles
 Ограничения ЦП
 -----
+activity.groups.cpu_user_time
+Время ЦП в режиме пользователя
+-----
+activity.groups.cpu_system_time
+Время ЦП в режиме ядра
+-----
 activity.groups.cpu_throttle_time
 Запланированное время ограничения ЦП
 -----

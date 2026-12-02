@@ -59,6 +59,8 @@ fn verified_control_text(directory int, name &char, device u64, buffer &u8, capa
 pub struct CpuTimes {
 pub:
 	usage_ns     ?u64
+	user_ns      ?u64
+	system_ns    ?u64
 	throttled_ns ?u64
 }
 
@@ -103,7 +105,12 @@ pub fn cpu_times(directory int, device u64, root_path bool, buffer &u8) CpuTimes
 		C.close(limit)
 	}
 	data := verified_control_text(directory, c'cpu.stat', device, buffer, 256) or { return CpuTimes{} }
-	return CpuTimes{usage_ns: cpu_stat_usage(data), throttled_ns: cpu_stat_throttled(data)}
+	return CpuTimes{
+		usage_ns: cpu_stat_usage(data)
+		user_ns: cpu_stat_time(data, 'user_usec ')
+		system_ns: cpu_stat_time(data, 'system_usec ')
+		throttled_ns: cpu_stat_time(data, 'throttled_usec ')
+	}
 }
 
 fn cpu_stat_usage(data string) ?u64 {
@@ -113,9 +120,9 @@ fn cpu_stat_usage(data string) ?u64 {
 	return microseconds * 1000
 }
 
-fn cpu_stat_throttled(data string) ?u64 {
+fn cpu_stat_time(data string, prefix string) ?u64 {
 	if data.len == 0 || data[data.len - 1] != `\n` { return none }
-	microseconds := control_number(data, 'throttled_usec ')?
+	microseconds := control_number(data, prefix)?
 	if microseconds > max_u64 / 1000 { return none }
 	return microseconds * 1000
 }

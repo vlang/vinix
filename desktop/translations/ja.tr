@@ -2359,6 +2359,12 @@ activity.groups.memory_pressure
 activity.groups.cpu_throttles
 CPU 制限回数
 -----
+activity.groups.cpu_user_time
+ユーザー CPU 時間
+-----
+activity.groups.cpu_system_time
+システム CPU 時間
+-----
 activity.groups.cpu_throttle_time
 CPU 制限予定時間
 -----

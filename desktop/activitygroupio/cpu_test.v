@@ -3,12 +3,12 @@ module activitygroupio
 
 import os
 
-fn test_cpu_times_keep_both_counters_bound_to_the_verified_group() ! {
+fn test_cpu_times_keep_the_counters_bound_to_the_verified_group() ! {
 	root := os.join_path(os.temp_dir(), 'vinix-group-cpu-${os.getpid()}')
 	os.mkdir(root)!
 	defer { os.rmdir_all(root) or {} }
 	path := root + '/cpu.stat'
-	os.write_file(path, 'usage_usec 4250000\nthrottled_usec 1750000\n')!
+	os.write_file(path, 'usage_usec 4250000\nuser_usec 4000000\nsystem_usec 250000\nthrottled_usec 1750000\n')!
 	device := u64(os.stat(path)!.dev)
 	directory := open_directory(root)
 	assert directory >= 0
@@ -16,6 +16,7 @@ fn test_cpu_times_keep_both_counters_bound_to_the_verified_group() ! {
 	mut buffer := [256]u8{}
 	measured := cpu_times(directory, device, false, &buffer[0])
 	assert measured.usage_ns? == 4_250_000_000 && measured.throttled_ns? == 1_750_000_000
+	assert measured.user_ns? == 4_000_000_000 && measured.system_ns? == 250_000_000
 	assert cpu_times(directory, device + 1, false, &buffer[0]) == CpuTimes{}
 	assert cpu_times(directory, device, true, &buffer[0]) == CpuTimes{}
 	os.write_file(root + '/cpu.max', 'max 100000\n')!
@@ -23,6 +24,7 @@ fn test_cpu_times_keep_both_counters_bound_to_the_verified_group() ! {
 	os.write_file(path, 'usage_usec 42\n')!
 	legacy := cpu_times(directory, device, false, &buffer[0])
 	assert legacy.usage_ns? == 42000 && legacy.throttled_ns == none
+	assert legacy.user_ns == none && legacy.system_ns == none
 	os.write_file(path, 'usage_usec 42\nthrottled_usec 0\n')!
 	assert cpu_times(directory, device, false, &buffer[0]).throttled_ns? == 0
 	os.write_file(path, 'usage_usec 42\nthrottled_usec 7\nthrottled_usec 8\n')!
@@ -32,6 +34,18 @@ fn test_cpu_times_keep_both_counters_bound_to_the_verified_group() ! {
 	os.rename(path, path + '.renamed')!
 	os.symlink(path + '.renamed', path)!
 	assert cpu_times(directory, device, false, &buffer[0]) == CpuTimes{}
+}
+
+fn test_cpu_stat_times_distinguish_zero_from_missing_and_invalid_fields() {
+	assert cpu_stat_time('user_usec 0\nsystem_usec 7\n', 'user_usec ')? == 0
+	assert cpu_stat_time('user_usec 0\nsystem_usec 7\n', 'system_usec ')? == 7000
+	for invalid in ['', '-1', '7 8', ' 7', '18446744073709551616', '18446744073709552']! {
+		stat := 'user_usec ${invalid}\nsystem_usec 0\n'
+		assert cpu_stat_time(stat, 'user_usec ') == none
+		assert cpu_stat_time(stat, 'system_usec ')? == 0
+	}
+	assert cpu_stat_time('user_usec 7\nuser_usec 8\n', 'user_usec ') == none
+	assert cpu_stat_time('system_usec 7', 'system_usec ') == none
 }
 
 fn test_cpu_limit_reads_only_the_verified_control_and_distinguishes_max() ! {

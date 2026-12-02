@@ -63,6 +63,7 @@ fn test_activity_groups_match_full_path_and_sample_identity() ! {
 	assert b.disk_read_ops_text == '—' && b.disk_write_ops_text == '—'
 	assert b.disk_limit_devices_text == '—'
 	assert b.pressure_text() == '—' && b.cpu_throttles_text == '—' && b.io_throttles_text == '—'
+	assert b.cpu_user_text == '—' && b.cpu_system_text == '—'
 	assert b.cpu_throttle_time_text == '—'
 	assert b.cpu_quota_label() == '—' && b.cpu_period_text == '—'
 	assert b.memory_high_text == '—' && b.memory_limit_text == '—'
@@ -158,6 +159,7 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	live := app.groups.rows[0].live?
 	assert live.counts == ActivityGroupCounts{12, 16}
 	assert live.cpu_ns? == 9_250_000_000
+	assert live.cpu_user_ns? == 9_000_000_000 && live.cpu_system_ns? == 250_000_000
 	assert live.cpu_throttled_ns? == 1_750_000_000
 	assert live.cpu_limit?.quota_us? == 25000 && live.cpu_limit?.period_us == 100000
 	assert live.memory_bytes? == 4194304
@@ -175,6 +177,7 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	assert live.tasks.peak? == 101 && live.tasks.denials? == 13
 	assert app.groups.rows[0].count_text == '12 / 16'
 	assert app.groups.rows[0].cpu_text == '9.25 s'
+	assert app.groups.rows[0].cpu_user_text == '9.00 s' && app.groups.rows[0].cpu_system_text == '0.25 s'
 	assert app.groups.rows[0].cpu_throttle_time_text == '1.75 s'
 	assert app.groups.rows[0].memory_text == human_size(4194304)
 	assert app.groups.rows[0].disk_read_text == human_size(4096)
@@ -186,13 +189,17 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	body := activity_views_element(tree, 'activity.groups') or { panic('missing group summary') }
 	assert body.children.any(it.text == tr('activity.groups.live_count'))
 	assert body.children.any(it.text == tr('activity.groups.live_cpu'))
+	assert body.children.any(it.text == tr('activity.groups.cpu_user_time') && it.frame.y == f64(activity_group_top + 60))
+	assert body.children.any(it.text == tr('activity.groups.cpu_system_time') && it.frame.y == f64(activity_group_top + 60))
+	assert body.children.any(it.text == '9.00 s' && it.frame.y == f64(activity_group_top + 78))
+	assert body.children.any(it.text == '0.25 s' && it.frame.y == f64(activity_group_top + 78))
 	assert body.children.any(it.text == tr('activity.groups.live_memory'))
 	assert body.children.any(it.text == tr('activity.inspector.io.disk_write'))
 	assert body.children.any(it.text == tr('activity.inspector.io.disk_read') && it.frame.y > f64(activity_group_top + 38))
-	assert body.children.any(it.text == tr('activity.groups.disk_read_ops') && it.frame.y == f64(activity_group_top + 100))
-	assert body.children.any(it.text == tr('activity.groups.disk_write_ops') && it.frame.y == f64(activity_group_top + 100))
-	assert body.children.any(it.text == '1' && it.frame.y == f64(activity_group_top + 118))
-	assert body.children.any(it.text == '2' && it.frame.y == f64(activity_group_top + 118))
+	assert body.children.any(it.text == tr('activity.groups.disk_read_ops') && it.frame.y == f64(activity_group_top + 140))
+	assert body.children.any(it.text == tr('activity.groups.disk_write_ops') && it.frame.y == f64(activity_group_top + 140))
+	assert body.children.any(it.text == '1' && it.frame.y == f64(activity_group_top + 158))
+	assert body.children.any(it.text == '2' && it.frame.y == f64(activity_group_top + 158))
 	assert body.children.any(it.text == tr('activity.groups.disk_limit_devices'))
 	assert body.children.any(it.text == tr('activity.groups.memory_pressure'))
 	assert body.children.any(it.text == tr('activity.groups.cpu_throttles'))
@@ -232,11 +239,11 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	assert app.groups.rows[0].live?.oom_policy? == .whole_group
 	begin_frame_elements()
 	narrow := app.groups.build(440, app.groups.content_height(), 120, 400)
-	limit_top := f64(activity_group_top + 140)
+	limit_top := f64(activity_group_top + 180)
 	assert narrow.children.any(it.text == tr('activity.groups.disk_limit_devices')
 		&& it.frame.y == limit_top && it.frame.x + it.frame.width <= 220)
 	assert narrow.children.any(it.text == '2' && it.frame.y == limit_top + 18 && it.frame.x < 220)
-	oom_top := f64(activity_group_top + 380)
+	oom_top := f64(activity_group_top + 420)
 	assert narrow.children.any(it.text == tr('activity.groups.memory_oom_events')
 		&& it.frame.y == oom_top && it.frame.x + it.frame.width <= 220)
 	assert narrow.children.any(it.text == tr('activity.groups.memory_oom_targets')
@@ -407,6 +414,10 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	os.write_file(cpu_file, 'usage_usec 0\nthrottled_usec 7\n')!
 	app.groups.sample(&app.monitor, proc_root)
 	assert app.groups.rows[0].cpu_throttle_time_text == '7 µs'
+	assert app.groups.rows[0].cpu_user_text == '—' && app.groups.rows[0].cpu_system_text == '—'
+	os.write_file(cpu_file, 'usage_usec 7\nuser_usec 0\nsystem_usec 7\n')!
+	app.groups.sample(&app.monitor, proc_root)
+	assert app.groups.rows[0].cpu_user_text == '0.00 s' && app.groups.rows[0].cpu_system_text == '7 µs'
 	os.write_file(cpu_file, 'usage_usec 0\nthrottled_usec 0\n')!
 	app.groups.sample(&app.monitor, proc_root)
 	assert app.groups.rows[0].live?.cpu_ns? == 0
@@ -479,6 +490,7 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	os.symlink(cpu_file + '.moved', cpu_file)!
 	app.groups.sample(&app.monitor, proc_root)
 	assert app.groups.rows[0].live?.cpu_ns == none
+	assert app.groups.rows[0].live?.cpu_user_ns == none && app.groups.rows[0].live?.cpu_system_ns == none
 	assert app.groups.rows[0].live?.cpu_throttled_ns == none
 	assert app.groups.rows[0].count_text == '12 / 16'
 	begin_frame_elements()
@@ -517,7 +529,7 @@ fn test_activity_groups_distinguish_global_root_from_group_namespace_root() ! {
 	defer { os.rmdir_all(workspace) or {} }
 	count_file := workspace + '/' + activity_group_count_file
 	os.write_file(count_file, 'direct 12\nsubtree 16\n')!
-	os.write_file(workspace + '/cpu.stat', 'usage_usec 0\nthrottled_usec 0\n')!
+	os.write_file(workspace + '/cpu.stat', 'usage_usec 0\nuser_usec 0\nsystem_usec 0\nthrottled_usec 0\n')!
 	os.write_file(workspace + '/io.stat', '')!
 	os.write_file(workspace + '/pids.current', '42\n')!
 	os.write_file(workspace + '/pids.peak', '68\n')!
@@ -528,6 +540,8 @@ fn test_activity_groups_distinguish_global_root_from_group_namespace_root() ! {
 	mut buffer := []u8{len: activity_group_read_limit}
 	defer { unsafe { buffer.free() } }
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_ns == none
+	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_user_ns == none
+	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_system_ns == none
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_throttled_ns == none
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_limit == none
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.disk_io == none
@@ -548,6 +562,8 @@ fn test_activity_groups_distinguish_global_root_from_group_namespace_root() ! {
 	oom := activity_group_read_accounting(workspace, identity, true, buffer.data)?.memory_oom
 	assert oom.events? == 1 && oom.kill_targets? == 4
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_ns? == 0
+	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_user_ns? == 0
+	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_system_ns? == 0
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_throttled_ns? == 0
 	root_cpu_limit := activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_limit?
 	assert root_cpu_limit.quota_us == none && root_cpu_limit.period_us == 100000
@@ -571,9 +587,11 @@ fn test_activity_group_labels_are_available_in_each_desktop_language() {
 		assert table['activity.groups.disk_read_ops'] != table['activity.inspector.io.disk_read']
 		assert table['activity.groups.disk_write_ops'] != table['activity.inspector.io.disk_write']
 		assert table['activity.groups.memory_oom_largest_process'] != table['activity.groups.memory_oom_whole_group']
+		assert table['activity.groups.cpu_user_time'] != table['activity.groups.cpu_system_time']
 		for key in ['activity.view.groups', 'activity.groups.scope', 'activity.groups.skipped',
 			'activity.groups.rss', 'activity.groups.live_count', 'activity.groups.sampled_count',
 			'activity.groups.live_cpu', 'activity.groups.sampled_cpu', 'activity.groups.live_memory',
+			'activity.groups.cpu_user_time', 'activity.groups.cpu_system_time',
 			'activity.groups.memory_pressure', 'activity.groups.cpu_throttles', 'activity.groups.cpu_throttle_time',
 			'activity.groups.cpu_quota', 'activity.groups.cpu_period',
 			'activity.groups.io_throttles',
@@ -593,10 +611,10 @@ fn test_activity_group_labels_are_available_in_each_desktop_language() {
 			text := table[key]
 			assert text != ''
 			assert text.contains('{0}') == (key == 'activity.groups.skipped')
-			if key == 'activity.groups.disk_limit_devices' {
+			if key in ['activity.groups.disk_limit_devices', 'activity.groups.cpu_user_time', 'activity.groups.cpu_system_time']! {
 				for face in fonts {
 					if face.size == 11 && face.raster_scale == 1 && !face.bold && !face.mono {
-						assert face.text_width(text) <= 208
+						assert face.text_width(text) <= 208, '${language.code()} ${key}: label exceeds its column'
 					}
 				}
 			}
