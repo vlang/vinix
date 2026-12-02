@@ -469,3 +469,23 @@ The production stage, input APKs and indexes, fixture ISOs and logs are in
 sibling `.inventory.json` covers the complete retained workspace. Its
 SHA-256 is
 `de5a3e4df04889bd8cdab74535bef835019514a8e4220840539675e6490f91ec`.
+
+### LibreOffice runtime verification
+
+The AArch64 production stage at `ed354e595` recorded 281 source APKs from
+Alpine v3.22. The manifest's Writer `25.2.5.2-r0` hash matched the downloaded
+APK and its declared license was `MPL-2.0`. Replaying the receipt from the
+downloaded archives produced identical bytes, and a repeat production run
+reused the cached stage.
+[Alpine LibreOffice Writer package](https://pkgs.alpinelinux.org/package/v3.22/community/aarch64/libreoffice-writer)
+
+The unbooted ISO fixture matched the program binary, license notice, Writer
+library and GTK 3 plugin to their APKs. It excluded the deliberately replaced
+Python interpreter from the match list. Repeat manifests were identical.
+All four native receipt and image manifest test files passed, and older
+AArch64 and x86-64 Python fixture manifests still verified.
+
+The production stage, source APKs and indexes, ISO fixtures and logs are
+retained in `~/.local/state/vinix/section18-libreoffice-provenance.kEhhdH`.
+The verified sibling `.inventory.json` has SHA-256
+`2deaca08e322446f2586fea21b76aeacd4fadc15ac89165ee0455c78a80d659b`.
