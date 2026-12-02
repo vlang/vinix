@@ -139,6 +139,26 @@ The evidence and executable are under
 receipt beside that directory has SHA-256
 `edb9646a85b6e0c595492cb722fccae9762fbb8a78320fb5b74cfcd011af3a56`.
 
+### Live group count qualification
+
+Activity Monitor revision `ad2b8822b` passed 78 integration cases and all
+15 heap cases. The Groups checks exercised a misleading mount, stale PID
+identity, a changed membership path, malformed counts and a substituted
+symlink. Twenty-four live count sampling and drawing cycles retained zero
+bytes. The post-commit hook built and published the AArch64 app.
+
+The AArch64 and x86-64 production kernels built from `fab0c9b73` with the
+procfs and cgroup changes in `ad2b8822b`. Both QEMU fixtures matched the
+reported device and inode against the real file through migration and
+checked the PID and cgroup namespace boundaries. Each passed two consecutive
+1,000-read batches with unchanged slab counts.
+
+The verified archive is
+`~/.local/state/vinix/section18-activity-cgroup-live/activity-cgroup-live.tar.zst`
+with SHA-256
+`ac22dfc57f09968758ddf72bcfb33447e32bc9cf241e09adbe22200419f996f1`.
+It contains the kernel builds, guest workspaces, host tests and published app.
+
 ### Activity heap fixtures
 
 Revision `844c97f4b` gives the Startup Apps and preference heap fixtures
