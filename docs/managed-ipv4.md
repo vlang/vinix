@@ -287,6 +287,30 @@ logs are in `~/.local/state/vinix/section18-ipv4-cancel.fsXRr5`. The verified
 sibling `.inventory.json` has SHA-256
 `4ab0bdfdc996a603050260e4556b623fecdcdf5498e9add9174b6e596b089133`.
 
+### IPv4 trial status qualification
+
+Revision `620c1652b` passed the native administrator routing, shipped action
+and IPv4 tests. The `managed-ipv4-cancel` and `managed-ipv4-trial` scenarios
+passed on AArch64 HVF and x86-64 TCG with the retained live-profile kernels.
+Both guests checked the exact active fingerprint, remaining interval,
+inactive and superseded states, and direct and authenticated access.
+The audit recorded allowed and denied requests without the fingerprint.
+Confirmation, cancellation, and deadline restoration passed.
+
+The packaged OpenSSH replay on both architectures reconnected to the trial
+address, fetched status and confirmed with its returned fingerprint. It
+then queried an inactive state from the restored address after a separate
+trial expired. The guest independently checked the two status reads in
+the audit under the SSH login UID.
+
+The final account cases rebuilt their guest fixture and reused the same
+linked tools as the first runs. Those tools include a concurrent SSH
+readiness change. The compiled workspaces, commands, earlier fixture
+failures, source patch and SSH transcripts are in
+`~/.local/state/vinix/section18-ipv4-trial-status.VmfP9u`. The verified
+sibling `.inventory.json` has SHA-256
+`903012002554c6e753c7d2b67c672ae4eac0dc6d5bbe391d4111da9f99219c9e`.
+
 ### SSH reconnect during a live trial
 
 On AArch64 HVF and x86-64 TCG, host OpenSSH connected to the packaged
