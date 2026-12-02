@@ -48,9 +48,14 @@ while SSH stayed connected. Host and guest used the same physical machine.
 
 The headless compositor recorded local share approval, control revocation
 on physical keyboard input, and the stop events from switching user and
-viewer disconnect. The private journal uses a fixed component and four
-event kinds with zero PID and value. Export includes aggregate counts.
+viewer disconnect. The private journal uses a fixed component, with zero
+PID and numeric detail. Export includes aggregate counts.
 [Sharing activity](remote-screen-sharing.md#review-sharing-activity)
+
+The same journal now records local approvals to send or receive clipboard
+text or files, and to receive an audio clip. Native compositor tests checked
+the approval counts, fixed fields and owner-only journal mode.
+[Transfer approval journal qualification](remote-screen-sharing.md#transfer-approval-journal-qualification)
 
 The outbound file offer also passed through packaged OpenSSH on AArch64
 and x86-64. The ordinary account that owned the share downloaded the exact
@@ -116,7 +121,8 @@ checks covered writes during replay and journal rotation.
 `vinix-diagnostics tail N` selects up to 256 of the most recent matching
 private journal records and emits them in journal order. Native tests
 covered filtering across both retained files, bounded reads and ordinary
-account scope.
+account scope. The x86-64 guest also checked exact system and session tail
+results and enforced root access to the system journal.
 [Retained journal tail qualification](system-diagnostics.md#retained-journal-tail-qualification)
 
 Kind and component selection passed on each guest architecture. The
@@ -263,7 +269,7 @@ localized label. The standard hook published the AArch64 app.
 [Activity Monitor group CPU throttle time](../tests/activity-monitor/README.md#group-cpu-throttle-time-qualification)
 
 The Groups view also shows the verified CPU quota and period from `cpu.max`.
-The AArch64 guest checked finite and unlimited quotas and refusal of a
+Both guest architectures checked finite and unlimited quotas and refusal of a
 mounted substitute. Native desktop tests checked readback, missing and
 malformed control data, and all six desktop languages. The standard hook
 published the AArch64 app.
@@ -377,6 +383,13 @@ Both architectures used packaged OpenSSH to validate a listener reload.
 Invalid settings left the old port serving, and valid settings moved the
 listener to the new port under the same PID. An established authenticated
 session carried traffic across the change. [Managed listener reload](../tests/network/managed-ssh/README.md#configuration-reload-qualification)
+
+`vinix-admin services ssh-check` validates the OpenSSH configuration and host
+keys through an audited administrator action. Both guest architectures
+checked valid and invalid inputs, missing keys and ordinary account refusal.
+An authenticated session and the managed listener stayed active during the
+checks.
+[Managed SSH configuration preflight](../tests/network/managed-ssh/README.md#configuration-preflight-qualification)
 
 At `d28746c95`, the standard account stager built and installed static
 `vinix-admin`, `vinix-system` and `vinix-security-events` for AArch64 and

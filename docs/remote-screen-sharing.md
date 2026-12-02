@@ -388,3 +388,19 @@ The complete results, source patch and input checksums are retained in
 `~/.local/state/vinix/section18-screen-cancel.xIu802`. The verified sibling
 `.inventory.json` has SHA-256
 `70e62f1d24799e261861b2867cd7b91fc3bd0ba49153196a22738c49096ee915`.
+
+### Transfer approval journal qualification
+
+Revision `f324c62f0` passed all ten native headless compositor cases. The
+clipboard, file and audio tests checked exact event counts at the local
+approval points. Attempts made with the panel closed, remote pointer input,
+and repeats while a transfer was pending left those counts unchanged. The
+tests checked owner-only journal permissions and the fixed fields against
+fixture text, file names and payloads.
+
+The RFB transport suite and all 13 manual-free journal tests also passed.
+The compositor suites used a private RAM-backed staging directory after the
+standard wrapper ran out of disk scratch space. The source patch, input
+hashes and logs are in `~/.local/state/vinix/section18-share-transfer-audit.7RSd6W`.
+The verified sibling `.inventory.json` has SHA-256
+`04a8a566aaae3f2bbe5c9786eb6a38452a69cc7d465444cac8d353ceb36a9d9d`.
