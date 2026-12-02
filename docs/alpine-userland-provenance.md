@@ -516,3 +516,20 @@ The production stage, source APKs and indexes, ISO fixtures and logs are
 retained in `~/.local/state/vinix/section18-libreoffice-provenance.kEhhdH`.
 The verified sibling `.inventory.json` has SHA-256
 `2deaca08e322446f2586fea21b76aeacd4fadc15ac89165ee0455c78a80d659b`.
+
+### Nested QEMU system verification
+
+The production AArch64 stage at `2fd671bcd` recorded 56 Alpine v3.21 APKs.
+The emulator and image tool were both `9.1.2-r1`, and the emulator's APK
+declared `GPL-2.0-only AND LGPL-2.1-only`. Replaying the receipt from the
+selected archives and rerunning the staging script produced identical bytes.
+
+The unbooted ISO matched both executables to their APKs, omitted the replaced
+X11 library from the matches, and inventoried the host firmware at its
+staged digest. Consecutive captures returned identical manifests. All four
+native test files passed, and earlier AArch64 and x86-64 manifests verified.
+
+The production stage, source APKs, firmware input pins, fixture ISOs and
+logs are retained in `~/.local/state/vinix/section18-qemu-prov.ymdQKW`.
+The verified sibling `.inventory.json` has SHA-256
+`8a78d18c4b77fde69d860541eb577d348a6ef36cb70def9f52c3aaacdd780ed3`.
