@@ -216,9 +216,9 @@ The source patch, binaries, guest logs, and saved reports are retained in
 ### Offline audit comparison verification
 
 Revision `abb9f01b2` compared the saved AArch64 and x86-64 OpenSSH audits
-with SSH unavailable. For each architecture the first apply resolved the
-requested package and its dependency on the first host and returned 3.
-The second apply resolved both rows on the second host and returned 0.
+with SSH unavailable. Comparison after the first apply reported that both
+locked packages on the first host now matched and returned 3. Comparison
+after the second apply resolved both rows on the second host and returned 0.
 Comparing the final capture to the baseline reported all four missing rows as
 introduced drift. Each comparison preserved the recorded generations.
 
