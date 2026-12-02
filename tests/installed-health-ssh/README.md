@@ -123,3 +123,22 @@ inventory has SHA-256
 `d8c32dca1c360e5901ea84914a4e2d66259fcbd4c633114e2fe488861787fbda`.
 The signed backing disk and promotion receipt remain in the prior
 workspaces named by the retained input pins.
+
+### Combined health and template qualification
+
+Revision `ac155bf61` passed the native OVMF and system update tests.
+The loopback OpenSSH runner used retained signed readiness evidence and
+controlled broker replies. It accepted three healthy samples, rejected
+a stall, and preserved a competing template selection made during the
+last sample. A stale selector approval failed before SSH.
+
+The accepted selection prepared a writable image matching the earlier
+offline promotion byte for byte. Two x86-64 TCG cold boots from those
+bytes selected the candidate and returned fresh verified first-frame
+receipts. The retained signed disk and the prepared input kept their
+digests.
+
+The tested tools, input pins, SSH transcript, selector states and QEMU
+logs are in `~/.local/state/vinix/section18-health-selection.S2FTYm`.
+The verified sibling inventory has SHA-256
+`85c89c4ffb3092f412acb303c98ec9fc23315f0311c4fb35380cf0e28904bf96`.
