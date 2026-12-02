@@ -69,6 +69,13 @@ pub fn private_directory(path string) bool {
 	return owned_directory(path, uid, true)
 }
 
+// A read-only client can inspect the caller's existing broker without
+// creating a runtime directory when there is no desktop session.
+pub fn existing_private_directory(path string) bool {
+	uid := u32(C.getuid())
+	return trusted_parent(path, uid) && owned_directory(path, uid, true)
+}
+
 // The authentication service routes authorized lifecycle calls to an existing
 // ordinary broker. It never trusts runtime overrides or creates paths as root.
 pub fn service_control_directory(uid u32) ?string {

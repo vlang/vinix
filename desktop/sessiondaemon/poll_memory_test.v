@@ -93,7 +93,7 @@ fn test_broker_idle_replies_keep_no_request_allocations() {
 	C.vinix_heap_begin()
 	for _ in 0 .. 100 {
 		assert !daemon.notifications.tick(100, 0)
-		for command in ['ping', 'policy', 'history', 'take', 'services', 'service.status']! {
+		for command in ['ping', 'policy', 'history', 'take', 'desktop.health', 'services', 'service.status']! {
 			reply := daemon.handle(peer, command, true) or { panic(err) }
 			if reply != 'ok' && reply != 'empty' { unsafe { reply.free() } }
 		}

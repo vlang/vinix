@@ -58,6 +58,7 @@ const session_routes = [
 	SessionRoute{.service_enable, session_handle_service_enable, false},
 	SessionRoute{.service_status, session_handle_service_status, false},
 	SessionRoute{.service_authorized, session_handle_service_authorized, false},
+	SessionRoute{.desktop_health, session_handle_desktop_health, false},
 	SessionRoute{.shutdown, session_handle_shutdown, false},
 ]!
 
@@ -405,6 +406,9 @@ fn session_handle_policy_set(mut daemon SessionDaemon, mut request SessionReques
 }
 
 fn session_handle_take(mut daemon SessionDaemon, mut _ SessionRequest) !string {
+	// In production only the compositor event loop takes actions over the
+	// inherited control connection, even when the action queue is empty.
+	daemon.desktop_polled_ms = sessionipc.monotonic_millis()
 	if daemon.queue_count == 0 { return 'empty' }
 	a := unsafe { &daemon.queue[0] }
 	mut w := &sessioncore.Writer{}

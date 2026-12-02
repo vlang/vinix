@@ -47,6 +47,7 @@ fn test_services_file_chooser_import_and_remove_keep_authorization_and_disabled_
 		sessionipc.session_close_control()
 	}
 	session_test_wait()
+	assert sessionipc.desktop_health() == .starting
 	mut untrusted := os.new_process(binary)
 	untrusted.set_args(['--session-control', 'service.import', 'example.service', unit, '0'])
 	untrusted.run()
@@ -61,6 +62,7 @@ fn test_services_file_chooser_import_and_remove_keep_authorization_and_disabled_
 	assert d.hub.service_import
 	assert session_call_ok('dialog.result', [C.getpid().str(), 'linux-service', unit])
 	d.poll_shell_services()
+	assert sessionipc.desktop_health() == .responsive
 	assert !d.hub.service_import && d.hub.service_count == 1
 	assert d.hub.service_names[0].str() == 'example.service'
 	assert !d.hub.service_enabled[0]

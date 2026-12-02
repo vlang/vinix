@@ -43,6 +43,8 @@ mut:
 	operation_lease    int
 	service_leases     [32]int
 	diagnostics        diagnosticlog.Journal
+	desktop_started_ms i64
+	desktop_polled_ms  i64
 }
 
 struct SessionDialogTicket {
@@ -154,6 +156,7 @@ pub fn run(home string, control int) {
 		record.free()
 	}
 	if !sessionipc.session_send_message(control, 'ready') { return }
+	daemon.desktop_started_ms = sessionipc.monotonic_millis()
 	mut activity := &activityhistory.Collector{}
 	defer { unsafe { free(activity) } }
 	for {

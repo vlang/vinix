@@ -21,6 +21,7 @@ fn main() {
 			about:    'standalone session services, retry budget and private diagnostics'
 			arches:   ['aarch64', 'x86_64']
 			required: ['HWTEST START session-services', 'SERVICE CHECK: three failed spawns',
+				'SERVICE CHECK: desktop health starting, responsive, stalled, recovered and unavailable PASS',
 				'HWTEST PASS session-services']
 			ending:   .running
 			timeout:  90

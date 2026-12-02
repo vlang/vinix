@@ -87,6 +87,7 @@ pub const commands = [
 	Command{'diagnostics', 'show', [], '/usr/bin/vinix-diagnostics', ['show'], false},
 	Command{'diagnostics', 'export', [], '/usr/bin/vinix-diagnostics', ['export'], false},
 	Command{'diagnostics', 'follow', ['SECONDS'], '/usr/bin/vinix-diagnostics', ['follow'], false},
+	Command{'diagnostics', 'desktop-health', [], '/usr/bin/vinix-session', ['--desktop-health'], false},
 	Command{'diagnostics', 'inspect', ['PID'], '/usr/bin/vinix-diagnostics', ['inspect'], false},
 	Command{'diagnostics', 'observe', ['PID', 'SECONDS'], '/usr/bin/vinix-diagnostics', ['observe'], false},
 	Command{'diagnostics', 'stack', ['PID'], '/usr/bin/vinix-diagnostics', ['stack'], false},

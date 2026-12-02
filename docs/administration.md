@@ -16,7 +16,7 @@ session, use `ssh -t` when a command needs an interactive password prompt.
 | `updates` | `status` shows the installed image and any cached release notice. `list`, `review-upgrade`, `apply-upgrade FINGERPRINT` manage application updates | Package service read permissions. Applying a reviewed change requires an administrator password or root |
 | `updates` | `trial-receipt CHALLENGE` records the release and selected file digests from a [live trial boot](system-update-review.md#verify-the-live-trial-boot) | Read access to the trial guest's RAM root |
 | `policy` | `show`, `review FILE`, `apply FINGERPRINT FILE` manage application policy | Package service read permissions. Applying a reviewed change requires an administrator password or root |
-| `diagnostics` | `show` and `export` read logs. `inspect PID`, `observe PID SECONDS`, `stack PID`, `failures` and `crashes` read process snapshots, observations, user stacks and retained failures | Own session logs for ordinary users, system logs for root, and kernel process-inspection permissions for process reports |
+| `diagnostics` | `show` and `export` read logs. `desktop-health` checks the caller's desktop event loop. `inspect PID`, `observe PID SECONDS`, `stack PID`, `failures` and `crashes` read process snapshots, observations, user stacks and retained failures | Own session logs and desktop health for ordinary users, system logs for root, and kernel process-inspection permissions for process reports |
 
 `vinix-admin services status` shows service names, process state, PID, and both
 the configured and current requests to run. Use `start NAME` or `stop NAME` to
@@ -81,6 +81,19 @@ Use `vinix-diagnostics stack PID --thread TID` to sample a specific thread.
 `vinix-admin diagnostics failures` lists recent signal deaths and nonzero exits.
 `vinix-admin diagnostics crashes` reads retained user stacks for fatal CPU faults.
 [Process and thread diagnostics](system-diagnostics.md#inspect-a-process-or-thread)
+
+Run `vinix-admin diagnostics desktop-health` as the account that owns the
+desktop session, locally or over an authenticated SSH connection. The version
+1 JSON result contains a `state` field. The command exits successfully for
+`responsive`, when the session broker received a desktop event-loop poll less
+than five seconds ago through their private inherited connection.
+`starting` covers the first five seconds before the first poll. `stalled`
+means the broker is reachable and the poll deadline elapsed. `unavailable`
+covers an absent, shutting down, unresponsive or older broker. These three
+states exit with status 1. Output is limited to the schema version and state.
+A supervisor can sample it repeatedly. First-frame receipts cover the
+installed-boot check.
+[Installed boot receipts](system-update-review.md)
 
 For package upgrades, read the output of `vinix-admin updates review-upgrade`,
 then pass its fingerprint to `vinix-admin updates apply-upgrade`. Review a

@@ -29,6 +29,13 @@ spawn failure. It checks two scheduled backoffs, budget exhaustion, and the
 aggregate export without service names. Boot with the production helpers from
 the matching architecture.
 
+The desktop health check uses the production `vinix-session --desktop-health`
+command against the guest's live broker. It exercises startup, the real
+five-second polling deadline, recovery and loss of the broker. The fixture
+drives the inherited control connection with the same `take` request as the
+compositor event loop. The fixture also verifies read-only runtime-directory
+lookup when no broker exists.
+
 ```sh
 VINIX_SESSION_GUEST_BIN_DIR=/path/to/built/services \
     v -path '@vlib|@vmodules|tests/hardware-platform' run tests/session-services/run.v \

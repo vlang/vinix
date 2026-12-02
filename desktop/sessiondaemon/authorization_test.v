@@ -87,6 +87,31 @@ fn test_pid_equality_never_grants_the_compositor_domain() {
 	}
 }
 
+fn test_desktop_health_tracks_only_trusted_compositor_polls() ! {
+	mut daemon := &SessionDaemon{}
+	defer { unsafe { free(daemon) } }
+	peer := sessionipc.SessionCredentials{ pid: C.getpid(), uid: C.getuid(), gid: C.getgid() }
+	assert daemon.desktop_health(100) == .unavailable
+	daemon.desktop_started_ms = 100
+	assert daemon.desktop_health(100) == .starting
+	assert daemon.desktop_health(5099) == .starting
+	assert daemon.desktop_health(5100) == .stalled
+	assert daemon.handle(peer, 'attach', true)! == 'ok'
+	assert daemon.handle(peer, 'ping', true)! == 'ok'
+	if _ := daemon.handle(peer, 'take', false) {
+		assert false, 'public caller refreshed the compositor heartbeat'
+	}
+	assert daemon.desktop_polled_ms == 0
+	assert daemon.handle(peer, 'take', true)! == 'empty'
+	last := daemon.desktop_polled_ms
+	assert last > 0
+	assert daemon.desktop_health(last + 4999) == .responsive
+	assert daemon.desktop_health(last + 5000) == .stalled
+	assert daemon.desktop_health(last - 1) == .unavailable
+	daemon.stop = true
+	assert daemon.desktop_health(last) == .unavailable
+}
+
 fn test_authorized_handler_refuses_system_services_and_preserves_state_on_failed_publication() ! {
 	mut daemon := &SessionDaemon{ home: '/dev/null' }
 	defer { unsafe { free(daemon) } }

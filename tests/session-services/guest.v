@@ -87,6 +87,44 @@ fn wait_restart_limit() {
 	panic('failed spawns did not exhaust the service retry budget')
 }
 
+fn desktop_health_command(state string, status int) ! {
+	mut probe := os.new_process('/usr/bin/vinix-session')
+	defer { probe.close() }
+	probe.set_args(['--desktop-health'])
+	probe.set_redirect_stdio_merged()
+	probe.run()
+	output := probe.stdout_slurp()
+	probe.wait()
+	if probe.code != status || output.trim_space() != '{"version":1,"state":"${state}"}' {
+		return error('desktop health expected ${state} (${status}), got ${output.trim_space()} (${probe.code})')
+	}
+}
+
+fn check_desktop_health() ! {
+	home := '/root/services-health'
+	os.mkdir(home, mode: 0o700)!
+	os.setenv('VINIX_SESSION_RUNTIME', home, true)
+	defer { os.unsetenv('VINIX_SESSION_RUNTIME') }
+	desktop_health_command('unavailable', 1)!
+	assert !os.exists(home + '/vinix-session.0')
+	broker := sessionipc.session_start_broker(home) or { return error('cannot start the health fixture broker') }
+	wait_ready()
+	desktop_health_command('starting', 1)!
+	assert sessionipc.session_call('take', [])! == 'empty'
+	desktop_health_command('responsive', 0)!
+	time.sleep(5200 * time.millisecond)
+	assert sessionipc.session_call_ok('ping', [])
+	desktop_health_command('stalled', 1)!
+	assert sessionipc.session_call('take', [])! == 'empty'
+	desktop_health_command('responsive', 0)!
+	assert sessionipc.session_call_ok('shutdown', [])
+	mut status := 0
+	assert C.waitpid(broker, &status, 0) == broker && status == 0
+	sessionipc.session_close_control()
+	desktop_health_command('unavailable', 1)!
+	println('SERVICE CHECK: desktop health starting, responsive, stalled, recovered and unavailable PASS')
+}
+
 fn check_failed_spawn_journal() ! {
 	home := '/root/services-restarts'
 	os.mkdir(home, mode: 0o700)!
@@ -177,6 +215,7 @@ fn main() {
 	sessionipc.session_close_control()
 	wait_gone([runner, clock])
 	println('SERVICE CHECK: broker crash closes the lease and retires the group PASS')
+	check_desktop_health()!
 	check_failed_spawn_journal()!
 	println('SESSION SERVICES PASS')
 	println('HWTEST PASS session-services')

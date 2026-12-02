@@ -7,6 +7,16 @@ import desktop.sessionipc
 import os
 
 fn main() {
+	if os.args.len >= 2 && os.args[1] == '--desktop-health' {
+		if os.args.len != 2 {
+			eprintln('usage: vinix-session --desktop-health')
+			exit(2)
+		}
+		health := sessionipc.desktop_health()
+		println('{"version":1,"state":"${health}"}')
+		if health != .responsive { exit(1) }
+		return
+	}
 	if os.args.len >= 2 && os.args[1] == '--authorized-service-control' {
 		if os.args.len != 4 {
 			eprintln('vinix-session: expected a service operation and name')
