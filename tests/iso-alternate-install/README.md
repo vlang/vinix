@@ -460,3 +460,30 @@ inventories passed complete read-back. The SHA-256 of
 `e309bea4dec710fcffae242e4f3bdb3161b93f6bf139022792cf38f2c56528b3`.
 The SHA-256 of `qualified-pinned.inventory.json` is
 `c9cfe4f88d7f6251b09840365652d11a979d31e9592c8f7f5c5a45bc788637f9`.
+
+### Managed template activation qualification
+
+Use the same signed disk and selected template from the SSH fixture with a
+workstation build of `vinix-vm`. Keep the fresh state path short enough for
+QEMU's Unix sockets.
+
+```sh
+slot-runner --managed-template "$system_update" "$ovmf_tool" "$vinix_vm" \
+  "$signed_state" "$ssh_trial_state" "$fresh_managed_state"
+```
+
+The manager at `0f7c63e0e` and fixture at `8d7c081c9` passed on x86-64 QEMU
+11.1.3 TCG with the installed disk attached on SATA. The original guest
+stayed online after a stale digest was refused. The manager received a guest
+shutdown event, released the original instance, and booted the signed
+candidate with the selected template. After selecting the retained original,
+`start-template` cold-booted the original slot. All three boots returned
+distinct readiness UUIDs and preserved the installed markers. The retained
+templates and raw disk kept their original digests. A deliberate QEMU startup
+failure restored the working firmware, and `qemu-img check` accepted the managed
+disk. Twelve native test files and both static Linux staging builds passed.
+
+The run, guest receipts, source patch, and build results are retained in
+`~/.local/state/vinix/section18-vm.KwlvLk/run4`. The verified sibling
+`run4.inventory.json` has SHA-256
+`cb202f42df399382f553f3b1d6cc09748a74ba8d090b792994454c802597f460`.
