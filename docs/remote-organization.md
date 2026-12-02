@@ -498,6 +498,30 @@ The decoded archive matched the original paths, bytes, types, modes and link
 targets. Its SHA-256 is
 `d11fed7680574e30f377a157a9bc3c158cbf1c6219d4ea4ec1ab079c14af7e7d`.
 
+### Fleet directory qualification
+
+Revision `0638afc8d` passed against two independently pinned packaged
+OpenSSH guests on each of AArch64 HVF and x86-64 TCG. The workstation used a
+live OpenLDAP server through a loopback TLS relay. It collected two independent
+inventories, distinguished a match from drift for the same login across hosts,
+and extracted each host's distinct absence for another login. The substituted
+second host key, rejected administrator password and untrusted LDAP
+certificate left no receipt. Selection refused changed pins, receipt hashes,
+and match and drift reports. A different user authority returned empty host
+inventories. Native parser tests rejected foreign-authority rows and mixed
+provenance in a receipt.
+
+All four guests confirmed local enrollment was intact and the host audit
+attributed the inventory action to the administrator. The native LDAP fixture
+also passed its 36 existing checks, and the package fleet regression passed.
+The shared checkout's staged admin binary included an independent diagnostics
+help entry, recorded as `shared-admin-help.patch` with the tested sources.
+
+The retained workspace is `~/.local/state/vinix/section18-fleet-directory.T4ITJt`.
+Its adjacent `.inventory.json` was checked against complete file bytes, sizes,
+modes, types and link targets. The receipt SHA-256 is
+`4c0eb1029191ff181e5ca944cba237c35668697f0c74cd41ef38cd26a82c49a7`.
+
 Use reviewed local hostname mappings for managed static name resolution.
 [Managed host mappings](managed-hosts.md)
 

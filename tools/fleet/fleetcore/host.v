@@ -136,4 +136,3 @@ pub fn write_receipt(directory string, text string) ! {
 		return err
 	}
 }
-

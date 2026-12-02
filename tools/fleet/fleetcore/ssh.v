@@ -37,4 +37,3 @@ pub fn ssh_pins(work string, hosts []Host) !string {
 	os.write_file(path, hosts.map('${it.alias()} ssh-ed25519 ${it.key}\n').join(''))!
 	return path
 }
-
