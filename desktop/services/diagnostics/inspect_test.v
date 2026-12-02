@@ -33,13 +33,14 @@ fn test_task_syscall_returns_only_published_call_number() ! {
 }
 
 fn test_observation_requires_a_bounded_integral_duration() ! {
-	leader, first := parse_observation(['14', '1'])!
-	assert leader.pid == 14 && leader.tid == 14 && first == 1
-	thread, last := parse_observation(['14', '--thread', '15', '30'])!
-	assert thread.path() == '/proc/14/task/15' && last == 30
+	leader, first, plain := parse_observation(['14', '1'])!
+	assert leader.pid == 14 && leader.tid == 14 && first == 1 && !plain
+	thread, last, with_stack := parse_observation(['14', '--thread', '15', '30', '--stack'])!
+	assert thread.path() == '/proc/14/task/15' && last == 30 && with_stack
 	for args in [['14'], ['14', '0'], ['14', '-1'], ['14', '31'], ['14', '1.5'],
-		['14', '--thread', '15'], ['14', '--thread', '0', '1']] {
-		if _, _ := parse_observation(args) { return error('accepted invalid observation arguments') }
+		['14', '--thread', '15'], ['14', '--thread', '0', '1'], ['14', '--stack'],
+		['14', '--stack', '1'], ['14', '1', '--stack', '--stack'], ['14', '31', '--stack']] {
+		if _, _, _ := parse_observation(args) { return error('accepted invalid observation arguments') }
 	}
 }
 
@@ -47,7 +48,9 @@ fn test_task_stack_report_preserves_order_and_exact_addresses() ! {
 	target := parse_task_target(['14', '--thread', '15'], 'stack')!
 	assert target.path() == '/proc/14/task/15'
 	sample := parse_task_stack('0x1234\n0xfedcba9876543210\n')!
-	line := encode_stack_report(target, &sample)
+	stack := task_stack_report(target, &sample)
+	defer { stack.release() }
+	line := json2.encode(stack)
 	report := json2.decode[StackReport](line)!
 	assert report.version == 1
 	assert report.pid == 14
@@ -56,10 +59,26 @@ fn test_task_stack_report_preserves_order_and_exact_addresses() ! {
 	assert report.frames == ['0x1234', '0xfedcba9876543210']
 	for status in ['running', 'unavailable'] {
 		empty := parse_task_stack('${status}\n')!
-		without_frames := json2.decode[StackReport](encode_stack_report(target, &empty))!
+		empty_stack := task_stack_report(target, &empty)
+		defer { empty_stack.release() }
+		without_frames := json2.decode[StackReport](json2.encode(empty_stack))!
 		assert without_frames.status == status
 		assert without_frames.frames.len == 0
 	}
+}
+
+fn test_observation_includes_stack_only_when_requested() ! {
+	task := TaskSnapshot{pid: 14, tid: 15, threads: 2, state: 'running'}
+	sample := parse_task_stack('0x1234\n')!
+	plain := json2.encode(TimedTaskSnapshot{task: task})
+	assert !plain.contains('"stack"')
+	stack := task_stack_report(TaskTarget{14, 15, true}, &sample)
+	observation := TaskObservation{samples: [TimedTaskSnapshot{task: task, stack: stack}]}
+	defer { observation.release() }
+	decoded := json2.decode[TaskObservation](json2.encode(observation))!
+	got := decoded.samples[0].stack or { return error('missing task stack') }
+	assert got.pid == 14 && got.tid == 15 && got.status == 'sampled'
+	assert got.frames == ['0x1234']
 }
 
 fn test_task_stack_rejects_invalid_or_extra_data() ! {

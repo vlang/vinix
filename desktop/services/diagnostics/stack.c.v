@@ -60,23 +60,23 @@ fn parse_task_stack(bytes string) !StackSample {
 	return sample
 }
 
-fn encode_stack_report(target TaskTarget, sample &StackSample) string {
+fn task_stack_report(target TaskTarget, sample &StackSample) StackReport {
 	mut frames := []string{cap: sample.count}
-	defer {
-		for frame in frames { clear_task_bytes(frame.str, uint(frame.len)) }
-		unsafe { frames.free() }
-	}
 	for index in 0 .. sample.count { frames << '0x${sample.frames[index]:x}' }
-	return json2.encode(StackReport{
+	return StackReport{
 		pid:    target.pid
 		tid:    target.tid
 		status: sample.status
 		frames: frames
-	})
+	}
 }
 
-fn stack_report(args []string) !string {
-	target := parse_task_target(args, 'stack')!
+fn (report StackReport) release() {
+	for frame in report.frames { clear_task_bytes(frame.str, uint(frame.len)) }
+	unsafe { report.frames.free() }
+}
+
+fn open_task_stack(target TaskTarget) !int {
 	base := target.path()
 	path := base + '/user_stack'
 	defer {
@@ -85,15 +85,26 @@ fn stack_report(args []string) !string {
 			path.free()
 		}
 	}
-	fd := open_task_file(path, 'stack')!
-	defer { C.close(fd) }
+	return open_task_file(path, 'stack')
+}
+
+fn read_task_stack(fd int, target TaskTarget) !StackReport {
 	// One read of the identity-pinned procfs file returns at most 16 lines.
-	capacity := task_stack_limit * 19 + 1
-	data := unsafe { malloc(capacity) }
-	defer { release_task_bytes(data, uint(capacity)) }
-	count := C.diagnostics_pread(fd, data, capacity, 0)
+	mut data := [task_stack_limit * 19 + 1]u8{}
+	defer { clear_task_bytes(unsafe { &data[0] }, uint(data.len)) }
+	count := C.diagnostics_pread(fd, unsafe { &data[0] }, uint(data.len), 0)
 	if count < 0 { return task_read_error('stack', C.errno) }
-	if count == 0 || count >= capacity { return error('task stack is unavailable or oversized') }
-	sample := parse_task_stack(unsafe { tos(data, count) })!
-	return encode_stack_report(target, &sample)
+	if count == 0 || count >= data.len { return error('task stack is unavailable or oversized') }
+	mut sample := parse_task_stack(unsafe { tos(&data[0], count) })!
+	defer { clear_task_bytes(unsafe { &u8(&sample.frames[0]) }, uint(sizeof(sample.frames))) }
+	return task_stack_report(target, unsafe { &sample })
+}
+
+fn stack_report(args []string) !string {
+	target := parse_task_target(args, 'stack')!
+	fd := open_task_stack(target)!
+	defer { C.close(fd) }
+	report := read_task_stack(fd, target)!
+	defer { report.release() }
+	return json2.encode(report)
 }

@@ -12,7 +12,7 @@ import time
 
 fn C.ioctl(int, u64, ...voidptr) int
 
-const help = 'Usage\n  vinix-diagnostics show [--system|--session] [--current-boot]\n  vinix-diagnostics export [--system|--session] [--current-boot]\n  vinix-diagnostics follow SECONDS [--system|--session] [--current-boot]\n  vinix-diagnostics inspect PID [--thread TID]\n  vinix-diagnostics observe PID [--thread TID] SECONDS\n  vinix-diagnostics stack PID [--thread TID]\n  vinix-diagnostics failures\n  vinix-diagnostics crashes\n\nshow prints private JSON Lines records. export prints aggregate event counts.\nfollow streams new private records for 1 to 30 seconds.\nRoot reads the system journal by default. Other users read their session journal.\n--current-boot limits journal commands to records from this boot.\ninspect prints a read-only snapshot of an accessible task.\nobserve samples the same task once a second for 1 to 30 seconds.\nstack prints a bounded private sample of user instruction addresses.\nfailures lists accessible recent signal deaths and nonzero exits.\ncrashes prints accessible recent synchronous user crash stacks.'
+const help = 'Usage\n  vinix-diagnostics show [--system|--session] [--current-boot]\n  vinix-diagnostics export [--system|--session] [--current-boot]\n  vinix-diagnostics follow SECONDS [--system|--session] [--current-boot]\n  vinix-diagnostics inspect PID [--thread TID]\n  vinix-diagnostics observe PID [--thread TID] SECONDS [--stack]\n  vinix-diagnostics stack PID [--thread TID]\n  vinix-diagnostics failures\n  vinix-diagnostics crashes\n\nshow prints private JSON Lines records. export prints aggregate event counts.\nfollow streams new private records for 1 to 30 seconds.\nRoot reads the system journal by default. Other users read their session journal.\n--current-boot limits journal commands to records from this boot.\ninspect prints a read-only snapshot of an accessible task.\nobserve samples the same task once a second for 1 to 30 seconds. --stack adds its user stack to each sample.\nstack prints a bounded private sample of user instruction addresses.\nfailures lists accessible recent signal deaths and nonzero exits.\ncrashes prints accessible recent synchronous user crash stacks.'
 
 // The desktop switches the console to KD_GRAPHICS on its first frame. The
 // existing ARM watchdog still sends its deeper thread dump to the console.
@@ -130,9 +130,9 @@ fn run(args []string) ! {
 	}
 	if args[0] == 'observe' {
 		observation := observe(args[1..])!
-		defer { unsafe { observation.samples.free() } }
+		defer { observation.release() }
 		line := json2.encode(observation)
-		defer { unsafe { line.free() } }
+		defer { release_task_bytes(line.str, uint(line.len)) }
 		println(line)
 		return
 	}

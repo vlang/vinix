@@ -40,7 +40,8 @@ fn main() {
 			name:     'process-diagnostics'
 			about:    'UID-scoped task snapshots, stacks, failures and retained crash stacks with aggregate journal privacy'
 			arches:   ['aarch64', 'x86_64']
-			required: ['HWTEST START process-diagnostics', 'HWTEST CRASH STACK PASS', 'HWTEST PASS process-diagnostics']
+		required: ['HWTEST START process-diagnostics', 'HWTEST OBSERVE STACK PASS',
+			'HWTEST CRASH STACK PASS', 'HWTEST PASS process-diagnostics']
 			ending:   .poweroff
 			timeout:  60
 		}]

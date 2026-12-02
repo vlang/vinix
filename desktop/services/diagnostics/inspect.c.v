@@ -51,12 +51,14 @@ struct TaskReader {
 
 struct TaskObservation {
 	version int = 1
+mut:
 	samples []TimedTaskSnapshot
 }
 
 struct TimedTaskSnapshot {
 	elapsed_ms i64
 	task       TaskSnapshot
+	stack      ?StackReport
 }
 
 fn parse_task_target(args []string, command string) !TaskTarget {
@@ -228,35 +230,48 @@ fn inspect(args []string) !TaskSnapshot {
 	return reader.snapshot()
 }
 
-const observe_usage = 'usage: vinix-diagnostics observe PID [--thread TID] SECONDS'
+const observe_usage = 'usage: vinix-diagnostics observe PID [--thread TID] SECONDS [--stack]'
 
-fn parse_observation(args []string) !(TaskTarget, int) {
-	if args.len != 2 && !(args.len == 4 && args[1] == '--thread') {
+fn parse_observation(args []string) !(TaskTarget, int, bool) {
+	with_stack := args.len > 0 && args.last() == '--stack'
+	operands := if with_stack { args[..args.len - 1] } else { args }
+	if operands.len != 2 && !(operands.len == 4 && operands[1] == '--thread') {
 		return error(observe_usage)
 	}
-	seconds := decimal(args.last()) or { return error('observation duration must be 1 to 30 seconds') }
+	seconds := decimal(operands.last()) or { return error('observation duration must be 1 to 30 seconds') }
 	if seconds < 1 || seconds > 30 {
 		return error('observation duration must be 1 to 30 seconds')
 	}
-	return parse_task_target(args[..args.len - 1], 'observe')!, seconds
+	return parse_task_target(operands[..operands.len - 1], 'observe')!, seconds, with_stack
+}
+
+fn (observation TaskObservation) release() {
+	for sample in observation.samples {
+		if report := sample.stack { report.release() }
+	}
+	unsafe { observation.samples.free() }
 }
 
 fn observe(args []string) !TaskObservation {
-	target, seconds := parse_observation(args)!
+	target, seconds, with_stack := parse_observation(args)!
 	reader := open_task_reader(target)!
 	defer { reader.close() }
+	stack_fd := if with_stack { open_task_stack(target)! } else { -1 }
+	defer { if stack_fd >= 0 { C.close(stack_fd) } }
 	started := time.sys_mono_now()
-	mut samples := []TimedTaskSnapshot{cap: seconds + 1}
+	mut observation := TaskObservation{samples: []TimedTaskSnapshot{cap: seconds + 1}}
+	mut complete := false
+	defer { if !complete { observation.release() } }
 	for step in 0 .. seconds + 1 {
 		if step > 0 { time.sleep(time.second) }
-		task := reader.snapshot() or {
-			unsafe { samples.free() }
-			return err
-		}
-		samples << TimedTaskSnapshot{
+		task := reader.snapshot()!
+		stack := if with_stack { ?StackReport(read_task_stack(stack_fd, target)!) } else { none }
+		observation.samples << TimedTaskSnapshot{
 			elapsed_ms: (time.sys_mono_now() - started) / time.millisecond
 			task:       task
+			stack:      stack
 		}
 	}
-	return TaskObservation{samples: samples}
+	complete = true
+	return observation
 }

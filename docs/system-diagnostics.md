@@ -150,6 +150,7 @@ then samples the same task once per second for the requested 1 to 30 seconds.
 ```sh
 vinix-diagnostics observe 2471 5
 vinix-diagnostics observe 2471 --thread 2476 5
+vinix-diagnostics observe 2471 --thread 2476 5 --stack
 vinix-admin diagnostics observe 2471 5
 ```
 
@@ -159,7 +160,14 @@ object in the same format as `inspect`. Repeated sleeping samples with the
 same syscall number can help identify a wait. Normal idle tasks can also show
 that pattern.
 
-Each sample rechecks access through the original task descriptor. If a sample
+Add `--stack` to capture the user stack at each interval on kernels with
+`/proc/PID/user_stack` support. Each sample includes a `stack` object in the
+same format as the standalone `stack` command. You can save one object for
+offline symbolization using the executable map and pinned ELF bytes. The
+syscall and stack are consecutive reads and the task can run between them.
+The command only samples the task and leaves its execution unchanged.
+
+Each sample rechecks access through the original task descriptors. If a sample
 fails because the target exited, replaced its image, or became inaccessible,
 the command fails without printing a partial report. The samples stay out of
 the diagnostic journals and aggregate export.

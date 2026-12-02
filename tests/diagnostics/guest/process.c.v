@@ -36,6 +36,7 @@ struct ObservedSeries {
 struct TimedObservation {
 	elapsed_ms i64
 	task       ObservedTask
+	stack      ?ObservedStack
 }
 
 struct ObservedStack {
@@ -105,12 +106,17 @@ fn require_wait_report(executable string, pid int, tid int, threads int, args []
 }
 
 fn require_observation(executable string, pid int, tid int, threads int, args []string) ! {
+	with_stack := args.contains('--stack')
+	expected := if with_stack { kernel_stack_frames(pid, tid, args.contains('--thread'))! } else { []string{} }
 	result := run(executable, args)
 	if result.exit_code != 0 { return error('task observation failed: ${result.output}') }
 	series := json2.decode[ObservedSeries](result.output)!
-	if series.version != 1 || series.samples.len != 2 || result.output.contains('0x')
-		|| result.output.contains('private-task') {
+	if series.version != 1 || series.samples.len != 2 || result.output.contains('private-task')
+		|| result.output.contains('1133557799bbddff') {
 		return error('observation did not return exactly two private snapshots')
+	}
+	if !with_stack && (result.output.contains('0x') || result.output.contains('"stack"')) {
+		return error('observation without --stack exposed a stack report')
 	}
 	first, last := series.samples[0], series.samples[1]
 	if first.elapsed_ms < 0 || last.elapsed_ms - first.elapsed_ms < 900 {
@@ -121,6 +127,10 @@ fn require_observation(executable string, pid int, tid int, threads int, args []
 		if sample.task.pid != pid || sample.task.tid != tid || sample.task.threads != threads
 			|| sample.task.state != 'sleeping' || number != C.SYS_read {
 			return error('observation reported the wrong task or syscall')
+		}
+		if with_stack {
+			stack := sample.stack or { return error('observation did not include the requested stack') }
+			check_stack_report(stack, pid, tid, expected)!
 		}
 	}
 }
@@ -144,7 +154,7 @@ fn revoke_during_observation(pid int, gate int, ready int) ! {
 		observer.close()
 	}
 	observer.set_redirect_stdio()
-	observer.set_args(['observe', pid.str(), '2'])
+	observer.set_args(['observe', pid.str(), '2', '--stack'])
 	observer.run()
 	wait_for_diagnostics_sleep(mut observer)!
 	release_wait(gate, `d`)!
@@ -156,8 +166,8 @@ fn revoke_during_observation(pid int, gate int, ready int) ! {
 	}
 }
 
-fn require_stack_report(executable string, pid int, tid int, args []string) ! {
-	path := if args.contains('--thread') { '/proc/${pid}/task/${tid}/user_stack' } else { '/proc/${pid}/user_stack' }
+fn kernel_stack_frames(pid int, tid int, threaded bool) ![]string {
+	path := if threaded { '/proc/${pid}/task/${tid}/user_stack' } else { '/proc/${pid}/user_stack' }
 	mut sample := [305]u8{}
 	fd := C.open(&char(path.str), C.O_RDONLY | C.O_CLOEXEC, 0)
 	if fd < 0 { return error('could not open the kernel stack sample') }
@@ -166,13 +176,24 @@ fn require_stack_report(executable string, pid int, tid int, args []string) ! {
 	if count < 5 || count >= sample.len { return error('missing kernel stack sample') }
 	expected := unsafe { tos(&sample[0], int(count)) }.split_into_lines()
 	if !expected[0].starts_with('0x') { return error('blocked worker had no saved instruction address') }
+	return expected
+}
+
+fn check_stack_report(stack ObservedStack, pid int, tid int, frames []string) ! {
+	if stack.version != 1 || stack.pid != pid || stack.tid != tid || stack.status != 'sampled'
+		|| stack.frames != frames || stack.frames.len > 16 {
+		return error('stack report did not match the bounded kernel frame list')
+	}
+}
+
+fn require_stack_report(executable string, pid int, tid int, args []string) ! {
+	expected := kernel_stack_frames(pid, tid, args.contains('--thread'))!
 	result := run(executable, args)
 	if result.exit_code != 0 { return error('task stack command failed') }
 	stack := json2.decode[ObservedStack](result.output)!
-	if stack.version != 1 || stack.pid != pid || stack.tid != tid || stack.status != 'sampled'
-		|| stack.frames != expected || stack.frames.len > 16 || result.output.contains('private-task')
-		|| result.output.contains('1133557799bbddff') {
-		return error('stack report did not match the bounded kernel frame list')
+	check_stack_report(stack, pid, tid, expected)!
+	if result.output.contains('private-task') || result.output.contains('1133557799bbddff') {
+		return error('stack report exposed raw task data')
 	}
 }
 
@@ -221,6 +242,7 @@ fn inspect_own_process() ! {
 	require_wait_report('/usr/bin/vinix-admin', pid, pid, 1, ['diagnostics', ...args])!
 	require_stack_report('/usr/bin/vinix-admin', pid, pid, ['diagnostics', ...stack_args])!
 	require_observation('/usr/bin/vinix-admin', pid, pid, 1, ['diagnostics', 'observe', pid.str(), '1'])!
+	require_observation(program, pid, pid, 1, ['observe', pid.str(), '1', '--stack'])!
 	if C.kill(pid, C.SIGSTOP) != 0 || C.waitpid(pid, &status, C.WUNTRACED) != pid {
 		return error('could not stop worker')
 	}
@@ -268,7 +290,7 @@ fn inspect_own_thread() ! {
 	if tid == pid { return error('worker has no separate task identity') }
 	require_wait_report(program, pid, tid, 2, ['inspect', pid.str(), '--thread', tid.str()])!
 	require_stack_report(program, pid, tid, ['stack', pid.str(), '--thread', tid.str()])!
-	require_observation(program, pid, tid, 2, ['observe', pid.str(), '--thread', tid.str(), '1'])!
+	require_observation(program, pid, tid, 2, ['observe', pid.str(), '--thread', tid.str(), '1', '--stack'])!
 }
 
 fn ordinary_process_inspection(foreign int, foreign_crash int) !int {
@@ -290,6 +312,7 @@ fn ordinary_process_inspection(foreign int, foreign_crash int) !int {
 	check_denied(admin, ['diagnostics', 'inspect', '1'])!
 	check_denied(admin, ['diagnostics', 'stack', '1'])!
 	check_denied(admin, ['diagnostics', 'observe', '1', '1'])!
+	check_denied(program, ['observe', '1', '1', '--stack'])!
 	inspect_own_process()!
 	inspect_own_thread()!
 	inspect_failures(foreign)!
@@ -337,5 +360,6 @@ fn test_process_guest() ! {
 	if C.read(summary[0], &frames, sizeof(frames)) != sizeof(frames) || frames !in 1 .. 17 {
 		return error('ordinary inspection worker did not return its crash count')
 	}
+	report('HWTEST OBSERVE STACK PASS process-and-thread frames matched procfs and no partial report after revocation')
 	report('HWTEST CRASH STACK PASS frames=${frames} signal=${crash_signal()}')
 }
