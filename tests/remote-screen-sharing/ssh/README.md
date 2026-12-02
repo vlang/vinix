@@ -266,3 +266,29 @@ serial logs, SSH logs and screenshots are in
 The decoded archive matched all original paths, bytes, types, modes and
 link targets. Archive SHA-256
 `7d625015a144280ade9c123271ea1cbfa33f9cb3e7f8fa08d39bb30e145b7c6e`.
+
+### In-flight audio revocation qualification
+
+On 2026-12-02, fixture revision `5d35a1e99` passed on AArch64 QEMU HVF with
+VirtIO sound and x86-64 QEMU TCG with Intel HDA. It reused the retained
+production desktops from `6bbeeecf6` and `71ecfec47`, their qualified boot
+inputs, and packaged OpenSSH. The QEMU guests and outside clients ran on
+the same physical machine.
+
+Each first clip played all 12,000 frames and returned HTTP 204. The runner
+observed frames from the second approved clip before pressing Super+L.
+The final recordings retained 5,191 and 6,037 frames of that clip,
+respectively, with zero frames of its distinct tail or the denied tone.
+The curl upload reached EOF without HTTP success, RFB disconnected,
+and the authenticated SSH forwards stayed open.
+
+Each direct guest fixture also disconnected the upload sender during
+playback, re-armed audio and played a complete new clip. The waveform
+checker counted 1,024 canceled frames on AArch64 and 452 on x86-64.
+The native remote sharing module tests passed with manual memory management.
+
+The full boot workspaces, source patch, input digests, waveforms and device
+checks are in `~/.local/state/vinix/section18-active-audio/active-audio.tar.zst`.
+The decoded archive matched the retained paths, bytes, modes, types and
+link targets. Its SHA-256 is
+`7240a7bbe9ebe3b710da317e27fad7739dd45925c3643549e90ad013ff71af8b`.
