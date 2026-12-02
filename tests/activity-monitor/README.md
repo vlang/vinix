@@ -709,6 +709,33 @@ logs are in `~/.local/state/vinix/section18-group-swap-denials.tetpzU`.
 The verified sibling `.inventory.json` has SHA-256
 `4035a02017ec8d049b6e149db5bebec44be4f5b9a79f99e1a7774deafa5b609f`.
 
+### Group descendant count qualification
+
+Revision `64b21948c` passed `process-counts` on AArch64 HVF and x86-64 TCG
+with the retained peak-memory kernels. Creating and removing an empty
+nested group changed the leaf count from zero to one and back. The
+ancestor and global root tracked the same changes. Both guests let UID
+1000 read its cgroup namespace root, refused a same-device bind over
+`cgroup.stat` and kept slab classes flat during repeated topology reads.
+
+The native suite passed 16 reader, 81 integration and 16 lifetime and
+heap checks. It checked zero, unavailable and malformed group totals,
+all six desktop languages at the narrow Groups width, and zero retained
+heap bytes over 24 Groups sampling and drawing cycles.
+
+The normal hook published the exact feature build with version
+`1485130876 18445352` and SHA-256
+`8415445a6ea7a329a2082217fce27298cad8c891fb764e901f9c44088a8b0194`.
+The [live install fixture](live-sync/README.md) verified that the AArch64
+graphics guest installed those exact bytes with root ownership and
+executable mode. The packaged desktop kept its checksum, and QMP recorded
+guest-initiated shutdown.
+
+The verified archive contains the tested source patch, input checksums,
+native logs, guest workspaces and published binary. It is
+`~/.local/state/vinix/section18-group-descendants.RzBgyF.tar.gz` with
+SHA-256 `e3c19c1d1a6418f99dbc19b5f03be35aaa3da533e7063528eaf21d5111631784`.
+
 ### Group task and limit qualification
 
 Revision `d1e72787d` passed with the retained cgroup kernels from
