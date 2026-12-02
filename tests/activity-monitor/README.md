@@ -377,6 +377,33 @@ in `~/.local/state/vinix/section18-group-io-ops.GIDBVb`. The verified sibling
 `.inventory.json` has SHA-256
 `61ce4b224fec03ccdc958155a12e46a7b96f2603b1c4ff2d2fb51cc55d548870`.
 
+### Group disk limit device qualification
+
+Revision `6f76e8da0` passed on AArch64 HVF and x86-64 TCG with the retained
+`ad2b8822b` cgroup kernels. Both guests saw the configured device count
+change from 0 to 1 to 2 and back through 1 to 0. Two finite rates on one
+device counted once. The parent kept one local device limit after the
+descendant reached zero. Separate same-device binds over `io.max` and
+`io.stat` were refused while the other control stayed readable, including
+usage through the namespace-root detection path. UID 1000 read one limited
+device at its real namespace root. Both guests kept slab classes flat over
+two consecutive 1,000-read batches including a configured `io.max` and
+initiated their own shutdown.
+
+All 12 group reader, 81 Activity integration and 16 heap and lifetime cases
+passed. The tests covered all six desktop languages, the new row in a narrow
+scrolled Groups view and zero retained bytes over 24 refreshes. The standard
+hook published the static AArch64 app from the feature revision. The host
+package store served version marker `2621557967 18436640`, which matched the
+served executable with SHA-256
+`02c1e0cde7bca0055d00041ebfa459c43e7425c6701adb8887cfc762380dcca3`.
+Publication verification ended at the host sync endpoint.
+
+The source patch, kernel pins, guest workspaces, native logs and published
+app are in `~/.local/state/vinix/section18-group-io-max.seiKzx`. The verified
+sibling `.inventory.json` has SHA-256
+`32f6de4ea916f11f82f35edf16aae8b1296bc91706ef2fed17be3460206197df`.
+
 ### Group pressure qualification
 
 Revision `e8c865f6e` passed on AArch64 HVF and x86-64 TCG with the retained
