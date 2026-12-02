@@ -12,7 +12,6 @@ import tools.packages.pkgcore
 const guest_fixture = '/usr/share/vinix-installed-development'
 const guest_output = '/home/developer/lscpu-build'
 const kernel_output = '/home/developer/kernel-build'
-const kernel_artifact = 'kernel/bin/vinix'
 const guest_recipe = guest_fixture + '/' + installedproof.recipe
 const usage = 'Usage: development-installed-main [--arch arm64|amd64] [--package NATIVE_CLI CLI_SHA256 | --kernel KERNEL_PLAN PLAN_SHA256 | --desktop | --desktop-seat | --userland] BASE_ISO ISO_SHA256 SDK_ARCHIVE SDK_SHA256 SOURCE_REVISION QMP_CLIENT NEW_STATE'
 
@@ -253,14 +252,25 @@ fn require_elf(path string, arch string) ! {
 	}
 }
 
-fn install_kernel_plan(root string, revision string, input devcore.Pin) !devcore.BuildPlan {
+fn install_kernel_plan(root string, revision string, input devcore.Pin, architecture string) !devcore.BuildPlan {
 	text := os.read_file(input.path)!
 	if sha256.hexhash(text) != input.sha256 { return error('kernel plan changed while reading') }
 	plan := json2.decode[devcore.BuildPlan](text, strict: true)!
-	if plan.schema != 1 || plan.source.path != '/source' || plan.steps.len != 1
-		|| plan.steps[0].name != 'kernel' || plan.steps[0].directory != 'kernel'
-		|| plan.steps[0].artifacts != [kernel_artifact] || 'ARCH=aarch64' !in plan.steps[0].argv {
-		return error('expected the native AArch64 kernel build plan')
+	x86 := architecture == 'x86_64'
+	mut steps := []string{}
+	if x86 { steps << installedproof.sampler_steps }
+	steps << 'kernel'
+	if plan.schema != 1 || plan.source.path != '/source' || plan.steps.map(it.name) != steps {
+		return error('expected the native ${architecture} kernel build plan')
+	}
+	kernel := plan.steps.last()
+	if kernel.directory != 'kernel' || kernel.artifacts != [installedproof.kernel_artifact]
+		|| kernel.argv.filter(it.starts_with('ARCH=')) != ['ARCH=' + architecture] {
+		return error('expected the native ${architecture} kernel build step')
+	}
+	if x86 && (plan.steps[0].artifacts != [installedproof.sampler_binary]
+		|| plan.steps[1].artifacts.len != 0 || plan.steps[2].artifacts != [installedproof.sampler_source]) {
+		return error('expected the native x86-64 sampler artifacts')
 	}
 	if os.read_file(root + '/source/SOURCE_REVISION')!.trim_space() != revision
 		|| devcore.tree_hash(root + '/source')! != plan.source.sha256 {
@@ -294,7 +304,7 @@ fn prepare(args []string, state string, repo string, v string, arch string, pack
 		return error('supply the full Git commit ID for the build source')
 	}
 	plan := if kernel_input.path != '' {
-		install_kernel_plan(root, args[4], kernel_input)!
+		install_kernel_plan(root, args[4], kernel_input, package_arch(arch))!
 	} else if desktop != .none {
 		write_desktop_plan(root, args[4], desktop)!
 	} else if userland {
@@ -446,7 +456,7 @@ fn export_evidence(state string, plan devcore.BuildPlan, arch string, kernel boo
 	output := if desktop != .none { installedproof.desktop_output } else if kernel { kernel_output }
 		else if userland { installedproof.userland_output } else { guest_output }
 	mut proof_files := if desktop != .none { installedproof.desktop_files.clone()
-		} else if kernel { ['receipt.json', 'work/' + kernel_artifact, 'kernel.log']
+		} else if kernel { installedproof.kernel_files(package_arch(arch))
 		} else if userland { installedproof.userland_files(package_arch(arch))
 		} else { ['receipt.json', 'work/lscpu', 'test.log', 'compile.log', 'run.log'] }
 	for name in [...proof_files, 'persisted.sha256'] {
@@ -499,6 +509,9 @@ fn export_evidence(state string, plan devcore.BuildPlan, arch string, kernel boo
 	}
 	if kernel {
 		require_elf(evidence + '/vinix', arch)!
+		if arch == 'amd64' {
+			require_elf(evidence + '/' + os.file_name(installedproof.sampler_binary), arch)!
+		}
 		return
 	}
 	if userland {
@@ -524,7 +537,11 @@ fn boot_candidate(state string, runner string, qmp string, arch string) ! {
 	candidate := state + '/candidate.img'
 	kernel := evidence + '/vinix'
 	digest := devcore.file_hash(kernel)!
-	readelf := executable('aarch64-linux-musl-readelf', 'READELF_AARCH64')!
+	readelf := if arch == 'amd64' {
+		executable('x86_64-linux-musl-readelf', 'READELF_AMD64')!
+	} else {
+		executable('aarch64-linux-musl-readelf', 'READELF_AARCH64')!
+	}
 	command([readelf, '-SW', kernel], evidence + '/kernel-sections.txt')!
 	sections := os.read_file(evidence + '/kernel-sections.txt')!
 	for name in ['.debug_info', '.debug_line', '.symtab'] {
@@ -570,7 +587,7 @@ fn qualify(arguments []string) ! {
 		package_input = devcore.Pin{os.real_path(args[1]), args[2]}
 		args = args[3..]
 	} else if args.len > 0 && args[0] == '--kernel' {
-		if arch != 'arm64' || args.len < 3 || args[1] == '' { return error(usage) }
+		if args.len < 3 || args[1] == '' { return error(usage) }
 		kernel_input = devcore.Pin{os.real_path(args[1]), args[2]}
 		devcore.verify(kernel_input)!
 		args = args[3..]

@@ -264,7 +264,10 @@ fn boot(arch string, iso string, qmp string, state string, disk string, name str
 		wait_for(mut vm, log, desktop_painted, false, 240 * time.second)!
 		capture_desktop(qmp, socket, os.join_path(state, 'desktop.ppm'))!
 	}
-	timeout := if name in ['disk-kernel-build', 'disk-desktop-build'] { 3900 * time.second
+	// The x86 kernel plan allows two hours for make under TCG. Also allow
+	// time for the sampler, filesystem checks and boot outside that step.
+	timeout := if name == 'disk-kernel-build' && !arm { 8100 * time.second
+	} else if name in ['disk-kernel-build', 'disk-desktop-build'] { 3900 * time.second
 	} else if name in ['disk-build', 'disk-verify'] { development_boot_timeout()!
 	} else if development || development_installer { 900 * time.second
 	} else { 240 * time.second }

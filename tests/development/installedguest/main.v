@@ -120,10 +120,10 @@ fn check_output(workload Workload, device u64) !string {
 		return evidence
 	}
 	if workload.kernel {
-		for name in ['receipt.json', 'work/kernel/bin/vinix', 'kernel.log'] {
+		for name in installedproof.kernel_files(architecture) {
 			hash := artifact_hash(output, name, device)!
 			evidence += hash + '  ' + name + '\n'
-			if name == 'work/kernel/bin/vinix' { println('${prefix} KERNEL ${hash}') }
+			if name == 'work/' + installedproof.kernel_artifact { println('${prefix} KERNEL ${hash}') }
 		}
 		return evidence
 	}
@@ -202,6 +202,7 @@ fn developer(workload Workload, device u64, verify bool) ! {
 		if result.exit_code != 0 {
 			mut names := ['kernel', 'test', 'compile', 'run', 'prepare-payload', 'copy-payload', 'pack-package',
 				'archive-package']
+			if workload.kernel { names << installedproof.sampler_steps }
 			if workload.userland {
 				architecture := $if amd64 { 'x86_64' } $else { 'aarch64' }
 				names << installedproof.userland_programs.map('compile-' + it)
