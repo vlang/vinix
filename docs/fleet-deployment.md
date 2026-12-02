@@ -306,3 +306,21 @@ The source patch, binaries, command transcripts and guest workspaces are
 retained in `~/.local/state/vinix/section18-fleet-rollout.vjqwDl`. Its
 verified sibling `.inventory.json` has SHA-256
 `19f38ee43db5356645b93d2746fc8d593543da5a527daaa48b8f6f198b332cee`.
+
+### Offline proposal comparison verification
+
+Revision `8a0ae66c5` compared the before and retry receipts from both packaged
+OpenSSH rollout captures with SSH absent from the executable path. Each replay
+reported that the first host's two locked packages changed from install to keep.
+It preserved both recorded generations and the second host's empty changes.
+Comparison with the same retry receipt returned 0 on each architecture.
+
+The native fixture covered action, installed version and permission changes,
+added and omitted rows, stable ordering, and refusal of a stale receipt pin,
+different host pins, different lock bytes, or incomplete locked package coverage.
+Both AArch64 and x86-64 Linux executables linked statically.
+
+The source patch, binaries, input receipts and output are retained in
+`~/.local/state/vinix/section18-fleet-review-diff.UdMIQo`. Its verified sibling
+`.inventory.json` has SHA-256
+`3abfdf8a2ea58ba23eec78e9bd75097d25dc58221eead18ae8f54be27df9a9e6`.
