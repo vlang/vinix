@@ -216,11 +216,14 @@ fn boot(arch string, iso string, qmp string, state string, disk string, name str
 	firmware := os.join_path(share, if arm { 'edk2-aarch64-code.fd' } else { 'edk2-x86_64-code.fd' })
 	log := os.join_path(state, '${name}.log')
 	socket := os.join_path(state, 'qmp.sock')
-	os.rm(socket) or {}
 	development := name in ['disk-build', 'disk-kernel-build', 'disk-verify', 'disk-desktop-build', 'disk-desktop-seat']
 	memory := if name in ['disk-kernel-build', 'disk-desktop-build'] { '8192' } else if development { '4096' } else { '2048' }
-	mut argv := ['-m', memory, '-smp', '2', '-display', 'none', '-serial', 'file:${log}', '-qmp',
-		'unix:${socket},server=on,wait=off', '-no-reboot', '-nic', 'none']
+	mut argv := ['-m', memory, '-smp', '2', '-display', 'none', '-serial', 'file:${log}',
+		'-no-reboot', '-nic', 'none']
+	if iso != '' || name == 'disk-desktop-seat' {
+		os.rm(socket) or {}
+		argv << ['-qmp', 'unix:${socket},server=on,wait=off']
+	}
 	if arm {
 		argv << ['-machine', 'virt,gic-version=3', '-bios', firmware, '-device', 'ramfb', '-device',
 			'qemu-xhci', '-device', 'usb-kbd', '-drive', 'if=none,id=target,format=raw,file=${disk}',
