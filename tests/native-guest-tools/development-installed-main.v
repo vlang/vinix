@@ -10,8 +10,10 @@ import tools.packages.pkgcore
 
 const guest_fixture = '/usr/share/vinix-installed-development'
 const guest_output = '/home/developer/lscpu-build'
+const kernel_output = '/home/developer/kernel-build'
+const kernel_artifact = 'kernel/bin/vinix'
 const guest_recipe = guest_fixture + '/' + installedproof.recipe
-const usage = 'Usage: development-installed-main [--arch arm64|amd64] [--package NATIVE_CLI CLI_SHA256] BASE_ISO ISO_SHA256 SDK_ARCHIVE SDK_SHA256 SOURCE_REVISION QMP_CLIENT NEW_STATE'
+const usage = 'Usage: development-installed-main [--arch arm64|amd64] [--package NATIVE_CLI CLI_SHA256 | --kernel KERNEL_PLAN PLAN_SHA256] BASE_ISO ISO_SHA256 SDK_ARCHIVE SDK_SHA256 SOURCE_REVISION QMP_CLIENT NEW_STATE'
 
 fn command(argv []string, log string) ! {
 	result := os.exec(argv)
@@ -113,7 +115,26 @@ fn require_elf(path string, arch string) ! {
 	}
 }
 
-fn prepare(args []string, state string, repo string, v string, arch string, package_input devcore.Pin) !devcore.BuildPlan {
+fn install_kernel_plan(root string, revision string, input devcore.Pin) !devcore.BuildPlan {
+	text := os.read_file(input.path)!
+	if sha256.hexhash(text) != input.sha256 { return error('kernel plan changed while reading') }
+	plan := json2.decode[devcore.BuildPlan](text, strict: true)!
+	if plan.schema != 1 || plan.source.path != '/source' || plan.steps.len != 1
+		|| plan.steps[0].name != 'kernel' || plan.steps[0].directory != 'kernel'
+		|| plan.steps[0].artifacts != [kernel_artifact] || 'ARCH=aarch64' !in plan.steps[0].argv {
+		return error('expected the native AArch64 kernel build plan')
+	}
+	if os.read_file(root + '/source/SOURCE_REVISION')!.trim_space() != revision
+		|| devcore.tree_hash(root + '/source')! != plan.source.sha256 {
+		return error('kernel source archive differs from the plan or source revision')
+	}
+	path := root + guest_fixture + '/kernel-plan.json'
+	os.write_file(path, text)!
+	os.chmod(path, 0o644)!
+	return plan
+}
+
+fn prepare(args []string, state string, repo string, v string, arch string, package_input devcore.Pin, kernel_input devcore.Pin) !devcore.BuildPlan {
 	iso := os.real_path(args[0])
 	sdk := os.real_path(args[2])
 	for input in [devcore.Pin{iso, args[1]}, devcore.Pin{sdk, args[3]}] {
@@ -125,27 +146,33 @@ fn prepare(args []string, state string, repo string, v string, arch string, pack
 	}
 	root := state + '/rootfs'
 	os.mkdir(root)!
-	command(['bsdtar', '-xpf', sdk, '-C', root, '--exclude=./source', '--exclude=./source.sha256',
-		'--exclude=./sbin/init'], state + '/extract-sdk.log')!
-	project := root + guest_fixture + '/lscpu'
-	os.mkdir_all(project)!
+	mut archive_args := ['bsdtar', '-xpf', sdk, '-C', root, '--exclude=./sbin/init']
+	if kernel_input.path == '' { archive_args << ['--exclude=./source', '--exclude=./source.sha256'] }
+	command(archive_args, state + '/extract-sdk.log')!
+	os.mkdir_all(root + guest_fixture)!
 	os.chmod(root + guest_fixture, 0o755)!
-	os.chmod(project, 0o755)!
-	source := state + '/lscpu-source.tar'
 	revision := os.exec(['git', '-C', repo, 'rev-parse', '--verify', args[4] + '^{commit}'])
 	if revision.exit_code != 0 || revision.output.trim_space() != args[4] {
 		return error('supply the full Git commit ID for the lscpu source')
 	}
-	command(['git', '-C', repo, '-c', 'tar.umask=0022', 'archive', '--format=tar',
-		'--output=' + source, args[4] + ':util-vinix/lscpu'], state + '/git-archive.log')!
-	command(['bsdtar', '-xpf', source, '-C', project], state + '/extract-project.log')!
-	if package_input.path != '' {
-		target := root + installedproof.package_cli
-		os.cp(package_input.path, target)!
-		os.chmod(target, 0o755)!
-		devcore.verify(devcore.Pin{target, package_input.sha256})!
+	plan := if kernel_input.path != '' {
+		install_kernel_plan(root, args[4], kernel_input)!
+	} else {
+		project := root + guest_fixture + '/lscpu'
+		os.mkdir(project, mode: 0o755)!
+		os.chmod(project, 0o755)!
+		source := state + '/lscpu-source.tar'
+		command(['git', '-C', repo, '-c', 'tar.umask=0022', 'archive', '--format=tar',
+			'--output=' + source, args[4] + ':util-vinix/lscpu'], state + '/git-archive.log')!
+		command(['bsdtar', '-xpf', source, '-C', project], state + '/extract-project.log')!
+		if package_input.path != '' {
+			target := root + installedproof.package_cli
+			os.cp(package_input.path, target)!
+			os.chmod(target, 0o755)!
+			devcore.verify(devcore.Pin{target, package_input.sha256})!
+		}
+		write_plan(root, arch, package_input.path != '')!
 	}
-	plan := write_plan(root, arch, package_input.path != '')!
 
 	init_source := repo + '/tests/development/installedguest/main.v'
 	init_c := state + '/init.c'
@@ -176,6 +203,8 @@ fn prepare(args []string, state string, repo string, v string, arch string, pack
 		'architecture':                arch
 		'package_cli_path':            package_input.path
 		'package_cli_sha256':          package_input.sha256
+		'kernel_plan_path':             kernel_input.path
+		'kernel_plan_sha256':           kernel_input.sha256
 		'source_revision':             args[4]
 		'base_iso_sha256':             args[1]
 		'sdk_sha256':                  args[3]
@@ -206,8 +235,8 @@ fn prepare_debugfs_view(partition string) ! {
 	file.write([u8(0x53), 0xef])!
 }
 
-fn dump_artifact(debugfs string, partition string, name string, file string) !string {
-	from := guest_output + '/' + name
+fn dump_artifact(debugfs string, partition string, output string, name string, file string) !string {
+	from := output + '/' + name
 	os.mkdir_all(os.dir(file))!
 	command([debugfs, '-R', 'dump "${from}" "${file}"', partition], file + '.extract.log')!
 	return devcore.file_hash(file)
@@ -239,7 +268,17 @@ fn verify_package(evidence string, architecture string, artifacts map[string]str
 		})!
 }
 
-fn export_evidence(state string, plan devcore.BuildPlan, arch string) ! {
+fn partition_start(disk string, index string, log string) !u64 {
+	command(['sgdisk', '-i', index, disk], log)!
+	geometry := os.read_file(log)!
+	first := geometry.split_into_lines().filter(it.starts_with('First sector: '))
+	if first.len != 1 { return error('cannot read partition ${index} offset') }
+	sector := first[0].all_after('First sector: ').all_before(' ').u64()
+	if sector == 0 || sector % 2048 != 0 { return error('expected a MiB-aligned partition') }
+	return sector
+}
+
+fn export_evidence(state string, plan devcore.BuildPlan, arch string, kernel bool) ! {
 	vm := state + '/vm'
 	evidence := state + '/evidence'
 	for character in ['"', '\\', '\n', '\r'] {
@@ -250,30 +289,27 @@ fn export_evidence(state string, plan devcore.BuildPlan, arch string) ! {
 	os.mkdir(evidence)!
 	disk := vm + '/target.img'
 	partition := state + '/system.raw'
-	command(['sgdisk', '-i', '8', disk], evidence + '/partition.txt')!
-	geometry := os.read_file(evidence + '/partition.txt')!
-	first := geometry.split_into_lines().filter(it.starts_with('First sector: '))
-	if first.len != 1 { return error('cannot read the installed system partition offset') }
-	sector := first[0].all_after('First sector: ').all_before(' ').u64()
-	if sector == 0 || sector % 2048 != 0 { return error('expected a MiB-aligned system partition') }
+	sector := partition_start(disk, '8', evidence + '/partition.txt')!
 	defer { os.rm(partition) or {} }
 	command(['dd', 'if=' + disk, 'of=' + partition, 'bs=1048576', 'skip=${sector / 2048}', 'conv=sparse'], evidence + '/partition-copy.log')!
 	prepare_debugfs_view(partition)!
 	debugfs := executable('debugfs', 'VINIX_DEBUGFS')!
 	mut artifacts := map[string]string{}
-	mut proof_files := ['receipt.json', 'work/lscpu', 'test.log', 'compile.log', 'run.log']
+	output := if kernel { kernel_output } else { guest_output }
+	mut proof_files := if kernel { ['receipt.json', 'work/' + kernel_artifact, 'kernel.log'] } else { ['receipt.json', 'work/lscpu', 'test.log', 'compile.log', 'run.log'] }
 	for name in [...proof_files, 'persisted.sha256'] {
-		artifacts[name] = dump_artifact(debugfs, partition, name, evidence + '/' + os.file_name(name))!
+		artifacts[name] = dump_artifact(debugfs, partition, output, name, evidence + '/' + os.file_name(name))!
 	}
 	if 'package' in plan.tools {
 		for name in installedproof.package_files(package_arch(arch), artifacts['work/lscpu']) {
 			relative := name.trim_string_left('work/')
-			artifacts[name] = dump_artifact(debugfs, partition, name, evidence + '/package/' + relative)!
+			artifacts[name] = dump_artifact(debugfs, partition, output, name, evidence + '/package/' + relative)!
 			proof_files << name
 		}
 		verify_package(evidence, package_arch(arch), artifacts)!
 	}
-	plan_text := os.read_file(state + '/rootfs' + guest_fixture + '/plan.json')!
+	plan_name := if kernel { '/kernel-plan.json' } else { '/plan.json' }
+	plan_text := os.read_file(state + '/rootfs' + guest_fixture + plan_name)!
 	os.write_file(evidence + '/plan.json', plan_text)!
 	receipt := json2.decode[devcore.BuildReceipt](os.read_file(evidence + '/receipt.json')!,
 		strict: true
@@ -295,20 +331,60 @@ fn export_evidence(state string, plan devcore.BuildPlan, arch string) ! {
 			}
 		}
 	}
-	tests := os.read_file(evidence + '/test.log')!
-	run := os.read_file(evidence + '/run.log')!
 	persisted := os.read_file(evidence + '/persisted.sha256')!
 	proof := proof_files.map(artifacts[it] + '  ' + it).join('\n') + '\n'
-	if persisted != proof || !tests.contains('4 passed, 4 total')
-		|| !run.contains('CPU Count:        2\n') {
-		return error('extracted files differ from the cold boot verification or expected output')
+	if persisted != proof { return error('extracted files differ from the cold boot verification') }
+	if kernel {
+		require_elf(evidence + '/vinix', arch)!
+		return
+	}
+	tests := os.read_file(evidence + '/test.log')!
+	run := os.read_file(evidence + '/run.log')!
+	if !tests.contains('4 passed, 4 total') || !run.contains('CPU Count:        2\n') {
+		return error('unexpected lscpu parser test or run result')
 	}
 	require_elf(evidence + '/lscpu', arch)!
+}
+
+fn boot_candidate(state string, runner string, qmp string, arch string) ! {
+	evidence := state + '/evidence'
+	disk := state + '/vm/target.img'
+	candidate := state + '/candidate.img'
+	kernel := evidence + '/vinix'
+	digest := devcore.file_hash(kernel)!
+	readelf := executable('aarch64-linux-musl-readelf', 'READELF_AARCH64')!
+	command([readelf, '-SW', kernel], evidence + '/kernel-sections.txt')!
+	sections := os.read_file(evidence + '/kernel-sections.txt')!
+	for name in ['.debug_info', '.debug_line', '.symtab'] {
+		if !sections.split_any(' \t\n').contains(name) {
+			return error('native installed kernel is missing ' + name)
+		}
+	}
+	command(['dd', 'if=' + disk, 'of=' + candidate, 'bs=1048576', 'conv=sparse'], evidence + '/candidate-copy.log')!
+	sector := partition_start(candidate, '4', evidence + '/candidate-esp.txt')!
+	image := '${candidate}@@${sector * 512}'
+	command(['mcopy', '-i', image, '::/limine.conf', evidence + '/candidate-limine.conf'], evidence + '/candidate-config.log')!
+	config := os.read_file(evidence + '/candidate-limine.conf')!
+	if !config.split_into_lines().any(it.trim_space() == 'kernel_path: boot():/boot/vinix') {
+		return error('installed boot entry does not load /boot/vinix')
+	}
+	command(['mcopy', '-o', '-i', image, kernel, '::/boot/vinix'], evidence + '/candidate-install.log')!
+	readback := evidence + '/candidate-esp-elf'
+	command(['mcopy', '-i', image, '::/boot/vinix', readback], evidence + '/candidate-readback.log')!
+	devcore.verify(devcore.Pin{readback, digest})!
+	boot_state := state + '/candidate-boot'
+	command([runner, '--verify-development-disk', arch, candidate, qmp, boot_state], evidence + '/candidate-boot.log')!
+	log := os.read_file(boot_state + '/disk-verify.log')!
+	if !log.contains('VINIX INSTALLED DEVELOPMENT: KERNEL ${digest}') {
+		return error('candidate did not verify the installed build artifact')
+	}
+	os.write_file(evidence + '/candidate.sha256', '${digest}  candidate-esp-elf\n${digest}  vinix\n')!
 }
 
 fn qualify(arguments []string) ! {
 	mut arch := 'arm64'
 	mut package_input := devcore.Pin{}
+	mut kernel_input := devcore.Pin{}
 	mut args := arguments.clone()
 	if args.len > 0 && args[0] == '--arch' {
 		if args.len < 2 || args[1] !in ['arm64', 'amd64'] { return error(usage) }
@@ -319,6 +395,11 @@ fn qualify(arguments []string) ! {
 		if args.len < 3 || args[1] == '' { return error(usage) }
 		package_input = devcore.Pin{os.real_path(args[1]), args[2]}
 		args = args[3..]
+	} else if args.len > 0 && args[0] == '--kernel' {
+		if arch != 'arm64' || args.len < 3 || args[1] == '' { return error(usage) }
+		kernel_input = devcore.Pin{os.real_path(args[1]), args[2]}
+		devcore.verify(kernel_input)!
+		args = args[3..]
 	}
 	if args.len != 7 { return error(usage) }
 	state := os.abs_path(args[6])
@@ -326,13 +407,21 @@ fn qualify(arguments []string) ! {
 	repo := os.dir(os.dir(os.dir(@FILE)))
 	v := executable('v', 'VEXE')!
 	println('Preparing the installation fixture in ${state}')
-	plan := prepare(args, state, repo, v, arch, package_input)!
+	kernel := kernel_input.path != ''
+	plan := prepare(args, state, repo, v, arch, package_input, kernel_input)!
 	runner := state + '/partition-runner'
 	command([v, '-cc', 'cc', '-o', runner, repo + '/tests/iso-partition-install/main.v'],
 		state + '/build-runner.log')!
 	println('Installing Vinix and starting the two cold disk boots')
-	command([runner, arch, state + '/fixture.iso', os.real_path(args[5]), state + '/vm', '--development'], state + '/run.log')!
-	export_evidence(state, plan, arch)!
+	qmp := os.real_path(args[5])
+	mode := if kernel { '--kernel-development' } else { '--development' }
+	command([runner, arch, state + '/fixture.iso', qmp, state + '/vm', mode], state + '/run.log')!
+	export_evidence(state, plan, arch, kernel)!
+	if kernel {
+		boot_candidate(state, runner, qmp, arch)!
+		println('Installed Vinix built the kernel as UID/GID 1000, retained the exact ELF across a cold boot and booted the candidate from the installed disk.')
+		return
+	}
 	println('Installed V compiled and tested lscpu as UID/GID 1000. The output survived a cold boot.')
 	if package_input.path != '' {
 		println('Installed vinix-package packed the built lscpu. Its manifest, object and archive survived the cold boot.')

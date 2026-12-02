@@ -80,6 +80,36 @@ validates the manifest with the package model and checks the two archive
 members independently with `bsdtar`. The extracted files are under
 `evidence/package`.
 
+## Optional native AArch64 kernel build
+
+Use the retained `kernel-plan.json` and complete SDK archive from the
+[native AArch64 build](native-kernel.md#reproducible-builds-with-the-staged-compiler).
+The archive must include the pinned `/source` tree. Supply its Vinix source
+revision and both input hashes. The controller needs `mcopy` and
+`aarch64-linux-musl-readelf` for this mode. Set `READELF_AARCH64` if the
+cross-architecture executable has a different name.
+
+```sh
+v -cc cc -path '@vlib|@vmodules|.|tools' run \
+  tests/native-guest-tools/development-installed-main.v \
+  --kernel /path/to/kernel-plan.json PLAN_SHA256 \
+  /path/to/base.iso BASE_ISO_SHA256 /path/to/initramfs.tar.gz SDK_SHA256 \
+  VINIX_SOURCE_REVISION /path/to/vinix-qmp /path/to/new-state-dir
+```
+
+The first disk-only boot uses 8 GiB of RAM and builds the kernel as UID/GID
+1000 on the installed VJFS volume. A second disk-only boot verifies the
+installed build receipt, kernel and log. The host extracts the evidence
+from the installed partition, verifies the receipt and checks that the ELF
+contains symbols and DWARF sections.
+
+The controller copies the complete disk image into `candidate.img`, places
+the extracted ELF at `/boot/vinix` on the copy's EFI System Partition,
+and verifies the bytes read back through FAT. A third disk-only boot uses
+that copy and verifies the installed build files again. The candidate boot
+transcript is under `candidate-boot` and the hashes for the ESP readback
+and extracted kernel are in `evidence/candidate.sha256`.
+
 ## AArch64 run on 2 December 2026
 
 QEMU 11.1.3 with HVF installed the fixture on a disposable GPT disk and
@@ -181,6 +211,39 @@ The result archive and 65.9 MiB compressed disk are retained with
 `SHA256SUMS` under
 `/Users/alex/.local/state/vinix/section17-installed-package-x86-20261202`.
 
-This qualification covers the installed development fixture and one shipped
-userland utility. The installed desktop login and the combined kernel,
-desktop, userland and package rebuild remain separate qualification work.
+## AArch64 installed kernel run on 2 December 2026
+
+QEMU 11.1.3 with HVF ran the native kernel workload from the installed VJFS
+root as UID/GID 1000. The staged V and Alpine GCC 14.2.0 built Vinix source
+`4f1ebb0ac0eb29594258c68b3fcdfd0bebc1bd87` using the same pinned recipe as the
+earlier reproducibility proof. The ELF was byte-identical to both earlier
+initramfs-built kernels and retained `.debug_info`, `.debug_line` and `.symtab`.
+
+The first cold boot built the kernel with the ISO detached. The second boot
+verified the persisted artifact and receipt. The controller matched the
+VJFS and ESP readbacks, then booted the new ELF with only the copied disk
+attached. That boot also verified the same kernel artifact as UID/GID 1000.
+An independent ESP readback after shutdown matched the original ELF.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Pinned native build plan | `3b368fe961e94a844c2e67b4365744f5e47ac883d636f9f8593c4748e3758ea9` |
+| Fixture installer ISO | `fc314d04f90ba58b4163694348681de8d7c15242e33d9b027fe9136b26efd774` |
+| Installed build and ESP kernel ELF | `2d41b6879abdc317e536f6befdb7680f402825ea0ac3936a5c3bd973f57e7de4` |
+| Result archive | `d83a46ec034a78769a22b7a45f2c9dc173af201c8ad72adcd26dd41878f87eb9` |
+| Original installed disk, compressed | `604d34dfcf0ecbf84165c34b001b20f5dc097e971546cd42f5cc4053bfaf41dc` |
+| Candidate installed disk, compressed | `517aee33d72823324b620b9dede1fca7b2e973d6ae4183168795f60a43e20ac4` |
+| Original installed disk, 6 GiB raw | `6f2f5726a196e7b0e74223c79845b26f67cd31e41c7ca53ecc2587d623e56883` |
+| Candidate installed disk, 6 GiB raw | `eb2b08c22b2ba9355a1f2f8ace352bf887be43b09892919532ff453c0a9443a6` |
+
+The original and candidate disk archives, exact installer ISO, receipts,
+transcripts, and passing default and package regressions are retained with
+`SHA256SUMS` under
+`/Users/alex/.local/state/vinix/section17-installed-native-kernel-20261202`.
+Decoding both compressed disks with `zstd --long=28 -dc` reproduced the
+original raw disk checksums. The host devcore suite passed all four tests.
+The controller refused a wrong plan digest before creating test state.
+The updated guest fixture also cross-linked for x86-64.
+
+The installed desktop login, x86-64 installed kernel build, and combined
+kernel, desktop, userland and package rebuild remain separate work.

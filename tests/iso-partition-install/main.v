@@ -15,15 +15,40 @@ const passed = 'VINIX REBOOT PERSISTENCE: PASS'
 const dev_marker = 'VINIX INSTALLED DEVELOPMENT:'
 
 fn main() {
-	development := os.args.len == 6 && os.args[5] == '--development'
+	if os.args.len == 6 && os.args[1] == '--verify-development-disk' && os.args[2] in ['amd64', 'arm64'] {
+		state := os.abs_path(os.args[5])
+		verify_development_disk(os.args[2], os.real_path(os.args[3]), os.real_path(os.args[4]), state) or {
+			eprintln(err)
+			exit(1)
+		}
+		return
+	}
+	kernel_development := os.args.len == 6 && os.args[5] == '--kernel-development'
+	development := kernel_development || (os.args.len == 6 && os.args[5] == '--development')
 	if (os.args.len !in [5, 7] && !development) || os.args[1] !in ['amd64', 'arm64'] {
-		eprintln('usage: run amd64|arm64 FIXTURE_ISO QMP_CLIENT NEW_STATE_DIR [--development | BTRFS_VOLUME SHARED_BTRFS_VOLUME]')
+		eprintln('usage: run amd64|arm64 FIXTURE_ISO QMP_CLIENT NEW_STATE_DIR [--development | --kernel-development | BTRFS_VOLUME SHARED_BTRFS_VOLUME]')
+		eprintln('       run --verify-development-disk amd64|arm64 DISPOSABLE_DISK QMP_CLIENT NEW_STATE_DIR')
 		exit(2)
 	}
 	volumes := if os.args.len == 7 { os.args[5..].map(os.real_path(it)) } else { []string{} }
-	check(os.args[1], os.real_path(os.args[2]), os.real_path(os.args[3]), os.abs_path(os.args[4]), volumes, development) or {
+	check(os.args[1], os.real_path(os.args[2]), os.real_path(os.args[3]), os.abs_path(os.args[4]), volumes, development, kernel_development) or {
 		eprintln(err)
 		exit(1)
+	}
+}
+
+fn verify_development_disk(arch string, disk string, qmp string, state string) ! {
+	if !os.is_file(disk) || os.file_size(disk) != u64(disk_bytes) {
+		return error('expected the disposable 6 GiB development disk')
+	}
+	os.mkdir(state)!
+	boot(arch, '', qmp, state, disk, 'disk-verify', dev_marker + ' PASS', false)!
+	require_development_mount(state, 'disk-verify')!
+}
+
+fn require_development_mount(state string, name string) ! {
+	if !os.read_file(os.join_path(state, '${name}.log'))!.contains(dev_marker + ' MOUNT /dev/root / ext2 ') {
+		return error('no installed root mount reported in ${name}')
 	}
 }
 
@@ -47,7 +72,7 @@ fn write_at(path string, at i64, value string) ! {
 	file.write_string(value)!
 }
 
-fn check(arch string, iso string, qmp string, state string, volumes []string, development bool) ! {
+fn check(arch string, iso string, qmp string, state string, volumes []string, development bool, kernel_development bool) ! {
 	os.mkdir(state)!
 	disk := os.join_path(state, 'target.img')
 	use_btrfs := volumes.len != 0
@@ -78,14 +103,10 @@ fn check(arch string, iso string, qmp string, state string, volumes []string, de
 		boot(arch, iso, qmp, state, disk, 'installed',
 			if development { dev_marker + ' INSTALLED ROOT' } else { wrote }, false)!
 		if development {
-			boot(arch, '', qmp, state, disk, 'disk-build', dev_marker + ' BUILT', false)!
+			build := if kernel_development { 'disk-kernel-build' } else { 'disk-build' }
+			boot(arch, '', qmp, state, disk, build, dev_marker + ' BUILT', false)!
 			boot(arch, '', qmp, state, disk, 'disk-verify', dev_marker + ' PASS', false)!
-			for name in ['disk-build', 'disk-verify'] {
-				log := os.read_file(os.join_path(state, '${name}.log'))!
-				if !log.contains(dev_marker + ' MOUNT /dev/root / ext2 ') {
-					return error('no installed root mount reported in ${name}')
-				}
-			}
+			for name in [build, 'disk-verify'] { require_development_mount(state, name)! }
 		} else {
 			boot(arch, '', qmp, state, disk, 'disk-only', passed, false)!
 		}
@@ -150,8 +171,8 @@ fn boot(arch string, iso string, qmp string, state string, disk string, name str
 	log := os.join_path(state, '${name}.log')
 	socket := os.join_path(state, 'qmp.sock')
 	os.rm(socket) or {}
-	development := name in ['disk-build', 'disk-verify']
-	memory := if development { '4096' } else { '2048' }
+	development := name in ['disk-build', 'disk-kernel-build', 'disk-verify']
+	memory := if name == 'disk-kernel-build' { '8192' } else if development { '4096' } else { '2048' }
 	mut argv := ['-m', memory, '-smp', '2', '-display', 'none', '-serial', 'file:${log}', '-qmp',
 		'unix:${socket},server=on,wait=off', '-no-reboot', '-nic', 'none']
 	if arm {
@@ -193,7 +214,7 @@ fn boot(arch string, iso string, qmp string, state string, disk string, name str
 		}
 	}
 	development_installer := !arm && expected.starts_with(dev_marker)
-	timeout := if development || development_installer { 900 * time.second } else { 240 * time.second }
+	timeout := if name == 'disk-kernel-build' { 3900 * time.second } else if development || development_installer { 900 * time.second } else { 240 * time.second }
 	wait_for(mut vm, log, expected, false, timeout)!
 	for _ in 0 .. 100 {
 		if !vm.is_alive() { return }
