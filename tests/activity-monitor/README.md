@@ -347,6 +347,29 @@ published application are retained in
 sibling `.inventory.json` has SHA-256
 `6101347352b0265016eeb2ed9cf28495f020b8ff7da86709be10a4615ec0b6a3`.
 
+### Group CPU throttle time qualification
+
+Revision `77a9703be` passed the `process-counts` fixture on AArch64 HVF and
+x86-64 TCG with the retained `ad2b8822b` kernels. The verified counter grew
+from zero to 670,334 and 748,719 microseconds, respectively, and remained
+readable after the worker exited. The guests checked that the duration fit
+the number of exhausted periods, that a real cgroup namespace root exposed
+both CPU counters, and that the reader refused a same-device bind over
+`cpu.stat` and the global root placeholder.
+
+Both native controller test files, 81 Activity integration cases and 16
+lifetime cases passed. The Groups fixture covered measured zero, very short
+intervals, an older `cpu.stat` without the field, malformed counters and
+all six translated labels. Sampling and drawing over 24 refreshes retained
+zero bytes. The post-commit hook published the static AArch64 executable
+with SHA-256 `76dd3325d2eabb47d9d03b5cd1c80eff5bbe9a2a195b62b5daf866243e8e04da`.
+
+The guest workspaces, retained kernel digests, native logs, source patch and
+published executable are in
+`~/.local/state/vinix/section18-activity-group-throttle.2mzWFF`. The verified
+sibling `.inventory.json` has SHA-256
+`d84b3c190763ea0767d467ffebc037ea5f12362729f84c28d5180e07996360be`.
+
 ### Group memory limit and event qualification
 
 Revision `297b85870` passed on AArch64 HVF and x86-64 TCG with the pinned
