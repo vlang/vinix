@@ -8,7 +8,7 @@ fn test_cpu_times_keep_the_counters_bound_to_the_verified_group() ! {
 	os.mkdir(root)!
 	defer { os.rmdir_all(root) or {} }
 	path := root + '/cpu.stat'
-	os.write_file(path, 'usage_usec 4250000\nuser_usec 4000000\nsystem_usec 250000\nthrottled_usec 1750000\n')!
+	os.write_file(path, 'usage_usec 4250000\nuser_usec 4000000\nsystem_usec 250000\nnr_periods 29\nthrottled_usec 1750000\n')!
 	device := u64(os.stat(path)!.dev)
 	directory := open_directory(root)
 	assert directory >= 0
@@ -17,6 +17,7 @@ fn test_cpu_times_keep_the_counters_bound_to_the_verified_group() ! {
 	measured := cpu_times(directory, device, false, &buffer[0])
 	assert measured.usage_ns? == 4_250_000_000 && measured.throttled_ns? == 1_750_000_000
 	assert measured.user_ns? == 4_000_000_000 && measured.system_ns? == 250_000_000
+	assert measured.periods_elapsed? == 29
 	assert cpu_times(directory, device + 1, false, &buffer[0]) == CpuTimes{}
 	assert cpu_times(directory, device, true, &buffer[0]) == CpuTimes{}
 	os.write_file(root + '/cpu.max', 'max 100000\n')!
@@ -25,6 +26,7 @@ fn test_cpu_times_keep_the_counters_bound_to_the_verified_group() ! {
 	legacy := cpu_times(directory, device, false, &buffer[0])
 	assert legacy.usage_ns? == 42000 && legacy.throttled_ns == none
 	assert legacy.user_ns == none && legacy.system_ns == none
+	assert legacy.periods_elapsed == none
 	os.write_file(path, 'usage_usec 42\nthrottled_usec 0\n')!
 	assert cpu_times(directory, device, false, &buffer[0]).throttled_ns? == 0
 	os.write_file(path, 'usage_usec 42\nthrottled_usec 7\nthrottled_usec 8\n')!
@@ -34,6 +36,15 @@ fn test_cpu_times_keep_the_counters_bound_to_the_verified_group() ! {
 	os.rename(path, path + '.renamed')!
 	os.symlink(path + '.renamed', path)!
 	assert cpu_times(directory, device, false, &buffer[0]) == CpuTimes{}
+}
+
+fn test_cpu_stat_periods_distinguish_zero_from_absent_or_malformed_counts() {
+	assert cpu_stat_counter('nr_periods 0\n', 'nr_periods ')? == 0
+	assert cpu_stat_counter('nr_periods 18446744073709551615\n', 'nr_periods ')? == max_u64
+	for invalid in ['', 'nr_periods -1\n', 'nr_periods  7\n', 'nr_periods 7 8\n', 'nr_periods 7',
+		'nr_periods 7\nnr_periods 8\n', 'nr_periods 18446744073709551616\n']! {
+		assert cpu_stat_counter(invalid, 'nr_periods ') == none, invalid
+	}
 }
 
 fn test_cpu_stat_times_distinguish_zero_from_missing_and_invalid_fields() {

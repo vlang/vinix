@@ -2378,6 +2378,9 @@ activity.groups.cpu_quota
 activity.groups.cpu_period
 Период ЦП
 -----
+activity.groups.cpu_periods_elapsed
+Прошедшие периоды ЦП
+-----
 activity.groups.disk_read_ops
 Операции чтения диска
 -----

@@ -44,6 +44,10 @@ verified Groups view.
 When that group first enters throttling in a period, the kernel adds the
 remaining scheduled time in that period. Activity Monitor shows the
 cumulative counter as **Scheduled CPU throttle time** in Groups.
+**CPU periods elapsed** reads the cumulative `nr_periods` count from the
+same verified `cpu.stat` snapshot. The kernel accounts for elapsed
+periods when charging CPU work, including with an unlimited quota. The
+count survives member exit and changes to the quota or period length.
 The same view shows the group's configured **CPU quota** and **CPU period**
 in microseconds from its verified `cpu.max`. `max` displays as **Unlimited**
 with its configured period, while unavailable fields display a dash.

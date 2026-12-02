@@ -117,7 +117,7 @@ fn test_activity_group_sampling_and_scrolled_frames_release_their_buffers() ! {
 		count_file := counts_dir + '/' + activity_group_count_file
 		os.write_file(count_file, 'direct 2\nsubtree 4\n')!
 		throttle := if pid % 2 == 0 { 1_750_000 } else { 7 }
-		os.write_file(counts_dir + '/cpu.stat', 'usage_usec 3250000\nuser_usec 3249993\nsystem_usec 7\nthrottled_usec ${throttle}\n')!
+		os.write_file(counts_dir + '/cpu.stat', 'usage_usec 3250000\nuser_usec 3249993\nsystem_usec 7\nnr_periods 29\nthrottled_usec ${throttle}\n')!
 		os.write_file(counts_dir + '/cpu.max', if pid % 2 == 0 { '25000 100000\n' } else { 'max 75000\n' })!
 		os.write_file(counts_dir + '/resource.pressure', 'level normal\nmemory_current 4194304\nmemory_max 16777216\nmemory_high 8388608\nmemory_max_events 0\nmemory_high_events 5\ncpu_throttled_events 20\nio_throttled_events 2\nmemory_peak 6291456\n')!
 		os.write_file(counts_dir + '/memory.events', 'oom 2\noom_kill 4\n')!
@@ -156,6 +156,7 @@ fn test_activity_group_sampling_and_scrolled_frames_release_their_buffers() ! {
 	assert groups.rows[0].swap_limit_text == human_size(1048576)
 	assert groups.rows[0].cpu_throttles_text == '20' && groups.rows[0].io_throttles_text == '2'
 	assert groups.rows[0].cpu_throttle_time_text == '1.75 s' && groups.rows[1].cpu_throttle_time_text == '7 µs'
+	assert groups.rows[0].cpu_periods_elapsed_text == '29' && groups.rows[1].cpu_periods_elapsed_text == '29'
 	assert groups.rows[0].tasks_text == '17' && groups.rows[0].task_limit_label() == '64'
 	assert groups.rows[0].task_peak_text == '21' && groups.rows[0].task_denials_text == '3'
 	assert groups.rows[1].task_limit_label() == tr('activity.groups.unlimited')

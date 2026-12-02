@@ -191,6 +191,10 @@ controller adds the remaining duration of the exhausted period to the group
 that ran out of CPU quota. The cumulative total survives member exit. The
 global root and groups without a readable counter show a dash. Very short
 intervals display in microseconds.
+**CPU periods elapsed** shows the cumulative `nr_periods` count from the
+same snapshot. The kernel advances the count when charging CPU work,
+including for an unlimited local quota. Zero is a measured count. The
+global root and groups without a verified field show a dash.
 
 **Memory high threshold** and **Memory limit** show the selected group's
 configured `memory.high` and `memory.max`. The controller's unlimited value

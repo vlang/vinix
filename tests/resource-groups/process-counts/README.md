@@ -33,6 +33,9 @@ time remains in the ancestor and descendant counters. The user and system
 components both increase and match the total to microsecond precision. UID
 1000 can read the split at its cgroup namespace root. The global root's
 placeholder and a same-device bind over `cpu.stat` are refused.
+The elapsed period count starts at zero in a fresh group, advances during
+the finite-quota workload, and survives worker exit and reconfiguration to
+an unlimited quota. UID 1000 can also read this count at its namespace root.
 
 The memory check commits 4 MiB of anonymous memory in a descendant and reads
 Activity Monitor's pressure snapshot from the descendant and its ancestor.

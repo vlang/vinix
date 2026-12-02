@@ -5,7 +5,7 @@ import desktop.activitygroupio
 import ui2
 
 const activity_group_top = 38
-const activity_group_height = 632
+const activity_group_height = 672
 const activity_group_empty_height = 22
 const activity_group_read_limit = 4096
 const activity_group_mount_limit = 32768
@@ -27,6 +27,7 @@ struct ActivityGroupAccounting {
 	cpu_user_ns  ?u64
 	cpu_system_ns ?u64
 	cpu_throttled_ns ?u64
+	cpu_periods_elapsed ?u64
 	cpu_limit    ?activitygroupio.CpuLimit
 	memory_bytes ?u64
 	memory_peak_bytes ?u64
@@ -71,6 +72,7 @@ mut:
 	disk_limit_devices_text string = '—'
 	cpu_throttles_text string = '—'
 	cpu_throttle_time_text string = '—'
+	cpu_periods_elapsed_text string = '—'
 	cpu_quota_text     string = '—'
 	cpu_period_text    string = '—'
 	io_throttles_text  string = '—'
@@ -236,6 +238,7 @@ fn activity_group_read_accounting(path string, identity ActivityGroupIdentity, r
 		cpu_user_ns: cpu.user_ns
 		cpu_system_ns: cpu.system_ns
 		cpu_throttled_ns: cpu.throttled_ns
+		cpu_periods_elapsed: cpu.periods_elapsed
 		cpu_limit: if siblings_verified { activitygroupio.cpu_limit(directory, identity.device, buffer) } else { none }
 		memory_bytes: pressure.memory_bytes
 		memory_peak_bytes: pressure.memory_peak_bytes
@@ -360,6 +363,7 @@ fn (mut groups ActivityGroups) sample(monitor &ActivityMonitor, proc_root string
 			row.cpu_user_text = activity_group_precise_time(live.cpu_user_ns)
 			row.cpu_system_text = activity_group_precise_time(live.cpu_system_ns)
 			row.cpu_throttle_time_text = activity_group_precise_time(live.cpu_throttled_ns)
+			if periods := live.cpu_periods_elapsed { row.cpu_periods_elapsed_text = periods.str() }
 			if limit := live.cpu_limit {
 				if quota := limit.quota_us { row.cpu_quota_text = activity_group_microseconds(quota) }
 				row.cpu_period_text = activity_group_microseconds(limit.period_us)
@@ -432,6 +436,7 @@ fn (mut groups ActivityGroups) clear() {
 			row.disk_limit_devices_text.free()
 			row.cpu_throttles_text.free()
 			row.cpu_throttle_time_text.free()
+			row.cpu_periods_elapsed_text.free()
 			row.cpu_quota_text.free()
 			row.cpu_period_text.free()
 			row.io_throttles_text.free()
@@ -505,7 +510,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 	}
 	last := (scroll + viewport - activity_group_top) / activity_group_height + 1
 	end := if last < groups.rows.len { last } else { groups.rows.len }
-	mut children := frame_elements(2 + if end > first { (end - first) * 64 } else { 0 })
+	mut children := frame_elements(2 + if end > first { (end - first) * 66 } else { 0 })
 	if scroll < activity_group_top {
 		if groups.skipped > 0 {
 			count := groups.skipped.str()
@@ -563,10 +568,11 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 			children << ui2.label('', detail_values[metric], ui2.rect(f64(x), f64(top + 18), f64(span), 20),
 				ui2.TextStyle{ color: body_text, size: 12 })
 		}
-		pressure_values := [row.pressure_text(), row.io_throttles_text, row.cpu_throttles_text,
-			row.cpu_throttle_time_text]!
+		pressure_values := [row.pressure_text(), row.io_throttles_text, row.cpu_periods_elapsed_text,
+			row.cpu_throttles_text, row.cpu_throttle_time_text]!
 		for metric, title in ['activity.groups.memory_pressure', 'activity.groups.io_throttles',
-			'activity.groups.cpu_throttles', 'activity.groups.cpu_throttle_time']! {
+			'activity.groups.cpu_periods_elapsed', 'activity.groups.cpu_throttles',
+			'activity.groups.cpu_throttle_time']! {
 			span := inner / 2
 			x := pad + (metric % 2) * span
 			top := y + 220 + (metric / 2) * 40
@@ -597,7 +603,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 			if title == '' { continue }
 			span := inner / 2
 			x := pad + (metric % 2) * span
-			top := y + 300 + (metric / 2) * 40
+			top := y + 340 + (metric / 2) * 40
 			children << ui2.label('', tr(title), ui2.rect(f64(x), f64(top), f64(span), 18),
 				ui2.TextStyle{ color: body_muted, size: 11 })
 			children << ui2.label('', control_values[metric], ui2.rect(f64(x), f64(top + 18), f64(span), 20),

@@ -2377,6 +2377,9 @@ Quota CPU
 activity.groups.cpu_period
 Période CPU
 -----
+activity.groups.cpu_periods_elapsed
+Périodes CPU écoulées
+-----
 activity.groups.disk_read_ops
 Opérations de lecture
 -----

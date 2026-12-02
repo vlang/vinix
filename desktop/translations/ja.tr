@@ -2377,6 +2377,9 @@ CPU 使用上限
 activity.groups.cpu_period
 CPU 周期
 -----
+activity.groups.cpu_periods_elapsed
+CPU 周期数
+-----
 activity.groups.disk_read_ops
 ディスク読み取り回数
 -----

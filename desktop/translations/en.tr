@@ -2378,6 +2378,9 @@ CPU quota
 activity.groups.cpu_period
 CPU period
 -----
+activity.groups.cpu_periods_elapsed
+CPU periods elapsed
+-----
 activity.groups.disk_read_ops
 Disk read operations
 -----

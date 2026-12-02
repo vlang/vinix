@@ -65,6 +65,7 @@ fn test_activity_groups_match_full_path_and_sample_identity() ! {
 	assert b.pressure_text() == '—' && b.cpu_throttles_text == '—' && b.io_throttles_text == '—'
 	assert b.cpu_user_text == '—' && b.cpu_system_text == '—'
 	assert b.cpu_throttle_time_text == '—'
+	assert b.cpu_periods_elapsed_text == '—'
 	assert b.cpu_quota_label() == '—' && b.cpu_period_text == '—'
 	assert b.memory_peak_text == '—'
 	assert b.memory_high_text == '—' && b.memory_limit_text == '—'
@@ -118,7 +119,7 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	peak_file := hierarchy + '/batch/pids.peak'
 	denials_file := hierarchy + '/batch/pids.events'
 	os.write_file(count_file, 'direct 12\nsubtree 16\n')!
-	os.write_file(cpu_file, 'usage_usec 9250000\nuser_usec 9000000\nsystem_usec 250000\nthrottled_usec 1750000\n')!
+	os.write_file(cpu_file, 'usage_usec 9250000\nuser_usec 9000000\nsystem_usec 250000\nnr_periods 29\nthrottled_usec 1750000\n')!
 	os.write_file(cpu_limit_file, '25000 100000\n')!
 	pressure_snapshot := 'level warning\ngeneration 4\nmemory_current 4194304\nmemory_max 18446744073709551615\nmemory_high 2097152\nmemory_max_events 0\nmemory_high_events 7\ncpu_throttled_events 42\nio_throttled_events 0\nmemory_peak 6291456\n'
 	os.write_file(memory_file, pressure_snapshot)!
@@ -162,6 +163,7 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	assert live.cpu_ns? == 9_250_000_000
 	assert live.cpu_user_ns? == 9_000_000_000 && live.cpu_system_ns? == 250_000_000
 	assert live.cpu_throttled_ns? == 1_750_000_000
+	assert live.cpu_periods_elapsed? == 29
 	assert live.cpu_limit?.quota_us? == 25000 && live.cpu_limit?.period_us == 100000
 	assert live.memory_bytes? == 4194304
 	assert live.memory_peak_bytes? == 6291456
@@ -181,6 +183,7 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	assert app.groups.rows[0].cpu_text == '9.25 s'
 	assert app.groups.rows[0].cpu_user_text == '9.00 s' && app.groups.rows[0].cpu_system_text == '0.25 s'
 	assert app.groups.rows[0].cpu_throttle_time_text == '1.75 s'
+	assert app.groups.rows[0].cpu_periods_elapsed_text == '29'
 	assert app.groups.rows[0].memory_text == human_size(4194304)
 	assert app.groups.rows[0].memory_peak_text == human_size(6291456)
 	assert app.groups.rows[0].disk_read_text == human_size(4096)
@@ -208,6 +211,8 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	assert body.children.any(it.text == tr('activity.groups.disk_limit_devices'))
 	assert body.children.any(it.text == tr('activity.groups.memory_pressure'))
 	assert body.children.any(it.text == tr('activity.groups.cpu_throttles'))
+	assert body.children.any(it.text == tr('activity.groups.cpu_periods_elapsed') && it.frame.y == f64(activity_group_top + 260))
+	assert body.children.any(it.text == '29' && it.frame.y == f64(activity_group_top + 278))
 	assert body.children.any(it.text == tr('activity.groups.cpu_throttle_time'))
 	assert body.children.any(it.text == '1.75 s')
 	assert body.children.any(it.text == tr('activity.groups.cpu_quota'))
@@ -248,7 +253,11 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	assert narrow.children.any(it.text == tr('activity.groups.disk_limit_devices')
 		&& it.frame.y == limit_top && it.frame.x + it.frame.width <= 220)
 	assert narrow.children.any(it.text == '2' && it.frame.y == limit_top + 18 && it.frame.x < 220)
-	oom_top := f64(activity_group_top + 420)
+	periods_top := f64(activity_group_top + 260)
+	assert narrow.children.any(it.text == tr('activity.groups.cpu_periods_elapsed')
+		&& it.frame.y == periods_top && it.frame.x + it.frame.width <= 220)
+	assert narrow.children.any(it.text == '29' && it.frame.y == periods_top + 18 && it.frame.x < 220)
+	oom_top := f64(activity_group_top + 460)
 	assert narrow.children.any(it.text == tr('activity.groups.memory_oom_events')
 		&& it.frame.y == oom_top && it.frame.x + it.frame.width <= 220)
 	assert narrow.children.any(it.text == tr('activity.groups.memory_oom_targets')
@@ -415,6 +424,7 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 		assert app.groups.rows[0].live?.cpu_ns? == 9_250_000_000
 		assert app.groups.rows[0].live?.cpu_throttled_ns == none
 		assert app.groups.rows[0].cpu_throttle_time_text == '—'
+		assert app.groups.rows[0].cpu_periods_elapsed_text == '—'
 	}
 	os.write_file(cpu_file, 'usage_usec 0\nthrottled_usec 7\n')!
 	app.groups.sample(&app.monitor, proc_root)
@@ -423,10 +433,11 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	os.write_file(cpu_file, 'usage_usec 7\nuser_usec 0\nsystem_usec 7\n')!
 	app.groups.sample(&app.monitor, proc_root)
 	assert app.groups.rows[0].cpu_user_text == '0.00 s' && app.groups.rows[0].cpu_system_text == '7 µs'
-	os.write_file(cpu_file, 'usage_usec 0\nthrottled_usec 0\n')!
+	os.write_file(cpu_file, 'usage_usec 0\nnr_periods 0\nthrottled_usec 0\n')!
 	app.groups.sample(&app.monitor, proc_root)
 	assert app.groups.rows[0].live?.cpu_ns? == 0
 	assert app.groups.rows[0].live?.cpu_throttled_ns? == 0 && app.groups.rows[0].cpu_throttle_time_text == '0.00 s'
+	assert app.groups.rows[0].live?.cpu_periods_elapsed? == 0 && app.groups.rows[0].cpu_periods_elapsed_text == '0'
 	os.write_file(cpu_limit_file, 'max 50000\n')!
 	app.groups.sample(&app.monitor, proc_root)
 	assert app.groups.rows[0].cpu_quota_label() == tr('activity.groups.unlimited')
@@ -501,6 +512,7 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	assert app.groups.rows[0].live?.cpu_ns == none
 	assert app.groups.rows[0].live?.cpu_user_ns == none && app.groups.rows[0].live?.cpu_system_ns == none
 	assert app.groups.rows[0].live?.cpu_throttled_ns == none
+	assert app.groups.rows[0].live?.cpu_periods_elapsed == none
 	assert app.groups.rows[0].count_text == '12 / 16'
 	begin_frame_elements()
 	sampled_tree := app.build(ui2.rect(0, 0, 900, 460))!
@@ -538,7 +550,7 @@ fn test_activity_groups_distinguish_global_root_from_group_namespace_root() ! {
 	defer { os.rmdir_all(workspace) or {} }
 	count_file := workspace + '/' + activity_group_count_file
 	os.write_file(count_file, 'direct 12\nsubtree 16\n')!
-	os.write_file(workspace + '/cpu.stat', 'usage_usec 0\nuser_usec 0\nsystem_usec 0\nthrottled_usec 0\n')!
+	os.write_file(workspace + '/cpu.stat', 'usage_usec 0\nuser_usec 0\nsystem_usec 0\nnr_periods 0\nthrottled_usec 0\n')!
 	os.write_file(workspace + '/io.stat', '')!
 	os.write_file(workspace + '/pids.current', '42\n')!
 	os.write_file(workspace + '/pids.peak', '68\n')!
@@ -552,6 +564,7 @@ fn test_activity_groups_distinguish_global_root_from_group_namespace_root() ! {
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_user_ns == none
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_system_ns == none
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_throttled_ns == none
+	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_periods_elapsed == none
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_limit == none
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.disk_io == none
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.disk_limit_devices == none
@@ -577,6 +590,7 @@ fn test_activity_groups_distinguish_global_root_from_group_namespace_root() ! {
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_user_ns? == 0
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_system_ns? == 0
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_throttled_ns? == 0
+	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_periods_elapsed? == 0
 	root_cpu_limit := activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_limit?
 	assert root_cpu_limit.quota_us == none && root_cpu_limit.period_us == 100000
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.disk_io? == activitygroupio.DiskIo{}
@@ -600,13 +614,14 @@ fn test_activity_group_labels_are_available_in_each_desktop_language() {
 		assert table['activity.groups.disk_write_ops'] != table['activity.inspector.io.disk_write']
 		assert table['activity.groups.memory_oom_largest_process'] != table['activity.groups.memory_oom_whole_group']
 		assert table['activity.groups.cpu_user_time'] != table['activity.groups.cpu_system_time']
+		assert table['activity.groups.cpu_period'] != table['activity.groups.cpu_periods_elapsed']
 		assert table['activity.groups.live_memory'] != table['activity.groups.memory_peak']
 		for key in ['activity.view.groups', 'activity.groups.scope', 'activity.groups.skipped',
 			'activity.groups.rss', 'activity.groups.live_count', 'activity.groups.sampled_count',
 			'activity.groups.live_cpu', 'activity.groups.sampled_cpu', 'activity.groups.live_memory', 'activity.groups.memory_peak',
 			'activity.groups.cpu_user_time', 'activity.groups.cpu_system_time',
 			'activity.groups.memory_pressure', 'activity.groups.cpu_throttles', 'activity.groups.cpu_throttle_time',
-			'activity.groups.cpu_quota', 'activity.groups.cpu_period',
+			'activity.groups.cpu_quota', 'activity.groups.cpu_period', 'activity.groups.cpu_periods_elapsed',
 			'activity.groups.io_throttles',
 			'activity.groups.memory_high', 'activity.groups.memory_limit', 'activity.groups.memory_high_events',
 			'activity.groups.memory_limit_events', 'activity.groups.unlimited',
@@ -625,7 +640,7 @@ fn test_activity_group_labels_are_available_in_each_desktop_language() {
 			assert text != ''
 			assert text.contains('{0}') == (key == 'activity.groups.skipped')
 			if key in ['activity.groups.disk_limit_devices', 'activity.groups.cpu_user_time', 'activity.groups.cpu_system_time',
-				'activity.groups.memory_peak']! {
+				'activity.groups.memory_peak', 'activity.groups.cpu_periods_elapsed']! {
 				for face in fonts {
 					if face.size == 11 && face.raster_scale == 1 && !face.bold && !face.mono {
 						assert face.text_width(text) <= 208, '${language.code()} ${key}: label exceeds its column'

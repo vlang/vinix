@@ -196,6 +196,7 @@ fn check_group_cpu() ! {
 		return error('descendant has no measured CPU time')
 	}
 	throttled_before := initial_cpu.throttled_ns or { return error('descendant has no throttle duration') }
+	periods_before := initial_cpu.periods_elapsed or { return error('descendant has no elapsed CPU period count') }
 	before := group_pressure(descendant, device, &data[0])!
 	write_control(leaf + '/cpu.max', '1000 100000', 0)!
 	defer { write_control(leaf + '/cpu.max', 'max 100000', 0) or {} }
@@ -221,9 +222,18 @@ fn check_group_cpu() ! {
 		return error('descendant lost measured CPU time after exit')
 	}
 	throttled_after := final_cpu.throttled_ns or { return error('descendant lost throttle duration after exit') }
+	periods_after := final_cpu.periods_elapsed or { return error('descendant lost its elapsed CPU period count after exit') }
+	if periods_after <= periods_before {
+		return error('CPU periods did not advance during the workload: ${periods_before} -> ${periods_after}')
+	}
 	final_parent_cpu := activitygroupio.cpu_times(workload, device, false, &data[0])
 	parent_after := final_parent_cpu.usage_ns or {
 		return error('workload lost measured CPU time after exit')
+	}
+	parent_periods_before := initial_parent_cpu.periods_elapsed or { return error('ancestor has no elapsed CPU period count') }
+	parent_periods_after := final_parent_cpu.periods_elapsed or { return error('ancestor lost its elapsed CPU period count') }
+	if parent_periods_after <= parent_periods_before {
+		return error('CPU periods did not advance in the unlimited ancestor: ${parent_periods_before} -> ${parent_periods_after}')
 	}
 	if leaf_after <= leaf_before || parent_after < parent_before
 		|| parent_after - parent_before < leaf_after - leaf_before {
@@ -252,6 +262,10 @@ fn check_group_cpu() ! {
 	if unlimited.quota_us != none || unlimited.period_us != 250000 {
 		return error('unlimited CPU setting lost its configured period')
 	}
+	if activitygroupio.cpu_times(descendant, device, false, &data[0]).periods_elapsed != ?u64(periods_after) {
+		return error('reconfiguring the idle group reset its elapsed CPU period count')
+	}
+	report('HWTEST CASE verified elapsed CPU periods ${periods_before} -> ${periods_after} in the leaf and ${parent_periods_before} -> ${parent_periods_after} in the unlimited ancestor, retained after exit and reconfiguration PASS')
 	limit_source := sibling + '/cpu.max'
 	limit_target := leaf + '/cpu.max'
 	if C.mount(&char(limit_source.str), &char(limit_target.str), unsafe { nil }, u64(C.MS_BIND), unsafe { nil }) != 0 {
@@ -741,6 +755,9 @@ fn check_child_namespace(group_fd i32, ancestor_fd i32, outside_identity i32, pa
 	if ordinary_cpu.user_ns == none || ordinary_cpu.system_ns == none {
 		return error('ordinary namespace member could not read its split CPU time')
 	}
+	if ordinary_cpu.periods_elapsed == none {
+		return error('ordinary namespace member could not read its elapsed CPU periods')
+	}
 	ordinary_memory := activitygroupio.pressure_snapshot(directory, device, &data[0]) or {
 		return error('ordinary namespace member could not read its group memory snapshot')
 	}
@@ -807,6 +824,7 @@ fn check_namespaces(group_fd i32, ancestor_fd i32) ! {
 	reap(pid, 0)!
 	expect_at(group_fd, 1, 1)!
 	report('HWTEST CASE ordinary UID read its namespace root split CPU time PASS')
+	report('HWTEST CASE ordinary UID read its namespace root elapsed CPU periods PASS')
 	report('HWTEST CASE ordinary UID read its namespace root memory charge PASS')
 	report('HWTEST CASE ordinary UID read its namespace root peak memory charge PASS')
 	report('HWTEST CASE ordinary UID read its namespace root pressure PASS')
@@ -908,6 +926,15 @@ fn run() ! {
 	for group in [parent, branch, leaf, sibling, blocked] {
 		os.mkdir(group)!
 		expect_counts(group, 0, 0)!
+	}
+	{
+		descendant := open_group(leaf)!
+		defer { C.close(descendant) }
+		device := u64(os.stat(leaf + counts_name)!.dev)
+		mut data := [256]u8{}
+		if activitygroupio.cpu_times(descendant, device, false, &data[0]).periods_elapsed != ?u64(0) {
+			return error('the verified CPU period counter for a fresh group did not read zero')
+		}
 	}
 	group_fd := open_read(parent + counts_name)!
 	defer { C.close(group_fd) }

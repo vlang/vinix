@@ -62,6 +62,7 @@ pub:
 	user_ns      ?u64
 	system_ns    ?u64
 	throttled_ns ?u64
+	periods_elapsed ?u64
 }
 
 pub struct CpuLimit {
@@ -110,6 +111,7 @@ pub fn cpu_times(directory int, device u64, root_path bool, buffer &u8) CpuTimes
 		user_ns: cpu_stat_time(data, 'user_usec ')
 		system_ns: cpu_stat_time(data, 'system_usec ')
 		throttled_ns: cpu_stat_time(data, 'throttled_usec ')
+		periods_elapsed: cpu_stat_counter(data, 'nr_periods ')
 	}
 }
 
@@ -121,8 +123,12 @@ fn cpu_stat_usage(data string) ?u64 {
 }
 
 fn cpu_stat_time(data string, prefix string) ?u64 {
-	if data.len == 0 || data[data.len - 1] != `\n` { return none }
-	microseconds := control_number(data, prefix)?
+	microseconds := cpu_stat_counter(data, prefix)?
 	if microseconds > max_u64 / 1000 { return none }
 	return microseconds * 1000
+}
+
+fn cpu_stat_counter(data string, prefix string) ?u64 {
+	if data.len == 0 || data[data.len - 1] != `\n` { return none }
+	return control_number(data, prefix)
 }

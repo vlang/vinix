@@ -2377,6 +2377,9 @@ CPU 时间上限
 activity.groups.cpu_period
 CPU 周期
 -----
+activity.groups.cpu_periods_elapsed
+已过 CPU 周期
+-----
 activity.groups.disk_read_ops
 磁盘读取次数
 -----
