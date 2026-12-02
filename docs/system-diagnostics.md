@@ -6,6 +6,7 @@ accounts. Root can select its own session journal with `--session`.
 
 ```sh
 vinix-diagnostics show
+vinix-admin diagnostics tail 20
 vinix-diagnostics tail 20 --current-boot
 vinix-diagnostics export > diagnostics.json
 vinix-diagnostics show --system
@@ -36,6 +37,9 @@ Use `tail N` to select the most recent matching records from the same retained
 snapshot. Choose a decimal count from 1 to 256. The command applies all filters
 before selecting the records, then emits them in journal order with the same
 JSON Lines schema as `show`.
+`vinix-admin diagnostics tail N` reads up to `N` records from the caller's
+default journal. Use `vinix-diagnostics tail` for filters or explicit scope
+selection under the same journal permissions.
 
 For session services, `service_restart_scheduled` gives the backoff in
 milliseconds. `service_restart_exhausted` gives the count of exits and

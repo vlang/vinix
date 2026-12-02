@@ -17,6 +17,7 @@ fn test_only_a_discoverable_command_with_the_right_arity_is_admitted() ! {
 	for args in [['users'], ['users', 'sudo', 'id'], ['services', 'list', 'service.enable'],
 		['storage', 'create', '/dev/vda'], ['network', 'hostname', 'a', 'b'],
 		['diagnostics', 'watch-boot'], ['diagnostics', 'inspect'], ['diagnostics', 'inspect', '1', '2'],
+		['diagnostics', 'tail'], ['diagnostics', 'tail', '1', '--system'],
 		['diagnostics', 'follow'], ['diagnostics', 'follow', '1', '--system'],
 		['diagnostics', 'desktop-health', '1000'], ['network', 'interfaces', 'eth0'],
 		['network', 'routes', 'eth0'],
@@ -58,10 +59,13 @@ fn test_process_inspection_runs_with_the_callers_credentials() ! {
 	}
 }
 
-fn test_journal_follow_runs_with_the_callers_credentials() ! {
-	command := find(['diagnostics', 'follow', '3'])!
-	assert command.program == '/usr/bin/vinix-diagnostics'
-	assert command.argv(['3'], false) == ['follow', '3']
+fn test_journal_readers_run_with_the_callers_credentials() ! {
+	for verb in ['tail', 'follow'] {
+		command := find(['diagnostics', verb, '3'])!
+		assert command.program == '/usr/bin/vinix-diagnostics'
+		assert command.argv(['3'], false) == [verb, '3']
+		assert command.argv(['3'], true) == [verb, '3']
+	}
 }
 
 fn test_desktop_health_runs_in_the_callers_session() ! {

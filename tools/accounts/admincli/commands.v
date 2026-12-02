@@ -91,6 +91,7 @@ pub const commands = [
 	Command{'policy', 'review', ['FILE'], packages, ['policy-review'], false},
 	Command{'policy', 'apply', ['FINGERPRINT', 'FILE'], packages, ['policy-apply'], true},
 	Command{'diagnostics', 'show', [], '/usr/bin/vinix-diagnostics', ['show'], false},
+	Command{'diagnostics', 'tail', ['N'], '/usr/bin/vinix-diagnostics', ['tail'], false},
 	Command{'diagnostics', 'export', [], '/usr/bin/vinix-diagnostics', ['export'], false},
 	Command{'diagnostics', 'follow', ['SECONDS'], '/usr/bin/vinix-diagnostics', ['follow'], false},
 	Command{'diagnostics', 'desktop-health', [], '/usr/bin/vinix-session', ['--desktop-health'], false},

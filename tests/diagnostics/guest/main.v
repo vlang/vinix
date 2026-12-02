@@ -29,6 +29,7 @@ mut:
 fn C.boot_identity_pread(int, voidptr, uint, i64) int
 
 const program = '/usr/bin/vinix-diagnostics'
+const admin_program = '/usr/bin/vinix-admin'
 const app_fixture = '/usr/bin/vinix-app-diagnostics-fixture'
 const private_home = '/home/ordinary'
 const system_log = '/var/log/vinix-diagnostics/events.jsonl'
@@ -96,6 +97,13 @@ fn check_live_follow(journal diagnosticlog.Journal, boot_id string, marker strin
 	}
 }
 
+fn check_admin_tail(count string, expected string) ! {
+	result := run(admin_program, ['diagnostics', 'tail', count])
+	if result.exit_code != 0 || result.output != expected {
+		return error('administrative tail did not return the expected caller journal: ${result.output}')
+	}
+}
+
 fn ordinary(boot_id string, previous_boot string) bool {
 	if C.setgid(1000) != 0 || C.setuid(1000) != 0 || C.geteuid() != 1000 {
 		return false
@@ -156,11 +164,27 @@ fn ordinary(boot_id string, previous_boot string) bool {
 		|| tail.exit_code != 0 || tail.output != show.output {
 		return false
 	}
+	check_admin_tail('1', show.output) or {
+		report(err.msg())
+		return false
+	}
+	for count in ['0', '257', '--system'] {
+		refused := run(admin_program, ['diagnostics', 'tail', count])
+		if refused.exit_code != 1 || !refused.output.contains('diagnostics tail count must be 1 to 256')
+			|| refused.output.contains('"version":') {
+			return false
+		}
+	}
+	refused := run(admin_program, ['diagnostics', 'tail', '1', '--system'])
+	if refused.exit_code != 2 || !refused.output.contains('usage: vinix-admin diagnostics tail N')
+		|| refused.output.contains('"version":') {
+		return false
+	}
 	explicit := run(program, ['export', '--boot-id', boot_id, '--uptime-from-ms', '120', '--uptime-to-ms', '120'])
 	if explicit.exit_code != 0 || explicit.output.trim_space() != '{"version":1,"events":[{"kind":"service_started","count":1}]}' {
 		return false
 	}
-	check_live_follow(journal, boot_id, 'private-session-live', '/usr/bin/vinix-admin',
+	check_live_follow(journal, boot_id, 'private-session-live', admin_program,
 		['diagnostics', 'follow', '2']) or {
 		report(err.msg())
 		return false
@@ -350,6 +374,11 @@ fn test_guest() ! {
 	if lines.len < 4 || tail.exit_code != 0 || tail.output.split_into_lines() != lines[lines.len - 4..] {
 		return error('tail did not preserve journal order across both retained files: ${tail.output}')
 	}
+	check_admin_tail('4', tail.output)!
+	help := run(admin_program, ['help', 'diagnostics'])
+	if help.exit_code != 0 || '  diagnostics tail N' !in help.output.split_into_lines() {
+		return error('administrative help did not list diagnostics tail N: ${help.output}')
+	}
 	filtered := run(program, ['show', '--current-boot', '--system'])
 	if filtered.exit_code != 0 || filtered.output.split_into_lines().len != 3
 		|| filtered.output.count('"boot_id":"${boot_id}"') != 3 {
@@ -410,6 +439,7 @@ fn test_guest() ! {
 	report('HWTEST DIAGNOSTICS UPTIME PASS inclusive endpoints, single boot, aggregate export and permissions')
 	report('HWTEST DIAGNOSTICS RETAINED BOOT PASS exact UUID selection, uptime bounds, aggregate export and permissions')
 	report('HWTEST DIAGNOSTICS TAIL PASS retained and active records, filters and caller permissions')
+	report('HWTEST DIAGNOSTICS ADMIN TAIL PASS default root and session scope, help and count validation')
 	if os.exists(app_fixture) {
 		report('HWTEST APP DIAGNOSTICS PASS')
 	}
