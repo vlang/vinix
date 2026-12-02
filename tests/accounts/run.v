@@ -169,6 +169,7 @@ scrypt_ln = 10
 			},
 			static_ipv4_scenario('managed-gateway', 'change and restore the live static gateway through authenticated review'),
 			static_ipv4_scenario('managed-ipv4-profile', 'change and restore the live static IPv4 address, netmask and gateway'),
+			static_ipv4_scenario('managed-ipv4-trial', 'verify, confirm or automatically restore a reviewed static profile'),
 			scenario('packages', 'signed application installation and an isolated account handoff from the root package frontend'),
 			scenario('elevation', 'the authentication service: passwords, throttling, actions and who may run them'),
 			scenario('sudo', 'administrator command execution, stream handoff and denial'),

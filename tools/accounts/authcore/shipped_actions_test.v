@@ -76,6 +76,15 @@ fn test_shipped_actions_parse() ! {
 			assert action.args == ['ipv4', name.all_after('network-ipv4-') + '-apply'] && !action.input
 			assert action.params.map(it.kind) == [ParamKind.text, .text]
 		}
+		if name in ['network-ipv4-profile-trial', 'network-ipv4-profile-confirm'] {
+			assert action.exec == '/usr/sbin/vinix-system' && action.auth == .admin && !action.input
+			assert action.args == ['ipv4', name.all_after('network-ipv4-')]
+			assert action.params.map(it.kind) == if name.ends_with('-trial') {
+				[ParamKind.text, .text, .number]
+			} else {
+				[ParamKind.text]
+			}
+		}
 		if name.starts_with('system-ssh-') {
 			verb := name.all_after('system-ssh-')
 			assert verb in ['status', 'start', 'stop', 'reload']

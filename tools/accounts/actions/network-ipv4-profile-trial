@@ -1,0 +1,8 @@
+description = Temporarily apply the reviewed live static IPv4 profile
+auth = admin
+exec = /usr/sbin/vinix-system
+arg = ipv4
+arg = profile-trial
+param = text
+param = text
+param = number

@@ -99,6 +99,40 @@ independent. If the new profile is unreachable, recover from the console
 by reviewing and applying the known working profile or rebooting. A reboot
 or replacement attachment uses the saved boot profile.
 
+## Try a live profile with automatic recovery
+
+Record the fingerprint from a fresh profile review and choose a window
+from 5 through 120 seconds. Start the trial through the administrator prompt.
+The watchdog starts on the managed machine before applying the change, so
+it can restore the previous profile even if the initiating SSH connection
+closes. Save the review fingerprint before starting the trial.
+
+```sh
+vinix-admin network ipv4-profile-review 192.0.2.43/25,192.0.2.1
+vinix-admin network ipv4-profile-trial FINGERPRINT 192.0.2.43/25,192.0.2.1 90
+```
+
+Reconnect at the candidate address and check that the management path works.
+Confirm with a freshly authorized administrator request before the deadline.
+
+```sh
+vinix-admin network ipv4-profile-confirm FINGERPRINT
+```
+
+Only one trial can run at a time. If confirmation never arrives, the
+watchdog restores the previous address, prefix and gateway together. It
+checks the exact applied revision before restoring. A later profile or
+gateway change supersedes the trial and is preserved. The authentication
+log records the initiating and confirming administrator commands. System
+diagnostics records an `ipv4-trial` supervisor exit. The wait status identifies
+confirmation (exit 0), restoration (1), supersession (2) or restoration
+failure (3).
+
+Confirmation keeps the profile active for the current attachment. If the
+watchdog process is killed, use the local console or reboot into the saved
+boot profile. Confirmed and unconfirmed trials use the same attached static
+`eth0` scope as regular live profile changes.
+
 ## Qualification
 
 ```sh
@@ -107,7 +141,7 @@ v -path '@vlib|@vmodules|tests/hardware-platform' run tests/ipv4-profile/run.v \
     --arch aarch64 --kernel /path/to/vinix --state-dir /path/to/empty-state
 v -path '@vlib|@vmodules|.|tests/hardware-platform' run tests/accounts/run.v \
     --arch aarch64 --kernel /path/to/vinix --scenario managed-gateway \
-    --scenario managed-ipv4-profile \
+    --scenario managed-ipv4-profile --scenario managed-ipv4-trial \
     --state-dir /path/to/new-state
 ```
 

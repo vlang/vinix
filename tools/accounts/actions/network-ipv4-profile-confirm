@@ -1,0 +1,6 @@
+description = Confirm the temporary live static IPv4 profile
+auth = admin
+exec = /usr/sbin/vinix-system
+arg = ipv4
+arg = profile-confirm
+param = text
