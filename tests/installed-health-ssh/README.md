@@ -12,6 +12,12 @@ oversized output, exit-status mismatch, invalid host key, and a stale
 update approval. The wrong key and stale approval each yield zero
 remote command invocations.
 
+The same runner checks the SSH-only observation path using the retained
+first-frame evidence in its forced command. It returns one pending result
+before the valid receipt and can also keep readiness pending or substitute
+an older boot UUID or different installed measurement. The managed path
+uses a private trial ticket with the same pinned loopback endpoint.
+
 Build the workstation tool and runner with V and run them with the
 signed and healthy trial workspaces. Use an ordinary account that can
 log into an unprivileged local OpenSSH daemon with an ephemeral key.
@@ -142,3 +148,23 @@ The tested tools, input pins, SSH transcript, selector states and QEMU
 logs are in `~/.local/state/vinix/section18-health-selection.S2FTYm`.
 The verified sibling inventory has SHA-256
 `85c89c4ffb3092f412acb303c98ec9fc23315f0311c4fb35380cf0e28904bf96`.
+
+### SSH-only readiness and health qualification
+
+Revision `31a1f4b0c` passed four native V test files and the loopback
+OpenSSH runner with the retained signed x86-64 cache and first-frame
+receipts from `section18-installed-health.f8DEBY`. The standalone command
+retried one pending result with the same challenge, verified the receipt,
+and collected three fresh responsive samples from the verified boot.
+
+The runner checked expiry, wrong challenge and slot, altered installed
+measurement, the previous boot UUID, and a boot change before the first
+health sample. An invalid release approval or host pin produced zero
+remote readiness calls. The managed command also retried readiness over
+the same loopback connection and published a confirmation for the exact
+active ticket. The server supplied controlled replies over real OpenSSH.
+
+The source patch, binaries, retained input pins and transcripts are in
+`~/.local/state/vinix/section18-ssh-only-health.Th2vHo/proof`. The verified
+`proof.inventory.json` beside it has SHA-256
+`dc67a6b104316c765e9f915527071cd62d56c03d732bd218069680e716a74fb7`.

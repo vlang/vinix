@@ -113,6 +113,12 @@ architectures verified the order and system journal permissions. Native
 checks covered writes during replay and journal rotation.
 [Journal replay qualification](system-diagnostics.md#journal-replay-qualification)
 
+`vinix-diagnostics tail N` selects up to 256 of the most recent matching
+private journal records and emits them in journal order. Native tests
+covered filtering across both retained files, bounded reads and ordinary
+account scope.
+[Retained journal tail qualification](system-diagnostics.md#retained-journal-tail-qualification)
+
 Kind and component selection passed on each guest architecture. The
 filters combined with the boot UUID in snapshots and live follow, while
 aggregate export kept its count-only schema and existing permissions.
@@ -255,6 +261,13 @@ that the accumulated scheduled wait time was still available after the
 worker exited. The desktop fixture covered the optional counter and its
 localized label. The standard hook published the AArch64 app.
 [Activity Monitor group CPU throttle time](../tests/activity-monitor/README.md#group-cpu-throttle-time-qualification)
+
+The Groups view also shows the verified CPU quota and period from `cpu.max`.
+The AArch64 guest checked finite and unlimited quotas and refusal of a
+mounted substitute. Native desktop tests checked readback, missing and
+malformed control data, and all six desktop languages. The standard hook
+published the AArch64 app.
+[Activity Monitor group CPU quota and period](../tests/activity-monitor/README.md#group-cpu-quota-and-period-qualification)
 
 Both guests measured hierarchical memory charges as a descendant committed
 anonymous pages and reclaimed them at exit. The fixture exercised ordinary
@@ -545,6 +558,12 @@ receipt before opening SSH. The pinned OpenSSH fixture checked three fresh
 responsive samples on one boot and rejected a replay, a different boot
 UUID, a forced stall, a timeout and a wrong host key.
 [Pinned SSH health qualification](../tests/installed-health-ssh/README.md#qualification)
+
+`vinix-system-update observe-installed-health-ssh` can collect first-frame
+readiness and three health samples in one read-only observation of an
+installed slot. The loopback OpenSSH run used retained signed x86-64 inputs
+and checked readiness retries, expiry, host pinning and boot changes.
+[SSH-only readiness qualification](../tests/installed-health-ssh/README.md#ssh-only-readiness-and-health-qualification)
 
 Both QEMU architectures also exercised packaged PAM OpenSSH with two
 ordinary UIDs. The production admin and session helpers returned fresh
