@@ -318,6 +318,15 @@ accounting ID. The fixture checks an ineligible foreign process, a
 non-dumpable process, a thread-only filter kill and a user-sent `SIGSYS`, and
 compares aggregate export before and after.
 
+The `syscall-policy-crash`, `process-diagnostics`, and `diagnostics` guest
+scenarios passed on AArch64 HVF and x86-64 TCG with both kernels built from
+the changes in `14021c7db`. Five native diagnostics and admin test files
+passed, and the four diagnostics test files also passed with sanitizers.
+The kernels, test inputs, guest logs, and source patch are retained in
+`~/.local/state/vinix/section18-seccomp-crash.4nCGcN/proof`. The verified
+`proof.inventory.json` beside that directory has SHA-256
+`6156124730a166e63168e448ca48ef37c946599f930cb104169a1b191389d624`.
+
 Before stack sampling was added, `process-diagnostics` and `diagnostics`
 passed on AArch64 HVF and x86-64 TCG on December 1, 2026. The userspace
 source base was `b7a4e8087`.
