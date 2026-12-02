@@ -9,11 +9,12 @@ session, use `ssh -t` when a command needs an interactive password prompt.
 | --- | --- | --- |
 | `services` | `list`, `status`, `start NAME`, `stop NAME`, `enable NAME`, `disable NAME` | Running desktop session for the calling UID. Changes require the ordinary account's own password |
 | `services` | `ssh-status`, `ssh-start`, `ssh-stop`, `ssh-reload` manage the packaged OpenSSH listener | Administrator password or root through `vinix-authd` |
-| `services` | `audit-status` shows collection progress and `audit-flush` saves the current kernel security snapshot | Administrator password or root through `vinix-authd` |
+| `services` | `audit-status` shows the background collector's state and progress. `audit-flush` saves the current kernel security snapshot | Administrator password or root through `vinix-authd` |
 | `users` | `list`, `check`, `add`, `remove`, `rename`, `password`, `lock`, `admin` | Administrator password or root through `vinix-authd` |
 | `storage` | `mounts`, `status DEVICE`, `health DEVICE`, and reviewed mapping creation, growth and removal | Read access follows the device permissions. Applying a reviewed change requires an administrator password or root |
 | `network` | `status` reads interface traffic counters. `hostname NAME` changes and saves the hostname. `hosts` manages local mappings. `dns` shows the active resolver profile. The `hosts-*` and `dns-*` commands review and apply changes | Counter, mapping and profile reads are public. Changes require an administrator password or root |
 | `updates` | `status` shows the installed image and any cached release notice. `list`, `review-upgrade`, `apply-upgrade FINGERPRINT` manage application updates | Package service read permissions. Applying a reviewed change requires an administrator password or root |
+| `updates` | `trial-receipt CHALLENGE` records the release and selected file digests from a [live trial boot](system-update-review.md#verify-the-live-trial-boot) | Read access to the trial guest's RAM root |
 | `policy` | `show`, `review FILE`, `apply FINGERPRINT FILE` manage application policy | Package service read permissions. Applying a reviewed change requires an administrator password or root |
 | `diagnostics` | `show` and `export` read logs. `inspect PID`, `stack PID`, `failures` and `crashes` read process snapshots, user stacks and retained failures | Own session logs for ordinary users, system logs for root, and kernel process-inspection permissions for process reports |
 
@@ -53,12 +54,12 @@ standard syslog facility. The supervisor records managed listener starts,
 failures, exits, forced stops, and reload outcomes in the root system journal.
 [OpenSSH daemon options](https://man.openbsd.org/sshd), [system diagnostics](system-diagnostics.md)
 
-Use `vinix-admin services audit-status` to compare the kernel's security event
-sequence with the private log. `audit-flush` saves the latest retained events
-and writes an explicit gap for sequences that rolled out of the kernel ring
-before collection. Both commands print counts, the boot ID, and the log's
-last covered sequence. The authentication service records the caller and
-outcome. [Security event collection](../tools/security-events/README.md#the-collector)
+Use `vinix-admin services audit-status` to see whether the background collector
+is running and compare the kernel's security event sequence with the private log.
+`audit-flush` saves the latest retained events and writes an explicit gap for
+sequences that rolled out of the kernel ring before collection. Both commands
+print counts, the boot ID, and the log's last covered sequence. The authentication
+service records the caller and outcome. [Security event collection](../tools/security-events/README.md#the-collector)
 
 `vinix-admin storage review-map DEVICE SLOT OFFSET_BYTES LENGTH_BYTES ro|rw`
 shows a proposed live mapping and prints its fingerprint. Use `storage apply-map`
