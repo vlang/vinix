@@ -506,3 +506,20 @@ The confirmation case uses an ordinary account on the actual installed
 OpenSSH server to confirm three responsive samples for the new boot. The
 fixture waits past the trial deadline, then checks the retained firmware and
 shuts down its guest. Both cases check fresh boot UUIDs and retained bytes.
+
+The managed trial at `f914027ff` and confirmation tools through `2c81c0906`
+passed on x86-64 QEMU 11.1.3 TCG. The unconfirmed candidate left after the
+15-second deadline and the original returned a fresh signed receipt. The
+confirmed candidate passed three pinned SSH samples as UID 1000 and remained
+online beyond the 42-second deadline. Its normal firmware stayed unchanged.
+The ordinary monitor remained usable during supervision. The template restart
+and recovery fixture passed again. `qemu-img check` accepted both managed
+disks, and all 16 native test files and both Linux staging builds passed.
+
+The signed guest logs, builds, receipts and firmware state are retained in
+`~/.local/state/vinix/section18-vmt.7GM8lo/supervised`. Its verified sibling
+`supervised.inventory.json` has SHA-256
+`d89db19d9764d90577c04700636448eb0a57732210d01bfb9dbe253143755571`.
+The separate `regression` directory retains the template restart replay.
+The verified `regression.inventory.json` has SHA-256
+`13f21b3996d6bb0bd2ca1e30ce4023848c0ad894dbd3dae64245d252155af440`.
