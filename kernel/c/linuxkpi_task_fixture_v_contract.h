@@ -3,6 +3,7 @@
 #define VINIX_LINUXKPI_TASK_FIXTURE_V_CONTRACT_H
 #include "linuxkpi_task_v_contract.h"
 #include <linux/bug.h>
+#include <linux/ioprio.h>
 #include <linux/sched/rt.h>
 #include <linux/sched/signal.h>
 #include <linux/sched/task.h>

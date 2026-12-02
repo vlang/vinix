@@ -51,12 +51,16 @@ fn effective_io_priority(t &Thread) int {
 	if t.ioprio_context && ioprio_class(int(t.ioprio_value)) != ioprio_class_none {
 		return int(t.ioprio_value)
 	}
-	class := match t.sched.policy {
+	class := fallback_io_priority_class(t.sched.policy)
+	return (class << ioprio_class_shift) | ((nice_value(t) + 20) / 5)
+}
+
+pub fn fallback_io_priority_class(policy int) int {
+	return match policy {
 		sched_idle { ioprio_class_idle }
 		sched_fifo, sched_rr, sched_deadline { ioprio_class_rt }
 		else { ioprio_class_be }
 	}
-	return (class << ioprio_class_shift) | ((nice_value(t) + 20) / 5)
 }
 
 // ioprio_check_cap(): RT needs CAP_SYS_NICE or CAP_SYS_ADMIN; NONE takes no

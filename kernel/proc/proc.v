@@ -92,7 +92,11 @@ pub mut:
 }
 
 pub fn (s &SchedParams) is_realtime() bool {
-	return s.policy == sched_fifo || s.policy == sched_rr || s.policy == sched_deadline
+	return sched_policy_is_realtime(s.policy)
+}
+
+pub fn sched_policy_is_realtime(policy int) bool {
+	return policy == sched_fifo || policy == sched_rr || policy == sched_deadline
 }
 
 // Is this thread scheduled by something other than its turn? SCHED_BATCH is
@@ -1127,7 +1131,7 @@ pub fn set_thread_sched_params_with_util(tid int, params SchedParams, change_uti
 	next.dl_abs_deadline = 0
 	t.sched = next
 	$if amd64 && linuxkpi ? {
-		katomic.store(mut &t.linuxkpi_realtime, next.is_realtime())
+		katomic.store(mut &t.linuxkpi_policy, u32(next.policy))
 	}
 	adjust_policy_count(was_special, next.is_special())
 	refresh_priority_donations()

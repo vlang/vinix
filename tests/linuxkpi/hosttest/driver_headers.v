@@ -6,12 +6,14 @@ import os
 pub enum DriverHeader {
 	elf
 	mm
+	ioprio
 }
 
 pub fn (kind DriverHeader) source_path() string {
 	return match kind {
 		.elf { 'arch/x86/include/asm/elf.h' }
 		.mm { 'include/linux/mm.h' }
+		.ioprio { 'include/linux/ioprio.h' }
 	}
 }
 
@@ -38,6 +40,7 @@ pub fn generate_driver_header(kind DriverHeader, input_arg string, output_arg st
 	expected := match kind {
 		.elf { 'fcc1c97bf331e66d0e3c69e3b4267d990d63f87b822637741844b689685919aa' }
 		.mm { 'd8099984661c784a083cfc39eed0e4cd517045414326eee3a15d942e6799621f' }
+		.ioprio { '502b3e20d7488e6c7ab26416e49c7ae3ebf3f29aa4b15a2d4146f719e2432a4d' }
 	}
 	original := os.read_file(input)!
 	if text_sha(original) != expected {
@@ -52,6 +55,7 @@ pub fn generate_driver_header(kind DriverHeader, input_arg string, output_arg st
 			{ 'elf_common_init': 'extern void elf_common_init(struct thread_struct *t,\n\t\t\t\t   struct pt_regs *regs, const u16 ds);' }
 		}
 		.mm { { 'vma_is_foreign': 'extern bool vma_is_foreign(struct vm_area_struct *vma);' } }
+		.ioprio { { 'task_nice_ioclass': 'extern int task_nice_ioclass(struct task_struct *task);' } }
 	}
 	generated := native_inline_declarations(original, prefix, signatures)!
 	if bounds_file_state(input)! != before || sha(input)! != expected {

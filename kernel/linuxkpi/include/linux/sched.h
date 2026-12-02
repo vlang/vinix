@@ -72,6 +72,11 @@ static inline unsigned int task_cpu(const struct task_struct *task)
 {
     return vinix_linuxkpi_task_cpu(task->vinix_thread);
 }
+int vinix_linuxkpi_task_nice(const void *owner);
+static inline int task_nice(const struct task_struct *task)
+{
+    return vinix_linuxkpi_task_nice(task->vinix_thread);
+}
 bool need_resched(void);
 int cond_resched(void);
 /* Completion wait-header recursion requires the task view and scheduler

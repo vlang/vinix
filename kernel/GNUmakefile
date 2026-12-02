@@ -323,7 +323,7 @@ ifeq ($(LINUXKPI),1)
     # Match the generator's resolved -MQ target, including macOS /tmp aliases.
     LINUXKPI_BOUNDS_HEADER := $(realpath $(CURDIR))/obj/linuxkpi/include/generated/bounds.h
     LINUXKPI_SCHED_MM_HEADER := obj/linuxkpi/include/linux/sched/mm.h
-    LINUXKPI_DRIVER_HEADERS := obj/linuxkpi/include/asm/elf.h obj/linuxkpi/include/linux/mm.h
+    LINUXKPI_DRIVER_HEADERS := obj/linuxkpi/include/asm/elf.h obj/linuxkpi/include/linux/mm.h obj/linuxkpi/include/linux/ioprio.h
     LINUXKPI_GENERATED_HEADERS := $(LINUXKPI_ABI_HEADERS) $(LINUXKPI_SCHED_MM_HEADER) $(LINUXKPI_DRIVER_HEADERS) $(LINUXKPI_BOUNDS_HEADER)
     LINUXKPI_FIXTURES := cachefixture i915policyfixture pciconfigfixture runtimefixture taskfixture timefixture timerfixture syncfixture rwsemfixture conststringfixture kasprintffixture wwfixture iofixture seqfixture srcufixture workerfixture workfixture usleepfixture waitbitfixture printkfixture smpfixture workirqfixture rcufixture rcufreefixture irqworkfixture dmafencefixture fencecontainerfixture resvfixture swfencefixture cpubugfixture migrationfixture tscfixture aggregatefixture
     LINUXKPI_FIXTURE_C := $(addprefix obj/linuxkpi/,$(addsuffix .c,$(LINUXKPI_FIXTURES)))
@@ -479,6 +479,10 @@ obj/linuxkpi/include/asm/elf.h: $(LINUXKPI_SOURCE_DIR)/arch/x86/include/asm/elf.
 
 obj/linuxkpi/include/linux/mm.h: $(LINUXKPI_SOURCE_DIR)/include/linux/mm.h $(LINUXKPI_DRIVER_HEADER_GENERATOR)
 	V="$(V)" sh ../build-support/run-v-tool.sh ../tests/linuxkpi/generate_driver_header.v mm $< $@
+	touch $@
+
+obj/linuxkpi/include/linux/ioprio.h: $(LINUXKPI_SOURCE_DIR)/include/linux/ioprio.h $(LINUXKPI_DRIVER_HEADER_GENERATOR)
+	V="$(V)" sh ../build-support/run-v-tool.sh ../tests/linuxkpi/generate_driver_header.v ioprio $< $@
 	touch $@
 
 # Compiler-derived bounds use the actual native MMU/config/header profile.

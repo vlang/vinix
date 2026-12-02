@@ -21,7 +21,7 @@ pub fn attach_thread(mut process Process, mut t Thread) ?int {
 
 	if process.exiting { errno.set(errno.esrch); return none }
 	$if amd64 && linuxkpi ? {
-		t.linuxkpi_realtime = t.sched.is_realtime()
+		t.linuxkpi_policy = u32(t.sched.policy)
 	}
 	if process.threads.len == 0 && process.pid != 0 {
 		t.tid = process.pid

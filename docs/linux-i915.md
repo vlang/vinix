@@ -881,6 +881,31 @@ build and guest evidence is in
 `/Users/alex/.local/state/vinix/i915-20261202.TdLhv4/validation-bundle.tar.gz`
 with SHA256 `7ffc8686212e1959f18ae2fb55518e8f7ea5bf1c952355b6fe78e7b5dc930819`.
 
+### Task nice and I/O priority, 2026-12-02
+
+`task_nice()` reads the native task's signed nice value. User tasks and
+kernel workers own that value before publication, so the read uses the pinned
+thread through exit. The original `task_nice_ioprio()` uses it as its input.
+The generated `linux/ioprio.h` routes `task_nice_ioclass()` through Vinix's
+ordinary, idle and real-time I/O class mapping using an atomic policy snapshot.
+The x86 processor header imports the original CPUID helpers.
+
+The full syntax audit again verified all 7,668 upstream files and passes 11
+of 269 i915 units. The first diagnostics are the missing task credential
+view (235), x86 boot CPU data (22), and entry stack record (1). The audit
+bundle is `/Users/alex/.local/state/vinix/i915-20261202.TdLhv4/priority-audit-bundle.tar.gz`
+with SHA256 `c7f7d59fd69137bc527004e21d96e9d8aed2e70ed4880a070836a52e40458935`.
+
+The x86-64 diagnostic kernel built from `fab0c9b73822e7f0ce03a00da289cc1da6d2adb6`
+with the scheduler and priority overlays passes the full four-CPU QEMU suite.
+The task fixture checks alternating nice values of −10 and +10 on 70 workers
+after wakeup and after exit. It checks conversion to I/O priority on live
+workers and the best-effort class in both states. The scheduler/MM generator
+regression also passes all 18 rejection controls. The retained kernel, source
+checksums, build and test evidence is in
+`/Users/alex/.local/state/vinix/i915-20261202.TdLhv4/priority-validation-bundle.tar.gz`
+with SHA256 `e97d9da63871f7fc5a6a215cefc7ebeb5929e275c4209fa14282d1ce68f2927a`.
+
 ```sh
 tests/linuxkpi/run.sh
 sh build-support/run-v-tool.sh tests/linuxkpi/nocache.v

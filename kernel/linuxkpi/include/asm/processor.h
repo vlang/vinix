@@ -19,6 +19,8 @@ void cpu_relax(void);
  * CPU capability, mapping and device transport remain separate contracts. */
 #ifndef VINIX_LINUXKPI_HOST_TEST
 #include <linux/errno.h>
+#include <linux/string.h>
+#include <asm/cpuid.h>
 #include <asm/cpufeatures.h>
 #include <asm/alternative.h>
 #include <asm/special_insns.h>

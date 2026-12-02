@@ -82,7 +82,7 @@ pub mut:
 	// The view adds no allocation.
 	linuxkpi_task [8]u64
 	// Published with scheduling policy, independently of PI donation.
-	linuxkpi_realtime bool
+	linuxkpi_policy u32
 	tid           int
 	ns_tid        int
 	inspection_id u64

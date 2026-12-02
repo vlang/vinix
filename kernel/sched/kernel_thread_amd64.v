@@ -99,6 +99,11 @@ pub fn try_new_kernel_thread(pc voidptr, arg voidptr) ?&proc.Thread {
 	}
 	t.self = voidptr(t)
 	t.gs_base = u64(voidptr(t))
+	$if linuxkpi ? {
+		// Like a user task, a retained worker must own its nice value.
+		t.sched_nice_override = proc.nice_value(t)
+		t.sched_has_nice_override = true
+	}
 	// The inline Linux task view owns no allocation and publishes no reference.
 	proc.linuxkpi_init_task(mut t, unsafe { nil })
 	return t

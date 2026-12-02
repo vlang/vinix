@@ -22,6 +22,7 @@ fn C.vinix_linuxkpi_task_enqueue(voidptr) bool
 fn C.vinix_linuxkpi_task_is_dead(voidptr) bool
 fn C.vinix_linuxkpi_task_park()
 fn C.vinix_linuxkpi_task_signal_pending(voidptr, bool) bool
+fn C.vinix_linuxkpi_task_nice_ioclass(voidptr) i32
 fn C.vinix_linuxkpi_iowait_block(voidptr)
 fn C.vinix_linuxkpi_cond_resched() i32
 fn C.vinix_linuxkpi_cpu_id() u32
@@ -40,6 +41,12 @@ fn C.vkt_or32(&u32, u32, i32) u32
 fn C.vkt_and32(&u32, u32, i32) u32
 @[c: '__atomic_thread_fence']
 fn C.vkt_fence(i32)
+
+@[export: 'task_nice_ioclass']
+pub fn task_nice_ioclass(storage voidptr) i32 {
+	task := unsafe { &C.vkt_task_view(storage) }
+	return C.vinix_linuxkpi_task_nice_ioclass(task.vinix_thread)
+}
 
 fn vkt_copy_comm(destination &char, name &char, length uint) {
 	unsafe {

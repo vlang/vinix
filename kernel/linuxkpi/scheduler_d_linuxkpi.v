@@ -39,15 +39,29 @@ fn realtime_priority(priority i32) i32 {
 	return i32(priority <= proc.rt_priority_max)
 }
 
+// Every published task initializes its own nice value. The owner may have
+// exited or detached from its process while the Linux view remains pinned.
+@[export: 'vinix_linuxkpi_task_nice']
+fn task_nice(owner voidptr) i32 {
+	task := unsafe { &proc.Thread(owner) }
+	return i32(katomic.load(&task.sched_nice_override))
+}
+
 @[export: 'vinix_linuxkpi_task_realtime']
 fn task_realtime(owner voidptr) bool {
 	task := unsafe { &proc.Thread(owner) }
-	return katomic.load(&task.linuxkpi_realtime)
+	return proc.sched_policy_is_realtime(int(katomic.load(&task.linuxkpi_policy)))
 }
 
 @[export: 'vinix_linuxkpi_task_effective_realtime']
 fn task_effective_realtime(owner voidptr) i32 {
 	task := unsafe { &proc.Thread(owner) }
-	return i32(katomic.load(&task.linuxkpi_realtime)
+	return i32(proc.sched_policy_is_realtime(int(katomic.load(&task.linuxkpi_policy)))
 		|| katomic.load(&task.pi_rank) >= proc.rank_realtime_base)
+}
+
+@[export: 'vinix_linuxkpi_task_nice_ioclass']
+fn task_nice_ioclass(owner voidptr) i32 {
+	task := unsafe { &proc.Thread(owner) }
+	return i32(proc.fallback_io_priority_class(int(katomic.load(&task.linuxkpi_policy))))
 }

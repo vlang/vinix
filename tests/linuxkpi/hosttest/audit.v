@@ -26,4 +26,6 @@ pub fn audit_headers_from_source(directory string, linux string) ! {
 		os.join_path(directory, 'asm/elf.h'))!
 	generate_driver_header(.mm, os.join_path(linux, DriverHeader.mm.source_path()),
 		os.join_path(directory, 'linux/mm.h'))!
+	generate_driver_header(.ioprio, os.join_path(linux, DriverHeader.ioprio.source_path()),
+		os.join_path(directory, 'linux/ioprio.h'))!
 }
