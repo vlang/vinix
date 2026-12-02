@@ -404,3 +404,10 @@ The decoded archive matched the original paths, file bytes, modes, types and
 link targets. It is at
 `~/.local/state/vinix/section18-boot-identity/boot-identity.tar.zst`.
 Its SHA-256 is `d5ab9d020f562c803d00365e6ff37f944192a4ae6fc5e1f5e0cfae163ee3705e`.
+
+The combined kernel paths from `b0e1f36bf` and the installed-slot change in
+`d60707a9e` also built and passed `diagnostics` on both QEMU architectures.
+The staged source and binary digests, build logs and complete guest
+workspaces are in `combined-slot-kernels.tar.zst` beside the main archive.
+The decoded archive matched its original workspace. Its SHA-256 is
+`b5e904907db0a775a1989927ae4b1b9b853bb35c38fcccfbdbd64d2980e599af`.
