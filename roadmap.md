@@ -3010,6 +3010,9 @@ records the native workflows and the remaining acceptance gates.
   [Offline symbolization](docs/user-stack-symbolization.md#qualification)
   resolved saved instruction addresses to function names and source locations
   from pinned PIE fixtures on both architectures.
+  [Retained crash symbolization](docs/user-stack-symbolization.md#retained-crash-qualification)
+  matched the crash to the saved process accounting ID and resolved the
+  faulting instruction to source on ARM64 and x86-64.
   [Blocked-stack profiles](docs/user-stack-symbolization.md#profile-the-captured-stacks)
   count repeated stacks and leaf and inclusive locations from those captures.
   [Software task-clock counters](tests/perf-task-clock/README.md) measure
