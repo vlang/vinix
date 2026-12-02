@@ -272,3 +272,21 @@ link targets, and the `ld.gold` hard-link group. The archive has SHA-256
 `2291e9fb609cf1d21d1c76c1b44c9e0349c23bfe3f0189949c8011aef5c33e87`.
 The verified adjacent inventory receipt has SHA-256
 `d8cc5a6a5f8957e41d8547339ebe57948cb629ef1a045990190f54d530782548`.
+
+### OpenJDK verification
+
+The AArch64 Java builder at `525491274` staged OpenJDK 25.0.5.1 and recorded
+33 Alpine v3.24 APKs. Replaying the receipt from the retained archives yielded
+identical bytes. The three-entry ISO fixture attributed the original `java`
+launcher and excluded the replaced `javac` from the matches. Repeated captures
+produced identical manifests. The two-entry fixture and earlier AArch64 and
+amd64 ISO manifests verified with the OpenJDK receipt absent. Four native V
+test files passed.
+
+The stage, APK inputs, fixture ISOs, source revision and logs are in
+`~/.local/state/vinix/section18-openjdk-provenance.bsPNGB`. The replayed OpenJDK
+receipt has SHA-256
+`281330415271ab46f0b3f1d377e993df43520034095130b4cd85e110d7df0d84`.
+The checked sibling `.inventory.json` covers the complete retained workspace.
+Its SHA-256 is
+`98dd9bc3b9a594c8d02be8d352c59cdd209b95a6156bf4307c9ec72db4ef874f`.
