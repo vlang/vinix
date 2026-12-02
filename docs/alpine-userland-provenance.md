@@ -143,6 +143,31 @@ v -cc cc -path '@vlib|@vmodules|build-support' \
 The fixture checks the staged `go` and `gofmt` binaries against their APK,
 then replaces `gofmt` in a small ISO and checks the final match list.
 
+## OpenJDK runtime and toolchain
+
+The AArch64 Java builder stages `/usr/share/vinix/provenance/alpine-java.json`
+from the selected OpenJDK SDK, runtime and dependency APKs. The receipt records
+archive SHA-256 digests, declared licenses, available Alpine aports metadata
+and the digests of regular files in each APK. Rebuild the Java stage before
+building the full AArch64 userland to carry the receipt with OpenJDK.
+
+The optional `alpine_java` field in the ISO manifest binds the receipt by
+SHA-256. Its match lists require the original regular path and bytes from the
+APK. The staging step generates the Java trust store and command aliases.
+Earlier images and their recorded manifests continue to verify.
+
+```sh
+v -cc cc -path '@vlib|@vmodules|.|build-support|tools/accounts' \
+  -o /tmp/vinix-image-manifest build-support/isoboot/imagemanifest/main.v
+v -cc cc -path '@vlib|@vmodules|build-support' \
+  run tests/iso-java-provenance/main.v /tmp/vinix-image-manifest \
+  build-aarch64-java/staging /path/to/new-state
+```
+
+The fixture checks the staged `java` and `javac` binaries against their APKs,
+then replaces `javac` in a small ISO and checks the final match list. It also
+verifies an ISO carrying the old inventory format.
+
 ## Verification
 
 Both userland build scripts completed with development tools enabled. The

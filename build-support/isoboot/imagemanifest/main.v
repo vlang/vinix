@@ -16,7 +16,8 @@ const inventory_entry_limit = 32 * 1024
 const alpine_receipt_paths = [apkprovenance.network_receipt_path, apkprovenance.toolchain_receipt_path,
 	apkprovenance.utilities_receipt_path, apkprovenance.x11_receipt_path,
 	apkprovenance.x11_legacy_glx_receipt_path, apkprovenance.ruby_receipt_path,
-	apkprovenance.go_receipt_path, apkprovenance.minirootfs_receipt_path]!
+	apkprovenance.go_receipt_path, apkprovenance.java_receipt_path,
+	apkprovenance.minirootfs_receipt_path]!
 
 struct Source {
 	repository               string
@@ -65,6 +66,7 @@ struct Image {
 	alpine_x11_legacy_glx  ?apkprovenance.Layer           @[omitempty]
 	alpine_ruby            ?apkprovenance.Layer           @[omitempty]
 	alpine_go              ?apkprovenance.Layer           @[omitempty]
+	alpine_java            ?apkprovenance.Layer           @[omitempty]
 	limine                 ?limineprovenance.Layer       @[omitempty]
 	native_desktop         ?nativedesktopprovenance.Layer @[omitempty]
 	members                []Member
@@ -304,6 +306,7 @@ fn capture_archive(path string, iso Artifact, architecture string, receipt ?Arti
 		alpine_x11_legacy_glx:  alpine_layer(alpine_layers, apkprovenance.x11_legacy_glx_receipt_path)
 		alpine_ruby:            alpine_layer(alpine_layers, apkprovenance.ruby_receipt_path)
 		alpine_go:              alpine_layer(alpine_layers, apkprovenance.go_receipt_path)
+		alpine_java:            alpine_layer(alpine_layers, apkprovenance.java_receipt_path)
 		native_desktop:         native_desktop
 		members:                members
 	}
