@@ -5,10 +5,10 @@ This records the implementation and qualification for [roadmap section 18](../ro
 | Area | Available workflow | Remaining qualification or implementation |
 | --- | --- | --- |
 | Remote desktop | An ordinary desktop account can approve one RFB viewer over SSH and separately allow app and window control. Physical input returns the connection to view-only. In view-only mode the local user can consent to a one-shot clipboard or file transfer or arm one short audio clip. Extended Clipboard supports UTF-8 and legacy viewers use Latin-1. An incoming file of up to 8 MiB stays in memory until the local user chooses a new destination. Lock, blanking and exit revoke the share. A third-party client outside the guest passed the consent and lock workflow. [Screen sharing](remote-screen-sharing.md) | Further device classes and qualification across separate physical machines. |
-| Organization administration | Pin an OpenSSH user CA, bind an exact principal to an account, and check a certificate's signature and validity. An operator can review a principal through TLS-verified LDAP and issue or renew certificates on a workstation using the pinned CA key in their SSH agent. Capture up to 16 explicitly selected enrollments under one host account lock, review them against LDAP, and explicitly revoke one unchanged organization SSH enrollment after confirmed absence. Review and apply local host mappings and DNS profiles, or review a static IPv4 address and gateway for a boot entry. `vinix-fleet` reviews signed package additions across explicitly pinned SSH hosts and applies or audits one reviewed host at a time. Two-target fixtures exercised deployment over real SSH. [Organization SSH](remote-organization.md), [managed hosts](managed-hosts.md), [managed DNS](managed-dns.md), [static IPv4](managed-ipv4.md), [fleet deployment](fleet-deployment.md) | Directory-wide synchronization, unattended certificate issuance and renewal, live and multi-interface managed addressing, and fleet rollout across physical hosts. |
-| Process observability | Activity Monitor shows cgroup membership and a bounded per-process history of CPU, GPU, memory, network payload, event wakeups and scheduler dispatches after an idle scan. Its Groups view displays live direct and subtree counts when it can verify the kernel count file in the reader’s namespaces. Sampled counts remain available on older kernels and inaccessible mounts. Lifetime CPU and GPU time and resident memory are totals for sampled current members. The Energy view shows average CPU package power on supported x86-64 RAPL systems. The owner can opt in to private aggregate Resources chart history that continues in their desktop session while the app is closed. Privilege-filtered kernel records capture final counters by process identity after exit. [Activity Monitor qualification](../tests/activity-monitor/README.md), [resource groups](resource-groups.md) | Additional kernel group counters, per-process energy, physical wakeup attribution, and physical GPU validation. |
-| System diagnostics | Private, bounded JSON Lines journals cover graphical boot, managed OpenSSH lifecycle, supervised user services, native GUI app crashes and response deadlines, abnormal hosted X11 exits, and X11 bridge and supported client responsiveness. Authentication text logs rotate between two private files. Desktop boot starts continuous collection of kernel security decisions. The diagnostic export contains aggregate event counts. `vinix-diagnostics inspect` samples scheduling state, thread count and a syscall number for an authorized process or thread. `stack` samples up to 16 user instruction addresses outside the journal. `failures` reports retained signal deaths and nonzero exits, including unsupervised processes. `crashes` reports bounded user instruction addresses for eligible fatal CPU exceptions, including programs outside desktop supervision. A workstation tool can resolve function names from the captured maps and pinned ELF bytes. [System diagnostics](system-diagnostics.md), [authentication audit](administration.md), [offline symbolization](user-stack-symbolization.md) | Hang detection for hosted clients without EWMH ping and unsupervised apps, core reports and automatic stacks for additional failure classes, and broader system log coverage. |
-| Administration | `vinix-admin help` exposes authenticated lifecycle controls for user-managed services and the packaged OpenSSH listener, plus accounts, storage, networking, package updates, application policy and diagnostics. Administrators can validate and request an OpenSSH reload, see whether security event collection is running, and flush a snapshot to the private log. Reviewed storage actions create, grow or remove live mappings. Growth and removal bind the kernel boot identity, mapping generation and current geometry. The diagnostics commands use the caller's process-inspection permissions. A workstation command reviews a signed system ISO against the target's supplied architecture and release and can verify and publish an approved candidate into a private local cache. The operator can atomically select a signed generation for separate trial boots, check a live boot receipt against the signed image inventory, and restore an earlier selection. [Administration commands](administration.md), [system update review](system-update-review.md) | Lifecycle control for other system daemons, in-place application and rollback of installed system updates. |
+| Organization administration | Pin an OpenSSH user CA, bind an exact principal to an account, and check a certificate's signature and validity. An operator can review a principal through TLS-verified LDAP and issue or renew certificates on a workstation using the pinned CA key in their SSH agent. Capture up to 16 explicitly selected enrollments under one host account lock, review them against LDAP, and explicitly revoke one unchanged organization SSH enrollment after confirmed absence. Review and apply local host mappings and DNS profiles, review a static IPv4 address and gateway for a boot entry, or review and change the active gateway on a static `eth0` interface. `vinix-fleet` reviews signed package additions across explicitly pinned SSH hosts and applies or audits one reviewed host at a time. Two-target fixtures exercised deployment over real SSH. [Organization SSH](remote-organization.md), [managed hosts](managed-hosts.md), [managed DNS](managed-dns.md), [static IPv4](managed-ipv4.md), [fleet deployment](fleet-deployment.md) | Directory-wide synchronization, unattended certificate issuance and renewal, live address and multi-interface management, and fleet rollout across physical hosts. |
+| Process observability | Activity Monitor shows cgroup membership and a bounded per-process history of CPU, GPU, memory, network payload, event wakeups and scheduler dispatches after an idle scan. Its Groups view displays live direct and subtree counts when it can verify the kernel count file in the reader’s namespaces. It also displays verified hierarchical CPU time where available, including time from exited descendants. The view labels sampled counts and CPU time when it cannot verify the live counters. GPU time and resident memory are totals for sampled current members. The Energy view shows average CPU package power on supported x86-64 RAPL systems. The owner can opt in to private aggregate Resources chart history that continues in their desktop session while the app is closed. Privilege-filtered kernel records capture final counters by process identity after exit. [Activity Monitor qualification](../tests/activity-monitor/README.md), [resource groups](resource-groups.md) | Additional kernel group counters, per-process energy, physical wakeup attribution, and physical GPU validation. |
+| System diagnostics | Private, bounded JSON Lines journals cover graphical boot, managed OpenSSH lifecycle, supervised user services, native GUI app crashes and response deadlines, abnormal hosted X11 exits, and X11 bridge and supported client responsiveness. Authentication text logs rotate between two private files. Desktop boot starts continuous collection of kernel security decisions. The diagnostic export contains aggregate event counts. `vinix-diagnostics inspect` samples scheduling state, thread count and a syscall number for an authorized process or thread. `observe` samples the same task once per second for up to 30 seconds. `stack` samples up to 16 user instruction addresses outside the journal. `failures` reports retained signal deaths and nonzero exits, including unsupervised processes. `crashes` reports bounded user instruction addresses for eligible fatal CPU exceptions, including programs outside desktop supervision. A workstation tool can resolve function names from the captured maps and pinned ELF bytes. [System diagnostics](system-diagnostics.md), [authentication audit](administration.md), [offline symbolization](user-stack-symbolization.md) | Automatic hang detection for hosted clients without EWMH ping and unsupervised apps, core reports and automatic stacks for additional failure classes, and broader system log coverage. |
+| Administration | `vinix-admin help` exposes authenticated lifecycle controls for user-managed services and the packaged OpenSSH listener, plus accounts, storage, networking, package updates, application policy and diagnostics. Administrators can validate and request an OpenSSH reload, see whether security event collection is running, and flush a snapshot to the private log. Reviewed storage actions create, grow or remove live mappings. Growth and removal bind the kernel boot identity, mapping generation and current geometry. The diagnostics commands use the caller's process-inspection permissions. A workstation command reviews a signed system ISO against the target's supplied architecture and release and can verify and publish an approved candidate into a private local cache. The operator can atomically select a signed generation for separate trial boots, check a live boot receipt against the signed image inventory, and restore an earlier selection. A prepared UEFI ext2 installation can also keep both an original and alternate bootable root for manual selection and rollback. [Administration commands](administration.md), [system update review](system-update-review.md), [alternate installation](iso-partition-install.md) | Lifecycle control for other system daemons, signed deployment into installed slots, automatic promotion and rollback, shared data migration, and physical installation qualification. |
 | Releases | Stable and preview channels, deterministic inventories of final ISO contents, and byte matches to recorded Alpine minirootfs and APK inputs in the base, network tools, toolchain, utilities, X11, legacy GLX and AArch64 Ruby and Go layers. The production kernel has a fixed-epoch build mode for AArch64 and x86-64. The compact AArch64 devtools layer and the AMD64 Alpine userland before native overlays build reproducibly from pinned inputs. The ISO builders produce identical bytes from fixed inputs with `SOURCE_DATE_EPOCH`. Two independent assemblies replayed real AMD64 desktop release components. The release driver can sign the asset checksums with an operator-supplied key. [Release management](release-management.md), [reproducible assembly](reproducible-iso-assembly.md), [AArch64 devtools](reproducible-devtools-layer.md), [AMD64 Alpine userland](reproducible-amd64-alpine-layer.md), [Alpine provenance](alpine-userland-provenance.md) | Provenance for remaining package layers, independent reproducible production builds of complete images and package layers, and enrollment of a trusted project release signing key. |
 
 ## Remote desktop and diagnostics verification
@@ -50,17 +50,23 @@ guest checks rejected another UID and captured both a completed tone and
 early cancellation of a separate clip. Compositor tests exercised the managed
 session consent controls. [Audio clip and verification](remote-screen-sharing.md#play-one-audio-clip)
 
-An AArch64 graphical run also sent audio from the host through packaged
-OpenSSH. The active desktop approved the clip, a second UID was denied,
-and the recorded output contained exactly the approved 12,000 stereo frames.
-Locking revoked a second grant and closed RFB while SSH stayed connected.
-[External SSH audio fixture](../tests/remote-screen-sharing/ssh/README.md#one-shot-viewer-audio)
+Graphical runs sent audio from the host through packaged OpenSSH on AArch64
+with VirtIO sound and x86-64 with Intel HDA. The active desktop approved the
+clip, a second UID was denied, and each recording contained exactly the
+approved 12,000 stereo frames. Locking revoked a second grant and closed
+RFB while SSH stayed connected.
+[AArch64 SSH audio](../tests/remote-screen-sharing/ssh/README.md#one-shot-viewer-audio) · [x86-64 SSH audio](../tests/remote-screen-sharing/ssh/README.md#x86-64-graphical-audio-qualification)
 
 The diagnostics and process-inspection guest scenarios passed on both
 architectures. They checked an authorized pipe-blocked process and thread,
 a stopped process, and refusal for an exited, foreign-owned or non-dumpable
 task. The snapshot and aggregate export checks verified their respective
 privacy boundaries. [Diagnostic verification](system-diagnostics.md#verification)
+
+Both guest architectures also observed a blocked process and thread over
+time. They rejected a foreign-owned process and returned no partial report
+when the target disabled dumpability after the first sample. Journal export
+remained unchanged. [Task observation qualification](system-diagnostics.md#task-observation-qualification)
 
 The AArch64 and x86-64 diagnostics guests also ran the explicit user-stack
 command for a blocked process and thread. The reports matched the kernel's
@@ -136,6 +142,14 @@ sampling and drawing with zero retained bytes. Both QEMU architectures
 checked the descriptor identity across migration and namespace boundaries.
 The AArch64 app built and published to the guest-sync store.
 [Activity Monitor live group counts](../tests/activity-monitor/README.md#live-group-count-qualification)
+
+Both guests verified hierarchical CPU time through the kernel cgroup
+controller, including CPU use retained after a descendant exited. The
+descriptor checks refused a mounted substitute for the statistic. The
+Activity Monitor fixture checked live labels and the sampled fallback.
+The host suite passed 81 integration and 16 lifetime cases, and the
+AArch64 app built and published through the standard hook.
+[Activity Monitor group CPU qualification](../tests/activity-monitor/README.md#group-cpu-time-qualification)
 
 The Energy panel reports measured average CPU package power separately from
 battery metrics. Host fixtures checked valid, stale and reset samples, and
@@ -267,6 +281,11 @@ off-link address in static mode. IPv6 link-local addressing and an
 independently configured static resolver survived each boot.
 [Static IPv4 qualification](managed-ipv4.md#qualification)
 
+The reviewed live gateway checks changed and restored the route used by
+off-link TFTP, verified DNS and link-local IPv6 preservation, and rejected
+stale snapshots and unauthorized requests. Restoring a gateway required a
+new review of the active state. [Live gateway qualification](managed-ipv4.md#live-gateway-qualification)
+
 Reviewed logical volume creation passed on AArch64 and x86-64. The fixture
 issued read-only and writable mapping requests through the installed admin
 command, denied an ordinary account, refused a changed review and occupied
@@ -279,6 +298,14 @@ refusal of altered boot identity and stale mapping state even after slot reuse,
 and unchanged backing disk bytes. The full storage host runner passed its
 three test files with AddressSanitizer and UndefinedBehaviorSanitizer.
 [Reviewed volume verification](../tests/storage-volumes/managed-map/README.md#reviewed-growth-and-removal)
+
+The x86-64 UEFI alternate-slot fixture installed an original ext2 system,
+refused an occupied alternate and interrupted a separate install after a
+partial EFI write. It booted the original from disk, retried the alternate,
+booted the candidate through its own EFI partition, and rolled back to the
+original persistent marker. The candidate writes preserved the original EFI
+partition and root, both GPT copies and a neighboring data partition.
+[Alternate-slot qualification](../tests/iso-alternate-install/README.md#qualification)
 
 The fleet fixture exercised pinned SSH options, a real host PTY, exact review
 matching and read-only recovery audit after a simulated ambiguous apply. It
@@ -349,16 +376,13 @@ The checks exercised cancellation, a competing destination, corruption and
 insufficient space. The staged cache remained verifiable after the original
 download moved away. [Signed candidate staging](system-update-review.md#qualification)
 
-The trial-media fixture booted the original, newer candidate and restored
-original release through the same `boot.iso` name in x86-64 UEFI QEMU.
-Both retained signed images matched their digests after boot and restore.
-[Signed trial media selection](system-update-review.md#select-and-restore-separate-trial-media)
-
-Three read-only x86-64 UEFI boots also captured live receipts under an
-ordinary UID. With a fresh challenge for each boot, the workstation matched
-the running release, image identity and init bytes against the selected
-signed inventory. It rejected old challenges, a receipt for an unselected
-generation and a stale image identity. [Live trial boot receipts](system-update-review.md#verify-the-live-trial-boot)
+The AArch64 and x86-64 UEFI fixtures booted the original, candidate and
+restored original release through the same read-only `boot.iso`. With a fresh
+challenge for each boot, the workstation checked the ordinary account's
+receipt against the release, image identity and init bytes in the signed inventory.
+The workstation rejected old challenges, a receipt for an unselected
+generation and a stale image identity. The retained ISOs still matched
+their signed digests. [Optical trial qualification](system-update-review.md#aarch64-optical-trial-qualification)
 
 The signing implementation in revision `41d61ddf7` passed the signature and
 asset tampering controls and the local prepared-release fixture. The fixture
