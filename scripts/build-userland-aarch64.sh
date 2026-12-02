@@ -30,6 +30,19 @@ ARCHIVE="alpine-minirootfs-${ALPINE_VERSION}-${ALPINE_ARCH}.tar.gz"
 ARCHIVE_PATH="$DOWNLOADS/$ARCHIVE"
 REPOSITORY_ROOT="$ALPINE_MIRROR/$ALPINE_BRANCH"
 
+DEVTOOLS_ONLY=0
+if [ "$#" -gt 0 ]; then
+    if [ "$#" -ne 1 ] || [ "$1" != --devtools-only ]; then
+        echo "usage: $0 [--devtools-only]" >&2
+        exit 2
+    fi
+    if [ "$ALPINE_DEVTOOLS" != 1 ]; then
+        echo "ERROR: --devtools-only requires VINIX_ALPINE_DEVTOOLS=1" >&2
+        exit 2
+    fi
+    DEVTOOLS_ONLY=1
+fi
+
 PYTHON_STAGING="${VINIX_PYTHON_STAGING:-$SCRIPT_DIR/build-aarch64-python/staging}"
 RUBY_STAGING="${VINIX_RUBY_STAGING:-$SCRIPT_DIR/build-aarch64-ruby/staging}"
 GO_STAGING="${VINIX_GO_STAGING:-$SCRIPT_DIR/build-aarch64-go/staging}"
@@ -130,7 +143,37 @@ stage_alpine_packages() {
         stage "$layer" "$destination" "$ALPINE_ARCH" "$REPOSITORY_ROOT" "$BUILD_DIR/packages" "$DOWNLOADS"
 }
 
+stage_devtools() (
+    local temporary
+    if [ "${SOURCE_DATE_EPOCH+x}" = x ]; then
+        umask 022
+    fi
+    echo "==> Staging Alpine's prebuilt C/C++ toolchain..."
+    rm -rf "$DEVTOOLS_STAGING"
+    mkdir -p "$DEVTOOLS_STAGING"
+    # The compact desktop extracts this archive instead of the complete base
+    # image, so include Vim and btop with their runtime dependencies.
+    stage_alpine_packages "$DEVTOOLS_STAGING" toolchain build-base vim btop
+    temporary="$(mktemp "$BUILD_DIR/.alpine-devtools.tar.XXXXXX")"
+    if [ "${SOURCE_DATE_EPOCH+x}" = x ]; then
+        if ! "$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/pack-devtools.v" \
+            "$DEVTOOLS_STAGING" "$temporary"; then
+            rm -f "$temporary"
+            return 1
+        fi
+    elif ! COPYFILE_DISABLE=1 tar --format=ustar -cf "$temporary" -C "$DEVTOOLS_STAGING" .; then
+        rm -f "$temporary"
+        return 1
+    fi
+    mv -f "$temporary" "$DEVTOOLS_ARCHIVE"
+)
+
 mkdir -p "$DOWNLOADS"
+if [ "$DEVTOOLS_ONLY" = 1 ]; then
+    stage_devtools
+    echo "    $DEVTOOLS_ARCHIVE"
+    exit 0
+fi
 if [ ! -f "$ARCHIVE_PATH" ]; then
     echo "==> Fetching Alpine ${ALPINE_VERSION} aarch64 minirootfs..."
     curl -fL --retry 3 \
@@ -154,20 +197,8 @@ tar -xzf "$ARCHIVE_PATH" -C "$STAGING"
     stage-minirootfs "$STAGING" "$ALPINE_ARCH" "$REPOSITORY_ROOT" "$ARCHIVE_PATH" "$ALPINE_SHA256"
 
 if [ "$ALPINE_DEVTOOLS" = 1 ]; then
-    echo "==> Staging Alpine's prebuilt C/C++ toolchain..."
-    rm -rf "$DEVTOOLS_STAGING"
-    mkdir -p "$DEVTOOLS_STAGING"
-    # The compact desktop extracts this archive instead of the complete base
-    # image, so include Vim and btop with their runtime dependencies.
-    stage_alpine_packages "$DEVTOOLS_STAGING" toolchain build-base vim btop
+    stage_devtools
     merge_staging_tree "$DEVTOOLS_STAGING"
-    DEVTOOLS_ARCHIVE_TMP="$(mktemp "$BUILD_DIR/.alpine-devtools.tar.XXXXXX")"
-    if ! COPYFILE_DISABLE=1 tar --format=ustar -cf "$DEVTOOLS_ARCHIVE_TMP" \
-        -C "$DEVTOOLS_STAGING" .; then
-        rm -f "$DEVTOOLS_ARCHIVE_TMP"
-        exit 1
-    fi
-    mv -f "$DEVTOOLS_ARCHIVE_TMP" "$DEVTOOLS_ARCHIVE"
 else
     echo "==> Skipping guest development tools (VINIX_ALPINE_DEVTOOLS=0)"
     : > "$BUILD_DIR/packages"
