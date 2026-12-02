@@ -32,6 +32,7 @@ const program = '/usr/bin/vinix-diagnostics'
 const app_fixture = '/usr/bin/vinix-app-diagnostics-fixture'
 const private_home = '/home/ordinary'
 const system_log = '/var/log/vinix-diagnostics/events.jsonl'
+const first_frame_stamp = '/run/vinix-installed-ready'
 const serial_device = $if arm64 { c'/dev/console' } $else { c'/dev/com1' }
 const boot_id_path = '/proc/sys/kernel/random/boot_id'
 
@@ -92,6 +93,13 @@ fn ordinary(boot_id string, previous_boot string) bool {
 		return false
 	}
 	if _ := os.read_file(system_log) {
+		return false
+	}
+	if os.read_file(first_frame_stamp) or { '' } != boot_id + '\n' {
+		return false
+	}
+	if mut stamp := os.open_file(first_frame_stamp, 'a') {
+		stamp.close()
 		return false
 	}
 	observed := diagnosticlog.current_boot_id() or { return false }
@@ -283,6 +291,16 @@ fn test_guest() ! {
 	result := run(boot, [])
 	if result.exit_code != 0 || result.output != '' {
 		return error('boot helper failed: ${result.output}')
+	}
+	stamp := os.lstat(first_frame_stamp)!
+	if stamp.uid != 0 || stamp.mode & 0o7777 != 0o444
+		|| os.read_file(first_frame_stamp)! != boot_id + '\n' {
+		return error('the root boot probe did not publish the current first frame')
+	}
+	// A live filesystem must remain ineligible even after observing graphics.
+	not_installed := run(program, ['installed-ready', 'a'.repeat(64)])
+	if not_installed.exit_code != 1 || !not_installed.output.contains('disk-only boot') {
+		return error('live root did not refuse an installed receipt: ${not_installed.output}')
 	}
 	journal := diagnosticlog.system()!
 	journal.append(diagnosticlog.event(.process_crash, 'private-service', 1177, 11))!

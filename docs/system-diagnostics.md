@@ -51,6 +51,23 @@ The compositor also records approved screen shares and changes in viewer
 control with component `screen-share`.
 [Sharing activity](remote-screen-sharing.md#review-sharing-activity)
 
+### Collect installed desktop readiness
+
+After the root boot probe observes the first frame, it publishes the current
+kernel boot UUID in `/run/vinix-installed-ready`. The protected, read-only stamp
+lets an ordinary SSH account collect the installed-slot receipt while the
+system journal stays private.
+
+```sh
+vinix-diagnostics installed-ready "$challenge"
+```
+
+The command uses the same measurements as the administrator's installed
+readiness report. An eligible disk-only boot without a stamp returns status
+75 and an empty stdout. An invalid measurement, an unsafe stamp, or a stamp
+from a previous boot returns status 1. A successful command writes one JSON
+receipt for the supplied challenge.
+
 The managed OpenSSH listener reports to the system journal with component
 `sshd`. The supervisor records the listener PID after it passes its startup
 check. It records the wait status when the listener exits, including exits
@@ -289,7 +306,9 @@ v -nocache run desktop/tools/test-services.v
 
 The QEMU fixture exercises the production CLI and boot helper alias against
 the real kernel. It verifies first-frame detection using the console graphics
-mode transition, checks the ordinary user's access boundaries, and confirms
+mode transition and checks that the ordinary account can read the boot stamp
+while retaining its write and journal restrictions. The live filesystem
+refuses an installed-slot receipt. The fixture also confirms
 that local reports and export preserve their respective scopes.
 
 ```sh

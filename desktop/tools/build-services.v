@@ -41,6 +41,14 @@ fn install_services(output string, staging string) ! {
 // vmodules, so stage each one there under its import path.
 const client_module_roots = ['', '/tools/accounts']
 
+fn client_module_source(root string, relative string) !string {
+	for base in client_module_roots {
+		path := root + base + '/' + relative
+		if os.is_dir(path) && os.ls(path)!.any(it.ends_with('.v')) { return path }
+	}
+	return ''
+}
+
 fn stage_client_modules(root string, staging string) ! {
 	vmodules := staging + '/usr/share/vinix/desktop-dev/vmodules'
 	mut pending := client_module_imports(root + '/desktop')!
@@ -50,14 +58,7 @@ fn stage_client_modules(root string, staging string) ! {
 		if name in staged { continue }
 		staged[name] = true
 		relative := name.replace('.', '/')
-		mut source := ''
-		for base in client_module_roots {
-			candidate := root + base + '/' + relative
-			if os.is_dir(candidate) && os.ls(candidate)!.any(it.ends_with('.v')) {
-				source = candidate
-				break
-			}
-		}
+		source := client_module_source(root, relative)!
 		// vlib, ui2 and anything else the compiler provides.
 		if source == '' { continue }
 		destination := vmodules + '/' + relative
@@ -86,6 +87,35 @@ fn client_module_imports(directory string) ![]string {
 		}
 	}
 	return names
+}
+
+// Diagnostics collects boot receipts through trialboot. Include its
+// repository modules in the key so a changed verifier cannot reuse a stale
+// service binary.
+fn diagnostics_dependency_inputs(root string) ![]string {
+	mut pending := client_module_imports(root + '/desktop/services/diagnostics')!
+	mut seen := map[string]bool{}
+	mut paths := []string{}
+	for pending.len > 0 {
+		name := pending.pop()
+		source := client_module_source(root, name.replace('.', '/'))!
+		if source == '' || source in seen { continue }
+		seen[source] = true
+		for filename in os.ls(source)! {
+			path := source + '/' + filename
+			if !os.is_file(path) || filename.ends_with('_test.v') { continue }
+			if filename.ends_with('.v') || filename.ends_with('.h') || filename.ends_with('.c') {
+				paths << path
+			}
+		}
+		pending << client_module_imports(source)!
+	}
+	paths.sort()
+	mut inputs := []string{cap: 2 * paths.len}
+	for path in paths {
+		inputs << [path, sha256.sum(os.read_bytes(path)!).hex()]
+	}
+	return inputs
 }
 
 fn main() {
@@ -201,8 +231,14 @@ fn main() {
 		info := os.stat(path)!
 		inputs << '${info.size}:${info.mtime}'
 	}
-	key := sha256.sum(inputs.join('\n').bytes()).hex()
+	shared_key := sha256.sum(inputs.join('\n').bytes()).hex()
 	for index, name in service_names {
+		key := if name == 'vinix-diagnostics' {
+			dependencies := diagnostics_dependency_inputs(root)!
+			sha256.sum((shared_key + '\n' + dependencies.join('\n')).bytes()).hex()
+		} else {
+			shared_key
+		}
 		binary := output + '/' + name
 		if os.is_executable(binary) && (os.read_file(binary + '.key') or { '' }) == key { continue }
 		println('Building ${name} (${arch})')
