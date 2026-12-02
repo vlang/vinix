@@ -22,6 +22,10 @@ if [ -x /usr/sbin/vinix-volume ]; then
     /usr/sbin/vinix-volume boot-restore || echo "init: volume restore failed; continuing to the recovery desktop or shell"
 fi
 
+if [ -x /usr/libexec/vinix-diagnostics-boot ]; then
+	/usr/libexec/vinix-diagnostics-boot --prepare-first-frame </dev/null
+fi
+
 # Collect before starting applications. Persistence follows the filesystem
 # backing /var/log; the supervisor reports collector failures on the console.
 if [ -x /usr/libexec/vinix-security-audit-supervise ]; then

@@ -102,6 +102,15 @@ fn restore_boot_volumes() {
   if child < 0 || status != 0 { init_print(c'init: volume restore failed; continuing to the recovery desktop or shell\n') }
  }
 }
+fn prepare_desktop_readiness() {
+ unsafe {
+  if !executable_available(c'/usr/libexec/vinix-diagnostics-boot') { return }
+  arguments := [&char(c'/usr/libexec/vinix-diagnostics-boot'), &char(c'--prepare-first-frame'), &char(nil)]!
+  mut status := i32(0)
+  child := spawn_program(&arguments[0], &&char(nil), false, &status, &vinit_environment[0], false)
+  if child < 0 || status != 0 { init_print(c'init: could not prepare installed desktop readiness\n') }
+ }
+}
 fn reap_exited_children() { unsafe { mut status := i32(0); for call(260,u64(i64(-1)),u64(&status),1,0,0) > 0 { continue } } }
 fn wait_for_desktop_group(child i64, attempts i32) bool {
  mut left := attempts
@@ -155,6 +164,8 @@ pub fn desktop_start() {
   mut status := i32(0)
   prepare_environment(); prepare_desktop_boot(); prepare_hosted_x11_storage(); install_power_signals()
   restore_boot_volumes()
+  if requested_power != 0 { apply_power_request() }
+  prepare_desktop_readiness()
   if requested_power != 0 { apply_power_request() }
   start_helper(c'/usr/libexec/vinix-security-audit-supervise',true)
   start_helper(c'/usr/sbin/vinix-security-events',false)

@@ -74,6 +74,7 @@ const spawn_mode = i32(6)
 const group = i32(7)
 const volumes = i32(8)
 const graphical = i32(9)
+const readiness = i32(10)
 const shell_input = [&char(c' \t\r\n'), &char(c'help\n'), &char(c'hello\r\n'), &char(c'uname\n'), &char(c'echo   hello world\n'), &char(c'echo\n'), &char(c'echoes\n'), &char(c'missing\n'), &char(c'exit\n'), &char(nil)]!
 const shell_eof = [&char(nil)]!
 const signals = [u64(1), u64(15), u64(10), u64(12), u64(17)]!
@@ -118,6 +119,9 @@ pub fn syscall(nr u64, a0 u64, a1 u64, a2 u64, a3 u64, a4 u64) i64 {
     if C.strcmp(&r.path[0], c'/dev/dri/renderD128') == 0 { return if graphical_gpu { i64(8) } else { i64(-2) } }
     if C.strcmp(&r.path[0], c'/usr/bin/vinix-desktop-gpu') == 0 { return if graphical_gpu_binary { i64(8) } else { i64(-2) } }
     return -2
+   }
+   if mode == readiness {
+    return if C.strcmp(&r.path[0], c'/usr/libexec/vinix-diagnostics-boot') == 0 { i64(8) } else { i64(-2) }
    }
    return 8
   }
@@ -179,14 +183,22 @@ pub fn syscall(nr u64, a0 u64, a1 u64, a2 u64, a3 u64, a4 u64) i64 {
     C.assert(C.strcmp(&r.path[0], c'/usr/sbin/vinix-volume') == 0)
     C.assert(C.strcmp(arguments[1], c'boot-restore') == 0 && arguments[2] == nil)
     C.assert(C.strcmp(environment[1], c'HOME=/root') == 0)
+   } else if mode == readiness {
+    C.assert(C.strcmp(&r.path[0], c'/usr/libexec/vinix-diagnostics-boot') == 0)
+    C.assert(C.strcmp(arguments[1], c'--prepare-first-frame') == 0 && arguments[2] == nil)
    } else { C.assert(mode == spawn_mode && arguments[1] == nil && environment[1] == nil) }; return -2
   }
   if nr == 260 {
    C.assert(a0 == u64(i64(-1)) && a3 == 0); waits++
    if a2 == 1 { return 0 }
-   C.assert(a2 == 0 && (mode == wait || mode == reload || mode == spawn_mode || mode == volumes))
+   C.assert(a2 == 0 && (mode == wait || mode == reload || mode == spawn_mode || mode == volumes || mode == readiness))
    mut status := &i32(usize(a1))
    if mode == volumes { *status = volume_status; return 77 }
+   if mode == readiness {
+    if waits == 1 { C.assert(count(220) == 1); *status = 0; return 77 }
+    C.assert(waits == 2 && count(220) == 3)
+    C.longjmp(finished, 1)
+   }
    if mode == spawn_mode { *status = (i32(4) << 8); return 77 }
    if waits == 1 { *status = 0; return 101 }
    if waits == 2 { if mode == wait { C.vinit_power = 12 }; return -4 }
@@ -310,9 +322,20 @@ fn graphical_boot_test() {
  }
 }
 
+fn readiness_boot_test() {
+ unsafe {
+  reset(readiness); cloned = 0
+  if C.setjmp(finished) == 0 { C.vinix_init_desktop() }
+  C.assert(exit_status == 127 && count(221) == 1 && count(154) == 0)
+  reset(readiness)
+  if C.setjmp(finished) == 0 { C.vinix_init_desktop() }
+  C.assert(count(220) == 3 && count(260) == 2)
+ }
+}
+
 @[export: 'main']
 pub fn entry(argc i32, argv &&char) i32 {
  unsafe { full_echo = argc > 1 && C.strcmp(argv[1], c'echo') == 0 }
- shell_test(); full_test(); boot_test(); signal_test(); process_test(); volume_boot_test(); graphical_boot_test()
+ shell_test(); full_test(); boot_test(); signal_test(); process_test(); volume_boot_test(); graphical_boot_test(); readiness_boot_test()
  C.puts(c'INIT POLICY TEST: PASS'); return 0
 }

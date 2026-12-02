@@ -177,9 +177,15 @@ fn view_journal(args []string) ! {
 }
 
 fn run(args []string) ! {
-	if args.len == 0 && os.file_name(os.args[0]) == 'vinix-diagnostics-boot' {
-		watch_boot()!
-		return
+	if os.file_name(os.args[0]) == 'vinix-diagnostics-boot' {
+		if args.len == 0 {
+			watch_boot()!
+			return
+		}
+		if args == ['--prepare-first-frame'] {
+			trialboot.prepare_first_frame()!
+			return
+		}
 	}
 	if args.len == 0 || args == ['--help'] || args == ['help'] {
 		println(help)

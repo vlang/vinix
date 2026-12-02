@@ -33,6 +33,7 @@ const app_fixture = '/usr/bin/vinix-app-diagnostics-fixture'
 const private_home = '/home/ordinary'
 const system_log = '/var/log/vinix-diagnostics/events.jsonl'
 const first_frame_stamp = '/run/vinix-installed-ready'
+const diagnostics_boot = '/usr/libexec/vinix-diagnostics-boot'
 const serial_device = $if arm64 { c'/dev/console' } $else { c'/dev/com1' }
 const boot_id_path = '/proc/sys/kernel/random/boot_id'
 
@@ -100,6 +101,10 @@ fn ordinary(boot_id string, previous_boot string) bool {
 	}
 	if mut stamp := os.open_file(first_frame_stamp, 'a') {
 		stamp.close()
+		return false
+	}
+	prepare := run(diagnostics_boot, ['--prepare-first-frame'])
+	if prepare.exit_code != 1 || !prepare.output.contains('requires root') {
 		return false
 	}
 	observed := diagnosticlog.current_boot_id() or { return false }
@@ -276,6 +281,19 @@ fn check_retained_boot(previous diagnosticlog.Event, boot_id string) ! {
 fn test_guest() ! {
 	boot_id := diagnosticlog.current_boot_id()!
 	check_kernel_boot_id(boot_id)!
+	other_boot := if boot_id == '00112233-4455-4677-8899-aabbccddeeff' {
+		'fedcba98-7654-4321-a234-56789abcdef0'
+	} else {
+		'00112233-4455-4677-8899-aabbccddeeff'
+	}
+	os.symlink(program, diagnostics_boot)!
+	os.mkdir_all('/run', mode: 0o755)!
+	os.write_file(first_frame_stamp, other_boot + '\n')!
+	os.chmod(first_frame_stamp, 0o444)!
+	prepared := run(diagnostics_boot, ['--prepare-first-frame'])
+	if prepared.exit_code != 0 || prepared.output != '' || os.exists(first_frame_stamp) {
+		return error('boot helper did not remove the stale first-frame stamp before services: ${prepared.output}')
+	}
 	console := C.open(c'/dev/console', C.O_RDONLY | C.O_CLOEXEC, 0)
 	if console < 0 {
 		return error('cannot open console')
@@ -286,9 +304,7 @@ fn test_guest() ! {
 		return error('cannot switch the test console to graphics mode')
 	}
 	defer { C.ioctl(console, 0x4b3a, 0) }
-	boot := '/usr/libexec/vinix-diagnostics-boot'
-	os.symlink(program, boot)!
-	result := run(boot, [])
+	result := run(diagnostics_boot, [])
 	if result.exit_code != 0 || result.output != '' {
 		return error('boot helper failed: ${result.output}')
 	}
@@ -304,11 +320,6 @@ fn test_guest() ! {
 	}
 	journal := diagnosticlog.system()!
 	journal.append(diagnosticlog.event(.process_crash, 'private-service', 1177, 11))!
-	other_boot := if boot_id == '00112233-4455-4677-8899-aabbccddeeff' {
-		'fedcba98-7654-4321-a234-56789abcdef0'
-	} else {
-		'00112233-4455-4677-8899-aabbccddeeff'
-	}
 	previous := diagnosticlog.Event{
 		...diagnosticlog.event(.process_failed, 'private-previous', 1931, 7)
 		boot_id: other_boot

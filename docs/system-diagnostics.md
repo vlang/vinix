@@ -56,7 +56,9 @@ control with component `screen-share`.
 After the root boot probe observes the first frame, it publishes the current
 kernel boot UUID in `/run/vinix-installed-ready`. The protected, read-only stamp
 lets an ordinary SSH account collect the installed-slot receipt while the
-system journal stays private.
+system journal stays private. The packaged init clears the previous boot's
+stamp before starting desktop services because the installed runtime
+directory lives on the system disk.
 
 ```sh
 vinix-diagnostics installed-ready "$challenge"
