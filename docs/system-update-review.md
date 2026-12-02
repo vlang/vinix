@@ -1,4 +1,4 @@
-# Review, stage and select a signed system image candidate
+# Review, stage, select and check a signed system image candidate
 
 `vinix-system-update` reviews a local release directory on a workstation and
 can stage the approved assets for maintenance.
@@ -127,6 +127,48 @@ generations intact while using their media. This workflow switches separate
 boot media. Installed-system recovery still uses the previous boot media and a
 restorable data backup.
 
+## Verify the live trial boot
+
+Generate a fresh challenge on the workstation after selecting a generation.
+Keep it with that selection and use a new one for each boot, including a
+restored generation.
+
+```sh
+challenge=$(/tmp/vinix-system-update boot-challenge)
+```
+
+After **Try Vinix** starts, pass the challenge to the guest's administrative
+CLI. The command runs as the caller and needs only read access to the live
+root. Copy its single JSON line back to the workstation as `receipt.json`.
+
+```sh
+vinix-admin updates trial-receipt "$challenge"
+```
+
+On the workstation, use the original selection arguments and your locally
+recorded challenge. Keep the approved generation selected throughout the
+boot and check.
+
+```sh
+/tmp/vinix-system-update check-boot "$approved_fingerprint" \
+    "$media_dir" "$allowed_signers" \
+    x86_64 "$review_base_tag" "$expected_tag" "$expected_commit" \
+    "$challenge" receipt.json
+```
+
+The check verifies the current `boot.iso` target, full ISO bytes and release
+signature again. It requires the guest to report a Vinix RAM root, the expected
+release and machine architecture, and the challenge. It compares the guest's
+SHA-256 measurements of `/.vinix-image-id`, `/etc/vinix-release` and `/sbin/init`
+with the corresponding regular files in the signed image inventory. The
+command prints the verified review and the guest observations as JSON.
+
+The receipt covers the three measured files and depends on trusted access to
+the booted guest. A host with a compromised guest or console needs a separate
+attestation mechanism. For a previous release without the receipt command, use
+a compatible `vinix-admin` built from a trusted checkout and run it inside the
+guest, leaving the measured files intact.
+
 ## Qualification
 
 The focused test requires `ssh-keygen` and `xorriso`. It signs disposable ISO
@@ -156,7 +198,11 @@ v -cc cc -path '@vlib|@vmodules|.|tools/accounts|build-support' run \
 
 The trial media fixture uses the same release tools and a built x86-64 Vinix
 kernel. It builds production-shaped optical images, runs select and restore,
-and starts each fresh UEFI guest from the same read-only optical path.
+and starts each fresh UEFI guest from the same read-only optical path. Each
+guest requests its challenge over a private serial socket and captures the
+receipt with `vinix-admin`. The workstation verifies the three boots and
+rejects reused challenges, a receipt for an unselected image and a previous
+generation's image-ID measurement.
 
 ```sh
 v -cc cc -path '@vlib|@vmodules|.|tools/accounts|tests/hardware-platform' run \

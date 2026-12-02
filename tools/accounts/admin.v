@@ -3,6 +3,7 @@ module main
 
 import admincli
 import os
+import trialboot
 
 #include <unistd.h>
 
@@ -59,6 +60,10 @@ fn release_status() {
 }
 
 fn execute(command admincli.Command, args []string) ! {
+	if command.group == 'updates' && command.verb == 'trial-receipt' {
+		println(trialboot.collect(args[0])!.encode())
+		return
+	}
 	if command.program == '' {
 		if command.arguments.len == 0 {
 			release_status()

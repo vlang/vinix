@@ -40,6 +40,19 @@ struct MediaSelection {
 	review          Review
 }
 
+struct ReviewedMedia {
+	directory int
+	image     StageInput
+	stamp     [4]i64
+	review    Review
+	inventory string
+}
+
+fn (media ReviewedMedia) close() {
+	C.close(media.image.fd)
+	C.close(media.directory)
+}
+
 fn media_private_directory(fd int) bool {
 	mut stat := C.stat{}
 	return C.fstat(fd, unsafe { &stat }) == 0 && stat.st_uid == u32(C.geteuid())
@@ -94,20 +107,20 @@ fn media_iso_stamp(directory int, image StageInput) ?[4]i64 {
 		C.vinix_media_ctime_nsec(&named)]!
 }
 
-fn select_media(request Request, fingerprint string, cancel fn () bool) !MediaSelection {
+fn open_media_bank(request Request, fingerprint string, image_name string, lock_kind int,
+	cancel fn () bool) !(int, string, MediaLink) {
 	if request.directory == '' || request.directory.contains('\x00') || !pkgcore.digest_valid(fingerprint) {
 		return error('trial media requires a private directory and an approved fingerprint')
 	}
-	suffix := target_suffix(request.architecture)!
-	image_name := 'vinix-${suffix}.iso'
 	parent := C.open(request.directory.str, directory_flags)
 	if parent < 0 { return error('cannot open trial media directory: ${os.last_error()}') }
-	defer { C.close(parent) }
+	mut ready := false
+	defer { if !ready { C.close(parent) } }
 	if !media_private_directory(parent) {
 		return error('trial media directory must be mode 0700 and owned by the caller')
 	}
 	// Every selector serializes against the same private directory inode.
-	for C.flock(parent, C.LOCK_EX) != 0 {
+	for C.flock(parent, lock_kind) != 0 {
 		if C.errno != C.EINTR {
 			return error('cannot lock trial media directory: ${os.last_error()}')
 		}
@@ -122,12 +135,19 @@ fn select_media(request Request, fingerprint string, cancel fn () bool) !MediaSe
 		return error('existing boot.iso does not select a generation for this architecture')
 	}
 	if cancel() { return error('trial media selection was cancelled') }
+	ready = true
+	return parent, bank, previous
+}
+
+fn review_media_generation(parent int, bank string, request Request, fingerprint string,
+	image_name string) !ReviewedMedia {
 	generation := media_generation_prefix + fingerprint
 	directory := C.openat(parent, generation.str, directory_flags)
 	if directory < 0 {
 		return error('cannot open staged trial media generation: ${os.last_error()}')
 	}
-	defer { C.close(directory) }
+	mut ready := false
+	defer { if !ready { C.close(directory) } }
 	if !media_private_directory(directory) {
 		return error('trial media generation must be a private staged cache')
 	}
@@ -135,22 +155,33 @@ fn select_media(request Request, fingerprint string, cancel fn () bool) !MediaSe
 	if !cache_name_matches(directory, C.AT_FDCWD, cache) {
 		return error('staged trial media generation path changed')
 	}
-	result := review_candidate_metadata(Request{ ...request, directory: cache })!
+	result, inventory := review_candidate_inventory(Request{ ...request, directory: cache })!
 	confirm_review(result, fingerprint)!
 	asset := result.candidate.image
 	image := open_stage_input(directory, StageAsset{asset.name, asset.bytes, true})!
-	defer { C.close(image.fd) }
+	defer { if !ready { C.close(image.fd) } }
 	stamp := media_iso_stamp(directory, image) or { return error('trial media ISO must be private') }
 	if !pkgcore.verified_file(os.join_path(cache, image_name), pkgcore.Payload{ bytes: asset.bytes, sha256: asset.sha256 }) {
 		return error('staged ISO must match the signed image inventory')
 	}
+	ready = true
+	return ReviewedMedia{directory, image, stamp, result, inventory}
+}
 
+fn select_media(request Request, fingerprint string, cancel fn () bool) !MediaSelection {
+	suffix := target_suffix(request.architecture)!
+	image_name := 'vinix-${suffix}.iso'
+	parent, bank, previous := open_media_bank(request, fingerprint, image_name, C.LOCK_EX, cancel)!
+	defer { C.close(parent) }
+	media := review_media_generation(parent, bank, request, fingerprint, image_name)!
+	defer { media.close() }
+	generation := media_generation_prefix + fingerprint
 	target := generation + '/' + image_name
 	selection := MediaSelection{
 		path:            os.join_path(bank, media_name)
 		target:          target
 		previous_target: previous.target
-		review:          result
+		review:          media.review
 	}
 	temporary := prepare_media_link(parent, target)!
 	prepared := media_link(parent, temporary)!
@@ -162,9 +193,9 @@ fn select_media(request Request, fingerprint string, cancel fn () bool) !MediaSe
 	}
 	flush_cache_entry(parent) or { return error('cannot flush temporary trial media link: ${err}') }
 	if cancel() { return error('trial media selection was cancelled') }
-	current_stamp := media_iso_stamp(directory, image) or { return error('staged trial media ISO changed before selection') }
+	current_stamp := media_iso_stamp(media.directory, media.image) or { return error('staged trial media ISO changed before selection') }
 	if !cache_name_matches(parent, C.AT_FDCWD, request.directory)
-		|| !cache_name_matches(directory, parent, generation) || current_stamp != stamp
+		|| !cache_name_matches(media.directory, parent, generation) || current_stamp != media.stamp
 		|| media_link(parent, temporary)! != prepared || prepared.target != target
 		|| media_link(parent, media_name)! != previous {
 		return error('trial media changed before selection')

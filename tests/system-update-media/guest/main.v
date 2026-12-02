@@ -5,16 +5,45 @@ import os
 
 #include <fcntl.h>
 #include <sys/reboot.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 fn C.reboot(int) int
+fn C.execv(&char, &&char) int
+fn C.waitpid(int, &int, int) int
+fn C.setgid(u32) int
+fn C.setuid(u32) int
+
+fn capture() ! {
+	serial := C.open(c'/dev/com1', C.O_RDWR)
+	if serial < 0 { return error('cannot open the trial guest serial port') }
+	defer { C.close(serial) }
+	ready := 'TRIAL RECEIPT READY\n'
+	if C.write(serial, ready.str, uint(ready.len)) != ready.len {
+		return error('cannot announce the trial boot receipt')
+	}
+	mut nonce := [65]u8{}
+	if C.read(serial, unsafe { &nonce[0] }, 64) != 64 {
+		return error('cannot read the trial boot challenge')
+	}
+	path := c'/usr/bin/vinix-admin'
+	pid := C.fork()
+	if pid < 0 { return os.error_posix() }
+	if pid == 0 {
+		if C.dup2(serial, 1) < 0 || C.dup2(serial, 2) < 0 || C.setgid(1000) != 0 || C.setuid(1000) != 0 {
+			C._exit(126)
+		}
+		mut argv := [path, c'updates', c'trial-receipt', unsafe { &char(&nonce[0]) }, &char(unsafe { nil })]!
+		C.execv(path, unsafe { &argv[0] })
+		C._exit(127)
+	}
+	mut status := 0
+	if C.waitpid(pid, &status, 0) != pid || status != 0 {
+		return error('guest vinix-admin trial-receipt failed')
+	}
+}
 
 fn main() {
-	tag := os.read_file('/etc/vinix-release') or { panic(err) }
-	line := 'TRIAL MEDIA release=${tag.trim_space()}\n'
-	serial := C.open(c'/dev/com1', C.O_WRONLY)
-	if serial < 0 || C.write(serial, line.str, uint(line.len)) != line.len {
-		panic('cannot write the trial media marker')
-	}
-	C.close(serial)
+	capture() or { panic(err) }
 	C.reboot(0x4321fedc)
 }

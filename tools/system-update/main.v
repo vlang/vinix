@@ -10,7 +10,7 @@ import tools.packages.pkgcore
 import tools.releasesignature
 
 const repository = 'vlang/vinix'
-const usage = 'Usage\n  vinix-system-update review DIRECTORY ALLOWED_SIGNERS ARCH INSTALLED_TAG EXPECTED_TAG EXPECTED_COMMIT\n  vinix-system-update check FINGERPRINT DIRECTORY ALLOWED_SIGNERS ARCH INSTALLED_TAG EXPECTED_TAG EXPECTED_COMMIT\n  vinix-system-update stage FINGERPRINT DIRECTORY ALLOWED_SIGNERS ARCH INSTALLED_TAG EXPECTED_TAG EXPECTED_COMMIT NEW_CACHE_DIR\n  vinix-system-update select-media FINGERPRINT MEDIA_DIR ALLOWED_SIGNERS ARCH REVIEW_BASE_TAG EXPECTED_TAG EXPECTED_COMMIT\n'
+const usage = 'Usage\n  vinix-system-update review DIRECTORY ALLOWED_SIGNERS ARCH INSTALLED_TAG EXPECTED_TAG EXPECTED_COMMIT\n  vinix-system-update check FINGERPRINT DIRECTORY ALLOWED_SIGNERS ARCH INSTALLED_TAG EXPECTED_TAG EXPECTED_COMMIT\n  vinix-system-update stage FINGERPRINT DIRECTORY ALLOWED_SIGNERS ARCH INSTALLED_TAG EXPECTED_TAG EXPECTED_COMMIT NEW_CACHE_DIR\n  vinix-system-update select-media FINGERPRINT MEDIA_DIR ALLOWED_SIGNERS ARCH REVIEW_BASE_TAG EXPECTED_TAG EXPECTED_COMMIT\n  vinix-system-update boot-challenge\n  vinix-system-update check-boot FINGERPRINT MEDIA_DIR ALLOWED_SIGNERS ARCH REVIEW_BASE_TAG EXPECTED_TAG EXPECTED_COMMIT CHALLENGE RECEIPT\n'
 
 struct Request {
 	directory     string
@@ -137,7 +137,7 @@ fn verify_package_receipt(request Request, name string, declared Asset, iso Asse
 	}
 }
 
-fn review_candidate_metadata(request Request) !Review {
+fn review_candidate_inventory(request Request) !(Review, string) {
 	suffix := target_suffix(request.architecture)!
 	installed := release_version(request.installed_tag)!
 	version := release_version(request.expected_tag)!
@@ -185,7 +185,12 @@ fn review_candidate_metadata(request Request) !Review {
 	return Review{
 		candidate:   candidate
 		fingerprint: sha256.hexhash('Vinix system update review v1\n' + json2.encode(candidate))
-	}
+	}, text
+}
+
+fn review_candidate_metadata(request Request) !Review {
+	result, _ := review_candidate_inventory(request)!
+	return result
 }
 
 fn review(request Request) !Review {
@@ -211,10 +216,15 @@ fn run(args []string) ! {
 		print(usage)
 		return
 	}
+	if args == ['boot-challenge'] {
+		println(new_boot_challenge()!)
+		return
+	}
 	count := match args[0] {
 		'review' { 7 }
 		'check', 'select-media' { 8 }
 		'stage' { 9 }
+		'check-boot' { 10 }
 		else { return error(usage) }
 	}
 	if args.len != count { return error(usage) }
@@ -224,6 +234,10 @@ fn run(args []string) ! {
 	}
 	values := args[if approving { 2 } else { 1 }..]
 	request := Request{values[0], values[1], values[2], values[3], values[4], values[5]}
+	if args[0] == 'check-boot' {
+		println(json2.encode(check_boot(request, args[1], values[6], values[7])!))
+		return
+	}
 	if args[0] == 'select-media' {
 		os.signal_opt(.int, stop_update_stage)!
 		os.signal_opt(.term, stop_update_stage)!
