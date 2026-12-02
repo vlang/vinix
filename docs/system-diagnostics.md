@@ -158,6 +158,7 @@ Only the local command's output contains this report.
 
 ```sh
 vinix-diagnostics crashes
+vinix-admin diagnostics crashes
 ```
 
 When an unhandled userspace CPU exception ends a dumpable process, the

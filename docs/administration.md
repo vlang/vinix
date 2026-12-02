@@ -15,7 +15,7 @@ session, use `ssh -t` when a command needs an interactive password prompt.
 | `network` | `status` reads interface traffic counters. `hostname NAME` changes and saves the hostname. `hosts` manages local mappings. `dns` shows the active resolver profile. The `hosts-*` and `dns-*` commands review and apply changes | Counter, mapping and profile reads are public. Changes require an administrator password or root |
 | `updates` | `status` shows the installed image and any cached release notice. `list`, `review-upgrade`, `apply-upgrade FINGERPRINT` manage application updates | Package service read permissions. Applying a reviewed change requires an administrator password or root |
 | `policy` | `show`, `review FILE`, `apply FINGERPRINT FILE` manage application policy | Package service read permissions. Applying a reviewed change requires an administrator password or root |
-| `diagnostics` | `show` and `export` read logs. `inspect PID`, `stack PID`, and `failures` read current snapshots, bounded user stacks, and recent process failures | Own session logs for ordinary users, system logs for root, and kernel process-inspection permissions for process reports |
+| `diagnostics` | `show` and `export` read logs. `inspect PID`, `stack PID`, `failures` and `crashes` read process snapshots, user stacks and retained failures | Own session logs for ordinary users, system logs for root, and kernel process-inspection permissions for process reports |
 
 `vinix-admin services status` shows service names, process state, PID, and both
 the configured and current requests to run. Use `start NAME` or `stop NAME` to
@@ -73,6 +73,7 @@ Use `vinix-diagnostics inspect PID --thread TID` to inspect a specific thread.
 `vinix-admin diagnostics stack PID` prints a private user-stack sample.
 Use `vinix-diagnostics stack PID --thread TID` to sample a specific thread.
 `vinix-admin diagnostics failures` lists recent signal deaths and nonzero exits.
+`vinix-admin diagnostics crashes` reads retained user stacks for fatal CPU faults.
 [Process and thread diagnostics](system-diagnostics.md#inspect-a-process-or-thread)
 
 For package upgrades, read the output of `vinix-admin updates review-upgrade`,
