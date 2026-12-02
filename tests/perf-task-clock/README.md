@@ -192,6 +192,11 @@ cache. Exploratory large mappings could produce fresh block reads on remap.
 Both stopped native disks passed `e2fsck`. Independent readback checked the
 native ISOs and the installed x86-64 and Linux fixture binaries.
 
+The existing resource-accounting fixture failed its 2 MiB ext2 warm-remap
+assertion at `guest.c:195` on both the patched x86-64 kernel and the clean
+`ba58bf261` baseline. Both runs used the same fixture ELF and legacy disk
+selection. The failure is reproducible without the new perf events.
+
 The 512-cycle churn check exercised all four event types. The event and
 task-clock slab classes stayed flat on both architectures. All ARM64 classes
 stayed flat, and the physical x86-64 run observed two additional 32-byte
@@ -211,3 +216,5 @@ earlier preserved qualification bundle.
 - SHA-256 `ca843192ab343b942ac55b8184105bf4c82bcbb8733bc15144ee910cf676e89a`
 - x86-64 initramfs replay manifest `x86-isolated-SHA256SUMS` in the same directory
 - Manifest SHA-256 `5342e5318a093d0463bd56a59ad5e9b5c29b1799fce0a4002294ae64b56b9b4a`
+- x86-64 resource-accounting baseline `base-x-SHA256SUMS` in the same directory
+- Manifest SHA-256 `d1845a500118ea0149a98b3a26134c54a550386056d29316247c367562e7bc98`
