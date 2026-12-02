@@ -46,8 +46,20 @@ fn check_collection() ! {
 		if contents := os.read_file(log) {
 			if contents.contains(expected) {
 				info := os.stat(log)!
-				if info.uid == 0 && info.mode & 0o777 == 0o600 { return }
-				return error('the boot audit log is not private to root')
+				if info.uid != 0 || info.mode & 0o777 != 0o600 {
+					return error('the boot audit log is not private to root')
+				}
+				mut process := os.new_process('/usr/sbin/vinix-security-events')
+				process.set_args(['--status'])
+				process.set_redirect_stdio()
+				process.run()
+				process.wait()
+				status := process.stdout_slurp()
+				process.close()
+				if process.code != 0 || !status.contains('collector running\n') {
+					return error('desktop collector did not report running: ${status}')
+				}
+				return
 			}
 		}
 		time.sleep(50 * time.millisecond)

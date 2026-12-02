@@ -61,9 +61,13 @@ Status reads one kernel snapshot and reports aggregate fields. `log-through`
 shows the last sequence covered by an event or a gap in this boot's log.
 `pending` counts sequences past that watermark at the time of the sample.
 `kernel-overwritten` counts every record that left the ring, including
-records collected before they rolled out. Flush appends and syncs the sample
-before printing the updated watermark. Records generated after that sample
-are collected on a later pass, including the flush action's own outcome.
+records collected before they rolled out. `collector running` means a background
+collector currently holds the private lock. The lock survives in-place restarts,
+excludes a second background collector, and is released when the process exits.
+An unlocked file left after an exit yields `collector stopped`.
+Flush appends and syncs the sample before printing the updated watermark.
+Records generated after that sample are collected on a later pass, including
+the flush action's own outcome.
 
 Root can run `vinix-security-events --once` for a quiet pass or
 `vinix-security-events` for continuous collection on another root. In
@@ -122,15 +126,16 @@ decision, and these three numbers are the only place it is made.
 random input), what counts as new, gaps, reboots, resuming from a log and
 the settings. `iotest/io_test.v` runs the built collector against snapshots
 in a file: once-only writing, setting aside and deleting, half a line, and
-what it refuses. It also checks aggregate status, concurrent flushes, and
-watermark recovery after an interrupted rotation. The `audit` scenario of
-[`tests/accounts`](../../tests/accounts/README.md) boots a kernel and checks
-the real stream, collector and authenticated administrator commands.
+what it refuses. It also checks aggregate status, duplicate collector refusal,
+concurrent flushes, and watermark recovery after an interrupted rotation.
+The `audit` scenario of [`tests/accounts`](../../tests/accounts/README.md)
+boots a kernel and checks the real stream, collector and authenticated
+administrator commands.
 
 The desktop boot fixture runs the actual desktop init and installs an
 observer in place of the graphical session manager. The observer generates
-one privileged event and checks its presence and privacy in the log
-created by init's collector.
+one privileged event, checks its presence and privacy in the log created by
+init's collector, and checks that the collector reports running.
 
 ```sh
 v -path '@vlib|@vmodules|.|tests/hardware-platform' run tests/security-events-boot/run.v \

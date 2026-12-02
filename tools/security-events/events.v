@@ -40,6 +40,7 @@ fn C.fstat(fd int, buf &C.stat) int
 fn C.fchmod(fd int, mode u32) int
 fn C.ftruncate(int, u64) int
 fn C.flock(fd int, operation int) int
+fn C.fcntl(int, int, ...int) int
 fn C.openat(int, &char, int, ...int) int
 fn C.execv(&char, &&char) int
 fn C.usleep(microseconds u32) int
@@ -49,6 +50,8 @@ const kernel_source = '/proc/security_events'
 const log_directory = '/var/log/vinix-audit'
 const settings_path = '/etc/vinix/audit.conf'
 const collection_rounds = 32
+const collector_lock_file = '.collector.lock'
+const collector_lock_env = 'VINIX_SECURITY_EVENTS_LOCK_FD'
 
 struct Collector {
 	source    string
@@ -130,6 +133,63 @@ fn open_log(dir int, name string, flags int) !(int, i64) {
 		return error('${name} must be a private log owned by the collector')
 	}
 	return fd, info.st_size
+}
+
+fn try_collector_lock(fd int, operation int) !bool {
+	for C.flock(fd, operation | C.LOCK_NB) != 0 {
+		if C.errno == C.EINTR { continue }
+		if C.errno == C.EWOULDBLOCK { return false }
+		return error('cannot check the continuous collector lock')
+	}
+	return true
+}
+
+fn same_open_file(inherited int, opened int) bool {
+	mut left := C.stat{}
+	mut right := C.stat{}
+	return C.fstat(inherited, &left) == 0 && C.fstat(opened, &right) == 0
+		&& left.st_dev == right.st_dev && left.st_ino == right.st_ino
+}
+
+// Continuous collection holds a separate lock even between polls. Only
+// its verified open file survives exec, so a stale file never proves liveness.
+fn (c &Collector) hold_continuous_lock() !int {
+	dir := c.lock_directory(true)!
+	defer { C.close(dir) }
+	opened, _ := open_log(dir, collector_lock_file, C.O_RDWR | C.O_CREAT)!
+	mut held := opened
+	raw := os.getenv(collector_lock_env)
+	inherited := raw.int()
+	if inherited >= 0 && inherited != opened && raw == inherited.str()
+		&& same_open_file(inherited, opened) {
+		C.close(opened)
+		held = inherited
+	}
+	locked := try_collector_lock(held, C.LOCK_EX) or {
+		C.close(held)
+		return err
+	}
+	if !locked {
+		C.close(held)
+		return error('continuous security event collection is already running')
+	}
+	if C.fcntl(held, C.F_SETFD, 0) != 0 || os.setenv(collector_lock_env, held.str(), true) != 0 {
+		C.close(held)
+		return error('cannot retain the continuous collector lock across restart')
+	}
+	return held
+}
+
+fn (c &Collector) continuous_running() !bool {
+	dir := c.lock_directory(false)!
+	if dir < 0 { return false }
+	defer { C.close(dir) }
+	fd, _ := open_log(dir, collector_lock_file, C.O_RDONLY)!
+	if fd < 0 { return false }
+	defer { C.close(fd) }
+	// Shared probes can overlap without making other readers report running.
+	available := try_collector_lock(fd, C.LOCK_SH)!
+	return !available
 }
 
 fn read_tail(dir int, name string) !eventcore.Cursor {
@@ -305,9 +365,17 @@ fn main() {
 			fail(err.msg())
 			return
 		}
-		if mode != '--once' { print_status(snapshot, cursor) }
+		if mode == '--status' {
+			running := collector.continuous_running() or { fail(err.msg()); return }
+			print_status(snapshot, cursor)
+			println('collector ${if running { 'running' } else { 'stopped' }}')
+		} else if mode == '--flush' {
+			print_status(snapshot, cursor)
+		}
 		return
 	}
+	held := collector.hold_continuous_lock() or { fail(err.msg()); return }
+	defer { C.close(held) }
 	for _ in 0 .. collection_rounds {
 		_, _ = collector.sample(true) or {
 			eprintln('vinix-security-events: ${err.msg()}')

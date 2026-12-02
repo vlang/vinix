@@ -218,7 +218,8 @@ fn qualify_audit_commands(mut t Test, db accountcore.Database, alex accountcore.
 	t.check(wire.status == 0, 'the daemon rejects the ordinary account\'s direct flush request')
 	status := run([admin_program, 'services', 'audit-status'], alex_password + '\n', db, alex)
 	t.check(status.status == 0 && status.output.contains('kernel-retained ')
-		&& status.output.contains('log-through ') && !status.output.contains('label='),
+		&& status.output.contains('log-through ') && status.output.contains('collector stopped')
+		&& !status.output.contains('label='),
 		'authenticated aggregate audit status: ${status.output}')
 	t.check(read_text(log) == contents, 'status and denied commands leave the event log alone')
 	flushed := run([admin_program, 'services', 'audit-flush'], alex_password + '\n', db, alex)
@@ -231,7 +232,7 @@ fn qualify_audit_commands(mut t Test, db accountcore.Database, alex accountcore.
 	t.check(audit.contains('uid=${alex.uid} run system-audit-flush as alex: exit 0')
 		&& audit.contains('uid=${sam.uid} run system-audit-flush: denied'),
 		'the authentication log attributes both flush decisions')
-	qualify_live_collector(mut t, log)
+	qualify_live_collector(mut t, db, alex, log)
 }
 
 fn probe_audit_flush() int {
@@ -251,7 +252,7 @@ fn wait_collected(mut process os.Process, path string, sequence u64) bool {
 	return false
 }
 
-fn qualify_live_collector(mut t Test, log string) {
+fn qualify_live_collector(mut t Test, db accountcore.Database, alex accountcore.User, log string) {
 	binary := '/usr/sbin/vinix-security-events'
 	mut process := os.new_process(binary)
 	defer {
@@ -264,6 +265,9 @@ fn qualify_live_collector(mut t Test, log string) {
 	C.sethostname(c'audit-live-first', 16)
 	first := events_now(mut t).total
 	if !t.check(wait_collected(mut process, log, first), 'continuous collector saved the first event') { return }
+	active := run([admin_program, 'services', 'audit-status'], alex_password + '\n', db, alex)
+	t.check(active.status == 0 && active.output.contains('collector running'),
+		'authenticated status reports a running collector')
 	moved := binary + '.moved-for-test'
 	os.rename(binary, moved) or {
 		t.check(false, 'could not move the running collector in the test image')
@@ -275,4 +279,15 @@ fn qualify_live_collector(mut t Test, log string) {
 	next := events_now(mut t).total
 	t.check(next > first && wait_collected(mut process, log, next),
 		'collector kept its PID and collected after replacing its image through the moved inode')
+	moved_status := run([moved, '--status'], '', none, none)
+	t.check(moved_status.status == 0 && moved_status.output.contains('collector running'),
+		'the continuous collector stays visible through in-place restarts')
+	duplicate := run([moved], '', none, none)
+	t.check(duplicate.status != 0 && duplicate.output.contains('collection is already running'),
+		'the collector still excludes duplicates after restarting')
+	process.signal_term()
+	process.wait()
+	stopped := run([moved, '--status'], '', none, none)
+	t.check(stopped.status == 0 && stopped.output.contains('collector stopped'),
+		'collector exit drops its private lock')
 }

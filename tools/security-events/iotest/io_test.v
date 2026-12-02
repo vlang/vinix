@@ -63,7 +63,8 @@ fn test_continuous_collector_reopens_settings_in_place() ! {
 	log_dir := os.join_path(dir, 'log')
 	log := os.join_path(log_dir, 'events.log')
 	os.write_file(source, snapshot_text(256, 256))!
-	assert command(dir, '--status').exit_code == 0
+	status := command(dir, '--status')
+	assert status.exit_code == 0 && status.output.contains('collector stopped\n')
 	overlong := snapshot_text(256, 256) + 'x'.repeat(256 * 1024)
 	replace_fixture_file(source, overlong)!
 	assert command(dir, '--flush').output.contains('exceeds 262144 bytes')
@@ -77,11 +78,13 @@ fn test_continuous_collector_reopens_settings_in_place() ! {
 		}
 		process.close()
 	}
-	process.set_args(['--source', source, '--directory', log_dir, '--settings', settings,
-		'--interval-ms', '10'])
+	args := ['--source', source, '--directory', log_dir, '--settings', settings, '--interval-ms', '10']
+	process.set_args(args)
 	process.run()
 	assert process.pid > 0 && wait_for_log(mut process, log, 256)
 	pid := process.pid
+	assert command(dir, '--status').output.contains('collector running\n')
+	check_duplicate_refused(binary, args)
 
 	// A restarted executable rereads configuration while keeping its PID.
 	// The earlier large batch stays in the previous slot after it rotates.
@@ -90,6 +93,7 @@ fn test_continuous_collector_reopens_settings_in_place() ! {
 	replace_fixture_file(source, snapshot_text(257, 256))!
 	assert wait_for_log(mut process, log, 257)
 	assert process.pid == pid && process.is_alive()
+	assert command(dir, '--status').output.contains('collector running\n')
 	previous := os.read_file(log + '.1')!
 	assert previous.split_into_lines().len == 257
 	assert previous.contains(' seq=256 ')
@@ -108,6 +112,29 @@ fn test_continuous_collector_reopens_settings_in_place() ! {
 	println('continuous collector: peak ${peak_kib} KiB during 60 samples with a full ring')
 	assert peak_kib > 0 && peak_kib < 64 * 1024
 	assert os.read_file(log)!.split_into_lines().len == 2
+	process.signal_term()
+	process.wait()
+	assert os.exists(os.join_path(log_dir, '.collector.lock'))
+	assert command(dir, '--status').output.contains('collector stopped\n')
+}
+
+fn check_duplicate_refused(binary string, args []string) {
+	mut duplicate := os.new_process(binary)
+	defer {
+		if duplicate.is_alive() { duplicate.signal_term(); duplicate.wait() }
+		duplicate.close()
+	}
+	duplicate.set_redirect_stdio()
+	duplicate.set_args(args)
+	duplicate.run()
+	for _ in 0 .. 100 {
+		if !duplicate.is_alive() { break }
+		time.sleep(10 * time.millisecond)
+	}
+	assert !duplicate.is_alive()
+	duplicate.wait()
+	assert duplicate.code != 0
+	assert duplicate.stderr_slurp().contains('continuous security event collection is already running')
 }
 
 fn test_status_and_concurrent_flush() ! {
