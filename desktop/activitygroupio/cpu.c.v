@@ -30,7 +30,7 @@ pub fn open_control(directory int, name &char) int {
 	$if linux {
 		// openat2 is 437 on both desktop targets. NO_XDEV also rejects binds.
 		how := OpenHow{ flags: u64(flags), resolve: 0x01 | 0x04 }
-		return int(C.syscall(437, directory, name, unsafe { &how }, u64(sizeof(OpenHow))))
+		return unsafe { int(C.syscall(437, directory, name, &how, u64(sizeof(OpenHow)))) }
 	} $else {
 		return C.openat(directory, name, flags)
 	}
