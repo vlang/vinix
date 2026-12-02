@@ -17,6 +17,8 @@ import os
 
 fn main() {
 	if os.args.len == 3 && os.args[1] == 'managed-dns-lookup' { exit(managed_dns_lookup(os.args[2])) }
+	if os.args.len == 3 && os.args[1] == 'gateway-ioctl-denial' { exit(gateway_ioctl_denial(os.args[2])) }
+	if os.args.len == 3 && os.args[1] == 'gateway-wire-denial' { exit(gateway_wire_denial(os.args[2])) }
 	if os.args.len == 2 && os.args[1] == 'service-admin-worker' {
 		service_admin_worker()
 		return
@@ -80,6 +82,7 @@ fn main() {
 		'service-admin' { scenario_service_admin(mut t) }
 		'managed-hosts' { scenario_managed_hosts(mut t) }
 		'managed-dns' { scenario_managed_dns(mut t) }
+		'managed-gateway' { scenario_managed_gateway(mut t) }
 		'packages' { scenario_packages(mut t) }
 		'packages-enforced' { scenario_packages_enforced(mut t) }
 		'packages-linux' { scenario_packages_linux(mut t) }

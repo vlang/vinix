@@ -1,0 +1,7 @@
+description = Change the reviewed live IPv4 default gateway
+auth = admin
+exec = /usr/sbin/vinix-system
+arg = ipv4
+arg = gateway-apply
+param = text
+param = text

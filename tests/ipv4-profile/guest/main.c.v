@@ -6,8 +6,10 @@ import os
 import time
 
 #include <fcntl.h>
+#include <errno.h>
 #include <linux/rtnetlink.h>
 #include <poll.h>
+#include <sys/ioctl.h>
 #include <sys/reboot.h>
 #include <sys/socket.h>
 
@@ -177,6 +179,14 @@ fn qualify(name string) ! {
 	}
 	if name != 'default-dhcp' && os.exists(automatic) {
 		return error('unexpected DHCP resolver publication')
+	}
+	fd := C.socket(C.AF_INET, C.SOCK_DGRAM, 0)
+	if fd < 0 { return error('cannot open the gateway control socket') }
+	defer { C.close(fd) }
+	mut gateway := [56]u8{}
+	available := C.ioctl(fd, u64(0x89f0), &gateway[0])
+	if (name == 'static' && available != 0) || (name != 'static' && (available == 0 || C.errno != C.EOPNOTSUPP)) {
+		return error('live gateway control did not enforce the static profile boundary')
 	}
 	if os.read_file('/etc/resolv.conf')! != resolver { return error('static resolver was changed') }
 	check_boot_log(name)!

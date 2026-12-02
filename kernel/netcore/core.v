@@ -587,6 +587,7 @@ fn C.netif_poll_all()
 fn C.netif_remove(netif &C.netif)
 fn C.netif_set_default(netif &C.netif)
 fn C.netif_set_down(netif &C.netif)
+fn C.netif_set_gw(netif &C.netif, gw &C.ip4_addr)
 fn C.netif_set_link_down(netif &C.netif)
 fn C.netif_set_link_up(netif &C.netif)
 fn C.netif_set_up(netif &C.netif)
@@ -1373,6 +1374,13 @@ pub fn configure_boot_ipv4(dhcp bool, address u32, mask u32, gateway u32) {
 	net_boot_ip = C.lwip_htonl(address)
 	net_boot_mask = C.lwip_htonl(mask)
 	net_boot_gateway = C.lwip_htonl(gateway)
+}
+
+// The inet caller holds net_lock and has admitted the attached static link.
+// Keep the boot profile intact so another attachment takes its gateway.
+pub fn set_live_ipv4_gateway(gateway u32) {
+	address := C.ip4_addr{addr: gateway}
+	C.netif_set_gw(&net_physical_netif, &address)
 }
 
 @[export: 'vinix_net_attach']

@@ -1,4 +1,4 @@
-# Managed IPv4 boot profiles
+# Managed IPv4 boot profiles and live gateway
 
 Vinix uses DHCP for the active external interface by default. A boot entry can
 instead set one static address, its connected subnet, and one on-link default
@@ -41,12 +41,43 @@ route for that boot. The `ip -4 addr show dev eth0` and `ip -4 route show`
 commands read the live address and routes through rtnetlink. The default route
 is marked `proto static` for a static profile.
 
+## Change the live static gateway
+
+Use the console for this operation if the current remote session routes
+through the gateway being replaced. The replacement must be a usable on-link
+address in the attached `eth0` static profile. Keep the current gateway from
+the review so you can promptly restore routing if the replacement fails.
+
+```sh
+vinix-admin network ipv4-gateway
+vinix-admin network ipv4-gateway-review 192.0.2.2
+vinix-admin network ipv4-gateway-apply FINGERPRINT 192.0.2.2
+```
+
+Status and review are available to local accounts in the initial network
+namespace. Apply runs through the authentication service with an administrator
+password or as root. The service audits the caller and outcome. The kernel
+requires the initial user and network namespaces and `CAP_NET_ADMIN`.
+
+The review fingerprint binds the new gateway to the boot, adapter attachment,
+MAC, address, subnet, current gateway and revision. Apply compares the live
+state again while holding the network stack lock, so an outdated review fails
+even if a later change restores the previous gateway. Take a fresh review of
+the previous gateway to restore it. The ioctl directly changes the gateway
+used for outbound IPv4 traffic. The static address, prefix, and boot profile are
+managed separately. The saved boot profile is used again after a reboot or
+when the driver attaches another adapter. DHCP connections use the gateway
+from their lease.
+
 ## Qualification
 
 ```sh
 v test kernel/ipv4profile
 v -path '@vlib|@vmodules|tests/hardware-platform' run tests/ipv4-profile/run.v \
     --arch aarch64 --kernel /path/to/vinix --state-dir /path/to/empty-state
+v -path '@vlib|@vmodules|.|tests/hardware-platform' run tests/accounts/run.v \
+    --arch aarch64 --kernel /path/to/vinix --scenario managed-gateway \
+    --state-dir /path/to/new-state
 ```
 
 Use `--arch x86_64` with its matching kernel. The fixture checks the address,

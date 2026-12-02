@@ -54,6 +54,15 @@ fn unicast(ip u32) bool {
 	return first != 0 && first != 127 && first < 224 && ip >> 16 != 0xa9fe
 }
 
+pub fn valid_gateway(ip u32, mask u32, gateway u32) bool {
+	if !unicast(ip) || !unicast(gateway) || gateway == ip { return false }
+	network := ip & mask
+	broadcast := network | ~mask
+	// The physical subnet must never compete with loopback for 127/8.
+	return ip != network && ip != broadcast && gateway != network && gateway != broadcast
+		&& gateway & mask == network && u32(0x7f000000) & mask != network
+}
+
 // Require a usable IPv4 address and a different on-link default gateway.
 // The selected stack supports a single broadcast subnet and gateway.
 pub fn parse(value string) ?Profile {
@@ -66,17 +75,8 @@ pub fn parse(value string) ?Profile {
 	if prefix == 0 || cursor == value.len || value[cursor] != `,` { return none }
 	cursor++
 	gateway := address(value, mut cursor)?
-	if cursor != value.len || !unicast(ip) || !unicast(gateway) || gateway == ip { return none }
 	profile := Profile{ mode: .static_address, address: ip, prefix: prefix, gateway: gateway }
-	mask := profile.mask()
-	network := ip & mask
-	broadcast := network | ~mask
-	// lwIP checks connected networks in interface order. The physical subnet
-	// must never compete with the loopback interface for 127/8.
-	if ip == network || ip == broadcast || gateway == network || gateway == broadcast
-		|| gateway & mask != network || u32(0x7f000000) & mask == network {
-		return none
-	}
+	if cursor != value.len || !valid_gateway(ip, profile.mask(), gateway) { return none }
 	return profile
 }
 

@@ -160,6 +160,7 @@ pub fn initialise() {
 	// generator (inet/net_random.v) from lwip_init() on, before /dev/random is
 	// set up.
 	krandom.initialise()
+	initialise_ipv4_gateway_identity()
 	net_lock.acquire()
 	C.vinix_net_init()
 	net_lock.release()

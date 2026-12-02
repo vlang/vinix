@@ -12,6 +12,8 @@ module main
 import hwhost
 import os
 
+const gateway_network = 'user,net=10.0.2.0/24,host=10.0.2.18,dns=10.0.2.3,restrict=on,tftp={state}/tftp'
+
 const programs = [
 	hwhost.Program{
 		source: 'tools/accounts/admin.v'
@@ -154,6 +156,13 @@ scrypt_ln = 10
 				...scenario('managed-dns', 'reviewed DNS profiles, retained static settings, libc lookups and DHCP restoration')
 				qemu_aarch64: ['-netdev', 'user,id=dnsnet', '-device', 'virtio-net-device,netdev=dnsnet']
 				qemu_x86_64: ['-nic', 'user,model=e1000']
+			},
+			hwhost.Scenario{
+				...scenario('managed-gateway', 'change and restore the live static gateway through authenticated review')
+				cmdline: 'vinix.ipv4=10.0.2.6/28,10.0.2.3'
+				qemu_aarch64: ['-netdev', gateway_network + ',id=gatewaynet', '-device', 'virtio-net-device,netdev=gatewaynet']
+				qemu_x86_64: ['-nic', gateway_network + ',model=e1000']
+				files: [hwhost.StateFile{path: 'tftp/gateway-probe', text: 'vinix-live-gateway'}]
 			},
 			scenario('packages', 'signed application installation and an isolated account handoff from the root package frontend'),
 			scenario('elevation', 'the authentication service: passwords, throttling, actions and who may run them'),

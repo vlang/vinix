@@ -15,6 +15,7 @@ module main
 
 import networkdns
 import networkhosts
+import networkipv4
 import os
 import sshservice
 
@@ -103,6 +104,10 @@ fn main() {
 		dns(args[1..]) or { fail(err.msg()) }
 		return
 	}
+	if args.len > 0 && args[0] == 'ipv4' {
+		networkipv4.run(args[1..]) or { fail(err.msg()) }
+		return
+	}
 	if C.geteuid() != 0 {
 		fail('only root may do this; ask through vinix-auth')
 	}
@@ -158,6 +163,6 @@ fn main() {
 		C.sync()
 		return
 	}
-	eprintln('usage: vinix-system power off|restart|suspend | hostname NAME | hosts COMMAND | dns COMMAND | ssh status|start|stop')
+	eprintln('usage: vinix-system power off|restart|suspend | hostname NAME | hosts COMMAND | dns COMMAND | ipv4 COMMAND | ssh status|start|stop|reload')
 	exit(2)
 }

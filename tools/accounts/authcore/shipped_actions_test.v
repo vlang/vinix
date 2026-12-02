@@ -67,6 +67,11 @@ fn test_shipped_actions_parse() ! {
 			assert action.args == ['dns', 'apply-' + mode] && !action.input
 			assert action.params.map(it.kind) == if mode == 'static' { [ParamKind.text, .text] } else { [ParamKind.text] }
 		}
+		if name == 'network-ipv4-gateway' {
+			assert action.exec == '/usr/sbin/vinix-system' && action.auth == .admin
+			assert action.args == ['ipv4', 'gateway-apply'] && !action.input
+			assert action.params.map(it.kind) == [ParamKind.text, .text]
+		}
 		if name.starts_with('system-ssh-') {
 			verb := name.all_after('system-ssh-')
 			assert verb in ['status', 'start', 'stop', 'reload']

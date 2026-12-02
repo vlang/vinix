@@ -14,6 +14,7 @@ pub const system_reboot = 'system/reboot'
 pub const system_clock_set = 'system/clock/set'
 pub const system_securelevel_set = 'system/securelevel/set'
 pub const system_seat_set = 'system/seat/set'
+pub const network_ipv4_gateway_set = 'network/ipv4/gateway/set'
 
 // A selector has to be explicitly listed here. Unknown operations fail closed.
 // Each operation requires an effective UID of zero and the Linux capability
@@ -38,6 +39,9 @@ fn permitted_now(selector string) bool {
 		}
 		system_reboot {
 			proc.cap_sys_boot
+		}
+		network_ipv4_gateway_set {
+			proc.cap_net_admin
 		}
 		else {
 			return false
