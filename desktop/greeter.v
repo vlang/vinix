@@ -3,16 +3,22 @@
 // password checking and session selection remain entirely with the manager.
 module main
 
+import accountcore
 import authproto
 import loginchannel
-import ui2
 
 const action_greeter_name = 'greeter.name'
 const action_greeter_password = 'greeter.password'
 const action_greeter_login = 'greeter.login'
+const action_greeter_manual = 'greeter.manual'
+const action_greeter_accounts = 'greeter.accounts'
+const action_greeter_previous = 'greeter.previous'
+const action_greeter_next = 'greeter.next'
 
 struct GreeterState {
 mut:
+	accounts []GreeterAccount
+	selected int = -1
 	name []u8
 	password []u8
 	name_display []u8
@@ -44,6 +50,10 @@ fn new_greeter_state() GreeterState {
 }
 
 fn (mut state GreeterState) close() {
+	for account in state.accounts {
+		unsafe { account.name.free(); account.label.free(); account.initials.free(); account.action.free() }
+	}
+	unsafe { state.accounts.free() }
 	wipe_login_input(unsafe { tos(state.password.data, state.password.len) })
 	registration_zero_and_free(mut state.name)
 	registration_zero_and_free(mut state.password)
@@ -65,14 +75,21 @@ fn (mut state GreeterState) display() {
 	state.mask.clear()
 	for _ in 0 .. state.password.len { state.mask << `*` }
 	if !state.busy && !state.accepted && !state.failed {
-		if state.password_focus { state.mask << `|` } else { state.name_display << `|` }
+		if state.password_focus && state.mask.len > 0 { state.mask << `|` }
+		if !state.password_focus && state.selected < 0 && state.name_display.len > 0 {
+			state.name_display << `|`
+		}
 	}
 }
 
+fn (state &GreeterState) input_enabled(now i64) bool {
+	return !state.busy && !state.accepted && !state.failed && now >= state.retry_at
+}
+
 fn (mut state GreeterState) submit(now i64) {
-	if state.busy || state.accepted || state.failed || now < state.retry_at { return }
+	if !state.input_enabled(now) { return }
 	if state.name.len == 0 || state.password.len == 0 {
-		state.message = 'Enter your login name and password.'
+		state.message = if state.selected >= 0 { 'Enter your password.' } else { 'Enter your login name and password.' }
 		return
 	}
 	// login() wipes the borrowed password on success and every refusal. Never
@@ -164,25 +181,44 @@ fn (mut state GreeterState) tick(now i64) bool {
 }
 
 fn (mut state GreeterState) key_input(keys string, now i64) {
-	if state.busy || state.accepted || state.failed || now < state.retry_at { return }
-	for ch in keys {
+	if !state.input_enabled(now) { return }
+	for i := 0; i < keys.len; i++ {
+		ch := keys[i]
 		match ch {
-			0x1b { state.clear_password(); return }
+			0x1b {
+				if state.selected >= 0 && i + 2 < keys.len && keys[i + 1] == `[`
+					&& keys[i + 2] in [u8(`C`), `D`]! {
+					step := if keys[i + 2] == `C` { 1 } else { -1 }
+					next := state.selected + step
+					if next >= 0 && next < state.accounts.len { state.select_account(next) }
+					i += 2
+					continue
+				}
+				if state.selected < 0 && state.accounts.len > 0 && i + 1 == keys.len {
+					state.select_account(0)
+				} else {
+					state.clear_password()
+				}
+				return
+			}
 			9 { state.password_focus = !state.password_focus }
 			8, 127 {
 				if state.password_focus && state.password.len > 0 {
 					state.password[state.password.len - 1] = 0
 					state.password.delete_last()
-				} else if !state.password_focus && state.name.len > 0 { state.name.delete_last() }
+				} else if !state.password_focus && state.selected < 0 && state.name.len > 0 {
+					state.name.delete_last()
+				}
 			}
 			`\n`, `\r` {
 				if state.password_focus { state.submit(now); return }
+				if state.selected >= 0 { state.select_account(-1); continue }
 				state.password_focus = true
 			}
 			else {
 				if ch >= 0x20 && ch < 0x7f {
 					if state.password_focus && state.password.len < loginchannel.max_password { state.password << ch }
-					else if !state.password_focus && state.name.len < loginchannel.max_name { state.name << ch }
+					else if !state.password_focus && state.selected < 0 && state.name.len < loginchannel.max_name { state.name << ch }
 				}
 			}
 		}
@@ -191,38 +227,36 @@ fn (mut state GreeterState) key_input(keys string, now i64) {
 	}
 }
 
-fn (mut state GreeterState) action(action string, now i64) {
-	if state.busy || state.accepted || state.failed || now < state.retry_at { return }
+fn (mut state GreeterState) action(action string, now i64, slots int) {
+	if !state.input_enabled(now) { return }
 	match action {
-		action_greeter_name { state.password_focus = false; state.display() }
+		action_greeter_name {
+			if state.selected < 0 { state.password_focus = false; state.display() }
+		}
 		action_greeter_password { state.password_focus = true; state.display() }
 		action_greeter_login { state.submit(now) }
-		else {}
+		action_greeter_manual { state.select_account(-1) }
+		action_greeter_accounts {
+			if state.accounts.len > 0 { state.select_account(0) }
+		}
+		action_greeter_previous, action_greeter_next {
+			if state.selected < 0 { return }
+			start := state.selected / slots * slots
+			next := if action == action_greeter_previous { start - 1 } else { start + slots }
+			if next >= 0 && next < state.accounts.len { state.select_account(next) }
+		}
+		else {
+			for i, account in state.accounts {
+				if action == account.action { state.select_account(i); break }
+			}
+		}
 	}
-}
-
-fn (state &GreeterState) element(d &Desktop) ui2.Element {
-	width := if d.canvas.width < 464 { d.canvas.width - 24 } else { 440 }
-	height := if d.canvas.height < 344 { d.canvas.height - 24 } else { 320 }
-	compact := height < 280
-	padding := if compact { 16 } else { 28 }
-	field_width := width - 2 * padding
-	top := if compact { 42 } else { 70 }
-	pitch := if compact { 44 } else { 68 }
-	mut children := frame_elements(8)
-	children << ui2.label('greeter.title', 'Sign in to Vinix', ui2.rect(f64(padding), 12, f64(field_width), 28), ui2.TextStyle{color: body_heading, size: if compact { 18 } else { 24 }, bold: true})
-	children << registration_field_element(action_greeter_name, state.name_display, 'Login name', !state.password_focus && !state.busy, d.hover == action_greeter_name, padding, top, field_width)
-	children << registration_field_element(action_greeter_password, state.mask, 'Password', state.password_focus && !state.busy, d.hover == action_greeter_password, padding, top + pitch, field_width)
-	children << ui2.label('greeter.message', state.message, ui2.rect(f64(padding), f64(height - 76), f64(field_width), 26), ui2.TextStyle{color: registration_error, size: if compact { 9 } else { 11 }})
-	children << ui2.button(action_greeter_login, if state.busy { 'Signing in…' } else { 'Sign in' }, ui2.rect(f64(padding), f64(height - 48), f64(field_width), 34), ui2.BoxStyle{bg: if state.busy || state.retry_at != 0 { body_muted } else { app_accent }, radius: 6}, ui2.TextStyle{color: app_on_accent, size: 13, bold: true, align: .center})
-	mut screen := frame_elements(1)
-	screen << ui2.view('greeter.window', ui2.rect(f64((d.canvas.width - width) / 2), f64((d.canvas.height - height) / 2), f64(width), f64(height)), ui2.BoxStyle{bg: registration_card, radius: 10}, children)
-	return ui2.screen(registration_backdrop, screen)
 }
 
 fn (mut d Desktop) run_greeter(mut fb Framebuffer, mut pointer PointerDevice, mut keyboard Keyboard, frame_interval i64) {
 	mut state := new_greeter_state()
 	defer { state.close() }
+	state.load_accounts(accountcore.Store{})
 	mut dirty := true
 	for {
 		if !dirty { desktop_wait_for_input(pointer.fd, keyboard.fd, 100) }
@@ -241,7 +275,9 @@ fn (mut d Desktop) run_greeter(mut fb Framebuffer, mut pointer PointerDevice, mu
 			}
 			d.buttons = packet.buttons
 			d.set_hover(d.hit_action(d.pointer_x, d.pointer_y))
-			if packet.pressed & button_left != 0 { state.action(d.hover, now) }
+			if packet.pressed & button_left != 0 {
+				state.action(d.hover, now, greeter_layout(d.canvas.width, d.canvas.height).slots)
+			}
 			dirty = true
 		}
 		keys := keyboard.poll_secret_text()

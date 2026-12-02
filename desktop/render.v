@@ -340,7 +340,12 @@ fn (mut d Desktop) render_scene_clipped(root ui2.Element, clip Clip, desktop_ove
 		kind: d.theme().chrome
 	}
 	d.canvas.begin_scene()
-	d.paint_wallpaper()
+	if root.id == greeter_backdrop_id {
+		d.canvas.vertical_gradient_inclusive(0, 0, d.canvas.width, d.canvas.height,
+			greeter_backdrop_top, greeter_backdrop_bottom)
+	} else {
+		d.paint_wallpaper()
+	}
 	d.render_element(&root, 0, 0, 0)
 	// Only a complete frame shows every window as it is now.
 	if clip.x == 0 && clip.y == 0 && clip.w == d.canvas.width && clip.h == d.canvas.height {

@@ -115,7 +115,13 @@ fn click(mut monitor qmpclient.Monitor, x int, y int) ! {
 	}
 }
 
-fn shot(mut monitor qmpclient.Monitor, work string, name string, login_form bool) ! {
+enum LoginShot {
+	desktop
+	registration
+	greeter
+}
+
+fn shot(mut monitor qmpclient.Monitor, work string, name string, scene LoginShot) ! {
 	path := work + '/' + name + '.ppm'
 	defer { os.rm(path) or {} }
 	time.sleep(time.second)
@@ -125,11 +131,17 @@ fn shot(mut monitor qmpclient.Monitor, work string, name string, login_form bool
 		image := screenshotcore.read(path)!
 		defer { unsafe { image.pixels.free() } }
 		if image.width != 1024 || image.height != 768 { return error('requires a 1024x768 framebuffer') }
-		// Registration and the greeter share this backdrop. The process can
-		// appear in /proc well before it has painted or can receive keys.
-		offset := (300 * image.width + 100) * image.channels
-		if !login_form || (image.pixels[offset] == 0x17 && image.pixels[offset + 1] == 0x22
-			&& image.pixels[offset + 2] == 0x35) {
+		// The process can appear in /proc before it has painted or can receive
+		// keys. Sample the top row outside both forms to identify the scene.
+		offset := 100 * image.channels
+		color := u32(image.pixels[offset]) << 16 | u32(image.pixels[offset + 1]) << 8 |
+			u32(image.pixels[offset + 2])
+		ready := match scene {
+			.desktop { true }
+			.registration { color == 0x172235 }
+			.greeter { color == 0x293d5a }
+		}
+		if ready {
 			stbi.stbi_write_png(work + '/' + name + '.png', image.width, image.height,
 				image.channels, image.pixels.data, image.width * image.channels)!
 			return
@@ -140,8 +152,6 @@ fn shot(mut monitor qmpclient.Monitor, work string, name string, login_form bool
 }
 
 fn login(mut monitor qmpclient.Monitor) ! {
-	type_text(mut monitor, 'alex')!
-	key(mut monitor, 'tab')!
 	type_text(mut monitor, 'loginpass')!
 	key(mut monitor, 'ret')!
 }
@@ -302,7 +312,7 @@ fn check() ! {
 	mut monitor := qmpclient.connect_bounded(qmp, u64(time.sys_mono_now() + 1800 * time.second), unsafe { nil })!
 	defer { monitor.close() }
 	wait_marker(mut child, serial, 'GRAPHICAL LOGIN fresh image exclusive registration READY')!
-	shot(mut monitor, work, '01-registration', true)!
+	shot(mut monitor, work, '01-registration', .registration)!
 	type_text(mut monitor, 'Alex')!
 	key(mut monitor, 'tab')!
 	type_text(mut monitor, 'loginpass')!
@@ -310,27 +320,25 @@ fn check() ! {
 	type_text(mut monitor, 'loginpass')!
 	key(mut monitor, 'ret')!
 	wait_marker(mut child, serial, loginproof.first_run_marker)!
-	shot(mut monitor, work, '04-ordinary', false)!
+	shot(mut monitor, work, '04-ordinary', .desktop)!
 	account_action(mut monitor, serial, false)!
 	wait_marker(mut child, serial, 'GRAPHICAL LOGIN switch stops prior session and returns ordinary greeter PASS')!
-	shot(mut monitor, work, '05-switched', true)!
+	shot(mut monitor, work, '05-switched', .greeter)!
 	login(mut monitor)!
 	wait_marker(mut child, serial, 'GRAPHICAL LOGIN reauthentication resumes same process and kernel session PASS')!
-	shot(mut monitor, work, '06-resumed', false)!
+	shot(mut monitor, work, '06-resumed', .desktop)!
 	account_action(mut monitor, serial, true)!
 	wait_marker(mut child, serial, 'GRAPHICAL LOGIN logout reaps ordinary session and returns greeter PASS')!
-	shot(mut monitor, work, '07-logged-out', true)!
-	type_text(mut monitor, 'Alex')!
-	key(mut monitor, 'tab')!
-	shot(mut monitor, work, '02-greeter', true)!
+	shot(mut monitor, work, '07-logged-out', .greeter)!
+	click(mut monitor, 512, 320)! // Alex's account avatar.
+	shot(mut monitor, work, '02-greeter', .greeter)!
 	type_text(mut monitor, 'wrongpass')!
 	key(mut monitor, 'ret')!
 	wait_marker(mut child, serial, 'GRAPHICAL LOGIN wrong password creates no ordinary session PASS')!
-	shot(mut monitor, work, '03-refused', true)!
-	type_text(mut monitor, 'loginpass')!
-	key(mut monitor, 'ret')!
+	shot(mut monitor, work, '03-refused', .greeter)!
+	login(mut monitor)!
 	wait_marker(mut child, serial, 'GRAPHICAL LOGIN new login has fresh process and preserved home PASS')!
-	shot(mut monitor, work, '08-new-login', false)!
+	shot(mut monitor, work, '08-new-login', .desktop)!
 	wait_marker(mut child, serial, 'HWTEST PASS graphical-login')!
 	// This fixture ends with a running PID 1 after manager cleanup. Retire our
 	// owned VM explicitly; this is not a guest poweroff qualification.

@@ -27,13 +27,18 @@ fn main() {
 	mut source := os.read_file(app + '/test.c')!
 	$if macos { source = source.replace('ptrdiff_t offset);', 'int64_t offset);') }
 	os.write_file(app + '/test.c', source)!
-	compiler := os.real_path(os.find_abs_path_of_executable(v)!)
+	vroot := os.dir(os.real_path(os.find_abs_path_of_executable(v)!))
 	mut flags := ['-w', '-O0', '-I', app]
 	if os.getenv('VINIX_GREETER_SANITIZE') == '1' { flags << ['-fsanitize=address,undefined', '-fno-omit-frame-pointer'] }
 	$if macos { flags << ['-x', 'objective-c', '-framework', 'Cocoa', '-framework', 'QuartzCore'] }
 	flags << app + '/test.c'
 	$if macos { flags << ['-x', 'none'] }
-	flags << [app + '/presenter.o', os.dir(compiler) + '/vlib/os/execute_capture_nix.c', '-lpthread', '-lm', '-o', app + '/test']
+	flags << [app + '/presenter.o', vroot + '/vlib/os/execute_capture_nix.c']
+	fontstash := vroot + '/vlib/fontstash/fontstash_impl.c'
+	if os.is_file(fontstash) {
+		flags << ['-I', vroot + '/thirdparty/fontstash', fontstash]
+	}
+	flags << ['-lpthread', '-lm', '-o', app + '/test']
 	workflowbuild.run('clang', flags)!
 	workflowbuild.run(app + '/test', [])!
 }
