@@ -5,6 +5,7 @@ import desktop.diagnosticlog
 import json2
 import os
 import time
+import tools.development.vmtrial
 import tools.fleet.fleetcore
 import tools.sourcecommand
 import trialboot
@@ -61,7 +62,7 @@ fn observe_installed_health(request Request, fingerprint string, challenge strin
 
 fn health_window_timeout(deadline u64, reserved time.Duration) !f64 {
 	if deadline == 0 { return health_ssh_timeout }
-	now := time.sys_mono_now()
+	now := vmtrial.now()
 	if now >= deadline || deadline - now <= u64(reserved) {
 		return error('managed VM trial has insufficient time for desktop health observation')
 	}

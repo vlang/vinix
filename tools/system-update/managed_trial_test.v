@@ -16,7 +16,7 @@ fn test_managed_trial_confirmation_checks_remaining_spacing_before_inputs() {
 		current_esp:      '20000000-0000-4000-8000-000000000001'
 		candidate_esp:    '20000000-0000-4000-8000-000000000002'
 		previous_boot_id: '11111111-2222-4333-8444-555555555555'
-		deadline_ns:      time.sys_mono_now() + u64(5 * time.second)
+		deadline_ns:      vmtrial.now() + u64(5 * time.second)
 	}
 	vmtrial.publish(state, ticket)!
 	request := Request{architecture: 'x86_64'}

@@ -11,8 +11,10 @@ import tools.accounts.trialboot
 #include <fcntl.h>
 #include <sys/file.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
+fn C.clock_gettime(int, &C.timespec) int
 fn C.open(&char, int, ...int) int
 fn C.openat(int, &char, int, ...int) int
 fn C.close(int) int
@@ -60,6 +62,16 @@ struct State {
 	identity Identity
 }
 
+// VM owners and verifiers must share the host clock epoch. On Darwin, V's
+// process-local monotonic clock instead starts when each executable starts.
+pub fn now() u64 {
+	mut stamp := C.timespec{}
+	if C.clock_gettime(C.CLOCK_MONOTONIC, &stamp) != 0 {
+		panic('cannot read the host monotonic clock')
+	}
+	return u64(stamp.tv_sec) * u64(time.second) + u64(stamp.tv_nsec)
+}
+
 fn identity(stat C.stat) Identity {
 	return Identity{u64(stat.st_dev), u64(stat.st_ino)}
 }
@@ -84,12 +96,12 @@ fn open_state(path string, mode int) !State {
 	if C.fstat(fd, &info) != 0 || !private_directory(info) {
 		return error('VM trial state must be mode 0700 and owned by the caller')
 	}
-	lock_deadline := time.sys_mono_now() + u64(250 * time.millisecond)
+	lock_deadline := now() + u64(250 * time.millisecond)
 	for C.flock(fd, mode | C.LOCK_NB) != 0 {
 		if C.errno != C.EINTR && C.errno != C.EWOULDBLOCK {
 			return error('cannot lock VM trial state: ${os.last_error()}')
 		}
-		if time.sys_mono_now() >= lock_deadline { return error('VM trial state is busy') }
+		if now() >= lock_deadline { return error('VM trial state is busy') }
 		time.sleep(2 * time.millisecond)
 	}
 	state := State{absolute, fd, identity(info)}
@@ -196,7 +208,7 @@ fn validate(ticket Ticket) ! {
 }
 
 fn require_live(deadline u64) ! {
-	if time.sys_mono_now() >= deadline { return error('managed VM trial deadline expired') }
+	if now() >= deadline { return error('managed VM trial deadline expired') }
 }
 
 fn confirmation_name(ticket Ticket) string {
@@ -266,7 +278,7 @@ pub fn accepted(path string, ticket Ticket) !bool {
 	if record.format != 1 || record.challenge != ticket.challenge
 		|| !diagnosticlog.valid_boot_id(record.boot_id) || record.boot_id == ticket.previous_boot_id
 		|| record.confirmed_ns == 0 || record.confirmed_ns >= ticket.deadline_ns
-		|| record.confirmed_ns > time.sys_mono_now() {
+		|| record.confirmed_ns > now() {
 		return error('invalid VM trial confirmation')
 	}
 	return true
@@ -303,7 +315,7 @@ pub fn confirm(path string, ticket Ticket, boot_id string) ! {
 		format:       1
 		challenge:    ticket.challenge
 		boot_id:      boot_id
-		confirmed_ns: time.sys_mono_now()
+		confirmed_ns: now()
 	}
 	state.write(name, json2.encode(record) + '\n', ticket.deadline_ns)!
 	require_live(ticket.deadline_ns) or {

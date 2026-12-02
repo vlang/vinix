@@ -5,6 +5,7 @@ import crypto.rand
 import json2
 import os
 import time
+import tools.sourcecommand
 
 const prior_boot = '11111111-2222-4333-8444-555555555555'
 const candidate_boot = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
@@ -22,7 +23,7 @@ fn new_ticket(timeout time.Duration) !Ticket {
 		current_esp:      '20000000-0000-4000-8000-000000000001'
 		candidate_esp:    '20000000-0000-4000-8000-000000000002'
 		previous_boot_id: prior_boot
-		deadline_ns:      time.sys_mono_now() + u64(timeout)
+		deadline_ns:      now() + u64(timeout)
 	}
 }
 
@@ -72,7 +73,7 @@ fn test_expired_and_replaced_tickets_cannot_be_confirmed() {
 	ticket := new_ticket(400 * time.millisecond)!
 	publish(state, ticket)!
 	before_deadline := read(state)!
-	for time.sys_mono_now() < ticket.deadline_ns {
+	for now() < ticket.deadline_ns {
 		time.sleep(20 * time.millisecond)
 	}
 	confirm(state, before_deadline, candidate_boot) or { assert err.msg().contains('deadline expired') }
@@ -86,7 +87,7 @@ fn test_controller_can_observe_a_timely_confirmation_after_the_deadline() {
 	ticket := new_ticket(500 * time.millisecond)!
 	publish(state, ticket)!
 	confirm(state, read(state)!, candidate_boot)!
-	for time.sys_mono_now() < ticket.deadline_ns {
+	for now() < ticket.deadline_ns {
 		time.sleep(20 * time.millisecond)
 	}
 	assert accepted(state, ticket)!
@@ -121,4 +122,30 @@ fn test_private_state_refuses_replaced_directories_and_unsafe_ticket_types() {
 	os.chmod(state, 0o755)!
 	publish(state, ticket) or { assert err.msg().contains('mode 0700') }
 	assert !os.exists(name)
+}
+
+fn test_ticket_deadline_uses_the_same_epoch_across_processes() {
+	root := vm_trial_workspace()!
+	defer { os.rmdir_all(root) or {} }
+	state := root + '/state'
+	os.mkdir(state, mode: 0o700)!
+	peer := root + '/clock-peer'
+	source := os.join_path(os.dir(@FILE), 'testdata', 'clock_peer.v')
+	build := sourcecommand.capture([@VEXE, '-cc', 'cc', '-o', peer, source],
+		os.environ(), 60, 4096, unsafe { nil })!
+	assert build.status == 0, build.stderr
+
+	before := now()
+	published := sourcecommand.capture([peer, 'publish', state], os.environ(), 5, 4096,
+		unsafe { nil })!
+	after := now()
+	assert published.status == 0, published.stderr
+	ticket := read(state)!
+	lifetime := u64(20 * time.second)
+	assert ticket.deadline_ns >= before + lifetime && ticket.deadline_ns <= after + lifetime
+	confirm(state, ticket, candidate_boot)!
+	observed := sourcecommand.capture([peer, 'accept', state], os.environ(), 5, 4096,
+		unsafe { nil })!
+	assert observed.status == 0, observed.stderr
+	close(state, ticket)!
 }
