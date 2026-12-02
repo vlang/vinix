@@ -2972,6 +2972,10 @@ records the native workflows and the remaining acceptance gates.
   The [installed ARM64 kernel build](tests/development/installed-system.md#aarch64-installed-kernel-run-on-2-december-2026)
   rebuilt the same ELF as UID/GID 1000 on VJFS, verified it after a cold boot,
   and booted that exact ELF from the installed disk.
+  The [installed ARM64 desktop build](tests/development/installed-system.md#aarch64-installed-desktop-qualification-on-2-december-2026)
+  rebuilt the compositor as UID/GID 1000 and verified the exact ELF after a
+  second disk-only boot. The authorized launch reached display initialization
+  and crashed during tray startup before the first frame.
   [Installed-system builds](tests/development/installed-system.md) compiled
   and tested the shipped `lscpu` as UID/GID 1000 on both architectures.
   Each system ran its persisted executable after a second disk-only boot.
