@@ -13,10 +13,11 @@ import time
 fn C.ioctl(int, u64, ...voidptr) int
 
 const journal_options = '[--system|--session] [--current-boot] [--kind KIND]'
+const retained_options = '[--system|--session] [--current-boot|--boot-id UUID] [--kind KIND]'
 const component_option = ' [--component NAME]'
 const uptime_options = ' [--uptime-from-ms MS] [--uptime-to-ms MS]'
 const uptime_error = 'diagnostics uptime bounds must be decimal milliseconds from 0 to 9223372036854775807'
-const help = 'Usage\n  vinix-diagnostics show ${journal_options}${component_option}${uptime_options}\n  vinix-diagnostics export ${journal_options}${uptime_options}\n  vinix-diagnostics follow SECONDS ${journal_options}${component_option}\n  vinix-diagnostics kinds\n  vinix-diagnostics inspect PID [--thread TID]\n  vinix-diagnostics observe PID [--thread TID] SECONDS [--stack]\n  vinix-diagnostics stack PID [--thread TID]\n  vinix-diagnostics failures\n  vinix-diagnostics crashes\n\nshow prints private JSON Lines records. export prints aggregate event counts.\nfollow streams new private records for 1 to 30 seconds.\nRoot reads the system journal by default. Other users read their session journal.\n--current-boot limits journal commands to records from this boot.\nUptime bounds are inclusive milliseconds and require --current-boot.\nkinds lists names accepted by --kind.\n--component limits private output to an exact component identifier.\ninspect prints a read-only snapshot of an accessible task.\nobserve samples the same task once a second for 1 to 30 seconds. --stack adds its user stack to each sample.\nstack prints a bounded private sample of user instruction addresses.\nfailures lists accessible recent signal deaths and nonzero exits.\ncrashes prints accessible recent synchronous user crash stacks.'
+const help = 'Usage\n  vinix-diagnostics show ${retained_options}${component_option}${uptime_options}\n  vinix-diagnostics export ${retained_options}${uptime_options}\n  vinix-diagnostics follow SECONDS ${journal_options}${component_option}\n  vinix-diagnostics kinds\n  vinix-diagnostics inspect PID [--thread TID]\n  vinix-diagnostics observe PID [--thread TID] SECONDS [--stack]\n  vinix-diagnostics stack PID [--thread TID]\n  vinix-diagnostics failures\n  vinix-diagnostics crashes\n\nshow prints private JSON Lines records. export prints aggregate event counts.\nfollow streams new private records for 1 to 30 seconds.\nRoot reads the system journal by default. Other users read their session journal.\n--current-boot limits journal commands to records from this boot.\n--boot-id UUID selects one retained boot for show or export.\nUptime bounds are inclusive milliseconds and require --current-boot or --boot-id.\nkinds lists names accepted by --kind.\n--component limits private output to an exact component identifier.\ninspect prints a read-only snapshot of an accessible task.\nobserve samples the same task once a second for 1 to 30 seconds. --stack adds its user stack to each sample.\nstack prints a bounded private sample of user instruction addresses.\nfailures lists accessible recent signal deaths and nonzero exits.\ncrashes prints accessible recent synchronous user crash stacks.'
 
 // The desktop switches the console to KD_GRAPHICS on its first frame. The
 // existing ARM watchdog still sends its deeper thread dump to the console.
@@ -92,6 +93,7 @@ fn view_journal(args []string) ! {
 		return error('unknown diagnostics command. Run vinix-diagnostics --help.')
 	}
 	syntax := if command == 'follow' { 'follow SECONDS' } else { command }
+	base_options := if command == 'follow' { journal_options } else { retained_options }
 	private_options := if command != 'export' { component_option } else { '' }
 	window_options := if command != 'follow' { uptime_options } else { '' }
 	mut seconds := 0
@@ -107,14 +109,21 @@ fn view_journal(args []string) ! {
 	}
 	mut scope := ''
 	mut current := false
+	mut selected_boot := ''
 	mut kind := ?diagnosticlog.Kind(none)
 	mut component := ''
 	mut from_ms := ?i64(none)
 	mut to_ms := ?i64(none)
 	for at := option_start; at < args.len; at++ {
 		option := args[at]
-		if option == '--current-boot' && !current {
+		if option == '--current-boot' && !current && selected_boot == '' {
 			current = true
+		} else if command != 'follow' && option == '--boot-id' && !current && selected_boot == '' && at + 1 < args.len {
+			at++
+			if !diagnosticlog.valid_boot_id(args[at]) {
+				return error('diagnostics --boot-id requires a canonical lowercase boot UUID')
+			}
+			selected_boot = args[at]
 		} else if option in ['--system', '--session'] && scope == '' {
 			scope = option
 		} else if option == '--kind' && kind == none && at + 1 < args.len {
@@ -135,19 +144,19 @@ fn view_journal(args []string) ! {
 			at++
 			to_ms = uptime_bound(args[at]) or { return error(uptime_error) }
 		} else {
-			return error('usage: vinix-diagnostics ${syntax} ${journal_options}${private_options}${window_options}')
+			return error('usage: vinix-diagnostics ${syntax} ${base_options}${private_options}${window_options}')
 		}
 	}
-	if !current && (from_ms != none || to_ms != none) {
-		return error('diagnostics uptime bounds require --current-boot')
+	if !current && selected_boot == '' && (from_ms != none || to_ms != none) {
+		return error('diagnostics uptime bounds require --current-boot or --boot-id')
 	}
 	journal := if scope == '--system' || (scope == '' && C.getuid() == 0) {
 		diagnosticlog.system()!
 	} else {
 		diagnosticlog.session(os.home_dir())!
 	}
-	boot_id := if current { diagnosticlog.current_boot_id()! } else { '' }
-	defer { unsafe { boot_id.free() } }
+	boot_id := if current { diagnosticlog.current_boot_id()! } else { selected_boot }
+	defer { if current { unsafe { boot_id.free() } } }
 	options := diagnosticlog.ScanOptions{
 		boot_id: boot_id
 		kind: kind

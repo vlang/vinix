@@ -121,9 +121,8 @@ The `vinix-admin` form follows the caller's default scope. Use
 `vinix-diagnostics` for explicit scope selection or boot filtering.
 
 `--current-boot` limits `show`, `follow` and `export` to records with the current
-kernel UUID. Use unfiltered commands for older or untagged records. A kernel
-without a boot UUID can still write and read untagged records. The filter
-requires a readable boot UUID.
+kernel UUID and requires that UUID to be readable. Untagged records are
+available in unfiltered reads.
 
 `--kind KIND` selects one event type in `show`, `follow` or `export`.
 Use `kinds` to list the accepted names. `show` and `follow` also accept
@@ -138,9 +137,13 @@ codes or process IDs. Kernel messages, command arguments, environment
 variables, application stdout and credentials are outside the journal schema.
 Application reports come from the desktop's owned process channels.
 
-## Filter by uptime within the current boot
+## Filter by boot and uptime
 
-With `--current-boot`, `show` and `export` accept an inclusive lower bound
+Use `--boot-id UUID` with `show` or `export` to select one retained boot.
+Copy the lowercase, hyphenated `boot_id` from the private journal. Use one
+boot selector per command.
+
+With `--current-boot` or `--boot-id`, `show` and `export` accept an inclusive lower bound
 `--uptime-from-ms MS`, an inclusive upper bound `--uptime-to-ms MS`, or both.
 The numbers match `uptime_ms` on each record. Use up to 19 decimal digits
 for a value between `0` and `9223372036854775807`. The lower bound must be
@@ -150,7 +153,8 @@ counts by event type for the selected interval.
 
 ```sh
 vinix-diagnostics show --system --current-boot --uptime-to-ms 90000
-vinix-diagnostics export --current-boot --kind process_crash \
+vinix-diagnostics show --system --boot-id "$previous_boot_id"
+vinix-diagnostics export --boot-id "$previous_boot_id" --kind process_crash \
     --uptime-from-ms 60000 --uptime-to-ms 120000
 ```
 

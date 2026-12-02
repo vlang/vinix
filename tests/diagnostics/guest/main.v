@@ -87,7 +87,7 @@ fn check_live_follow(journal diagnosticlog.Journal, boot_id string, marker strin
 	}
 }
 
-fn ordinary(boot_id string) bool {
+fn ordinary(boot_id string, previous_boot string) bool {
 	if C.setgid(1000) != 0 || C.setuid(1000) != 0 || C.geteuid() != 1000 {
 		return false
 	}
@@ -114,6 +114,11 @@ fn ordinary(boot_id string) bool {
 		if denied.exit_code != 1 || !denied.output.contains('require root') || denied.output.contains('"version":') {
 			return false
 		}
+		retained_denied := run(program, [action, '--system', '--boot-id', previous_boot])
+		if retained_denied.exit_code != 1 || !retained_denied.output.contains('require root')
+			|| retained_denied.output.contains('"version":') {
+			return false
+		}
 	}
 	os.setenv('HOME', private_home, true)
 	journal := diagnosticlog.session(private_home) or { return false }
@@ -127,6 +132,10 @@ fn ordinary(boot_id string) bool {
 	if show.exit_code != 0 || !show.output.contains('private-unit') || exported.exit_code != 0
 		|| !show.output.contains(boot_id) || !exported.output.contains('service_started')
 		|| exported.output.contains('private-unit') || exported.output.contains(boot_id) {
+		return false
+	}
+	explicit := run(program, ['export', '--boot-id', boot_id, '--uptime-from-ms', '120', '--uptime-to-ms', '120'])
+	if explicit.exit_code != 0 || explicit.output.trim_space() != '{"version":1,"events":[{"kind":"service_started","count":1}]}' {
 		return false
 	}
 	check_live_follow(journal, boot_id, 'private-session-live', '/usr/bin/vinix-admin',
@@ -225,6 +234,37 @@ fn check_uptime_window(journal diagnosticlog.Journal, boot_id string) ! {
 	}
 }
 
+fn check_retained_boot(previous diagnosticlog.Event, boot_id string) ! {
+	window := ['--boot-id', previous.boot_id, '--uptime-from-ms', '600000', '--uptime-to-ms', '600000']
+	show := run(program, ['show', ...window, '--component', previous.component])
+	all := run(program, ['show', '--boot-id', previous.boot_id])
+	if show.exit_code != 0 || all.exit_code != 0 || show.output.trim_space() != diagnosticlog.json_line(previous)
+		|| all.output != show.output {
+		return error('retained boot selection did not return exactly the tagged previous record: ${all.output}')
+	}
+	exported := run(program, ['export', ...window, '--kind', 'process_failed'])
+	if exported.exit_code != 0 || exported.output.trim_space() != '{"version":1,"events":[{"kind":"process_failed","count":1}]}' {
+		return error('incorrect count-only export for the selected boot: ${exported.output}')
+	}
+	missed := run(program, ['export', '--boot-id', previous.boot_id, '--uptime-from-ms', '600001'])
+	if missed.exit_code != 0 || missed.output.trim_space() != '{"version":1,"events":[]}' {
+		return error('retained-boot uptime bound included an earlier record: ${missed.output}')
+	}
+	current := run(program, ['show', '--current-boot'])
+	explicit_current := run(program, ['show', '--boot-id', boot_id])
+	if current.exit_code != 0 || explicit_current.exit_code != 0 || explicit_current.output != current.output {
+		return error('explicit current UUID differs from --current-boot')
+	}
+	for args in [['show', '--boot-id', previous.boot_id.to_upper()], ['show', '--boot-id', '../boot'],
+		['export', '--current-boot', '--boot-id', boot_id], ['show', '--boot-id', boot_id, '--current-boot'],
+		['follow', '1', '--boot-id', boot_id]] {
+		refused := run(program, args)
+		if refused.exit_code != 1 || refused.output.contains('"version":') {
+			return error('invalid retained boot selection was accepted')
+		}
+	}
+}
+
 fn test_guest() ! {
 	boot_id := diagnosticlog.current_boot_id()!
 	check_kernel_boot_id(boot_id)!
@@ -301,6 +341,7 @@ fn test_guest() ! {
 		}
 	}
 	check_uptime_window(journal, boot_id)!
+	check_retained_boot(previous, boot_id)!
 	check_live_follow(journal, boot_id, 'private-system-live', program,
 		['follow', '2', '--current-boot', '--kind', 'service_started', '--component', 'private-system-live'])!
 	for value in ['0', '31', '999999999999999999999', '1.5', '-2'] {
@@ -312,7 +353,7 @@ fn test_guest() ! {
 	os.chown(private_home, 1000, 1000)!
 	child := C.fork()
 	if child == 0 {
-		C._exit(if ordinary(boot_id) { 0 } else { 1 })
+		C._exit(if ordinary(boot_id, other_boot) { 0 } else { 1 })
 	}
 	mut status := 0
 	if child < 0 || C.waitpid(child, &status, 0) != child || status != 0 {
@@ -321,6 +362,7 @@ fn test_guest() ! {
 	report('HWTEST DIAGNOSTICS FOLLOW PASS system-and-session live JSON with boot filter and root-only system scope')
 	report('HWTEST DIAGNOSTICS FILTER PASS exact kind and component selection, unchanged export and permissions')
 	report('HWTEST DIAGNOSTICS UPTIME PASS inclusive endpoints, single boot, aggregate export and permissions')
+	report('HWTEST DIAGNOSTICS RETAINED BOOT PASS exact UUID selection, uptime bounds, aggregate export and permissions')
 	if os.exists(app_fixture) {
 		report('HWTEST APP DIAGNOSTICS PASS')
 	}

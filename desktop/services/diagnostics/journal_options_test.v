@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+module main
+
+const sample_boot = '00112233-4455-4677-8899-aabbccddeeff'
+
+fn test_explicit_boot_requires_the_canonical_kernel_uuid_format() {
+	for value in ['', sample_boot.to_upper(), sample_boot.replace('-', ''), '00112233-4455-1677-8899-aabbccddeeff',
+		'00112233-4455-4677-0899-aabbccddeeff', '../boot', '${sample_boot}\n'] {
+		view_journal(['show', '--boot-id', value]) or {
+			assert err.msg().contains('canonical lowercase boot UUID')
+			continue
+		}
+		assert false, 'accepted invalid boot UUID ${value}'
+	}
+}
+
+fn test_explicit_boot_accepts_one_selector_in_retained_journal_commands() {
+	for args in [['show', '--boot-id'], ['show', '--current-boot', '--boot-id', sample_boot],
+		['export', '--boot-id', sample_boot, '--current-boot'],
+		['export', '--boot-id', sample_boot, '--boot-id', sample_boot],
+		['follow', '1', '--boot-id', sample_boot]] {
+		view_journal(args) or {
+			assert err.msg().starts_with('usage: vinix-diagnostics ')
+			continue
+		}
+		assert false, 'accepted invalid boot selection ${args}'
+	}
+}
