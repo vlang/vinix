@@ -149,3 +149,18 @@ fn test_ticket_deadline_uses_the_same_epoch_across_processes() {
 	assert observed.status == 0, observed.stderr
 	close(state, ticket)!
 }
+
+fn test_contended_trial_lock_reports_a_retryable_busy_error() {
+	state := vm_trial_workspace()!
+	defer { os.rmdir_all(state) or {} }
+	ticket := new_ticket(time.minute)!
+	publish(state, ticket)!
+	locked := open_state(state, C.LOCK_EX)!
+	defer { C.close(locked.fd) }
+	if _ := accepted(state, ticket) {
+		assert false, 'shared trial check acquired an already held exclusive lock'
+	} else {
+		assert is_busy(err)
+	}
+	assert !is_busy(error('invalid record'))
+}

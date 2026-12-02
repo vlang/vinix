@@ -72,6 +72,10 @@ pub fn now() u64 {
 	return u64(stamp.tv_sec) * u64(time.second) + u64(stamp.tv_nsec)
 }
 
+pub fn is_busy(err IError) bool {
+	return err.code() == C.EWOULDBLOCK
+}
+
 fn identity(stat C.stat) Identity {
 	return Identity{u64(stat.st_dev), u64(stat.st_ino)}
 }
@@ -101,7 +105,9 @@ fn open_state(path string, mode int) !State {
 		if C.errno != C.EINTR && C.errno != C.EWOULDBLOCK {
 			return error('cannot lock VM trial state: ${os.last_error()}')
 		}
-		if now() >= lock_deadline { return error('VM trial state is busy') }
+		if now() >= lock_deadline {
+			return error_with_code('VM trial state is busy', C.EWOULDBLOCK)
+		}
 		time.sleep(2 * time.millisecond)
 	}
 	state := State{absolute, fd, identity(info)}
