@@ -69,6 +69,111 @@ fn recovery_refused(state string, reason string) ! {
 	assert os.read_file(state + '/snapshot.pending.json')! == journal
 }
 
+fn test_snapshot_create_flushes_prerequisites_and_manifest_before_clearing_intent() {
+	image_tool := os.find_abs_path_of_executable('qemu-img') or {
+		println('SKIP: snapshot flush ordering requires qemu-img')
+		return
+	}
+	root := '/tmp/vinix-vm-sync-create-${os.getpid()}'
+	state := os.real_path(recovery_fixture(root, image_tool)!)
+	defer { os.rmdir_all(root) or {} }
+	mut refused := false
+	vars := state + '/snapshots/before_disk.fd'
+	snapshot_with_sync('snapshot-create', state, 'before_disk', fn [vars] (path string, kind SnapshotSyncKind) ! {
+		if path == vars { return error('injected unpublished firmware sync failure') }
+		sync_snapshot_path(path, kind)!
+	}) or {
+		refused = true
+		assert err.msg() == 'injected unpublished firmware sync failure'
+	}
+	assert refused && !os.exists(vars) && !os.exists(state + '/snapshot.pending.json')
+	refused = false
+	snapshot_with_sync('snapshot-create', state, 'before_disk', fn [state] (path string, kind SnapshotSyncKind) ! {
+		if path == state && kind == .directory {
+			assert os.is_file(state + '/snapshot.pending.json')
+			return error('injected journal directory sync failure')
+		}
+		sync_snapshot_path(path, kind)!
+	}) or {
+		refused = true
+		assert err.msg() == 'injected journal directory sync failure'
+	}
+	assert refused
+	_, config := load(state)!
+	inventory := snapshot_inventory(inspect_snapshots(config, state)!)!
+	assert inventory.snapshots.len == 0
+	assert os.read_file(state + '/snapshots/before_disk.fd')! == 'paired-variables'
+	snapshot_recover(state)!
+	assert !os.exists(state + '/snapshot.pending.json')
+	assert !os.exists(state + '/snapshots/before_disk.fd')
+
+	trace := root + '/sync.log'
+	os.write_file(trace, '')!
+	snapshot_with_sync('snapshot-create', state, 'ordered', fn [state, trace] (path string, kind SnapshotSyncKind) ! {
+		sync_snapshot_path(path, kind)!
+		name := if path == state { '.' } else { path.all_after(state + '/') }
+		pending := if os.is_file(state + '/snapshot.pending.json') { 'pending' } else { 'clear' }
+		mut log := os.open_append(trace)!
+		defer { log.close() }
+		log.write_string('${kind} ${name} ${pending}\n')!
+	})!
+	assert os.read_lines(trace)! == ['file snapshots/ordered.fd clear',
+		'directory snapshots clear', 'file snapshot.pending.json.new clear',
+		'directory . pending', 'file disk.qcow2 pending',
+		'file snapshot.pending.json.new pending', 'directory . pending',
+		'file snapshots/ordered.json.new pending', 'directory snapshots pending',
+		'directory . clear']
+	assert snapshot_target(inspect_snapshots(config, state)!, 'ordered')!.id != ''
+}
+
+fn test_restore_sync_failures_keep_intent_until_the_disk_and_vars_are_flushed() {
+	image_tool := os.find_abs_path_of_executable('qemu-img') or {
+		println('SKIP: snapshot flush ordering requires qemu-img and qemu-io')
+		return
+	}
+	io_tool := os.find_abs_path_of_executable('qemu-io')!
+	root := '/tmp/vinix-vm-sync-restore-${os.getpid()}'
+	state := os.real_path(recovery_fixture(root, image_tool)!)
+	defer { os.rmdir_all(root) or {} }
+	disk := state + '/disk.qcow2'
+	vars := state + '/vars.fd'
+	marker := state + '/snapshot.pending.json'
+	snapshot('snapshot-create', state, 'paired')!
+	recovery_command([io_tool, '-f', 'qcow2', '-c', 'write -P 0x78 0 4096', disk])!
+	os.write_file(vars, 'current-variables')!
+	mut refused := false
+	snapshot_with_sync('snapshot-restore', state, 'paired', fn [disk] (path string, kind SnapshotSyncKind) ! {
+		if path == disk { return error('injected disk sync failure') }
+		sync_snapshot_path(path, kind)!
+	}) or {
+		refused = true
+		assert err.msg() == 'injected disk sync failure'
+	}
+	assert refused && os.is_file(marker)
+	// QEMU already applied the disk, but the firmware rename must wait.
+	recovery_disk(image_tool, state, root + '/applied.raw', 0)!
+	assert os.read_file(vars)! == 'current-variables'
+	mut blocked := false
+	check_start_snapshot(state) or { blocked = true }
+	assert blocked
+
+	refused = false
+	snapshot_recover_with_sync(state, fn [state, vars] (path string, kind SnapshotSyncKind) ! {
+		if path == state && kind == .directory && os.read_file(vars)! == 'paired-variables' {
+			return error('injected restored firmware directory sync failure')
+		}
+		sync_snapshot_path(path, kind)!
+	}) or {
+		refused = true
+		assert err.msg() == 'injected restored firmware directory sync failure'
+	}
+	assert refused && os.is_file(marker)
+	snapshot_recover(state)!
+	recovery_disk(image_tool, state, root + '/recovered.raw', 0)!
+	assert os.read_file(vars)! == 'paired-variables'
+	assert !os.exists(marker) && !os.exists(state + '/vars.restore')
+}
+
 fn test_failed_snapshot_create_keeps_firmware_even_when_the_backend_completed() {
 	image_tool := os.find_abs_path_of_executable('qemu-img') or {
 		println('SKIP: snapshot recovery requires qemu-img')
@@ -198,7 +303,7 @@ fn test_snapshot_recovery_abandons_uncreated_preparation_and_finishes_identified
 	assert os.read_file(state + '/vars.fd')! == 'paired-variables'
 	// Replaying a fully published create is harmless if interruption happened
 	// immediately before removing its pending marker.
-	write_snapshot_pending(state, pending)!
+	write_snapshot_pending(state, pending, sync_snapshot_path)!
 	snapshot_recover(state)!
 	assert !os.exists(state + '/snapshot.pending.json')
 }
@@ -268,7 +373,7 @@ fn test_snapshot_recovery_refuses_changed_identities_variables_manifests_and_leg
 	// journal or attempting repair, independent of the delegate's injection.
 	pending := SnapshotPending{action: 'snapshot-restore', snapshot: json2.decode[Snapshot](
 		os.read_file(state + '/snapshots/drift.json')!, strict: true)!}
-	write_snapshot_pending(state, pending)!
+	write_snapshot_pending(state, pending, sync_snapshot_path)!
 	os.write_file(state + '/disk.qcow2', 'corrupt-qcow2-fixture')!
 	recovery_refused(state, 'consistency check failed')!
 }

@@ -351,12 +351,22 @@ startup if the operation fails or is interrupted. Recover it while stopped:
 ```
 
 Recovery uses the same private-state, pinned-tool, offline and ownership-lock
-checks as ordinary snapshot operations. New pending journals record the action, snapshot
-name, firmware hash and backend identity, and are published through a temporary
-file and rename so an interrupted write cannot replace a complete journal with
-partial JSON. Failed commands retain the journal and saved variables even if
-the backend already changed the image. Recovery commands log separately to
-`snapshot-recover.log`, preserving the original `snapshot.log`.
+checks as ordinary snapshot operations. Pending journals store the action,
+snapshot name, firmware hash and backend identity. The manager syncs a new
+firmware sidecar, its directory, and the pending journal before invoking
+`qemu-img`. A journal or manifest is published by syncing a temporary file,
+renaming it into place, and syncing the containing directory. After the backend
+returns successfully, the manager syncs the qcow2 file before completing the
+paired firmware operation. It syncs final metadata before clearing the journal
+and syncing the state directory again. [Linux fsync manual](https://man7.org/linux/man-pages/man2/fsync.2.html)
+
+Once the journal is published, a failure before its removal preserves the
+recovery intent and any saved firmware needed to replay it, including after
+a backend change. Recovery syncs the existing intent before replaying it and
+logs separately to `snapshot-recover.log`, preserving the original
+`snapshot.log`. If flushing a new creation sidecar or its unpublished journal
+fails, the manager tries to remove the new sidecar and sync its directory so
+the name can be retried.
 
 Before replay or cleanup, recovery runs the pinned tool's
 [consistency check](https://www.qemu.org/docs/master/tools/qemu-img.html#cmdoption-qemu-img-arg-check)
@@ -380,10 +390,11 @@ For these refused cases, inspect `snapshot.pending.json`, `snapshot.log`, the
 qcow2 snapshot list and the preserved variable images; establish the selected
 disk/vars pair before removing the marker. A preparation interrupted before
 the first journal publication may also leave an orphan sidecar for inspection.
-Disk, variables and receipts are separate files; this process-interruption
-protocol does not provide a power-loss transaction or repair corrupt qcow2
-images. There is no implicit overwrite of an existing snapshot, source image
-or state directory.
+Disk, variables and receipts are separate files. Power-loss recovery depends
+on the storage stack honoring flushes and on qcow2 consistency. Hardware
+power-loss qualification and repair of corrupt qcow2 images remain open.
+Snapshot creation requires a fresh name. Initialization requires a new state
+directory and preserves the source image.
 
 Snapshot restoration resolves the exact name in `qemu-img info` JSON to one
 unique internal ID before preparing variables or publishing a pending operation.
@@ -450,8 +461,8 @@ binding on the same QEMU/V versions. Refused operations preserve the exact
 disk hash, current variables, existing sidecars and manifest, and leave no
 new pending marker or temporary variable image. Legacy receipt restoration,
 numeric names, ordinary snapshot round trips and the existing QEMU lifecycle
-checks also pass. Power-loss atomicity and snapshot qualification on
-Vinix-hosted QEMU remain separate work.
+checks also pass. At that stage, power-loss and snapshot qualification on
+Vinix-hosted QEMU remained separate work.
 
 The subsequent host recovery checks reproduced loss of the saved firmware
 copy after a real successful creation followed by an injected command failure.
@@ -516,6 +527,38 @@ All nine host VM/QMP test files pass with QEMU 11.1.1 and V `be2eb40`.
 The updated CLI also builds as static Linux ELF64 for AArch64 and x86_64,
 with both machine IDs checked. Source/compiler/binary hashes, logs and the
 receipt are retained locally in `/tmp/vinix-vm-channels-build-29279`.
+
+## Offline snapshot flush qualification
+
+On 2 December 2026 all seven `vmcore` test files passed on Darwin ARM64 with
+QEMU 11.1.3. The recovery regression records create's file and directory flush
+order. A failed firmware flush cleared the unpublished sidecar and allowed a
+retry. An injected journal directory flush failure left the pending record
+visible and the real qcow2 snapshot list empty. An injected qcow2 flush failure
+after applying a restore preserved the current firmware and blocked startup.
+An injected directory flush failure after replacing the firmware preserved the
+pending record. A subsequent recovery restored the paired disk bytes and
+firmware and removed the record. The manager also cross-linked as static ELF64
+for ARM64 and x86-64 Linux.
+
+The installed ARM64 trial found that bundled QEMU 9.1.2 rejects `-f` for its
+snapshot subcommand. The manager uses the version's `--image-opts` syntax
+to select a local qcow2 image explicitly. [QEMU 9.1.2 command definitions](https://github.com/qemu/qemu/blob/v9.1.2/qemu-img-cmds.hx#L72-L75)
+
+The [installed guest fixture](../../tests/development/vm-snapshot-guest/main.v)
+then passed on the ARM64 Vinix partition installer from `dd52d6868` under QEMU
+11.1.3 HVF. UID/GID 1000 created a snapshot with native `qemu-img` 9.1.2,
+changed the current firmware variables, and restored the original firmware hash.
+A second disk-only boot verified the saved pair and deleted the snapshot.
+Native and host `qemu-img check` passed. Readback from the closed VJFS disk
+confirmed the exact original firmware bytes and an empty snapshot directory.
+
+The manager was built from `ba58bf261` with the snapshot patch retained in
+`/Users/alex/.local/state/vinix/section17-vm-snapshot-sync-20261202/qualification`.
+The bundle includes replay commands, source changes, test logs, both boot
+images, compressed installed disks and the native readback. All 55 entries in
+`SHA256SUMS` verified. The manifest SHA-256 is
+`c8b0040be34b8b4e1e3d414715ea0741bc4a5d50bdc2b5fb52f4d64ac2ebbdd1`.
 
 ## Alpine guest integration check
 

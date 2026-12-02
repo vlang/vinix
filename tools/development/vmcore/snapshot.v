@@ -87,7 +87,20 @@ fn snapshot_hash(value string) bool {
 	return value.len == 64 && value.bytes().all(it.is_hex_digit())
 }
 
+fn begin_snapshot(state string, pending SnapshotPending, vars string, sync SnapshotSync) ! {
+	if pending.action == 'snapshot-create' {
+		// Recovery depends on the sidecar once the journal is published.
+		sync(vars, .file)!
+		sync(os.dir(vars), .directory)!
+	}
+	write_snapshot_pending(state, pending, sync)!
+}
+
 pub fn snapshot(action string, path string, name string) ! {
+	snapshot_with_sync(action, path, name, sync_snapshot_path)!
+}
+
+fn snapshot_with_sync(action string, path string, name string, sync SnapshotSync) ! {
 	validate_snapshot_name(name)!
 	if action !in ['snapshot-create', 'snapshot-restore', 'snapshot-delete'] {
 		return error('unknown snapshot action')
@@ -97,7 +110,8 @@ pub fn snapshot(action string, path string, name string) ! {
 	mut guard := lease(state)!
 	defer { guard.release() }
 	ensure_stopped(state)!
-	if os.exists(state + '/snapshot.pending.json') {
+	marker := state + '/snapshot.pending.json'
+	if os.exists(marker) {
 		return error('incomplete snapshot operation requires recovery')
 	}
 	manifest := state + '/snapshots/' + name + '.json'
@@ -105,15 +119,17 @@ pub fn snapshot(action string, path string, name string) ! {
 	mut disk_selector := name
 	mut saved := Snapshot{name: name}
 	if action == 'snapshot-create' {
-		if os.exists(manifest) || os.exists(vars) {
+		if os.exists(manifest) || os.is_link(manifest) || os.exists(vars) || os.is_link(vars) {
 			return error('snapshot already exists or is incomplete')
 		}
 		inventory := snapshot_inventory(inspect_snapshots(config, state)!)!
 		if inventory.snapshots.any(it.name == name) {
 			return error('snapshot name already exists in disk image: ${name}')
 		}
-		os.cp(state + '/vars.fd', vars)!
-		saved = Snapshot{name: name, vars_sha256: devcore.file_hash(vars)!}
+		source := state + '/vars.fd'
+		pin := devcore.Pin{source, devcore.file_hash(source)!}
+		copy_vm_input(pin, vars, 0o600)!
+		saved = Snapshot{name: name, vars_sha256: pin.sha256}
 	} else {
 		saved = json2.decode[Snapshot](os.read_file(manifest)!, strict: true)!
 		validate_snapshot_receipt(saved, name)!
@@ -131,11 +147,20 @@ pub fn snapshot(action string, path string, name string) ! {
 			// or publishing an in-flight receipt. Old sidecars remain readable.
 			disk_selector = target.id
 			os.cp(vars, state + '/vars.restore')!
+			sync(state + '/vars.restore', .file)!
 		}
 	}
 	pending := SnapshotPending{action: action, snapshot: saved}
-	write_snapshot_pending(state, pending)!
-	run_snapshot(config, state, action, disk_selector, 'snapshot.log')!
+	begin_snapshot(state, pending, vars, sync) or {
+		failure := err
+		if action == 'snapshot-create' && !os.exists(marker) {
+			// Our exclusive copy has no published journal or backend mutation.
+			os.rm(vars) or { return error('${failure}; remove unpublished firmware: ${err}') }
+			sync(os.dir(vars), .directory) or { return error('${failure}; ${err}') }
+		}
+		return failure
+	}
+	run_snapshot(config, state, action, disk_selector, 'snapshot.log', sync)!
 	match action {
 		'snapshot-create' {
 			target := snapshot_target(inspect_snapshots(config, state)!, name)!
@@ -144,16 +169,16 @@ pub fn snapshot(action string, path string, name string) ! {
 			}}
 			// Record the identity before publishing the manifest. A recovery
 			// after this point can establish exactly which snapshot we created.
-			write_snapshot_pending(state, bound)!
-			finish_snapshot_create(state, bound)!
+			write_snapshot_pending(state, bound, sync)!
+			finish_snapshot_create(state, bound, sync)!
 		}
 		'snapshot-restore' {
-			finish_snapshot_restore(state, saved)!
+			finish_snapshot_restore(state, saved, sync)!
 		}
 		else {
 			confirm_snapshot_deleted(config, state, name)!
-			finish_snapshot_delete(state, saved)!
+			finish_snapshot_delete(state, saved, sync)!
 		}
 	}
-	os.rm(state + '/snapshot.pending.json')!
+	finish_snapshot_operation(state, sync)!
 }

@@ -11,31 +11,39 @@ struct SnapshotPending {
 	snapshot Snapshot
 }
 
-// Rename publishes a complete record across process interruption. This does
-// not make the disk, variable image and journal one power-loss transaction.
-fn write_snapshot_record(path string, text string) ! {
+// Flush the record and its directory before the next transaction phase.
+fn write_snapshot_record(path string, text string, sync SnapshotSync) ! {
 	os.write_file(path + '.new', text)!
 	os.chmod(path + '.new', 0o600)!
+	sync(path + '.new', .file)!
 	os.rename(path + '.new', path)!
+	sync(os.dir(path), .directory)!
 }
 
-fn write_snapshot_pending(state string, pending SnapshotPending) ! {
-	write_snapshot_record(state + '/snapshot.pending.json', json2.encode(pending) + '\n')!
+fn write_snapshot_pending(state string, pending SnapshotPending, sync SnapshotSync) ! {
+	write_snapshot_record(state + '/snapshot.pending.json', json2.encode(pending) + '\n', sync)!
 }
 
-fn run_snapshot(config Config, state string, action string, selector string, log string) ! {
+fn run_snapshot(config Config, state string, action string, selector string, log string, sync SnapshotSync) ! {
 	flag := match action {
 		'snapshot-create' { '-c' }
 		'snapshot-restore' { '-a' }
 		else { '-d' }
 	}
-	status := devcore.run([config.qemu_img.path, 'snapshot', '-f', 'qcow2', flag, selector,
-		state + '/disk.qcow2'], state, devcore.environment(0), 300, state + '/' + log)!
+	// The bundled QEMU supports --image-opts but lacks snapshot's -f flag.
+	// Keep both the image format and its local file protocol explicit.
+	disk := (state + '/disk.qcow2').replace(',', ',,')
+	status := devcore.run([config.qemu_img.path, 'snapshot', '--image-opts', flag, selector,
+		'driver=qcow2,file.driver=file,file.filename=' + disk], state, devcore.environment(0),
+		300, state + '/' + log)!
 	if status != 0 {
 		// A nonzero exit cannot establish whether the backend changed the
 		// image. Preserve the journal and every saved variable image.
 		return error('snapshot operation failed; see ${log}')
 	}
+	// A successful backend exit precedes durable publication of the paired
+	// firmware or a completion record.
+	sync(state + '/disk.qcow2', .file)!
 }
 
 // Existing sidecars must agree before recovery overwrites or removes anything.
@@ -51,16 +59,17 @@ fn verify_snapshot_manifest(state string, saved Snapshot, required bool) ! {
 	}
 }
 
-fn finish_snapshot_create(state string, pending SnapshotPending) ! {
+fn finish_snapshot_create(state string, pending SnapshotPending, sync SnapshotSync) ! {
 	saved := pending.snapshot
 	devcore.verify(devcore.Pin{state + '/snapshots/' + saved.name + '.fd', saved.vars_sha256})!
 	verify_snapshot_manifest(state, saved, false)!
-	write_snapshot_record(state + '/snapshots/' + saved.name + '.json', json2.encode(saved) + '\n')!
+	write_snapshot_record(state + '/snapshots/' + saved.name + '.json', json2.encode(saved) + '\n', sync)!
 }
 
-fn finish_snapshot_restore(state string, saved Snapshot) ! {
+fn finish_snapshot_restore(state string, saved Snapshot, sync SnapshotSync) ! {
 	devcore.verify(devcore.Pin{state + '/vars.restore', saved.vars_sha256})!
 	os.rename(state + '/vars.restore', state + '/vars.fd')!
+	sync(state, .directory)!
 }
 
 fn verify_snapshot_delete(state string, saved Snapshot) ! {
@@ -75,12 +84,18 @@ fn confirm_snapshot_deleted(config Config, state string, name string) ! {
 	}
 }
 
-fn finish_snapshot_delete(state string, saved Snapshot) ! {
+fn finish_snapshot_delete(state string, saved Snapshot, sync SnapshotSync) ! {
 	verify_snapshot_delete(state, saved)!
 	for suffix in ['.json', '.fd'] {
 		path := state + '/snapshots/' + saved.name + suffix
 		if os.exists(path) { os.rm(path)! }
 	}
+	sync(state + '/snapshots', .directory)!
+}
+
+fn finish_snapshot_operation(state string, sync SnapshotSync) ! {
+	os.rm(state + '/snapshot.pending.json')!
+	sync(state, .directory)!
 }
 
 fn check_snapshot_image(config Config, state string) ! {
@@ -92,6 +107,10 @@ fn check_snapshot_image(config Config, state string) ! {
 }
 
 pub fn snapshot_recover(path string) ! {
+	snapshot_recover_with_sync(path, sync_snapshot_path)!
+}
+
+fn snapshot_recover_with_sync(path string, sync SnapshotSync) ! {
 	state, config := load(path)!
 	devcore.verify(config.qemu_img)!
 	mut guard := lease(state)!
@@ -111,6 +130,10 @@ pub fn snapshot_recover(path string) ! {
 	inventory_text := inspect_snapshots(config, state)!
 	inventory := snapshot_inventory(inventory_text)!
 	exists := inventory.snapshots.any(it.name == saved.name)
+	// The previous attempt may have published the journal but failed its
+	// directory flush. Make the existing intent durable before replay.
+	sync(marker, .file)!
+	sync(state, .directory)!
 	if pending.action == 'snapshot-create' && saved.disk_identity == '' {
 		if exists {
 			return error('created snapshot identity was not recorded; manual recovery required')
@@ -120,11 +143,13 @@ pub fn snapshot_recover(path string) ! {
 		if os.exists(state + '/snapshots/' + saved.name + '.json') {
 			return error('unexpected snapshot manifest; recovery refused')
 		}
+		sync(state + '/disk.qcow2', .file)!
 		vars := state + '/snapshots/' + saved.name + '.fd'
 		if os.exists(vars) {
 			devcore.verify(devcore.Pin{vars, saved.vars_sha256})!
 			os.rm(vars)!
 		}
+		sync(state + '/snapshots', .directory)!
 	} else {
 		mut target := DiskSnapshot{}
 		if exists {
@@ -136,26 +161,33 @@ pub fn snapshot_recover(path string) ! {
 			return error('snapshot name not found in disk image: ${saved.name}')
 		}
 		match pending.action {
-			'snapshot-create' { finish_snapshot_create(state, pending)! }
+			'snapshot-create' {
+				sync(state + '/snapshots/' + saved.name + '.fd', .file)!
+				sync(state + '/disk.qcow2', .file)!
+				finish_snapshot_create(state, pending, sync)!
+			}
 			'snapshot-restore' {
 				verify_snapshot_manifest(state, saved, true)!
 				vars := state + '/snapshots/' + saved.name + '.fd'
 				devcore.verify(devcore.Pin{vars, saved.vars_sha256})!
 				os.cp(vars, state + '/vars.restore')!
+				sync(state + '/vars.restore', .file)!
 				// Reapplying the verified target also repairs an interruption
 				// between applying the disk and replacing vars.fd.
-				run_snapshot(config, state, pending.action, target.id, 'snapshot-recover.log')!
-				finish_snapshot_restore(state, saved)!
+				run_snapshot(config, state, pending.action, target.id, 'snapshot-recover.log', sync)!
+				finish_snapshot_restore(state, saved, sync)!
 			}
 			else {
 				verify_snapshot_delete(state, saved)!
 				if exists {
-					run_snapshot(config, state, pending.action, saved.name, 'snapshot-recover.log')!
+					run_snapshot(config, state, pending.action, saved.name, 'snapshot-recover.log', sync)!
 					confirm_snapshot_deleted(config, state, saved.name)!
+				} else {
+					sync(state + '/disk.qcow2', .file)!
 				}
-				finish_snapshot_delete(state, saved)!
+				finish_snapshot_delete(state, saved, sync)!
 			}
 		}
 	}
-	os.rm(marker)!
+	finish_snapshot_operation(state, sync)!
 }
