@@ -108,6 +108,14 @@ fn main() {
 		verify_namespace() or { eprintln('OCI PROBE FAIL ${err}'); exit(1) }
 		return
 	}
+	$if amd64 {
+		fd := C.open(c'/dev/com1', C.O_WRONLY)
+		if fd >= 0 {
+			C.dup2(fd, 1)
+			C.dup2(fd, 2)
+			if fd > 2 { C.close(fd) }
+		}
+	}
 	println('HWTEST START oci-crun')
 	launch() or { println('OCI LIFECYCLE FAIL ${err}') }
 	println('HWTEST END oci-crun')

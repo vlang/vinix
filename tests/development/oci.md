@@ -12,8 +12,10 @@ v -cc cc -path '@vlib|@vmodules|tests/hardware-platform' run \
 ```
 
 Pass a fresh state directory. The runner defaults to `aarch64-linux-musl-gcc`
-for the probe. `OCI_AARCH64_CC` selects another compatible cross-compiler.
-The kernel setup follows the [hardware test prerequisites](../hardware-platform/README.md).
+for the probe. Set `VINIX_OCI_ARCH=x86_64` and supply the matching kernel and
+overlay to use `x86_64-linux-musl-gcc`. `OCI_AARCH64_CC` and `OCI_X86_64_CC`
+select compatible cross-compilers. The kernel setup follows the
+[hardware test prerequisites](../hardware-platform/README.md).
 
 ## 2 December 2026 AArch64 qualification
 
@@ -52,3 +54,30 @@ the signed packages, source pins, common OCI bundle, boot inputs, transcripts
 and controls. `SHA256SUMS` passed in full with manifest SHA-256
 `50d2b4852108de36e10c26cc6de1548fcc7dae0cae6035a058e69932fc5bee89`.
 Decoding the compressed images reproduced the original file digests.
+
+## 2 December 2026 x86-64 qualification
+
+The same rootful bundle and isolation checks passed with Alpine `crun` 1.31
+on x86-64 Vinix under QEMU 11.1.3 TCG. All five x86-64 APK signatures and
+signed payload SHA-256s verified before extraction. The runtime ELF SHA-256
+was `aa767f830ba3d649188363ba6e1be6391c21399df6d1af2cdb11ea481cf93692`.
+The controller observed `created`, removal after explicit delete, a successful
+`run` with the four payload checks above, and automatic state retirement.
+The extended runner also passed a fresh AArch64 replay and refused an invalid
+architecture and a mismatched overlay before creating test state.
+
+The passing TCG launch used 2 GiB RAM and the release kernel from
+`4c53fc9c383982d78a559a64872101225b9cdec4`, SHA-256
+`e74b2e9b8822074e3fe00f4c7b545bbed409d75abc96ffdecd5b27ef7854bdf2`.
+Earlier serial-only attempts captured initramfs unpacking. The x86-64
+fixture init now directs its output to COM1. The container probe keeps the
+runtime's captured standard streams. ISO extraction verified the embedded
+kernel, crun, init, probe, and OCI configuration.
+
+The 71-file evidence bundle at
+`/Users/alex/.local/state/vinix/section17-crun-x86-20261202` retains the
+signed packages, complete boot and firmware inputs, initramfs, logs and
+controls. `SHA256SUMS` passed in full with manifest SHA-256
+`f32c431c63e3fbe9d89c3c87d57eb367ab6bf7af41ccc9deda4920f93e560bf6`.
+The restored passing ISO SHA-256 was
+`a676685c18878ace228d6ae839c41d35a504e338a4f6609acc62846e937ac1d5`.

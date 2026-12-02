@@ -11,24 +11,27 @@ fn checked(argv []string, log string) ! {
 }
 
 fn run() ! {
-	if os.args.len != 4 { return error('usage: run.v AARCH64_KERNEL CRUN_OVERLAY FRESH_STATE') }
+	if os.args.len != 4 { return error('usage: run.v KERNEL CRUN_OVERLAY FRESH_STATE') }
+	arch := os.getenv_opt('VINIX_OCI_ARCH') or { 'aarch64' }
+	if arch !in ['aarch64', 'x86_64'] { return error('VINIX_OCI_ARCH must be aarch64 or x86_64') }
 	kernel := os.real_path(os.args[1])
 	overlay := os.real_path(os.args[2])
 	if !os.is_file(kernel) || !os.is_file(overlay + '/usr/bin/crun')
-		|| !os.is_file(overlay + '/lib/ld-musl-aarch64.so.1') || os.exists(overlay + '/oci')
+		|| !os.is_file(overlay + '/lib/ld-musl-${arch}.so.1') || os.exists(overlay + '/oci')
 		|| os.is_link(overlay + '/oci') {
-		return error('expected an AArch64 kernel and a prepared crun runtime overlay')
+		return error('expected a ${arch} kernel and a prepared crun runtime overlay')
 	}
 	root := hwhost.find_root(@FILE)!
-	host := hwhost.find_host(root, 'aarch64', '')!
+	host := hwhost.find_host(root, arch, '')!
 	state := os.abs_path(os.args[3])
 	os.mkdir(state, mode: 0o700)!
 	source := os.join_path(root, 'tests/development/oci')
 	generated := state + '/init.c'
 	init := state + '/init'
-	checked([host.v, '-os', 'linux', '-arch', 'arm64', '-gc', 'none', '-d', 'no_backtrace',
+	v_arch := if arch == 'aarch64' { 'arm64' } else { 'amd64' }
+	checked([host.v, '-os', 'linux', '-arch', v_arch, '-gc', 'none', '-d', 'no_backtrace',
 		'-d', 'no_segfault_handler', '-o', generated, source + '/guest.v'], state + '/generate.log')!
-	compiler := os.getenv_opt('OCI_AARCH64_CC') or { 'aarch64-linux-musl-gcc' }
+	compiler := os.getenv_opt('OCI_${arch.to_upper()}_CC') or { '${arch}-linux-musl-gcc' }
 	mut link := [compiler, '-static', '-O1', '-fpermissive', '-D_GNU_SOURCE', '-w', '-o', init, generated]
 	runtime := os.dir(os.real_path(host.v)) + '/vlib/os/execute_capture_nix.c'
 	if os.is_file(runtime) { link << runtime }
@@ -47,7 +50,7 @@ fn run() ! {
 	outcome := hwhost.run_scenario(host, hwhost.Scenario{
 		name: 'oci-crun'
 		about: 'rootful offline crun lifecycle and container isolation'
-		arches: ['aarch64']
+		arches: [arch]
 		qemu: ['-nic', 'none']
 		required: ['HWTEST START oci-crun', 'OCI PROBE PASS', 'OCI LIFECYCLE PASS', 'HWTEST END oci-crun']
 		forbidden: ['OCI LIFECYCLE FAIL', 'OCI PROBE FAIL', 'KERNEL PANIC', 'FATAL EXCEPTION']
@@ -58,6 +61,7 @@ fn run() ! {
 		extras: stage
 		state: state + '/vinix'
 		timeout: 90
+		memory_mib: if arch == 'x86_64' { 2048 } else { 1024 }
 		keep: true
 	})
 	println(outcome.tail.join('\n'))
