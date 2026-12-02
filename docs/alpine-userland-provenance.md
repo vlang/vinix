@@ -371,3 +371,24 @@ contains both production stages, source APKs and indexes, fixture ISOs,
 source revision and test logs. The sibling inventory was recorded and
 checked against the complete workspace. Its SHA-256 is
 `e5cb251e8ef4eb0c31b0a033eaa26e6c222a48df703e6e6f3e093ea7605570ec`.
+
+### Python runtime verification
+
+The production staging scripts with revision `678207168` recorded 15 APKs
+per architecture from Alpine v3.21, including CPython `3.12.14-r0` on
+AArch64 and `3.12.16-r0` on x86-64. Independent replay from the input
+archives produced byte-identical receipts. The stage builds and ISO
+checks ran on the workstation, with the interpreter inspected as data.
+
+Both unbooted fixture ISOs matched `/usr/bin/python3.12` to its APK and
+excluded the deliberately replaced library. Each manifest was identical
+on repeat capture and passed verification. All four native receipt and
+image manifest test files passed. The earlier Firefox fixture manifests
+verified on both architectures.
+
+The stage outputs, source archives, SDK pins, source revision, fixture
+ISOs and test logs are in
+`~/.local/state/vinix/section18-cpython-provenance.3qHjta`. The sibling
+inventory was recorded and checked against the retained workspace. Its
+SHA-256 is
+`7382c3e364963b0166272c1a2fdaa59d133178e6cc36495d78610e940f5b9f6e`.
