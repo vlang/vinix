@@ -20,7 +20,7 @@ fn (t BootOnceTrial) managed_wait(vm string, probe HealthProbe, marker string, m
 	log := os.join_path(vm, 'serial.log')
 	for hwhost.now_ms() < deadline && !hwhost.interrupted() {
 		data := os.read_file(log) or { '' }
-		if data.contains('VINIX SLOT FAIL') { break }
+		if data.contains('VINIX SLOT FAIL') || data.contains('KERNEL PANIC') { break }
 		if data.contains(marker) { return }
 		if owner.poll() { break }
 		time.sleep(25 * time.millisecond)
@@ -35,6 +35,14 @@ fn wait_managed_exit(label string, mut owner hwhost.Child) ! {
 		time.sleep(25 * time.millisecond)
 	}
 	if owner.exit_code() != 0 { return error('${label}: ${owner.outcome()}') }
+}
+
+fn stop_managed_child(vm string, mut owner hwhost.Child) {
+	if owner.poll() { return }
+	// This VM is disposable and owned by the fixture. Quit before retiring
+	// the manager so a failed guest cannot outlive the harness's stop grace.
+	vmcore.control('stop', vm) or {}
+	owner.stop()
 }
 
 fn (t BootOnceTrial) check_managed_boot(vm string, probe HealthProbe, mode string, previous string,
@@ -106,7 +114,7 @@ fn boot_managed_template(args []string) ! {
 	old := t.health_probe('managed-original', original_tag, 'iso-preview-2026-11-28', old_guid, 'rollback-original')!
 	prior := ready_receipt(reference, old.reference)!.boot_id
 	mut first := hwhost.start_child([manager, 'start', vm], {}, os.join_path(state, old.name + '.manager.log'))!
-	defer { first.stop() }
+	defer { stop_managed_child(vm, mut first) }
 	first_boot := t.check_managed_boot(vm, old, '+', prior, mut first)!
 	first_working_sha := pkgcore.hash_file(os.join_path(vm, 'vars.fd'))!
 	refuse([manager, 'restart-template', vm, bank, next_sha], 'differs from the expected SHA-256')!
@@ -118,7 +126,7 @@ fn boot_managed_template(args []string) ! {
 	next := t.health_probe('managed-promoted', candidate_tag, original_tag, next_guid, 'boot-alternate')!
 	mut second := hwhost.start_child([manager, 'restart-template', vm, bank, next_sha], {},
 		os.join_path(state, next.name + '.manager.log'))!
-	defer { second.stop() }
+	defer { stop_managed_child(vm, mut second) }
 	wait_managed_exit(old.name, mut first)!
 	// Wait for the new slot marker before connecting. A stale serial log and
 	// socket from the first child cannot satisfy this check.
@@ -139,7 +147,7 @@ fn boot_managed_template(args []string) ! {
 	restored := t.health_probe('managed-restored', original_tag, 'iso-preview-2026-11-28', old_guid, 'rollback-original')!
 	mut third := hwhost.start_child([manager, 'start-template', vm, bank, old_sha], {},
 		os.join_path(state, restored.name + '.manager.log'))!
-	defer { third.stop() }
+	defer { stop_managed_child(vm, mut third) }
 	third_boot := t.check_managed_boot(vm, restored, '', second_boot, mut third)!
 	if first_boot == third_boot || pkgcore.hash_file(previous)! != promoted_working_sha
 		|| pkgcore.hash_file(disk)! != disk_pin.sha256
