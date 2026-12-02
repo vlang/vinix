@@ -75,6 +75,12 @@ curl -fLo /root/vinix-inner-desktop.img http://10.0.2.2:8765/vinix-inner-desktop
 The small image includes the native desktop and core applications. Create its
 user profile in the inner desktop when it first starts.
 
+The builder verifies the cached Alpine minirootfs and includes its package and
+license receipt in the inner initramfs. You can pass a different output path as
+the first argument or point `VINIX_ALPINE_MINIROOTFS` at another copy of the
+cache. An alternate Alpine release needs its named AArch64 archive and an
+`ALPINE_SHA256` pin. [Nested desktop provenance](alpine-userland-provenance.md#nested-desktop-disk)
+
 For another image path, set `VINIX_QEMU_DESKTOP_IMAGE` before launching
 `vinix-qemu-desktop` from a hosted X11 session. The plain `vinix-qemu` command
 remains suitable for serial and automated boot checks. The desktop launcher

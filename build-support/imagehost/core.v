@@ -66,7 +66,13 @@ pub fn command(argv []string, environment map[string]string) ! {
 	}
 }
 
-pub fn build(root string, output string, initramfs string, environment map[string]string) !u64 {
+@[params]
+pub struct BuildOptions {
+pub:
+	limine string = limine_config
+}
+
+pub fn build(root string, output string, initramfs string, environment map[string]string, options BuildOptions) !u64 {
 	if output == '' || output.contains('\x00') { return error('invalid image output') }
 	if os.exists(output) || os.is_link(output) { return error('image already exists: ' + output) }
 	kernel := root + '/kernel/bin/vinix'
@@ -89,7 +95,7 @@ pub fn build(root string, output string, initramfs string, environment map[strin
 		os.rm(work + '/limine.conf') or {}
 		os.rmdir(work) or {}
 	}
-	os.write_file(work + '/limine.conf', limine_config)!
+	os.write_file(work + '/limine.conf', options.limine)!
 	mut pattern := (output + '.partial.XXXXXX\x00').bytes()
 	fd := C.mkstemp(pattern.data)
 	if fd < 0 { return os.error_posix() }

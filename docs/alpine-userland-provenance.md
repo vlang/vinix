@@ -21,6 +21,25 @@ archive as BusyBox. A fresh AArch64 userland build adds the receipt to the
 cached base archive. Verification of earlier releases uses their existing
 manifest format with the field omitted.
 
+### Nested desktop disk
+
+The AArch64 nested desktop builder publishes a raw FAT image. The initramfs at
+`/boot/initramfs.tar` on that disk includes the same
+`/usr/share/vinix/provenance/alpine-minirootfs.json` receipt. The builder records
+the receipt from the exact private archive copy it extracts. The default pin
+accepts a relocated or renamed copy of Alpine 3.21.7. For another named Alpine
+AArch64 minirootfs archive, set `VINIX_ALPINE_MINIROOTFS` and `ALPINE_SHA256`.
+`VINIX_ALPINE_MINIROOTFS_REPOSITORY` can supply its public repository URL through
+the branch, such as `https://dl-cdn.alpinelinux.org/alpine/v3.21`.
+
+The readback fixture builds the real disk from the archive, compares the
+initramfs receipt with a fresh capture, and checks the matched Alpine files.
+
+```sh
+v -cc clang -path '@vlib|@vmodules|build-support' \
+  run tests/qemu-nested/provenance.v ALPINE_ARCHIVE SHA256 NEW_STATE
+```
+
 ## Alpine APK closures
 
 The AArch64 and amd64 userland builders record the APK closures they resolve
