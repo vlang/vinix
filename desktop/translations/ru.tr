@@ -2396,6 +2396,15 @@ activity.groups.memory_oom_events
 activity.groups.memory_oom_targets
 Цели завершения (OOM)
 -----
+activity.groups.memory_oom_policy
+Политика OOM
+-----
+activity.groups.memory_oom_largest_process
+Крупнейший процесс
+-----
+activity.groups.memory_oom_whole_group
+Вся группа
+-----
 activity.groups.swap
 Использование подкачки
 -----

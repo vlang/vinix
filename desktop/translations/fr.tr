@@ -2395,6 +2395,15 @@ activity.groups.memory_oom_events
 activity.groups.memory_oom_targets
 Processus ciblés (OOM)
 -----
+activity.groups.memory_oom_policy
+Politique OOM
+-----
+activity.groups.memory_oom_largest_process
+Plus gros processus
+-----
+activity.groups.memory_oom_whole_group
+Groupe entier
+-----
 activity.groups.swap
 Espace d’échange utilisé
 -----

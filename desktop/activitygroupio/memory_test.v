@@ -41,3 +41,29 @@ fn test_memory_oom_events_require_a_verified_complete_control() ! {
 	os.write_file(path, 'oom 5\noom_kill 4\n' + 'x'.repeat(buffer.len))!
 	assert memory_oom_events(directory, device, &buffer[0]) == MemoryOomEvents{}
 }
+
+fn test_memory_oom_policy_requires_an_exact_verified_boolean_line() ! {
+	root := os.join_path(os.temp_dir(), 'vinix-group-oom-policy-${os.getpid()}')
+	os.mkdir(root)!
+	defer { os.rmdir_all(root) or {} }
+	path := root + '/memory.oom.group'
+	device := u64(os.stat(root)!.dev)
+	directory := open_directory(root)
+	assert directory >= 0
+	defer { C.close(directory) }
+	mut buffer := [3]u8{}
+	assert memory_oom_policy(directory, device, &buffer[0]) == none
+	os.write_file(path, '0\n')!
+	assert memory_oom_policy(directory, device, &buffer[0])? == .largest_process
+	os.write_file(path, '1\n')!
+	assert memory_oom_policy(directory, device, &buffer[0])? == .whole_group
+	assert memory_oom_policy(directory, device + 1, &buffer[0]) == none
+	for invalid in ['', '1', '2\n', '0 ', ' 0\n', '01\n', '+0\n', '1\r\n', '1\n0\n']! {
+		os.write_file(path, invalid)!
+		assert memory_oom_policy(directory, device, &buffer[0]) == none
+	}
+	os.write_file(path, '1\n')!
+	os.rename(path, path + '.moved')!
+	os.symlink(path + '.moved', path)!
+	assert memory_oom_policy(directory, device, &buffer[0]) == none
+}

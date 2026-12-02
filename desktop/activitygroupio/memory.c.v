@@ -38,6 +38,11 @@ pub:
 	kill_targets ?u64
 }
 
+pub enum MemoryOomPolicy {
+	largest_process
+	whole_group
+}
+
 pub struct SwapSnapshot {
 pub:
 	bytes     ?u64
@@ -123,6 +128,16 @@ fn parse_memory_oom_events(data string) MemoryOomEvents {
 	return MemoryOomEvents{
 		events: control_number(data, 'oom ')
 		kill_targets: control_number(data, 'oom_kill ')
+	}
+}
+
+pub fn memory_oom_policy(directory int, device u64, buffer &u8) ?MemoryOomPolicy {
+	// The global cgroup root has no per-group OOM policy.
+	data := verified_control_text(directory, c'memory.oom.group', device, buffer, 3)?
+	return match data {
+		'0\n' { MemoryOomPolicy.largest_process }
+		'1\n' { MemoryOomPolicy.whole_group }
+		else { none }
 	}
 }
 

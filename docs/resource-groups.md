@@ -56,6 +56,13 @@ select several processes. The counts remain readable after those processes
 exit or an administrator clears the limit. Activity Monitor's Groups view
 shows both verified counters, with a dash for each unavailable value.
 
+`memory.oom.group` configures the group's policy for anonymous OOM
+enforcement. With `0` the kernel selects the process with the most anonymous
+memory in the group and its descendants. With `1` it selects every eligible
+process in that subtree. An ancestor's limit uses the ancestor's policy.
+Activity Monitor reports the current setting as **Largest process** or
+**Whole group**. Counters retain earlier events when the policy changes.
+
 **Swap usage** in Groups shows logical nonresident anonymous bytes charged to
 the group and its descendants through `memory.swap.current`. **Swap limit**
 shows its configured `memory.swap.max`. Ancestors can impose tighter limits.

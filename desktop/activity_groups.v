@@ -5,7 +5,8 @@ import desktop.activitygroupio
 import ui2
 
 const activity_group_top = 38
-const activity_group_height = 512
+const activity_group_height = 552
+const activity_group_empty_height = 22
 const activity_group_read_limit = 4096
 const activity_group_mount_limit = 32768
 const activity_group_count_file = 'cgroup.vinix.processes'
@@ -28,6 +29,7 @@ struct ActivityGroupAccounting {
 	memory_bytes ?u64
 	memory       activitygroupio.MemoryControls
 	memory_oom   activitygroupio.MemoryOomEvents
+	oom_policy   ?activitygroupio.MemoryOomPolicy
 	swap         activitygroupio.SwapSnapshot
 	disk_io      ?activitygroupio.DiskIo
 	pressure     ?activitygroupio.PressureSummary
@@ -228,6 +230,7 @@ fn activity_group_read_accounting(path string, identity ActivityGroupIdentity, r
 		memory_bytes: pressure.memory_bytes
 		memory: pressure.memory
 		memory_oom: if siblings_verified { activitygroupio.memory_oom_events(directory, identity.device, buffer) } else { activitygroupio.MemoryOomEvents{} }
+		oom_policy: if siblings_verified { activitygroupio.memory_oom_policy(directory, identity.device, buffer) } else { none }
 		swap: if siblings_verified { activitygroupio.swap_snapshot(directory, identity.device, root_path, buffer) } else { activitygroupio.SwapSnapshot{} }
 		disk_io: if siblings_verified { activitygroupio.disk_io(directory, identity.device, root_path, buffer, activity_group_read_limit) } else { none }
 		pressure: pressure.summary
@@ -432,11 +435,8 @@ fn (mut groups ActivityGroups) free() {
 }
 
 fn (groups &ActivityGroups) content_height() int {
-	return activity_group_top + activity_group_height * if groups.rows.len > 0 {
-		groups.rows.len
-	} else {
-		1
-	}
+	if groups.rows.len == 0 { return activity_group_top + activity_group_empty_height }
+	return activity_group_top + activity_group_height * groups.rows.len
 }
 
 fn (row &ActivityGroupRow) pressure_text() string {
@@ -466,6 +466,15 @@ fn activity_group_memory_limit_label(value ?u64, formatted string) string {
 	return if limit == max_u64 { tr('activity.groups.unlimited') } else { formatted }
 }
 
+fn (row &ActivityGroupRow) memory_oom_policy_label() string {
+	live := row.live or { return '—' }
+	policy := live.oom_policy or { return '—' }
+	return match policy {
+		.largest_process { tr('activity.groups.memory_oom_largest_process') }
+		.whole_group { tr('activity.groups.memory_oom_whole_group') }
+	}
+}
+
 fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport int) ui2.Element {
 	pad := 12
 	inner := if width > 2 * pad { width - 2 * pad } else { 1 }
@@ -476,7 +485,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 	}
 	last := (scroll + viewport - activity_group_top) / activity_group_height + 1
 	end := if last < groups.rows.len { last } else { groups.rows.len }
-	mut children := frame_elements(2 + if end > first { (end - first) * 54 } else { 0 })
+	mut children := frame_elements(2 + if end > first { (end - first) * 56 } else { 0 })
 	if scroll < activity_group_top {
 		if groups.skipped > 0 {
 			count := groups.skipped.str()
@@ -489,7 +498,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 	}
 	if groups.rows.len == 0 {
 		children << ui2.label('', tr('activity.resources.unavailable'), ui2.rect(f64(pad), f64(activity_group_top),
-			f64(inner), 22), ui2.TextStyle{ color: body_muted, size: 12 })
+			f64(inner), f64(activity_group_empty_height)), ui2.TextStyle{ color: body_muted, size: 12 })
 	}
 	for index := first; index < end; index++ {
 		row := &groups.rows[index]
@@ -551,15 +560,18 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 			activity_group_memory_limit_label(memory.max_bytes, row.memory_limit_text),
 			row.memory_high_events_text, row.memory_limit_events_text,
 			row.memory_oom_events_text, row.memory_oom_targets_text,
+			row.memory_oom_policy_label(), '',
 			row.swap_text, activity_group_memory_limit_label(swap_limit, row.swap_limit_text),
 			row.tasks_text, row.task_limit_label(), row.task_peak_text, row.task_denials_text]!
 		for metric, title in ['activity.groups.cpu_quota', 'activity.groups.cpu_period',
 			'activity.groups.memory_high', 'activity.groups.memory_limit',
 			'activity.groups.memory_high_events', 'activity.groups.memory_limit_events',
 			'activity.groups.memory_oom_events', 'activity.groups.memory_oom_targets',
+			'activity.groups.memory_oom_policy', '',
 			'activity.groups.swap', 'activity.groups.swap_limit',
 			'activity.groups.tasks', 'activity.groups.task_limit',
 			'activity.groups.task_peak', 'activity.groups.task_denials']! {
+			if title == '' { continue }
 			span := inner / 2
 			x := pad + (metric % 2) * span
 			top := y + 220 + (metric / 2) * 40

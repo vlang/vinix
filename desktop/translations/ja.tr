@@ -2395,6 +2395,15 @@ activity.groups.memory_oom_events
 activity.groups.memory_oom_targets
 OOM で終了するプロセス
 -----
+activity.groups.memory_oom_policy
+OOM の設定
+-----
+activity.groups.memory_oom_largest_process
+最大のプロセス
+-----
+activity.groups.memory_oom_whole_group
+グループ全体
+-----
 activity.groups.swap
 スワップ使用量
 -----

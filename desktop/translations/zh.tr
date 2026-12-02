@@ -2395,6 +2395,15 @@ activity.groups.memory_oom_events
 activity.groups.memory_oom_targets
 OOM 终止目标
 -----
+activity.groups.memory_oom_policy
+OOM 设置
+-----
+activity.groups.memory_oom_largest_process
+最大进程
+-----
+activity.groups.memory_oom_whole_group
+全组
+-----
 activity.groups.swap
 交换空间用量
 -----

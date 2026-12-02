@@ -2396,6 +2396,15 @@ Eventos de memoria agotada
 activity.groups.memory_oom_targets
 Procesos elegidos (OOM)
 -----
+activity.groups.memory_oom_policy
+Política OOM
+-----
+activity.groups.memory_oom_largest_process
+Proceso más grande
+-----
+activity.groups.memory_oom_whole_group
+Grupo completo
+-----
 activity.groups.swap
 Uso de memoria de intercambio
 -----

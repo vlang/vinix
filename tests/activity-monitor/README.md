@@ -202,6 +202,14 @@ in one event. Both counters use a single verified `memory.events` read and
 remain available after the targets exit while the view can identify the
 group. A valid zero displays as zero. Each unavailable field displays a dash.
 
+**OOM policy** shows the current setting from the group's verified
+`memory.oom.group`. **Largest process** selects the process with the most
+anonymous memory. **Whole group** selects all eligible processes in the
+group and its descendants when that group's limit triggers enforcement.
+An ancestor's limit uses the ancestor's policy. The global root and groups
+without a verified setting show a dash. Policy changes preserve the
+cumulative OOM counters.
+
 **Swap usage** shows the logical nonresident anonymous bytes charged to the
 group and its descendants. **Swap limit** displays the group's configured
 maximum. A verified `max` displays as **Unlimited**, zero displays as a byte
@@ -221,9 +229,10 @@ accounting ID and the group's path. Older kernels and inaccessible or
 unverified cgroup mounts use sampled counts.
 
 Activity Monitor opens `cpu.stat`, `cpu.max`, `resource.pressure`, `io.stat`,
-`memory.events`, `memory.swap.current`, `memory.swap.max`, `pids.current`, `pids.max`,
-`pids.peak` and `pids.events` relative to the same pinned directory as the
-verified process-count file. Live lookups refuse links and nested mounts.
+`memory.events`, `memory.oom.group`, `memory.swap.current`, `memory.swap.max`,
+`pids.current`, `pids.max`, `pids.peak` and `pids.events` relative to the same
+pinned directory as the verified process-count file. Live lookups refuse
+links and nested mounts.
 Reading the pressure snapshot avoids a fresh walk of process page tables.
 For the global cgroup root, Groups displays sampled CPU and resident memory
 and dashes for disk, memory controls, pressure and tasks. Its task count

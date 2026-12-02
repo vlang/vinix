@@ -56,6 +56,13 @@ The fixture checks that the global root reports unavailable counters,
 UID 1000 can read the counters at its real namespace root and the reader
 refuses a same-device bind over `memory.events`.
 
+The policy checks read `memory.oom.group` through the Activity Monitor reader
+before and after changing it from `0` to `1` and back. An invalid write leaves
+the original policy readable. Restoring `0` preserves the earlier OOM counts.
+Binding over either OOM control leaves the other available. The global root
+reports no policy, and UID 1000 reads the whole-group setting at its real
+namespace root.
+
 The I/O check adds two disposable, identified block disks. A descendant
 completes one 4 KiB read and one 4 KiB write on different disks. The reader
 verifies both byte totals and both operation counts in its own and its
@@ -66,5 +73,5 @@ root as UID 1000 and refusal of a same-device bind over `io.stat`.
 
 After warming the read path and waiting for the reader grace period, it requires
 unchanged `/proc/slabinfo` across two consecutive batches of 1,000 count,
-identity, task control, `memory.events` and nonempty `io.stat` reads through
-retained descriptors.
+identity, task control, `memory.events`, `memory.oom.group` and nonempty
+`io.stat` reads through retained descriptors.
