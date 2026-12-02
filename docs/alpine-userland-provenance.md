@@ -421,3 +421,24 @@ ISOs and test logs are in
 inventory was recorded and checked against the retained workspace. Its
 SHA-256 is
 `7382c3e364963b0166272c1a2fdaa59d133178e6cc36495d78610e940f5b9f6e`.
+
+### Chromium runtime verification
+
+The production AArch64 stage with revision `f68240807` resolved and
+recorded 182 APKs from Alpine v3.21. The captured digest for Chromium
+`136.0.7103.113-r0` matched the archive, which declares `BSD-3-Clause`.
+Replaying the receipt from the downloaded APKs produced identical bytes.
+The builder reused the completed stage on a repeat invocation.
+[Alpine Chromium package](https://pkgs.alpinelinux.org/package/v3.21/community/aarch64/chromium)
+
+The unbooted ISO fixture reproduced the desktop's ELF interpreter rewrite.
+The manifest recorded the rewritten executable's digest and attributed the
+unchanged resource pack to the Chromium APK. Repeat captures were identical
+and passed verification. All six native V test files passed, and the older
+AArch64 and x86-64 Python fixture manifests still verified.
+
+The production stage, input APKs and indexes, fixture ISOs and logs are in
+`~/.local/state/vinix/section18-chromium-provenance.9rDYTS`. The checked
+sibling `.inventory.json` covers the complete retained workspace. Its
+SHA-256 is
+`de5a3e4df04889bd8cdab74535bef835019514a8e4220840539675e6490f91ec`.
