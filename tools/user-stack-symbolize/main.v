@@ -186,16 +186,18 @@ enum ResolutionMode {
 	stack
 	observation
 	profile
+	crash
 }
 
 fn usage() {
-	eprintln('usage: vinix-stack-symbolize [--source-lines] [--observation | --profile] REPORT_JSON REPORT_SHA256 MAPS MAPS_SHA256 MAPPED_PATH ELF ELF_SHA256 [MAPPED_PATH ELF ELF_SHA256 ...]')
+	eprintln('usage: vinix-stack-symbolize [--source-lines] [--observation | --profile | --crash ACCOUNTING_ID] REPORT_JSON REPORT_SHA256 MAPS MAPS_SHA256 MAPPED_PATH ELF ELF_SHA256 [MAPPED_PATH ELF ELF_SHA256 ...]')
 	exit(2)
 }
 
 fn main() {
 	mut source_lines := false
 	mut mode := ResolutionMode.stack
+	mut accounting_id := ''
 	mut first := 1
 	for first < os.args.len {
 		match os.args[first] {
@@ -207,6 +209,12 @@ fn main() {
 				if mode != .stack { usage() }
 				mode = if os.args[first] == '--profile' { .profile } else { .observation }
 			}
+			'--crash' {
+				if mode != .stack || first + 1 >= os.args.len { usage() }
+				mode = .crash
+				first++
+				accounting_id = os.args[first]
+			}
 			else { break }
 		}
 		first++
@@ -215,17 +223,18 @@ fn main() {
 	if args.len < 7 || (args.len - 4) % 3 != 0 || args.len > 4 + 3 * stack_limit {
 		usage()
 	}
-	output := resolution_json(args, source_lines, mode) or {
+	output := resolution_json(args, source_lines, mode, accounting_id) or {
 		eprintln('vinix-stack-symbolize: ${err.msg()}')
 		exit(1)
 	}
 	println(output)
 }
 
-fn resolution_json(args []string, source_lines bool, mode ResolutionMode) !string {
+fn resolution_json(args []string, source_lines bool, mode ResolutionMode, accounting_id string) !string {
 	match mode {
 		.stack { return json2.encode(symbolize(args, source_lines)!) }
 		.observation { return json2.encode(symbolize_observation(args, source_lines)!) }
 		.profile { return json2.encode(stack_profile(symbolize_observation(args, source_lines)!)!) }
+		.crash { return json2.encode(symbolize_crash(args, source_lines, accounting_id)!) }
 	}
 }

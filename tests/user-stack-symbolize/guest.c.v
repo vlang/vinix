@@ -5,12 +5,15 @@ import os
 import time
 
 #include <fcntl.h>
+#include <signal.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 fn C.fork() int
 fn C.pipe(&i32) int
 fn C.pause() int
 fn C._exit(int)
+fn C.waitpid(int, &int, int) int
 
 @[noinline]
 fn stack_fixture_block(fd int) {
@@ -60,7 +63,7 @@ fn capture(args []string) !string {
 	return output
 }
 
-fn sample(pid int) ! {
+fn sample(pid int) !string {
 	maps_path := '/proc/${pid}/maps'
 	for _ in 0 .. 30 {
 		before := os.read_file(maps_path)!
@@ -72,11 +75,38 @@ fn sample(pid int) ! {
 			emit('STACK', output)
 			emit('MAPS', after)
 			emit('OBSERVATION', observation)
-			return
+			return after
 		}
 		time.sleep(40 * time.millisecond)
 	}
 	return error('no stable blocked stack in the PIE fixture')
+}
+
+@[noinline]
+fn stack_fixture_crash() {
+	$if arm64 {
+		asm volatile arm64 { brk 0 }
+	} $else $if amd64 {
+		asm volatile amd64 { ud2 }
+	}
+}
+
+fn capture_crash(pid int, gate int, maps string) ! {
+	status := os.read_file('/proc/${pid}/status')!
+	prefix := 'VinixAccountingId:'
+	ids := status.split_into_lines().filter(it.starts_with(prefix))
+	if ids.len != 1 || os.read_file('/proc/${pid}/maps')! != maps {
+		return error('could not associate the retained crash with the sampled process')
+	}
+	byte := u8(1)
+	mut exit_status := 0
+	signal := $if arm64 { C.SIGTRAP } $else { C.SIGILL }
+	if C.write(gate, &byte, 1) != 1 || C.waitpid(pid, &exit_status, 0) != pid
+		|| !C.WIFSIGNALED(exit_status) || C.WTERMSIG(exit_status) != signal {
+		return error('fixture did not execute the expected faulting instruction')
+	}
+	emit('CRASH_ID', ids[0][prefix.len..].trim_space())
+	emit('CRASHES', capture(['crashes'])!)
 }
 
 fn exercise() ! {
@@ -86,12 +116,14 @@ fn exercise() ! {
 	if pid == 0 {
 		C.close(pipe[1])
 		stack_fixture_block(pipe[0])
-		C._exit(0)
+		stack_fixture_crash()
+		C._exit(1)
 	}
 	C.close(pipe[0])
 	defer { C.close(pipe[1]) }
 	if pid < 0 { return error('could not fork blocked fixture child') }
-	sample(pid)!
+	maps := sample(pid)!
+	capture_crash(pid, pipe[1], maps)!
 }
 
 fn main() {

@@ -26,6 +26,17 @@ struct Resolution {
 	frames []ResolvedFrame
 }
 
+struct CrashResolution {
+	version        int
+	pid            int
+	signal         int
+	accounting_id  string
+	uptime_ms      u64
+	crashes_sha256 string
+	maps_sha256    string
+	frames         []ResolvedFrame
+}
+
 struct ResolvedSample {
 	elapsed_ms i64
 	status     string
@@ -136,7 +147,7 @@ fn run() ! {
 	if elf.len < 64 || elf[16] != 3 || elf[17] != 0 { return error('guest fixture is not ET_DYN') }
 	outcome := hwhost.run_scenario(host, hwhost.Scenario{
 		name:      'user-stack-symbolize'
-		about:     'offline symbolization of a real PIE stack captured in Vinix'
+		about:     'offline symbolization of blocked and faulting PIE stacks captured in Vinix'
 		arches:    [arch]
 		required:  ['HWTEST START user-stack-symbolize', 'HWTEST PASS user-stack-symbolize']
 		forbidden: ['HWTEST FAIL user-stack-symbolize']
@@ -147,14 +158,19 @@ fn run() ! {
 	stack := payload(serial, 'STACK')!
 	maps := payload(serial, 'MAPS')!
 	observation := payload(serial, 'OBSERVATION')!
+	crashes := payload(serial, 'CRASHES')!
+	crash_id := payload(serial, 'CRASH_ID')!
 	os.write_file_array(state + '/stack.json', stack)!
 	os.write_file_array(state + '/maps', maps)!
 	os.write_file_array(state + '/observation.json', observation)!
+	os.write_file_array(state + '/crashes.json', crashes)!
+	os.write_file_array(state + '/crash-id', crash_id)!
 	stack_pin := sha256.sum(stack).hex()
 	maps_pin := sha256.sum(maps).hex()
 	elf_pin := sha256.sum(elf).hex()
 	observation_pin := sha256.sum(observation).hex()
-	os.write_file(state + '/SHA256SUMS', '${stack_pin}  stack.json\n${maps_pin}  maps\n${elf_pin}  fixture.elf\n${observation_pin}  observation.json\n')!
+	crashes_pin := sha256.sum(crashes).hex()
+	os.write_file(state + '/SHA256SUMS', '${stack_pin}  stack.json\n${maps_pin}  maps\n${elf_pin}  fixture.elf\n${observation_pin}  observation.json\n${crashes_pin}  crashes.json\n${sha256.sum(crash_id).hex()}  crash-id\n')!
 	inputs := [state + '/stack.json', stack_pin, state + '/maps', maps_pin, '/sbin/init', actor,
 		elf_pin]
 	result := command(symbolizer, inputs, state + '/symbolized.json')!
@@ -174,7 +190,7 @@ fn run() ! {
 		return error('source line report failed. See ${state}/symbolized-source.json')
 	}
 	location := with_source.frames[0].source or { return error('blocked fixture source missing') }
-	if os.base(location.file) != 'guest.c.v' || location.line < 15 || location.line > 40 {
+	if os.base(location.file) != 'guest.c.v' || location.line < 15 || location.line > 44 {
 		return error('blocked fixture source is outside its function: ${location.file}:${location.line}')
 	}
 	mut observed_inputs := ['--observation', '--source-lines', state + '/observation.json',
@@ -211,6 +227,7 @@ fn run() ! {
 		|| grouped.locations[0].inclusive != 2 {
 		return error('stack profile did not preserve the observed leaf')
 	}
+	check_crash(symbolizer, state, arch, resolved.pid, crash_id.bytestr(), crashes_pin, inputs[2..])!
 	observed_inputs[3] = '0'.repeat(64)
 	bad_observation := command(symbolizer, observed_inputs, state + '/rejected-observation.log')!
 	if bad_observation.exit_code != 1 || !bad_observation.output.contains('observation evidence does not match its SHA-256')
@@ -230,7 +247,35 @@ fn run() ! {
 			return error('accepted a mismatched ${label} evidence digest')
 		}
 	}
-	println('PASS native ${arch} PIE stack, repeated observation and profile, DWARF ${dwarf_version} source and all digest mismatches')
+	println('PASS native ${arch} blocked and faulting PIE stacks, observation, profile, DWARF ${dwarf_version} and digest mismatches')
+}
+
+fn check_crash(symbolizer string, state string, arch string, pid int, accounting_id string, crashes_pin string, inputs []string) ! {
+	mut args := ['--crash', accounting_id, '--source-lines', state + '/crashes.json', crashes_pin, ...inputs]
+	result := command(symbolizer, args, state + '/symbolized-crash.json')!
+	crash := json2.decode[CrashResolution](result.output) or { CrashResolution{} }
+	signal := if arch == 'aarch64' { 5 } else { 4 }
+	if result.exit_code != 0 || crash.version != 1 || crash.pid != pid || crash.signal != signal
+		|| crash.accounting_id != accounting_id || crash.uptime_ms == 0
+		|| crash.crashes_sha256 != crashes_pin || crash.maps_sha256 != inputs[1]
+		|| crash.frames.len == 0 || crash.frames[0].status != 'symbolized'
+		|| crash.frames[0].function != 'stack_fixture_crash'
+		|| crash.frames[0].object_address == crash.frames[0].address {
+		return error('unexpected crash report. See ${state}/symbolized-crash.json')
+	}
+	location := crash.frames[0].source or { return error('faulting fixture source missing') }
+	source := os.read_file(os.dir(@FILE) + '/guest.c.v')!.split_into_lines()
+	instruction := if arch == 'aarch64' { 'brk 0' } else { 'ud2' }
+	if os.base(location.file) != 'guest.c.v' || location.line <= 0 || location.line > source.len
+		|| !source[location.line - 1].contains(instruction) {
+		return error('crash source missed the faulting instruction: ${location.file}:${location.line}')
+	}
+	args[4] = '0'.repeat(64)
+	bad := command(symbolizer, args, state + '/rejected-crashes.log')!
+	if bad.exit_code != 1 || !bad.output.contains('crashes evidence does not match its SHA-256')
+		|| bad.output.contains('"frames"') {
+		return error('accepted a mismatched crashes evidence digest')
+	}
 }
 
 fn main() {

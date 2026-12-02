@@ -1,8 +1,8 @@
 # Symbolize a user stack offline
 
-`vinix-stack-symbolize` combines a private `vinix-diagnostics stack` or
-`vinix-diagnostics observe --stack` report with the corresponding
-`/proc/PID/maps` file and exact ELF objects. Run it on
+`vinix-stack-symbolize` combines a private `vinix-diagnostics stack`,
+`vinix-diagnostics observe --stack`, or `vinix-diagnostics crashes` report
+with the corresponding `/proc/PID/maps` file and exact ELF objects. Run it on
 a trusted macOS or Linux workstation with the V compiler. It reads evidence
 files and writes a private JSON report to standard output. [Collect a stack sample](system-diagnostics.md#sample-a-user-stack)
 
@@ -144,6 +144,39 @@ checkout are retained alongside the passing runs. All 73 checksums in
 The manifest SHA-256 is
 `929a685ac8fd0d17534e93a28ed1967690acfe15378ebb64a3a97161532a32a4`.
 
+## Resolve a retained crash stack
+
+Preserve `/proc/PID/status`, `/proc/PID/maps`, the running boot ID, and the
+exact mapped ELF files while the process is still alive. Use the
+`VinixAccountingId` field in the saved status to choose its crash record,
+since Vinix can reuse a PID. Collect `vinix-diagnostics crashes` on the same
+boot after the fault. Use the saved maps only when the executable mappings
+stayed stable from capture to the fault. Keep both the input and resolved
+reports private. [Retained crash collection](system-diagnostics.md#read-retained-user-crash-stacks)
+
+```sh
+umask 077
+cat "/proc/$pid/status" > status
+cat "/proc/$pid/maps" > maps
+cat /proc/sys/kernel/random/boot_id > boot-id
+
+# After the fault, confirm the boot ID is unchanged before collecting the report.
+cmp boot-id /proc/sys/kernel/random/boot_id && vinix-diagnostics crashes > crashes.json
+accounting_id=$(awk '/^VinixAccountingId:/ { print $2 }' status)
+sha256sum crashes.json maps application.elf
+
+/tmp/vinix-stack-symbolize --crash "$accounting_id" --source-lines \
+  crashes.json "$CRASHES_SHA256" maps "$MAPS_SHA256" \
+  /opt/work/application application.elf "$ELF_SHA256" > symbolized-crash.json
+```
+
+The tool accepts up to 256 records in a 128 KiB report. It resolves the
+selected record and preserves its PID, decimal accounting ID, uptime in
+milliseconds, signal and frame order. The version 1 output includes the
+crash report and maps digests. It returns an error if the accounting ID
+is missing or appears more than once. The accounting ID is boot-local, so
+preserve the recorded boot ID alongside the inputs.
+
 ## Resolve source lines
 
 Compile with debug information and retain the original ELF. Add
@@ -183,11 +216,12 @@ v -path '@vlib|@vmodules|tests/hardware-platform' run \
 ```
 
 Use `x86_64` with the matching kernel for the x86-64 fixture. The guest runner
-requires a kernel with user-stack sampling and the hardware test cross
-toolchain for the selected target. It builds a PIE with frame pointers,
+requires a kernel with user-stack sampling and retained crash stacks, plus the
+hardware test cross toolchain for the selected target. It builds a PIE with frame pointers,
 captures stable maps around a real pipe-blocked stack and a two-sample
-observation, and checks function names, source lines and changed digest
-refusals.
+observation, then releases the same process to execute a known faulting
+instruction. The host checks function names, source lines, crash identity and
+changed digest refusals.
 [Hardware test setup](../tests/hardware-platform/README.md)
 
 Revision `0274e296a` passed on AArch64 HVF and x86-64 TCG. Each guest

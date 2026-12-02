@@ -345,6 +345,8 @@ The same process-inspection coverage applies on every read, including UID,
 PID namespace and mandatory-domain checks. Records share the kernel's
 256-entry boot-local exit ring. The address lists appear only in this local
 report. The best-effort frame walk can return just the initial address.
+To resolve the addresses after exit, save the process status, executable
+maps, boot ID and exact ELF files before it faults. [Resolve a retained crash stack](user-stack-symbolization.md#resolve-a-retained-crash-stack)
 
 ### Export user crash counts
 
