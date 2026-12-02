@@ -384,3 +384,23 @@ for both architectures and installed the boot alias. Its full build outputs,
 staged files and checksums are in `desktop-service-staging.tar.zst` beside the
 guest archive. Its SHA-256 is
 `857a90e6da1b16054b82ed7f5dcb1765608b7e21241aefb57569774ace41fb21`.
+
+### Boot identity qualification
+
+The scoped `b0e1f36bf` change on `c3a878226` passed the `diagnostics`,
+`process-diagnostics`, `audit` and `admin` scenarios on AArch64 and x86-64
+QEMU. Both guests verified a read-only UUID with offset reads, matched both
+security rings, and kept the UUID across a guest wall-clock step. The private
+journal retained legacy records, the current boot filter omitted historical
+records, and export omitted the identifier. Another AArch64 boot produced a
+different UUID. The standard desktop service builder staged both targets.
+
+The first AArch64 run exposed excessive stack use while copying a security
+event snapshot. The final kernel reserves one ring copy, with each retained
+record initialized by the copy. The archive includes the fault witness, final
+disassembly, both kernels, source patch, native tests and guest workspaces.
+
+The decoded archive matched the original paths, file bytes, modes, types and
+link targets. It is at
+`~/.local/state/vinix/section18-boot-identity/boot-identity.tar.zst`.
+Its SHA-256 is `d5ab9d020f562c803d00365e6ff37f944192a4ae6fc5e1f5e0cfae163ee3705e`.
