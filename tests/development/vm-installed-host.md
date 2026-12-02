@@ -223,6 +223,10 @@ after both media markers have been recorded and the Vinix host has shut
 down. Set `CC_X86_64`, `VINIX_DEBUGFS` or `VINIX_QEMU_IMG` when the
 corresponding tool lives outside `PATH`.
 
+Use `--x86-media --extended-login` for a replay with up to 1,800 seconds
+for each nested login. The outer 2,400-second allowance covers VM startup,
+the guest checks and shutdown.
+
 ### x86-64 native qualification on 2 December 2026
 
 All 49 APKs in the Alpine 3.21 dependency closure passed their RSA
@@ -318,3 +322,25 @@ independently read from the checked qcow2.
 The 65-entry `direct-optical-SHA256SUMS` in the same state directory
 verified with SHA-256
 `a0ab51b35d974c56bf27ea00edb89487ce317fbb7c9cc29b1d68dfee2ce53804`.
+
+#### Native optical discovery
+
+The same VirtIO-SCSI diagnostic ISO booted on installed x86-64 Vinix.
+`nlplug-findfs` identified `/dev/sr0` as ISO 9660, mounted it and added
+its APK repository. Alpine finished mounting the media at kernel time
+558.348216 seconds and installed all 28 packages for the live root
+without networking. It switched to the new root and started OpenRC
+0.62.6. OpenRC had mounted `/dev/mqueue` when the serial login deadline
+expired. The fixture sent QMP quit and native QEMU exited with code zero.
+
+Host readback of the stopped VJFS disk matched the staged optical image
+and native QEMU inputs byte for byte. Its qcow2 passed `qemu-img check`
+and the test-marker sector was zeroed. The diagnostic ISO SHA-256 is
+`238e4d7b78d200f791e2b61633978679758b72c2388f503e8f89cdc29be3a2c3`.
+The stopped nested serial SHA-256 is
+`cbfe93c73094aa3391fc165b76029da42f668fd9b95ee319a9478eaaf04b6e32`.
+
+The 41-entry `native-discovery-SHA256SUMS` in the same state directory
+verified with SHA-256
+`22b86b355f849f951d71a07cbfeff6f6f90135978dcfa59d6dadae81b850b641`.
+It includes the stopped disk, nested transcript and the media comparison.

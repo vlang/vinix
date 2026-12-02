@@ -90,7 +90,11 @@ fn guest_session(action string, command string, marker string, timeout int, powe
 		manager.close()
 	}
 	login_timeout := if check != none { 1200 } else {
-		$if amd64 { 1200 } $else { $if installed_host ? { 480 } $else { 180 } }
+		$if amd64 {
+			$if vm_x86_extended_login ? { 1800 } $else { 1200 }
+		} $else {
+			$if installed_host ? { 480 } $else { 180 }
+		}
 	}
 	interaction_timeout := $if installed_host ? { 60 } $else { 15 }
 	mut serial := unix.StreamConn{}

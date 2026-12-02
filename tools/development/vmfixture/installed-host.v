@@ -7,7 +7,7 @@ import tools.development.devcore
 import tools.development.vmfixture.guestsetup
 
 const usage = 'Usage: installed-host BASE_INSTALLER_ISO BASE_SHA256 NESTED_FIXTURE_ISO NESTED_SHA256 NATIVE_MANAGER MANAGER_SHA256 QMP_CLIENT NEW_STATE [--guest-integration APK_REPO REPO_SHA256 SSH_ROOT SSH_ROOT_SHA256]\n       installed-host --readback STOPPED_STATE [--guest-integration]'
-const x86_usage = '       installed-host --x86-media BASE_INSTALLER_ISO BASE_SHA256 X86_ROOT ROOT_SHA256 NATIVE_MANAGER MANAGER_SHA256 QMP_CLIENT NEW_STATE\n       installed-host --readback STOPPED_STATE --x86-media'
+const x86_usage = '       installed-host --x86-media [--extended-login] BASE_INSTALLER_ISO BASE_SHA256 X86_ROOT ROOT_SHA256 NATIVE_MANAGER MANAGER_SHA256 QMP_CLIENT NEW_STATE\n       installed-host --readback STOPPED_STATE --x86-media'
 const modules = ['initramfs.tar.gz', 'nested-install-overlay.tar.gz', 'nested-install-openssl.tar.gz']
 const nested_logs = ['VM_DISK_INSTALLED', 'VM_DISK_BOOTED', 'VM_DISK_PERSISTED']
 const x86_logs = ['VM_X86_MEDIA_BOOTED', 'VM_X86_MEDIA_PERSISTED']
@@ -53,7 +53,7 @@ fn prepare_integration(root string, state string, apk_repo devcore.Pin, ssh_root
 	os.write_file(root + '/opt/vm-known-hosts', '[127.0.0.1]:${guestsetup.installed_port} ${public_key}\n')!
 }
 
-fn prepare(repo string, state string, base devcore.Pin, nested devcore.Pin, manager devcore.Pin, qmp string, integration []devcore.Pin, x86 bool) ! {
+fn prepare(repo string, state string, base devcore.Pin, nested devcore.Pin, manager devcore.Pin, qmp string, integration []devcore.Pin, x86 bool, extended_login bool) ! {
 	for pin in [base, nested, manager, ...integration] { devcore.verify(pin)! }
 	v := executable('v', 'VEXE')!
 	arch := if x86 { 'amd64' } else { 'arm64' }
@@ -92,6 +92,7 @@ fn prepare(repo string, state string, base devcore.Pin, nested devcore.Pin, mana
 		'-path', '@vlib|@vmodules|${repo}|${repo}/tests/kernel-gaps', '-d', 'no_backtrace', '-d', 'no_segfault_handler',
 		'-d', 'installed_host']
 	if integration.len != 0 { generate << ['-d', 'vm_guest_integration'] }
+	if extended_login { generate << ['-d', 'vm_x86_extended_login'] }
 	run([...generate, '-o', generated, init_source], state + '/generate-init.log')!
 	runtime := os.dir(os.real_path(v)) + '/vlib/os/execute_capture_nix.c'
 	if !os.is_file(runtime) { return error('could not find the V process runtime source') }
@@ -225,6 +226,8 @@ fn qualify(arguments []string) ! {
 	mut args := arguments.clone()
 	x86 := args.len > 0 && args[0] == '--x86-media'
 	if x86 { args = args[1..] }
+	extended_login := x86 && args.len > 0 && args[0] == '--extended-login'
+	if extended_login { args = args[1..] }
 	if args.len in [2, 3] && args[0] == '--readback' {
 		if x86 || args.len == 3 && args[2] !in ['--guest-integration', '--x86-media'] {
 			return error(usage + '\n' + x86_usage)
@@ -248,7 +251,7 @@ fn qualify(arguments []string) ! {
 	repo := os.dir(os.dir(os.dir(os.dir(@FILE))))
 	prepare(repo, state, devcore.Pin{os.real_path(args[0]), args[1]},
 		devcore.Pin{os.real_path(args[2]), args[3]}, devcore.Pin{os.real_path(args[4]), args[5]},
-		os.real_path(args[6]), integration, x86)!
+		os.real_path(args[6]), integration, x86, extended_login)!
 	export(state, integration.len != 0, x86)!
 	if x86 {
 		println('Installed x86-64 Vinix hosted Alpine media as UID/GID 1000 and preserved the managed disk data across a cold boot.')
