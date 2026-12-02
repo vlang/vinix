@@ -12,6 +12,18 @@ v -cc cc run tests/native-guest-tools/development-kernel-main.v \
   /path/to/new-qualification-state
 ```
 
+To replay a retained x86-64 build ISO, verify the input archive and unpack it
+into a fresh private state directory. Place `test.iso`, `init`, `bootstrap` and
+`rootfs` directly in that directory.
+
+```
+v -cc cc run tests/native-guest-tools/development-kernel-main.v \
+  --replay /path/to/kernel-source.json FULL-ISO-SHA256 /path/to/prepared-state
+```
+
+The replay checks the ISO and source tree, prepares a fresh evidence disk and
+records its QEMU launch in `qemu-replay.json`.
+
 The controller selects the architecture from the source receipt. It requires
 QEMU, the matching ISO builder's dependencies, rsync, mke2fs, debugfs and
 the matching musl cross-compiler for the V test init. Use

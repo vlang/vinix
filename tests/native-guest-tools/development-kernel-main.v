@@ -12,6 +12,7 @@ import tools.development.devcore
 const kernel_artifact = 'kernel/bin/vinix'
 const sampler_artifact = 'kernel/obj/heap_benchmark.c'
 const sampler_binary = 'tests/native-generators/kernel-sampler'
+const usage = 'Usage: development-kernel-main BOOT-KERNEL SOURCE-STAGE ALPINE-SDK V-ROOT BUSYBOX VINIX-BUILD NEW-STATE\n       development-kernel-main --replay SOURCE-RECEIPT ISO-SHA256 PREPARED-STATE'
 
 struct SourceProof {
 	schema          int
@@ -129,17 +130,20 @@ fn boot_kernel(state string, output string, artifact string, init string, archit
 	}
 }
 
-fn qualify(args []string) ! {
-	if args.len != 7 {
-		return error('Usage: development-kernel-main BOOT-KERNEL SOURCE-STAGE ALPINE-SDK V-ROOT BUSYBOX VINIX-BUILD NEW-STATE')
-	}
-	source := json2.decode[SourceProof](os.read_file(args[1] + '/kernel-source.json')!)!
-	architecture := source.architecture
-	if source.schema != 1 || architecture !in ['aarch64', 'x86_64']
-		|| os.read_file(args[1] + '/source/SOURCE_REVISION')!.trim_space() != source.source_revision
-		|| devcore.tree_hash(args[1] + '/source')! != source.source_sha256 {
+fn checked_source(receipt string, tree string) !SourceProof {
+	source := json2.decode[SourceProof](os.read_file(receipt)!)!
+	if source.schema != 1 || source.architecture !in ['aarch64', 'x86_64']
+		|| os.read_file(tree + '/SOURCE_REVISION')!.trim_space() != source.source_revision
+		|| devcore.tree_hash(tree)! != source.source_sha256 {
 		return error('kernel source staging receipt does not match its contents')
 	}
+	return source
+}
+
+fn qualify(args []string) ! {
+	if args.len != 7 { return error(usage) }
+	source := checked_source(args[1] + '/kernel-source.json', args[1] + '/source')!
+	architecture := source.architecture
 	for path in [args[0], args[3] + '/v', args[4], args[5]] { check_elf(path, architecture)! }
 	state := os.abs_path(args[6])
 	devcore.fresh_directory(state)!
@@ -157,8 +161,6 @@ fn qualify(args []string) ! {
 	}
 	os.mkdir_all(state + '/bootstrap/bin')!
 	os.cp(args[0], state + '/bootstrap/bin/vinix')!
-	bootstrap := devcore.file_hash(state + '/bootstrap/bin/vinix')!
-	tool := devcore.file_hash(root + '/usr/bin/vinix-build')!
 	cc := if architecture == 'aarch64' {
 		os.getenv_opt('CC_AARCH64') or { 'aarch64-linux-musl-gcc' }
 	} else {
@@ -178,6 +180,51 @@ fn qualify(args []string) ! {
 	archive := guesthost.image(init, state)!
 	if architecture == 'x86_64' { os.setenv('VINIX_CMDLINE', 'vinix.disk=auto', true) }
 	launch := guesthost.launch(init, archive, state, state + '/bootstrap', architecture, true)!
+	build_and_check(state, source, launch, 'qemu-build.json')!
+}
+
+fn evidence_names(architecture string) []string {
+	mut names := ['kernel-plan.json', 'a.json', 'a.log', 'b.json', 'b.log']
+	if architecture == 'x86_64' {
+		for label in ['a', 'b'] {
+			names << [label + '.sampler-build.log', label + '.sampler-source.log', label + '.sampler-bin', label + '.sampler.c']
+		}
+	}
+	return [...names, 'vinix-a', 'vinix-b']
+}
+
+fn replay(args []string) ! {
+	if args.len != 4 { return error(usage) }
+	state := os.abs_path(args[3])
+	if !os.is_dir(state) || os.is_link(state) { return error('prepared state directory is required') }
+	source := checked_source(args[1], state + '/rootfs/source')!
+	if source.architecture != 'x86_64' { return error('prepared replay requires x86-64 inputs') }
+	iso := state + '/test.iso'
+	if !os.is_file(iso) || os.is_link(iso) { return error('prepared state requires a regular test.iso') }
+	if devcore.file_hash(iso)! != args[2] { return error('prepared build ISO SHA-256 mismatch') }
+	for name in ['init', 'bootstrap/bin/vinix', 'rootfs/usr/bin/vinix-build', 'rootfs/usr/lib/vlang/v'] {
+		check_elf(state + '/' + name, source.architecture)!
+	}
+	launch := guesthost.x86_iso_launch(iso, state, true)!
+	build_and_check(state, source, launch, 'qemu-replay.json')!
+}
+
+fn build_and_check(state string, source SourceProof, launch guesthost.Launch, launch_log string) ! {
+	architecture := source.architecture
+	owner := state + '/.qualification-owner'
+	os.mkdir(owner, mode: 0o700) or { return error('could not reserve qualification state: ' + err.msg()) }
+	defer { os.rmdir(owner) or { eprintln(err) } }
+	names := evidence_names(architecture)
+	for name in ['root.ext2', 'qmp.sock', 'serial.log', launch_log, 'qualification.json',
+		'reboot-a', 'reboot-b', ...names] {
+		path := state + '/' + name
+		if os.exists(path) || os.is_link(path) {
+			return error('qualification would overwrite an output: ' + name)
+		}
+	}
+	init := state + '/init'
+	bootstrap := devcore.file_hash(state + '/bootstrap/bin/vinix')!
+	tool := devcore.file_hash(state + '/rootfs/usr/bin/vinix-build')!
 	mut argv := launch.command.clone()
 	if architecture == 'aarch64' {
 		argv = guesthost.arm_home_launch(argv, state, guesthost.root())!
@@ -187,18 +234,11 @@ fn qualify(args []string) ! {
 		os.unsetenv('VINIX_CMDLINE')
 	}
 	argv[argv.index('-m') + 1] = if architecture == 'aarch64' { '8192' } else { '12288' }
-	os.write_file(state + '/qemu-build.json', json2.encode(argv) + '\n')!
+	os.write_file(state + '/' + launch_log, json2.encode(argv) + '\n')!
 	fails := ['KERNEL SELFHOST FAIL', 'KERNEL PANIC']
 	debugfs := os.getenv_opt('VINIX_DEBUGFS') or { os.find_abs_path_of_executable('debugfs')! }
 	build_timeout := if architecture == 'x86_64' { 2 * devcore.x86_kernel_step_timeout + 1800 } else { 7200 }
 	result := guesthost.boot(argv, launch.env, state, ['KERNEL SELFHOST PASS'], fails, build_timeout, true)!
-	mut names := ['kernel-plan.json', 'a.json', 'a.log', 'b.json', 'b.log']
-	if architecture == 'x86_64' {
-		for label in ['a', 'b'] {
-			names << [label + '.sampler-build.log', label + '.sampler-source.log', label + '.sampler-bin', label + '.sampler.c']
-		}
-	}
-	names << ['vinix-a', 'vinix-b']
 	if result != 0 {
 		for name in names {
 			retain(debugfs, state + '/root.ext2', name, state) or { eprintln(err) }
@@ -226,8 +266,16 @@ fn qualify(args []string) ! {
 	if !proof.reproducible { return error('native kernel builds did not produce identical ELFs') }
 }
 
+fn dispatch(args []string) ! {
+	if args.len > 0 && args[0] == '--replay' {
+		replay(args)!
+		return
+	}
+	qualify(args)!
+}
+
 fn main() {
-	qualify(os.args[1..]) or {
+	dispatch(os.args[1..]) or {
 		eprintln(err)
 		exit(1)
 	}

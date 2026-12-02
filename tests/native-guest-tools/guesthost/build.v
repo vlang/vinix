@@ -192,6 +192,15 @@ fn launch_at(_init string, archive string, state string, kernel_dir string, arch
 	} else {
 		fixturehost.inherited_command_environment_preferred([repo + '/build-support/build-amd64-iso.sh'], env, policyhost.caller_arch())!
 	}
+	return x86_iso_launch_with_environment(iso, state, no_network, env)!
+}
+
+// Use the regular x86 guest configuration with an already prepared boot ISO.
+pub fn x86_iso_launch(iso string, state string, no_network bool) !Launch {
+	return x86_iso_launch_with_environment(iso, state, no_network, policyhost.environment())!
+}
+
+fn x86_iso_launch_with_environment(iso string, state string, no_network bool, env map[string]string) !Launch {
 	qemu := os.find_abs_path_of_executable(os.getenv_opt('VINIX_QEMU_X86_64') or { 'qemu-system-x86_64' })!
 	firmware := os.getenv_opt('VINIX_OVMF_CODE') or { os.dir(os.dir(qemu)) + '/share/qemu/edk2-x86_64-code.fd' }
 	mut command := [qemu, '-machine', 'q35,smm=off', '-accel', 'tcg', '-cpu', 'max', '-m', '1024',
