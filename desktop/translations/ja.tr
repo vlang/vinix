@@ -2389,6 +2389,12 @@ activity.groups.memory_high_events
 activity.groups.memory_limit_events
 メモリ上限の回数
 -----
+activity.groups.memory_oom_events
+メモリ不足の回数
+-----
+activity.groups.memory_oom_targets
+OOM で終了するプロセス
+-----
 activity.groups.swap
 スワップ使用量
 -----

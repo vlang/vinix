@@ -2390,6 +2390,12 @@ activity.groups.memory_high_events
 activity.groups.memory_limit_events
 События лимита
 -----
+activity.groups.memory_oom_events
+События нехватки памяти
+-----
+activity.groups.memory_oom_targets
+Цели завершения (OOM)
+-----
 activity.groups.swap
 Использование подкачки
 -----

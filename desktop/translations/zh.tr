@@ -2389,6 +2389,12 @@ activity.groups.memory_high_events
 activity.groups.memory_limit_events
 上限次数
 -----
+activity.groups.memory_oom_events
+内存不足次数
+-----
+activity.groups.memory_oom_targets
+OOM 终止目标
+-----
 activity.groups.swap
 交换空间用量
 -----

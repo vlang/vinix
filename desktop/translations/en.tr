@@ -2390,6 +2390,12 @@ Memory high events
 activity.groups.memory_limit_events
 Memory limit events
 -----
+activity.groups.memory_oom_events
+Out of memory events
+-----
+activity.groups.memory_oom_targets
+OOM kill targets
+-----
 activity.groups.swap
 Swap usage
 -----

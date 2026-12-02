@@ -32,6 +32,12 @@ pub:
 	max_events   ?u64
 }
 
+pub struct MemoryOomEvents {
+pub:
+	events       ?u64
+	kill_targets ?u64
+}
+
 pub struct SwapSnapshot {
 pub:
 	bytes     ?u64
@@ -102,6 +108,22 @@ pub fn pressure_snapshot(directory int, device u64, buffer &u8) ?PressureSnapsho
 pub fn charged_memory_bytes(directory int, device u64, buffer &u8) ?u64 {
 	snapshot := pressure_snapshot(directory, device, buffer)?
 	return snapshot.memory_bytes
+}
+
+pub fn memory_oom_events(directory int, device u64, buffer &u8) MemoryOomEvents {
+	// The global cgroup root has no memory.events file.
+	data := verified_control_text(directory, c'memory.events', device, buffer, 256) or {
+		return MemoryOomEvents{}
+	}
+	return parse_memory_oom_events(data)
+}
+
+fn parse_memory_oom_events(data string) MemoryOomEvents {
+	if data.len == 0 || data[data.len - 1] != `\n` { return MemoryOomEvents{} }
+	return MemoryOomEvents{
+		events: control_number(data, 'oom ')
+		kill_targets: control_number(data, 'oom_kill ')
+	}
 }
 
 pub fn swap_snapshot(directory int, device u64, root_path bool, buffer &u8) SwapSnapshot {

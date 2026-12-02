@@ -66,11 +66,12 @@ fn test_activity_groups_match_full_path_and_sample_identity() ! {
 	assert b.cpu_quota_label() == '—' && b.cpu_period_text == '—'
 	assert b.memory_high_text == '—' && b.memory_limit_text == '—'
 	assert b.memory_high_events_text == '—' && b.memory_limit_events_text == '—'
+	assert b.memory_oom_events_text == '—' && b.memory_oom_targets_text == '—'
 	assert b.swap_text == '—' && b.swap_limit_text == '—'
 	assert b.tasks_text == '—' && b.task_limit_label() == '—'
 	assert b.task_peak_text == '—' && b.task_denials_text == '—'
 	begin_frame_elements()
-	tree := app.build(ui2.rect(0, 0, 900, 600))!
+	tree := app.build(ui2.rect(0, 0, 900, activity_group_height + 160))!
 	assert activity_views_element(tree, 'activity.view.groups') != none
 	body := activity_views_element(tree, 'activity.groups') or { panic('missing group summary') }
 	assert body.children.any(it.text == '/team-a/worker')
@@ -102,6 +103,7 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	cpu_file := hierarchy + '/batch/cpu.stat'
 	cpu_limit_file := hierarchy + '/batch/cpu.max'
 	memory_file := hierarchy + '/batch/resource.pressure'
+	oom_file := hierarchy + '/batch/memory.events'
 	swap_file := hierarchy + '/batch/memory.swap.current'
 	swap_limit_file := hierarchy + '/batch/memory.swap.max'
 	disk_file := hierarchy + '/batch/io.stat'
@@ -114,6 +116,7 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	os.write_file(cpu_limit_file, '25000 100000\n')!
 	pressure_snapshot := 'level warning\ngeneration 4\nmemory_current 4194304\nmemory_max 18446744073709551615\nmemory_high 2097152\nmemory_max_events 0\nmemory_high_events 7\ncpu_throttled_events 42\nio_throttled_events 0\n'
 	os.write_file(memory_file, pressure_snapshot)!
+	os.write_file(oom_file, 'low 0\nhigh 7\nmax 0\noom 0\noom_kill 3\noom_group_kill 0\n')!
 	os.write_file(swap_file, '524288\n')!
 	os.write_file(swap_limit_file, '1048576\n')!
 	os.write_file(disk_file, '8:0 rbytes=0 wbytes=2048 rios=0 wios=1\n8:16 rbytes=4096 wbytes=6144 rios=1 wios=1\n')!
@@ -125,6 +128,7 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	os.write_file(misleading + '/batch/cpu.stat', 'usage_usec 222\n')!
 	os.write_file(misleading + '/batch/cpu.max', '9000 9000\n')!
 	os.write_file(misleading + '/batch/resource.pressure', 'memory_current 123456\n')!
+	os.write_file(misleading + '/batch/memory.events', 'oom 451\noom_kill 452\n')!
 	os.write_file(misleading + '/batch/memory.swap.current', '100\n')!
 	os.write_file(misleading + '/batch/memory.swap.max', '200\n')!
 	os.write_file(misleading + '/batch/io.stat', '8:0 rbytes=1048576 wbytes=0 rios=256 wios=0\n')!
@@ -150,6 +154,7 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	assert live.memory_bytes? == 4194304
 	assert live.memory.high_bytes? == 2097152 && live.memory.max_bytes? == max_u64
 	assert live.memory.high_events? == 7 && live.memory.max_events? == 0
+	assert live.memory_oom.events? == 0 && live.memory_oom.kill_targets? == 3
 	assert live.swap.bytes? == 524288 && live.swap.max_bytes? == 1048576
 	assert live.disk_io?.read_bytes == 4096 && live.disk_io?.write_bytes == 8192
 	assert live.disk_io?.read_ops == 1 && live.disk_io?.write_ops == 2
@@ -188,6 +193,8 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	assert body.children.any(it.text == tr('activity.groups.memory_limit'))
 	assert body.children.any(it.text == tr('activity.groups.memory_high_events'))
 	assert body.children.any(it.text == tr('activity.groups.memory_limit_events'))
+	assert body.children.any(it.text == tr('activity.groups.memory_oom_events'))
+	assert body.children.any(it.text == tr('activity.groups.memory_oom_targets'))
 	assert body.children.any(it.text == tr('activity.groups.swap'))
 	assert body.children.any(it.text == tr('activity.groups.swap_limit'))
 	assert body.children.any(it.text == human_size(524288))
@@ -204,6 +211,28 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	assert body.children.any(it.text == '42') && body.children.any(it.text == '0')
 	assert body.children.any(it.text == '12 / 16')
 	free_tree(tree)
+
+	begin_frame_elements()
+	narrow := app.groups.build(440, app.groups.content_height(), 240, 280)
+	oom_top := f64(activity_group_top + 340)
+	assert narrow.children.any(it.text == tr('activity.groups.memory_oom_events')
+		&& it.frame.y == oom_top && it.frame.x + it.frame.width <= 220)
+	assert narrow.children.any(it.text == tr('activity.groups.memory_oom_targets')
+		&& it.frame.y == oom_top && it.frame.x >= 220 && it.frame.x + it.frame.width <= 440)
+	assert narrow.children.any(it.text == '0' && it.frame.y == oom_top + 18 && it.frame.x < 220)
+	assert narrow.children.any(it.text == '3' && it.frame.y == oom_top + 18 && it.frame.x >= 220)
+	free_tree(narrow)
+
+	os.write_file(oom_file, 'oom 5\noom_kill -1\n')!
+	app.groups.sample(&app.monitor, proc_root)
+	assert app.groups.rows[0].memory_oom_events_text == '5'
+	assert app.groups.rows[0].memory_oom_targets_text == '—'
+	assert app.groups.rows[0].live?.memory_bytes? == 4194304
+	os.rename(oom_file, oom_file + '.moved')!
+	os.symlink(oom_file + '.moved', oom_file)!
+	app.groups.sample(&app.monitor, proc_root)
+	assert app.groups.rows[0].memory_oom_events_text == '—'
+	assert app.groups.rows[0].memory_oom_targets_text == '—'
 
 	os.write_file(swap_file, '0\n')!
 	os.write_file(swap_limit_file, 'max\n')!
@@ -450,10 +479,15 @@ fn test_activity_groups_distinguish_global_root_from_group_namespace_root() ! {
 	global := activity_group_read_accounting(workspace, identity, true, buffer.data)?.tasks
 	assert global.current == none && global.limit == none && global.peak == none && global.denials == none
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.swap.bytes == none
+	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.memory_oom ==
+		activitygroupio.MemoryOomEvents{}
 	os.write_file(workspace + '/cpu.max', 'max 100000\n')!
 	os.write_file(workspace + '/io.max', '')!
 	os.write_file(workspace + '/pids.max', '64\n')!
 	os.write_file(workspace + '/memory.swap.max', '65536\n')!
+	os.write_file(workspace + '/memory.events', 'oom 1\noom_kill 4\n')!
+	oom := activity_group_read_accounting(workspace, identity, true, buffer.data)?.memory_oom
+	assert oom.events? == 1 && oom.kill_targets? == 4
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_ns? == 0
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_throttled_ns? == 0
 	root_cpu_limit := activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_limit?
@@ -480,6 +514,7 @@ fn test_activity_group_labels_are_available_in_each_desktop_language() {
 			'activity.groups.io_throttles',
 			'activity.groups.memory_high', 'activity.groups.memory_limit', 'activity.groups.memory_high_events',
 			'activity.groups.memory_limit_events', 'activity.groups.unlimited',
+			'activity.groups.memory_oom_events', 'activity.groups.memory_oom_targets',
 			'activity.groups.swap', 'activity.groups.swap_limit',
 			'activity.groups.tasks', 'activity.groups.task_limit',
 			'activity.groups.task_peak', 'activity.groups.task_denials',

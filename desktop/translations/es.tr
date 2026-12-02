@@ -2390,6 +2390,12 @@ Eventos del umbral
 activity.groups.memory_limit_events
 Eventos del límite
 -----
+activity.groups.memory_oom_events
+Eventos de memoria agotada
+-----
+activity.groups.memory_oom_targets
+Procesos elegidos (OOM)
+-----
 activity.groups.swap
 Uso de memoria de intercambio
 -----

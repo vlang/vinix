@@ -260,14 +260,26 @@ fn check_group_cpu() ! {
 	report('HWTEST CASE inclusive CPU time after exit and same-device bind refusal PASS')
 }
 
-fn hold_group_memory(ready i32) ! {
-	write_control(leaf + '/cgroup.procs', '0', 0)!
+fn hold_group_memory(group string, ready i32) ! {
+	write_control(group + '/cgroup.procs', '0', 0)!
 	region := C.mmap(unsafe { nil }, memory_workload, C.PROT_READ | C.PROT_WRITE,
 		C.MAP_PRIVATE | C.MAP_ANONYMOUS, -1, 0)
 	if region == voidptr(-1) { return error('mmap: errno ${last_error()}') }
 	unsafe { C.memset(region, 0xa5, memory_workload) }
 	if C.write(ready, region, 1) != 1 { return error('could not report the committed mapping') }
+	C.close(ready)
 	for { C.pause() }
+}
+
+fn fork_group_memory(group string, read_fd i32, ready_fd i32) !i32 {
+	pid := i32(C.fork())
+	if pid < 0 { return error('could not start the memory worker') }
+	if pid == 0 {
+		C.close(read_fd)
+		hold_group_memory(group, ready_fd) or { report('memory worker: ${err}'); C._exit(1) }
+		C._exit(1)
+	}
+	return pid
 }
 
 fn await_memory_charge(directory i32, device u64, minimum u64, maximum u64, buffer &u8) !u64 {
@@ -282,6 +294,13 @@ fn await_memory_charge(directory i32, device u64, minimum u64, maximum u64, buff
 	return error('charged memory ${charge} did not reach ${minimum}–${maximum}')
 }
 
+fn expect_memory_oom_events(directory i32, device u64, buffer &u8, events u64, targets u64) ! {
+	snapshot := activitygroupio.memory_oom_events(directory, device, buffer)
+	if snapshot.events != ?u64(events) || snapshot.kill_targets != ?u64(targets) {
+		return error('verified OOM counters ${snapshot}; expected ${events} events and ${targets} targets')
+	}
+}
+
 fn check_group_memory() ! {
 	root := open_group(hierarchy)!
 	defer { C.close(root) }
@@ -294,6 +313,10 @@ fn check_group_memory() ! {
 	if activitygroupio.pressure_snapshot(root, device, &data[0]) != none {
 		return error('global root unexpectedly has a group pressure snapshot')
 	}
+	if activitygroupio.memory_oom_events(root, device, &data[0]) != activitygroupio.MemoryOomEvents{} {
+		return error('global root unexpectedly has OOM counters')
+	}
+	expect_memory_oom_events(descendant, device, &data[0], 0, 0)!
 	parent_before := await_memory_charge(ancestor, device, 0, max_u64, &data[0])!
 	leaf_before := await_memory_charge(descendant, device, 0, max_u64, &data[0])!
 	if group_pressure(descendant, device, &data[0])!.memory != .normal {
@@ -311,15 +334,12 @@ fn check_group_memory() ! {
 	}
 	mut pipe := [2]i32{}
 	if unsafe { C.pipe(&pipe[0]) } != 0 { return error('could not create memory worker pipe') }
-	pid := i32(C.fork())
-	if pid == 0 {
-		C.close(pipe[0])
-		hold_group_memory(pipe[1]) or { report('memory worker: ${err}'); C._exit(1) }
-		C._exit(1)
+	defer { C.close(pipe[0]) }
+	pid := fork_group_memory(leaf, pipe[0], pipe[1]) or {
+		C.close(pipe[1])
+		return err
 	}
 	C.close(pipe[1])
-	defer { C.close(pipe[0]) }
-	if pid < 0 { return error('could not start the memory worker') }
 	mut reaped := false
 	defer {
 		if !reaped { C.kill(pid, C.SIGKILL); reap(pid, C.SIGKILL) or {} }
@@ -362,6 +382,9 @@ fn check_group_memory() ! {
 		return error('clearing memory.max lost the cumulative limit events')
 	}
 	report('HWTEST CASE verified configured memory limits and pressure events PASS')
+	expect_memory_oom_events(descendant, device, &data[0], 1, 1)!
+	expect_memory_oom_events(ancestor, device, &data[0], 0, 0)!
+	report('HWTEST CASE verified OOM counters 0/0 -> 1/1 after one process exited and retained at its limiting group PASS')
 
 	// The kernel has 128 shared subscription slots. Sequential snapshots
 	// must release their descriptor and make its slot available again.
@@ -380,6 +403,67 @@ fn check_group_memory() ! {
 		return error('accepted charged memory through a same-device bind mount')
 	}
 	report('HWTEST CASE charged memory subscription reuse and same-device bind refusal PASS')
+}
+
+fn check_group_oom_policy() ! {
+	directory := open_group(sibling)!
+	defer { C.close(directory) }
+	device := u64(os.stat(sibling + counts_name)!.dev)
+	mut data := [768]u8{}
+	expect_memory_oom_events(directory, device, &data[0], 0, 0)!
+	write_control(sibling + '/memory.oom.group', '1', 0)!
+	defer { write_control(sibling + '/memory.oom.group', '0', 0) or {} }
+	mut pipe := [2]i32{}
+	if unsafe { C.pipe(&pipe[0]) } != 0 { return error('could not create memory workers pipe') }
+	defer { C.close(pipe[0]) }
+	mut workers := [2]i32{}
+	defer {
+		for pid in workers {
+			if pid <= 0 { continue }
+			C.kill(pid, C.SIGKILL)
+			reap(pid, C.SIGKILL) or {}
+		}
+	}
+	for index in 0 .. workers.len {
+		workers[index] = fork_group_memory(sibling, pipe[0], pipe[1]) or {
+			C.close(pipe[1])
+			return err
+		}
+	}
+	C.close(pipe[1])
+	for _ in 0 .. workers.len {
+		mut ready := u8(0)
+		if C.read(pipe[0], &ready, 1) != 1 || ready != 0xa5 {
+			return error('memory worker did not commit its mapping for group OOM enforcement')
+		}
+	}
+	expect_counts(sibling, 2, 2)!
+	write_control(sibling + '/memory.max', '1', 0)!
+	defer { write_control(sibling + '/memory.max', 'max', 0) or {} }
+	for index in 0 .. workers.len {
+		pid := workers[index]
+		mut status := i32(0)
+		if C.waitpid(pid, &status, 0) != pid { return error('could not reap group OOM target ${pid}') }
+		workers[index] = 0
+		if status != C.SIGKILL { return error('group OOM target ${pid} exited with status ${status}') }
+	}
+	expect_counts(sibling, 0, 0)!
+	expect_memory_oom_events(directory, device, &data[0], 1, 2)!
+	report('HWTEST CASE verified one group OOM event selected two processes PASS')
+
+	descendant := open_group(leaf)!
+	defer { C.close(descendant) }
+	source := sibling + '/memory.events'
+	target := leaf + '/memory.events'
+	if C.mount(&char(source.str), &char(target.str), unsafe { nil }, C.MS_BIND, unsafe { nil }) != 0 {
+		return error('bind OOM counters: errno ${last_error()}')
+	}
+	defer { C.umount2(&char(target.str), 0) }
+	if activitygroupio.memory_oom_events(descendant, device, &data[0]) != activitygroupio.MemoryOomEvents{} {
+		return error('accepted OOM counters through a same-device bind mount')
+	}
+	expect_memory_oom_events(directory, device, &data[0], 1, 2)!
+	report('HWTEST CASE verified OOM counters refuse a same-device bind PASS')
 }
 
 fn pageout_group_memory(ancestor i32, descendant i32, device u64, data &u8) ! {
@@ -601,6 +685,7 @@ fn check_child_namespace(group_fd i32, ancestor_fd i32, outside_identity i32, pa
 	if memory_controls.max_bytes != u64(max_u64) || memory_controls.high_bytes != u64(max_u64) {
 		return error('ordinary namespace member could not read its memory limits and events')
 	}
+	expect_memory_oom_events(directory, device, &data[0], 0, 0)!
 	swap := activitygroupio.swap_snapshot(directory, device, true, &data[0])
 	if swap.bytes != ?u64(0) || swap.max_bytes != ?u64(max_u64) {
 		return error('ordinary namespace member could not read group swap controls')
@@ -651,6 +736,7 @@ fn check_namespaces(group_fd i32, ancestor_fd i32) ! {
 	report('HWTEST CASE ordinary UID read its namespace root memory charge PASS')
 	report('HWTEST CASE ordinary UID read its namespace root pressure PASS')
 	report('HWTEST CASE ordinary UID read its namespace root memory limits and events PASS')
+	report('HWTEST CASE ordinary UID read its namespace root OOM counters PASS')
 	report('HWTEST CASE ordinary UID read its namespace root swap usage and limit PASS')
 	report('HWTEST CASE ordinary UID read its namespace root disk totals PASS')
 	report('HWTEST CASE ordinary UID read its namespace root task count, limit, peak and denials PASS')
@@ -662,6 +748,8 @@ fn check_retention(fd i32) ! {
 	defer { C.close(identity_fd) }
 	disk_fd := open_read(parent + '/io.stat')!
 	defer { C.close(disk_fd) }
+	oom_fd := open_read(leaf + '/memory.events')!
+	defer { C.close(oom_fd) }
 	tasks_fd := open_read(parent + '/pids.current')!
 	defer { C.close(tasks_fd) }
 	task_limit_fd := open_read(parent + '/pids.max')!
@@ -683,6 +771,7 @@ fn check_retention(fd i32) ! {
 			|| C.pread(task_limit_fd, unsafe { &buffer[0] }, 64, 0) != 4
 			|| C.pread(task_peak_fd, unsafe { &buffer[0] }, 64, 0) < 2
 			|| C.pread(task_denials_fd, unsafe { &buffer[0] }, 64, 0) != 6
+			|| C.pread(oom_fd, unsafe { &disk_data[0] }, disk_data.len, 0) <= 0
 			|| C.pread(disk_fd, unsafe { &disk_data[0] }, disk_data.len, 0) <= 0 {
 			return error('warmup read failed')
 		}
@@ -699,6 +788,7 @@ fn check_retention(fd i32) ! {
 				|| C.pread(task_limit_fd, unsafe { &buffer[0] }, 64, 0) != 4
 				|| C.pread(task_peak_fd, unsafe { &buffer[0] }, 64, 0) < 2
 				|| C.pread(task_denials_fd, unsafe { &buffer[0] }, 64, 0) != 6
+				|| C.pread(oom_fd, unsafe { &disk_data[0] }, disk_data.len, 0) <= 0
 				|| C.pread(disk_fd, unsafe { &disk_data[0] }, disk_data.len, 0) <= 0 {
 				return error('repeated read failed')
 			}
@@ -708,7 +798,7 @@ fn check_retention(fd i32) ! {
 		if final == baseline && unsafe { C.memcmp(&before[0], &after[0], usize(baseline)) } == 0 {
 			consecutive++
 			if consecutive == 2 {
-				report('HWTEST CASE two consecutive batches of 1000 count, identity, task and disk-stat reads kept all slab classes flat PASS')
+				report('HWTEST CASE two consecutive batches of 1000 count, identity, task, OOM and disk-stat reads kept all slab classes flat PASS')
 				return
 			}
 		} else {
@@ -748,6 +838,7 @@ fn run() ! {
 	check_task_control_mounts()!
 	check_group_cpu()!
 	check_group_memory()!
+	check_group_oom_policy()!
 	check_group_swap()!
 	check_group_disk_io()!
 	check_retention(group_fd)!

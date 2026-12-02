@@ -49,6 +49,13 @@ in microseconds from its verified `cpu.max`. `max` displays as **Unlimited**
 with its configured period, while unavailable fields display a dash.
 Ancestor quotas continue to constrain a group with an unlimited local quota.
 
+`memory.events` counts OOM enforcement decisions in `oom` and the processes
+selected for `SIGKILL` in `oom_kill`. Each event is charged to the group whose
+`memory.max` triggered enforcement. With `memory.oom.group=1`, one event can
+select several processes. The counts remain readable after those processes
+exit or an administrator clears the limit. Activity Monitor's Groups view
+shows both verified counters, with a dash for each unavailable value.
+
 **Swap usage** in Groups shows logical nonresident anonymous bytes charged to
 the group and its descendants through `memory.swap.current`. **Swap limit**
 shows its configured `memory.swap.max`. Ancestors can impose tighter limits.

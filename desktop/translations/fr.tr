@@ -2389,6 +2389,12 @@ activity.groups.memory_high_events
 activity.groups.memory_limit_events
 Événements de limite
 -----
+activity.groups.memory_oom_events
+Événements OOM
+-----
+activity.groups.memory_oom_targets
+Processus ciblés (OOM)
+-----
 activity.groups.swap
 Espace d’échange utilisé
 -----

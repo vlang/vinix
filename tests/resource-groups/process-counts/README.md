@@ -48,6 +48,14 @@ counter at its prior value. Clearing the limit retains the cumulative
 events. The CPU and disk workloads exceed configured quotas and raise their
 event counts. UID 1000 reads the group's controls at its namespace root.
 
+The OOM checks confirm that the verified reader reports zeroes before
+enforcement. A single process killed by the leaf limit leaves one event
+and one target in the leaf while the ancestor's counts stay zero. With
+`memory.oom.group=1`, one event selects two processes in another group.
+The fixture checks that the global root reports unavailable counters,
+UID 1000 can read the counters at its real namespace root and the reader
+refuses a same-device bind over `memory.events`.
+
 The I/O check adds two disposable, identified block disks. A descendant
 completes one 4 KiB read and one 4 KiB write on different disks. The reader
 verifies both byte totals and both operation counts in its own and its
@@ -58,4 +66,5 @@ root as UID 1000 and refusal of a same-device bind over `io.stat`.
 
 After warming the read path and waiting for the reader grace period, it requires
 unchanged `/proc/slabinfo` across two consecutive batches of 1,000 count,
-identity, task control and nonempty `io.stat` reads through retained descriptors.
+identity, task control, `memory.events` and nonempty `io.stat` reads through
+retained descriptors.

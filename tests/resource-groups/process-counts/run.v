@@ -12,7 +12,7 @@ fn main() {
 		scenarios:    [
 			hwhost.Scenario{
 				name:         'process-counts'
-				about:        'namespace-filtered process counts and verified group tasks, resource totals, swap and pressure'
+				about:        'namespace-filtered process counts and verified group tasks, resource totals, swap, pressure and OOM counters'
 				arches:       ['aarch64', 'x86_64']
 				qemu:         ['-smp', '1']
 				qemu_aarch64: ['-drive', 'if=none,id=groups-read,format=raw,file={state}/group-read.raw',
@@ -42,15 +42,20 @@ fn main() {
 					'HWTEST CASE group pressure reported disk throttle events',
 					'HWTEST CASE group memory pressure normal, warning, normal PASS',
 					'HWTEST CASE verified configured memory limits and pressure events PASS',
+					'HWTEST CASE verified OOM counters 0/0 -> 1/1 after one process exited and retained at its limiting group PASS',
+					'HWTEST CASE verified one group OOM event selected two processes PASS',
+					'HWTEST CASE verified OOM counters refuse a same-device bind PASS',
 					'HWTEST CASE verified hierarchical swap charge, configured limits and same-device bind refusal PASS',
 					'HWTEST CASE ordinary UID read its namespace root pressure PASS',
 					'HWTEST CASE ordinary UID read its namespace root memory limits and events PASS',
+					'HWTEST CASE ordinary UID read its namespace root OOM counters PASS',
 					'HWTEST CASE ordinary UID read its namespace root swap usage and limit PASS',
 					'HWTEST CASE ordinary UID read its namespace root disk totals PASS',
 					'HWTEST CASE verified group task count and configured limit PASS',
 				'HWTEST CASE verified peak tasks and quota denials at the rejecting group PASS',
 				'HWTEST CASE task controls reject all four same-device binds and skip the global root PASS',
 				'HWTEST CASE ordinary UID read its namespace root task count, limit, peak and denials PASS',
+					'HWTEST CASE two consecutive batches of 1000 count, identity, task, OOM and disk-stat reads kept all slab classes flat PASS',
 					'HWTEST PASS process-counts']
 				ending:       .poweroff
 				timeout:      120

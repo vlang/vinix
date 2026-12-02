@@ -195,6 +195,13 @@ verified pressure snapshot as charged memory. Missing or invalid fields show
 their own dash. Reading `memory.peak` currently walks the process table and
 page maps, so recurring Groups sampling uses the maintenance snapshot.
 
+**Out of memory events** counts OOM enforcement decisions charged to this
+group's `memory.max`. **OOM kill targets** counts the processes selected for
+`SIGKILL`. A group with `memory.oom.group=1` can select several processes
+in one event. Both counters use a single verified `memory.events` read and
+remain available after the targets exit while the view can identify the
+group. A valid zero displays as zero. Each unavailable field displays a dash.
+
 **Swap usage** shows the logical nonresident anonymous bytes charged to the
 group and its descendants. **Swap limit** displays the group's configured
 maximum. A verified `max` displays as **Unlimited**, zero displays as a byte
@@ -214,7 +221,7 @@ accounting ID and the group's path. Older kernels and inaccessible or
 unverified cgroup mounts use sampled counts.
 
 Activity Monitor opens `cpu.stat`, `cpu.max`, `resource.pressure`, `io.stat`,
-`memory.swap.current`, `memory.swap.max`, `pids.current`, `pids.max`,
+`memory.events`, `memory.swap.current`, `memory.swap.max`, `pids.current`, `pids.max`,
 `pids.peak` and `pids.events` relative to the same pinned directory as the
 verified process-count file. Live lookups refuse links and nested mounts.
 Reading the pressure snapshot avoids a fresh walk of process page tables.
