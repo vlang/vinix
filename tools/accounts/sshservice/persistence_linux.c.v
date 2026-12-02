@@ -61,18 +61,25 @@ fn trusted_directory(path string) !int {
 
 // Bind reads to a checked directory and refuse aliases, special files and
 // oversize input before reading any bytes.
-fn read_at(directory int, name string, mode u32, limit int) !string {
+fn open_ssh_file_at(directory int, name string, mode u32, limit int) !int {
 	fd := C.openat(directory, name.str, C.O_RDONLY | C.O_NONBLOCK | C.O_NOFOLLOW | C.O_CLOEXEC)
 	if fd < 0 {
-		if C.errno == C.ENOENT { return '' }
+		if C.errno == C.ENOENT { return -1 }
 		return error('cannot open SSH file ${name}')
 	}
-	defer { C.close(fd) }
 	mut info := C.stat{}
 	if C.fstat(fd, &info) != 0 || info.st_uid != 0 || info.st_nlink != 1
 		|| info.st_mode & 0o177777 != 0o100000 | mode || info.st_size <= 0 || info.st_size > limit {
+		C.close(fd)
 		return error('SSH file ${name} has unsafe ownership, permissions or size')
 	}
+	return fd
+}
+
+fn read_at(directory int, name string, mode u32, limit int) !string {
+	fd := open_ssh_file_at(directory, name, mode, limit)!
+	if fd < 0 { return '' }
+	defer { C.close(fd) }
 	mut bytes := []u8{len: limit + 1}
 	mut used := 0
 	for used < bytes.len {
@@ -84,6 +91,15 @@ fn read_at(directory int, name string, mode u32, limit int) !string {
 		used += got
 	}
 	return error('SSH file ${name} is too large')
+}
+
+fn boot_profile_present() !bool {
+	root := trusted_directory('/root')!
+	defer { C.close(root) }
+	fd := open_ssh_file_at(root, profile_name, 0o600, profile_limit)!
+	if fd < 0 { return false }
+	C.close(fd)
+	return true
 }
 
 fn replace_at(directory int, name string, text string, mode u32) ! {

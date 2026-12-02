@@ -8,7 +8,7 @@ session, use `ssh -t` when a command needs an interactive password prompt.
 | Group | Commands | Access |
 | --- | --- | --- |
 | `services` | `list`, `status`, `logs NAME LINES`, `start NAME`, `stop NAME`, `enable NAME`, `disable NAME` | Running desktop session for the calling UID. Changes require the ordinary account's own password |
-| `services` | `ssh-status`, `ssh-start`, `ssh-stop`, `ssh-reload`, `ssh-enable`, `ssh-disable` manage the packaged OpenSSH listener and boot startup | Administrator password or root through `vinix-authd` |
+| `services` | `ssh-status`, `ssh-status-json`, `ssh-start`, `ssh-stop`, `ssh-reload`, `ssh-enable`, `ssh-disable` manage the packaged OpenSSH listener and boot startup | Administrator password or root through `vinix-authd` |
 | `services` | `ssh-check` validates the packaged OpenSSH configuration and host keys | Administrator password or root through `vinix-authd` |
 | `services` | `audit-status` shows the background collector's state and progress. `audit-flush` saves the current kernel security snapshot | Administrator password or root through `vinix-authd` |
 | `users` | `list`, `check`, `add`, `remove`, `rename`, `password`, `lock`, `admin` | Administrator password or root through `vinix-authd` |
@@ -63,6 +63,16 @@ and ports in `/etc/ssh/sshd_config`. Start checks the configuration and host key
 before launching and reports success after OpenSSH opens its listener sockets
 and signals readiness. `ssh-status` reports whether the managed process is
 running.
+
+`vinix-admin services ssh-status-json` emits one version 1 JSON object.
+`running` is true when the supervisor confirms its listener process is
+running. `boot_profile_present` is true when the private saved boot profile
+is present with the expected ownership, permissions and size. The two
+fields describe independent observations. A stopped listener can have a
+saved profile. The command uses the same audited administrator authorization
+as `ssh-status`. If the profile is unsafe or the supervisor control request
+fails, the command returns a diagnostic and a nonzero exit code.
+
 `ssh-stop` stops that listener, so new connections cannot use it. OpenSSH's
 per-connection processes handle established sessions. After editing the OpenSSH
 configuration, run `vinix-admin services ssh-reload`. The supervisor checks the

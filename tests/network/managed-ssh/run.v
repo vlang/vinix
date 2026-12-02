@@ -30,7 +30,7 @@ fn run() ! {
 	os.symlink('sshd.pam', stage + '/usr/sbin/sshd')!
 	os.symlink('ld-musl-${arch}.so.1', stage + '/lib/libc.musl-${arch}.so.1')!
 	os.chmod(stage + '/etc/shadow', 0o600)!
-	for name in ['status', 'check', 'start', 'stop', 'reload', 'enable', 'disable'] {
+	for name in ['status', 'status-json', 'check', 'start', 'stop', 'reload', 'enable', 'disable'] {
 		action := 'system-ssh-${name}'
 		os.cp(root + '/tools/accounts/actions/' + action, stage + '/usr/share/vinix/actions/' + action)!
 	}
@@ -65,11 +65,20 @@ fn run() ! {
 			'SSH preflight journal recorded fixed outcomes and aggregate counts',
 			'SSH reload preserved an authenticated session',
 			'SSH persistence saved before reboot', 'SSH persistence kept the identity and settings after reboot',
+			'SSH status JSON returned exact output over a pinned login',
+			'SSH status JSON verified listener and profile across reboot',
 			'HWTEST PASS managed-ssh']
 		forbidden: ['HWTEST FAIL managed-ssh']
 		reboots: [hwhost.Reboot{}]
 		ending:    .running
-	}, hwhost.Run{ kernel: kernel, guest: guest, extras: stage, state: state + '/boot', timeout: 120 })
+	}, hwhost.Run{
+		kernel:  kernel
+		guest:   guest
+		extras:  stage
+		state:   state + '/boot'
+		// Both TCG boots share this deadline, including firmware and initramfs startup.
+		timeout: if arch == 'x86_64' { 300 } else { 120 }
+	})
 	if !outcome.passed { return error('${outcome.reason}\n${outcome.tail.join('\n')}') }
 	println('HWTEST PASS managed-ssh (${arch}). Evidence in ${outcome.state}')
 }

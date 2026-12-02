@@ -78,6 +78,31 @@ fn state(verb string, expected string) ! {
 	if !result.contains('Managed OpenSSH listener ${expected}') { return error(result) }
 }
 
+fn capture_separate(argv []string) (int, string, string) {
+	mut command := os.new_process(argv[0])
+	defer { command.close() }
+	command.set_args(argv[1..])
+	command.set_redirect_stdio()
+	command.set_stdin_path('/dev/null')
+	command.run()
+	output := command.stdout_slurp()
+	diagnostics_output := command.stderr_slurp()
+	command.wait()
+	return command.code, output, diagnostics_output
+}
+
+fn require_status_json(running bool, profile_present bool) ! {
+	check_status_json([admin, 'services', 'ssh-status-json'], running, profile_present)!
+}
+
+fn check_status_json(argv []string, running bool, profile_present bool) ! {
+	code, output, diagnostics_output := capture_separate(argv)
+	expected := '{"version":1,"running":${running},"boot_profile_present":${profile_present}}\n'
+	if code != 0 || output != expected {
+		return error('unexpected SSH status JSON: ${output}${diagnostics_output}')
+	}
+}
+
 fn require_openssh(address string) ! {
 	mut client := net.dial_tcp(address)!
 	defer { client.close() or {} }
@@ -153,6 +178,8 @@ fn check_ordinary_denial() ! {
 		reload_direct := capture([system, 'ssh', 'reload'])
 		check := capture([admin, 'services', 'ssh-check'])
 		check_direct := capture([system, 'ssh', 'check'])
+		status_code, status_output, status_error := capture_separate([admin, 'services', 'ssh-status-json'])
+		status_direct := capture([system, 'ssh', 'status-json'])
 		enable := capture([admin, 'services', 'ssh-enable'])
 		disable := capture([system, 'ssh', 'disable'])
 		log := capture([diagnostics, 'show', '--system'])
@@ -162,6 +189,9 @@ fn check_ordinary_denial() ! {
 			&& reload_direct.exit_code != 0 && reload_direct.output.contains('only root')
 			&& check.exit_code != 0 && check.output.contains('not permitted')
 			&& check_direct.exit_code != 0 && check_direct.output.contains('only root')
+			&& status_code != 0 && status_output == '' && status_error.contains('not permitted')
+			&& status_direct.exit_code != 0 && status_direct.output.contains('only root')
+			&& !status_direct.output.contains('"running"')
 			&& enable.exit_code != 0 && enable.output.contains('not permitted')
 			&& disable.exit_code != 0 && disable.output.contains('only root')
 			&& log.exit_code != 0 && log.output.contains('require root') && !log.output.contains('sshd') {
@@ -395,11 +425,13 @@ fn exercise() ! {
 	}
 	help := checked([admin, 'help', 'services'])!
 	if !help.contains('services ssh-start') || !help.contains('services ssh-stop')
-		|| !help.contains('services ssh-reload') || !help.contains('services ssh-check') {
+		|| !help.contains('services ssh-reload') || !help.contains('services ssh-check')
+		|| '  services ssh-status-json' !in help.split_into_lines() {
 		return error('missing help')
 	}
 	os.write_file(config_path, 'Port 22244\n' + listener_config)!
 	state('status', 'stopped')!
+	require_status_json(false, false)!
 	missing_key := capture([admin, 'services', 'ssh-check'])
 	if missing_key.exit_code != 1 || missing_key.output.trim_space() != check_refused {
 		return error('standalone validation accepted missing host keys or exposed daemon output')
@@ -425,6 +457,7 @@ fn exercise() ! {
 	defer { capture([admin, 'services', 'ssh-stop']) }
 	state('start', 'running')!
 	state('status', 'running')!
+	require_status_json(true, false)!
 	initial_checks := [diagnosticlog.Kind.service_check_failed, .service_check_passed]
 	check_configuration_records(initial_checks)!
 	check_ordinary_denial()!
@@ -433,13 +466,14 @@ fn exercise() ! {
 	require_openssh(endpoint_v6)!
 	println('OpenSSH readiness covered both IPv4 and IPv6 listeners')
 	check_reload()!
+	require_status_json(true, false)!
 	state('stop', 'stopped')!
 	state('stop', 'stopped')!
 	state('status', 'stopped')!
 	require_closed(reloaded_endpoint)!
 	check_lifecycle_records()!
 	audit := os.read_file('/var/log/vinix/auth.log')!
-	for action in ['start', 'status', 'stop', 'reload', 'check'] {
+	for action in ['start', 'status', 'status-json', 'stop', 'reload', 'check'] {
 		if !audit.contains('uid=0 run system-ssh-${action} as root: exit 0') {
 			return error('missing audit outcome for ${action}')
 		}
@@ -456,6 +490,14 @@ fn exercise() ! {
 	profile := os.lstat(ssh_profile)!
 	if profile.uid != 0 || profile.mode & 0o777 != 0o600 { return error('saved SSH profile is not private') }
 	profile_bytes := os.read_file(ssh_profile)!
+	require_status_json(false, true)!
+	os.chmod(ssh_profile, 0o644)!
+	unsafe_status := capture([admin, 'services', 'ssh-status-json'])
+	os.chmod(ssh_profile, 0o600)!
+	if unsafe_status.exit_code != 1
+		|| unsafe_status.output.trim_space() != 'vinix-system: SSH file .vinix-ssh.json has unsafe ownership, permissions or size' {
+		return error('unexpected SSH status refusal (${unsafe_status.exit_code}): ${unsafe_status.output}')
+	}
 	check_configuration()!
 	if os.lstat(ssh_profile)!.inode != profile.inode || os.read_file(ssh_profile)! != profile_bytes {
 		return error('standalone validation rewrote the saved SSH profile')
@@ -502,7 +544,9 @@ fn check_after_reboot() ! {
 		authd.signal_term()
 		authd.wait()
 	}
+	require_status_json(false, true)!
 	checked([system, 'ssh', 'boot'])!
+	require_status_json(true, true)!
 	require_openssh(reloaded_endpoint)!
 	require_openssh(reloaded_endpoint_v6)!
 	require_closed(endpoint)!
@@ -511,19 +555,24 @@ fn check_after_reboot() ! {
 		|| !os.read_file(ssh_dropin)!.contains('PasswordAuthentication yes') {
 		return error('saved host identity or password setting changed after reboot')
 	}
-	checked(['/usr/bin/ssh', '-F', '/dev/null', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=3',
+	check_status_json(['/usr/bin/ssh', '-F', '/dev/null', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=3',
 		'-o', 'StrictHostKeyChecking=yes', '-o', 'HostKeyAlias=[127.0.0.1]:22244',
 		'-o', 'UserKnownHostsFile=/root/known_hosts', '-o', 'IdentitiesOnly=yes', '-i',
-		'/root/managed-client-key', '-p', '22245', 'root@127.0.0.1', '/bin/busybox true'])!
+		'/root/managed-client-key', '-p', '22245', 'root@127.0.0.1', admin, 'services',
+		'ssh-status-json'], true, true)!
+	println('SSH status JSON returned exact output over a pinned login')
 	// ssh-stop applies to this boot, and a restarted graphical manager must not
 	// undo it when it runs the same boot command again.
 	checked([system, 'ssh', 'stop'])!
 	checked([system, 'ssh', 'boot'])!
 	require_closed(reloaded_endpoint)!
+	require_status_json(false, true)!
 	checked([system, 'ssh', 'disable'])!
 	if os.exists('/root/.vinix-ssh.json') { return error('ssh-disable retained the saved profile') }
+	require_status_json(false, false)!
 	check_configuration_records([])!
 	println('SSH persistence kept the identity and settings after reboot')
+	println('SSH status JSON verified listener and profile across reboot')
 }
 
 fn qualify() ! {

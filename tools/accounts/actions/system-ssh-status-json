@@ -1,0 +1,5 @@
+description = Read managed OpenSSH status as JSON
+auth = admin
+exec = /usr/sbin/vinix-system
+arg = ssh
+arg = status-json

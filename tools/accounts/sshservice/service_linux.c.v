@@ -3,6 +3,7 @@ module sshservice
 
 import authclient
 import desktop.diagnosticlog
+import json2
 import os
 import time
 
@@ -52,6 +53,11 @@ const reload_request = u8(3)
 const invalid_configuration = u8(4)
 const reload_unavailable = u8(5)
 const configuration_error = 'OpenSSH configuration or host keys failed validation'
+struct ListenerStatus {
+	version              int = 1
+	running              bool
+	boot_profile_present bool
+}
 
 struct SocketAddress {
 mut:
@@ -349,8 +355,8 @@ fn start(boot bool) ! {
 }
 
 pub fn run(args []string) ! {
-	if args.len != 1 || args[0] !in ['status', 'check', 'start', 'stop', 'reload', 'enable', 'disable', 'boot'] {
-		return error('usage: vinix-system ssh status|check|start|stop|reload|enable|disable|boot')
+	if args.len != 1 || args[0] !in ['status', 'status-json', 'check', 'start', 'stop', 'reload', 'enable', 'disable', 'boot'] {
+		return error('usage: vinix-system ssh status|status-json|check|start|stop|reload|enable|disable|boot')
 	}
 	if args[0] == 'check' {
 		verify_configuration(true) or {
@@ -390,6 +396,15 @@ pub fn run(args []string) ! {
 		'reload' {
 			if !request(reload_request)! { return error('the managed OpenSSH listener is stopped') }
 			println('Managed OpenSSH listener reload requested')
+		}
+		'status-json' {
+			status := ListenerStatus{
+				running: request(status_request)!
+				boot_profile_present: boot_profile_present()!
+			}
+			line := json2.encode(status)
+			defer { unsafe { line.free() } }
+			println(line)
 		}
 		else {
 			if request(status_request)! {

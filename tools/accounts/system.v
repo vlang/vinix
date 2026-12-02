@@ -12,7 +12,7 @@
 //	vinix-system dns status|review-static|review-dhcp|apply-static|apply-dhcp
 //	vinix-system interfaces
 //	vinix-system routes
-//	vinix-system ssh status|check|start|stop|reload|enable|disable|boot
+//	vinix-system ssh status|status-json|check|start|stop|reload|enable|disable|boot
 module main
 
 import json2
@@ -185,6 +185,6 @@ fn main() {
 		C.sync()
 		return
 	}
-	eprintln('usage: vinix-system power off|restart|suspend | hostname NAME | hosts COMMAND | dns COMMAND | ipv4 COMMAND | interfaces | routes | ssh status|check|start|stop|reload|enable|disable|boot')
+	eprintln('usage: vinix-system power off|restart|suspend | hostname NAME | hosts COMMAND | dns COMMAND | ipv4 COMMAND | interfaces | routes | ssh status|status-json|check|start|stop|reload|enable|disable|boot')
 	exit(2)
 }
