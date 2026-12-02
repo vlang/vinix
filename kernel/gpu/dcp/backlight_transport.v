@@ -515,7 +515,7 @@ fn (mut transport RealTransport) allocate_shared(size u64) ?(u64, u64, u64) {
 	span := lib.align_up(size, real_dart_page_size)
 	physical, virtual := alloc_uncached(span) or { return none }
 	iova := transport.allocate_dcp_iova(span) or { return none }
-	if !transport.dcp_dart.map(iova, physical, span) {
+	if !transport.dcp_dart.map_new(iova, physical, span) {
 		return none
 	}
 	return physical, virtual, iova
@@ -750,7 +750,7 @@ fn (mut transport RealTransport) map_piodma(input u64, input_len u32, output u64
 	if buffer.disp_iova == 0 {
 		// PIODMA uses the same DVA chosen for this DCP allocation.
 		iova := buffer.dcp_iova
-		if !transport.disp_dart.map(iova, buffer.physical, buffer.size) {
+		if !transport.disp_dart.map_new(iova, buffer.physical, buffer.size) {
 			write_le32_at(output + 16, 5)
 			return true
 		}
@@ -824,7 +824,7 @@ fn (mut transport RealTransport) map_physical(input u64, input_len u32,
 		return true
 	}
 	iova := transport.allocate_dcp_iova(size) or { return true }
-	if !transport.dcp_dart.map(iova, physical, size) {
+	if !transport.dcp_dart.map_new(iova, physical, size) {
 		return true
 	}
 	transport.buffers[id] = RealBuffer{
@@ -875,7 +875,7 @@ fn (mut transport RealTransport) map_register(input u64, input_len u32,
 	}
 	size := lib.align_up(region.size, real_dart_page_size)
 	iova := transport.allocate_dcp_iova(size) or { return false }
-	if !transport.dcp_dart.map(iova, region.base, size) {
+	if !transport.dcp_dart.map_new(iova, region.base, size) {
 		return false
 	}
 	write_le64_at(output, iova)
@@ -1444,22 +1444,22 @@ fn initialise_real_backlight() bool {
 	for index, register in plan.registers {
 		transport.registers[index] = register
 	}
-	if !transport.dcp_dart.init_preserving() {
+	if !transport.dcp_dart.init_display_handoff() {
 		println('dcp-backlight: failed to initialize the DCP DART')
 		return false
 	}
-	if !transport.disp_dart.init_preserving() {
-		println('dcp-backlight: failed to adopt the locked display DART')
+	if !transport.disp_dart.init_display_handoff() {
+		println('dcp-backlight: failed to adopt the display DART')
 		return false
 	}
 	for mapping in plan.mappings {
-		if !transport.dcp_dart.map(mapping.iova, mapping.phys, mapping.size) {
+		if !transport.dcp_dart.map_reserved(mapping.iova, mapping.phys, mapping.size) {
 			println('dcp-backlight: failed to install a firmware DART mapping')
 			return false
 		}
 	}
 	for mapping in plan.display_mappings {
-		if !transport.disp_dart.map(mapping.iova, mapping.phys, mapping.size) {
+		if !transport.disp_dart.map_reserved(mapping.iova, mapping.phys, mapping.size) {
 			println('dcp-backlight: failed to preserve a PIODMA DART mapping')
 			return false
 		}
@@ -1487,6 +1487,10 @@ fn initialise_real_backlight() bool {
 		status := kio.mmin32(unsafe { &u32(coproc + real_asc_cpu_status) })
 		C.kprintf(c'dcp-backlight: RTKit boot failed (CPU control 0x%x -> 0x%x, CPU status 0x%x, mailbox A2I 0x%x I2A 0x%x)\n',
 			value, kio.mmin32(control), status, a2i, i2a)
+		dcp_fault, dcp_fault_iova := transport.dcp_dart.fault_status()
+		disp_fault, disp_fault_iova := transport.disp_dart.fault_status()
+		C.kprintf(c'dcp-backlight: DART status DCP 0x%x at IOVA 0x%llx, DISP 0x%x at IOVA 0x%llx\n',
+			dcp_fault, dcp_fault_iova, disp_fault, disp_fault_iova)
 		return false
 	}
 	if devcore.boot_flag('vinix.apple_dcp_modeset=', false) {

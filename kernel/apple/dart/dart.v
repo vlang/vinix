@@ -74,6 +74,12 @@ pub mut:
 	l1_table  &u64 = unsafe { nil }
 }
 
+enum MappingPolicy {
+	replace
+	reserved
+	unused
+}
+
 // Allocate `pages` contiguous kernel pages whose base is 16 KiB aligned, as the
 // DART table/descriptor format requires (the L1->L2 pointer masks the low 14
 // bits, so a merely 4 KiB-aligned table would be truncated).
@@ -141,17 +147,29 @@ pub fn (mut d DART) init() {
 // active table must instead be extended in place. On an unlocked DART this is
 // equivalent to init().
 pub fn (mut d DART) init_preserving() bool {
-	if d.read_reg(dart_config) & dart_config_lock == 0 {
+	return d.init_handoff(false)
+}
+
+// The internal DCP can still be running on an unlocked bootloader stream.
+// Keep its TTBR and leaf attributes as well as the locked display stream.
+pub fn (mut d DART) init_display_handoff() bool {
+	return d.init_handoff(true)
+}
+
+fn (mut d DART) init_handoff(adopt_unlocked bool) bool {
+	locked := d.read_reg(dart_config) & dart_config_lock != 0
+	tcr := d.read_reg(dart_tcr + u32(d.stream_id) * 4)
+	ttbr_offset := dart_ttbr_base + u32(d.stream_id) * dart_ttbrs_per_stream * 4
+	ttbr := d.read_reg(ttbr_offset)
+	translating := tcr & dart_tcr_translate_enable != 0 && tcr & dart_tcr_bypass == 0
+	if !locked && (!adopt_unlocked || !translating || ttbr & dart_ttbr_valid == 0) {
 		d.init()
 		return true
 	}
-	tcr := d.read_reg(dart_tcr + u32(d.stream_id) * 4)
-	if tcr & dart_tcr_translate_enable == 0 || tcr & dart_tcr_bypass != 0 {
+	if !translating {
 		C.printf(c'dart: locked stream %u is not translating\n', d.stream_id)
 		return false
 	}
-	ttbr_offset := dart_ttbr_base + u32(d.stream_id) * dart_ttbrs_per_stream * 4
-	ttbr := d.read_reg(ttbr_offset)
 	if ttbr & dart_ttbr_valid == 0 {
 		C.printf(c'dart: locked stream %u has no TTBR0\n', d.stream_id)
 		return false
@@ -162,14 +180,35 @@ pub fn (mut d DART) init_preserving() bool {
 	}
 	// Ensure the reserved bootloader table has a Normal-memory CPU mapping.
 	memory.map_uncached(root_phys, dart_page_size)
-	d.l1_table = unsafe { &u64(root_phys) }
+	if u64(d.l1_table) != root_phys {
+		memory.pmm_free(voidptr(d.l1_table), dart_l1_pages)
+		d.l1_table = unsafe { &u64(root_phys) }
+	}
+	if !locked {
+		d.write_reg(dart_enabled_streams, d.read_reg(dart_enabled_streams) | (u32(1) << d.stream_id))
+	}
 	d.flush_tlb()
-	C.printf(c'dart: adopted locked stream %u TTBR0 at 0x%llx\n', d.stream_id, root_phys)
+	C.kprintf(c'dart: adopted stream %u TTBR0 at 0x%llx (locked=%u)\n', d.stream_id,
+		root_phys, u32(locked))
 	return true
 }
 
 // Map an IOVA range to physical addresses
 pub fn (mut d DART) map(iova u64, phys u64, size u64) bool {
+	return d.map_range(iova, phys, size, .replace)
+}
+
+// Keep any existing leaf for this reserved region, including firmware attributes.
+pub fn (mut d DART) map_reserved(iova u64, phys u64, size u64) bool {
+	return d.map_range(iova, phys, size, .reserved)
+}
+
+// A mapping Vinix owns and can later remove must start at unused IOVAs.
+pub fn (mut d DART) map_new(iova u64, phys u64, size u64) bool {
+	return d.map_range(iova, phys, size, .unused)
+}
+
+fn (mut d DART) map_range(iova u64, phys u64, size u64, policy MappingPolicy) bool {
 	d.lock.acquire()
 	defer {
 		d.lock.release()
@@ -188,7 +227,15 @@ pub fn (mut d DART) map(iova u64, phys u64, size u64) bool {
 		va := iova + i * dart_page_size
 		pa := phys + i * dart_page_size
 
-		if !d.map_page(va, pa) {
+		if !d.map_page(va, pa, policy) {
+			if policy == .unused {
+				for previous := u64(0); previous < i; previous++ {
+					d.unmap_page(iova + previous * dart_page_size)
+				}
+			}
+			if i != 0 {
+				d.flush_tlb()
+			}
 			return false
 		}
 	}
@@ -197,7 +244,7 @@ pub fn (mut d DART) map(iova u64, phys u64, size u64) bool {
 	return true
 }
 
-fn (mut d DART) map_page(iova u64, phys u64) bool {
+fn (mut d DART) map_page(iova u64, phys u64, policy MappingPolicy) bool {
 	l1_idx := (iova >> 25) & u64(dart_l1_entries - 1)
 	l2_idx := (iova >> dart_page_shift) & u64(dart_l2_entries - 1)
 
@@ -226,6 +273,15 @@ fn (mut d DART) map_page(iova u64, phys u64) bool {
 
 	// Set L2 (leaf) entry
 	l2_p := unsafe { &u64(u64(l2_table) + higher_half) }
+	existing := unsafe { l2_p[l2_idx] }
+	if policy != .replace && existing & dart_pte_valid != 0 {
+		if policy == .reserved && existing & dart_pte_address_mask == phys {
+			return true
+		}
+		C.kprintf(c'dart: stream %u already maps IOVA 0x%llx to 0x%llx\n', d.stream_id,
+			iova, existing & dart_pte_address_mask)
+		return false
+	}
 	unsafe {
 		l2_p[l2_idx] = (phys & dart_pte_address_mask) | dart_leaf_flags
 	}
@@ -308,4 +364,12 @@ pub fn (d &DART) translate(iova u64) ?u64 {
 	}
 
 	return (l2_entry & dart_pte_address_mask) | (iova & dart_page_mask)
+}
+
+pub fn (d &DART) fault_status() (u32, u64) {
+	status := d.read_reg(dart_err_status)
+	if status & (u32(1) << 31) == 0 {
+		return status, 0
+	}
+	return status, (u64(d.read_reg(dart_err_addrh)) << 32) | d.read_reg(dart_err_addrl)
 }
