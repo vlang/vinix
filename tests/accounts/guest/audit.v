@@ -231,6 +231,7 @@ fn qualify_audit_commands(mut t Test, db accountcore.Database, alex accountcore.
 	t.check(audit.contains('uid=${alex.uid} run system-audit-flush as alex: exit 0')
 		&& audit.contains('uid=${sam.uid} run system-audit-flush: denied'),
 		'the authentication log attributes both flush decisions')
+	qualify_live_collector(mut t, log)
 }
 
 fn probe_audit_flush() int {
@@ -238,4 +239,40 @@ fn probe_audit_flush() int {
 		'system-audit-flush'.bytes(), []u8{}, []u8{}) or { return 1 }
 	defer { response.close() }
 	return if response.code == authproto.status_denied { 0 } else { 2 }
+}
+
+fn wait_collected(mut process os.Process, path string, sequence u64) bool {
+	needle := ' seq=${sequence} '
+	for _ in 0 .. 200 {
+		if !process.is_alive() { return false }
+		if read_text(path).contains(needle) || read_text(path + '.1').contains(needle) { return true }
+		C.usleep(10_000)
+	}
+	return false
+}
+
+fn qualify_live_collector(mut t Test, log string) {
+	binary := '/usr/sbin/vinix-security-events'
+	mut process := os.new_process(binary)
+	defer {
+		if process.is_alive() { process.signal_term(); process.wait() }
+		process.close()
+	}
+	process.set_args(['--interval-ms', '10'])
+	process.run()
+	if !t.check(process.pid > 0, 'could not start continuous collection') { return }
+	C.sethostname(c'audit-live-first', 16)
+	first := events_now(mut t).total
+	if !t.check(wait_collected(mut process, log, first), 'continuous collector saved the first event') { return }
+	moved := binary + '.moved-for-test'
+	os.rename(binary, moved) or {
+		t.check(false, 'could not move the running collector in the test image')
+		return
+	}
+	defer { os.rename(moved, binary) or { t.check(false, 'could not restore the test executable') } }
+	C.usleep(1_000_000)
+	C.sethostname(c'audit-live-next', 15)
+	next := events_now(mut t).total
+	t.check(next > first && wait_collected(mut process, log, next),
+		'collector kept its PID and collected after replacing its image through the moved inode')
 }

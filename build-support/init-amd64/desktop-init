@@ -27,6 +27,9 @@ fi
 if [ -x /usr/libexec/vinix-security-audit-supervise ]; then
 	/usr/libexec/vinix-security-audit-supervise </dev/null &
 fi
+if [ -x /usr/sbin/vinix-security-events ]; then
+	/usr/sbin/vinix-security-events </dev/null &
+fi
 if [ -x /usr/libexec/vinix-diagnostics-boot ]; then
 	/usr/libexec/vinix-diagnostics-boot </dev/null &
 fi

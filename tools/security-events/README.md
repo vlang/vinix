@@ -50,9 +50,9 @@ A service reports by writing one line, `<pid> <0|1> <label>`, as root with
 
 ## The collector
 
-The desktop image packages the collector. An administrator can run these
-commands locally or through an SSH terminal with the same authentication
-and audit rules as other `vinix-admin` actions.
+The desktop image starts continuous collection during desktop boot. An
+administrator can run these commands locally or through an SSH terminal
+with the same authentication and audit rules as other `vinix-admin` actions.
 
     vinix-admin services audit-status
     vinix-admin services audit-flush
@@ -66,9 +66,12 @@ before printing the updated watermark. Records generated after that sample
 are collected on a later pass, including the flush action's own outcome.
 
 Root can run `vinix-security-events --once` for a quiet pass or
-`vinix-security-events` for continuous collection. In continuous mode it
-reads the snapshot four times a second. Each pass appends what is new to
-`/var/log/vinix-audit/events.log`, one line a record, and syncs the file
+`vinix-security-events` for continuous collection on another root. In
+continuous mode it reads at most 256 KiB per snapshot, four times a second.
+After 32 polls it reloads the running executable in the same process and
+picks up its cursor from the private log. This resets the heap of the static
+collector and applies changes from `/etc/vinix/audit.conf`. Each pass appends
+new records to `/var/log/vinix-audit/events.log` and syncs the file
 before it counts a record as kept. Collectors and flush requests serialize
 each append and rotation using the private log directory. On a system image
 that directory is root-owned with mode `0700`.
@@ -109,7 +112,7 @@ decision, and these three numbers are the only place it is made.
   tamper-evident one: there is no chaining, no signing and no copy elsewhere.
 - Between two passes the kernel keeps 256 records. A burst larger than that
   is partly lost, and said to be.
-- Continuous collection starts when root runs `vinix-security-events`.
+- Logs survive a reboot when the filesystem backing `/var/log` persists.
 - The log's lines are this tool's own format, not Linux's audit format;
   `ausearch` and its like do not read it.
 
@@ -123,6 +126,20 @@ what it refuses. It also checks aggregate status, concurrent flushes, and
 watermark recovery after an interrupted rotation. The `audit` scenario of
 [`tests/accounts`](../../tests/accounts/README.md) boots a kernel and checks
 the real stream, collector and authenticated administrator commands.
+
+The desktop boot fixture runs the actual desktop init and installs an
+observer in place of the graphical session manager. The observer generates
+one privileged event and checks its presence and privacy in the log
+created by init's collector.
+
+```sh
+v -path '@vlib|@vmodules|.|tests/hardware-platform' run tests/security-events-boot/run.v \
+    x86_64 /path/to/kernel /path/to/collector /path/to/alpine/bin/busybox /path/to/new-state
+```
+
+For AArch64, pass `aarch64` and the linked native desktop init in place of
+BusyBox. The fixture stages the matching musl loader when the supplied
+BusyBox has one next to its Alpine root's `bin` directory.
 
 ## Qualification
 

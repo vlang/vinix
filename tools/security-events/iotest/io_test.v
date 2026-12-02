@@ -7,6 +7,7 @@
 module main
 
 import os
+import time
 
 const boot = '00112233445566778899aabbccddeeff'
 
@@ -31,6 +32,82 @@ fn command(dir string, operation string) os.Result {
 	return os.exec([os.join_path(dir, 'collector'), operation, '--source', os.join_path(dir,
 		'source'), '--directory', os.join_path(dir, 'log'), '--settings',
 		os.join_path(dir, 'audit.conf')])
+}
+
+fn replace_fixture_file(path string, text string) ! {
+	os.write_file(path + '.new', text)!
+	os.rename(path + '.new', path)!
+}
+
+fn wait_for_log(mut process os.Process, path string, last int) bool {
+	for _ in 0 .. 200 {
+		if !process.is_alive() { return false }
+		if text := os.read_file(path) {
+			if text.contains(' seq=${last} ') { return true }
+		}
+		time.sleep(10 * time.millisecond)
+	}
+	return false
+}
+
+fn test_continuous_collector_reopens_settings_in_place() ! {
+	dir := os.join_path(os.temp_dir(), 'vinix-events-restart-${os.getpid()}')
+	os.mkdir(dir, mode: 0o700)!
+	defer { os.rmdir_all(dir) or {} }
+	binary := os.join_path(dir, 'collector')
+	built := os.exec([@VEXE, '-cc', 'cc', '-gc', 'none', '-manualfree', '-o', binary,
+		os.join_path(os.dir(os.dir(@FILE)), 'events.v')])
+	assert built.exit_code == 0, built.output
+	source := os.join_path(dir, 'source')
+	settings := os.join_path(dir, 'audit.conf')
+	log_dir := os.join_path(dir, 'log')
+	log := os.join_path(log_dir, 'events.log')
+	os.write_file(source, snapshot_text(256, 256))!
+	assert command(dir, '--status').exit_code == 0
+	overlong := snapshot_text(256, 256) + 'x'.repeat(256 * 1024)
+	replace_fixture_file(source, overlong)!
+	assert command(dir, '--flush').output.contains('exceeds 262144 bytes')
+	assert !os.exists(log)
+	replace_fixture_file(source, snapshot_text(256, 256))!
+	mut process := os.new_process(binary)
+	defer {
+		if process.is_alive() {
+			process.signal_term()
+			process.wait()
+		}
+		process.close()
+	}
+	process.set_args(['--source', source, '--directory', log_dir, '--settings', settings,
+		'--interval-ms', '10'])
+	process.run()
+	assert process.pid > 0 && wait_for_log(mut process, log, 256)
+	pid := process.pid
+
+	// A restarted executable rereads configuration while keeping its PID.
+	// The earlier large batch stays in the previous slot after it rotates.
+	replace_fixture_file(settings, 'max_bytes = 4096\n')!
+	time.sleep(750 * time.millisecond)
+	replace_fixture_file(source, snapshot_text(257, 256))!
+	assert wait_for_log(mut process, log, 257)
+	assert process.pid == pid && process.is_alive()
+	previous := os.read_file(log + '.1')!
+	assert previous.split_into_lines().len == 257
+	assert previous.contains(' seq=256 ')
+	assert !os.read_file(log)!.contains(' seq=256 ')
+
+	replace_fixture_file(source, snapshot_text(258, 256))!
+	assert wait_for_log(mut process, log, 258)
+	mut peak_kib := 0
+	for _ in 0 .. 60 {
+		time.sleep(25 * time.millisecond)
+		sample := os.exec(['ps', '-o', 'rss=', '-p', pid.str()])
+		assert sample.exit_code == 0, sample.output
+		rss := sample.output.trim_space().int()
+		if rss > peak_kib { peak_kib = rss }
+	}
+	println('continuous collector: peak ${peak_kib} KiB during 60 samples with a full ring')
+	assert peak_kib > 0 && peak_kib < 64 * 1024
+	assert os.read_file(log)!.split_into_lines().len == 2
 }
 
 fn test_status_and_concurrent_flush() ! {

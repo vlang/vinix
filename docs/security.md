@@ -227,6 +227,7 @@ three settings an administrator can read. The same page lists what is not
 recorded -- ordinary permission failures, pledge and unveil violations and
 what a confined domain was allowed. Administrators can inspect collection
 progress and flush the latest snapshot through `vinix-admin services`.
+Desktop boot starts continuous collection on the packaged image.
 
 ## x86 speculation controls
 

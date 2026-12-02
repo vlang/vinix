@@ -121,6 +121,9 @@ pub fn parse_snapshot(text string) !Snapshot {
 	if text[text.len - 1] != `\n` {
 		return error('snapshot does not end with a line')
 	}
+	if text.count('\n') > max_events + 2 {
+		return error('too many lines in the snapshot')
+	}
 	lines := text[..text.len - 1].split('\n')
 	if lines.len < 2 || !lines[0].starts_with('version=1 ') || !lines[1].starts_with('# ') {
 		return error('not a version 1 snapshot')

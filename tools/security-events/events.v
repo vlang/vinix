@@ -41,12 +41,14 @@ fn C.fchmod(fd int, mode u32) int
 fn C.ftruncate(int, u64) int
 fn C.flock(fd int, operation int) int
 fn C.openat(int, &char, int, ...int) int
+fn C.execv(&char, &&char) int
 fn C.usleep(microseconds u32) int
 fn C.geteuid() u32
 
 const kernel_source = '/proc/security_events'
 const log_directory = '/var/log/vinix-audit'
 const settings_path = '/etc/vinix/audit.conf'
+const collection_rounds = 32
 
 struct Collector {
 	source    string
@@ -61,6 +63,29 @@ fn fail(message string) {
 
 fn (c &Collector) log_path() string {
 	return os.join_path(c.directory, 'events.log')
+}
+
+// Proc snapshots have no useful stat size. Read at most one byte beyond
+// the format limit so a bad source cannot grow the collector's heap.
+fn read_bounded(path string, limit int) !string {
+	fd := C.open(path.str, C.O_RDONLY | C.O_NOFOLLOW | C.O_NONBLOCK | C.O_CLOEXEC)
+	if fd < 0 { return error('cannot open ${path}') }
+	defer { C.close(fd) }
+	mut info := C.stat{}
+	if C.fstat(fd, &info) != 0 || info.st_mode & 0o170000 != 0o100000 {
+		return error('${path} must be a regular file')
+	}
+	buffer := []u8{len: limit + 1}
+	defer { unsafe { buffer.free() } }
+	mut used := 0
+	for used < buffer.len {
+		count := C.read(fd, unsafe { &u8(buffer.data) + used }, uint(buffer.len - used))
+		if count < 0 && C.errno == C.EINTR { continue }
+		if count < 0 { return error('cannot read ${path}') }
+		if count == 0 { return unsafe { tos(buffer.data, used).clone() } }
+		used += int(count)
+	}
+	return error('${path} exceeds ${limit} bytes')
 }
 
 // The directory inode is also the lock, covering both log slots during rotation.
@@ -171,7 +196,8 @@ fn (c &Collector) sample(write bool) !(eventcore.Snapshot, eventcore.Cursor) {
 	dir := c.lock_directory(write)!
 	defer { if dir >= 0 { C.close(dir) } }
 	cursor := read_cursor(dir)!
-	text := os.read_file(c.source) or { return error('cannot read ${c.source}') }
+	text := read_bounded(c.source, eventcore.max_snapshot)!
+	defer { unsafe { text.free() } }
 	snapshot := eventcore.parse_snapshot(text) or { return error('${c.source}: ${err.msg()}') }
 	if !write { return snapshot, cursor }
 	lines, next := eventcore.advance(cursor, snapshot, time.now().unix())
@@ -259,7 +285,12 @@ fn main() {
 		if info.get_filetype() != .regular || info.mode & 0o022 != 0 || (owned && info.uid != 0) {
 			fail("${settings} is not root's alone")
 		}
-		retention = eventcore.parse_retention(os.read_file(settings) or { '' }) or {
+		config := read_bounded(settings, 4096) or {
+			fail(err.msg())
+			return
+		}
+		defer { unsafe { config.free() } }
+		retention = eventcore.parse_retention(config) or {
 			fail('${settings}: ${err.msg()}')
 			return
 		}
@@ -277,11 +308,26 @@ fn main() {
 		if mode != '--once' { print_status(snapshot, cursor) }
 		return
 	}
-	for {
+	for _ in 0 .. collection_rounds {
 		_, _ = collector.sample(true) or {
 			eprintln('vinix-security-events: ${err.msg()}')
 			eventcore.Snapshot{}, eventcore.Cursor{}
 		}
 		C.usleep(u32(interval) * 1000)
 	}
+	restart_collection()
+}
+
+// The static collector has no garbage collector. An in-place exec bounds
+// allocations between restarts, preserves the PID and reopens the saved
+// cursor on the next pass. Linux's executable link selects the same
+// executable inode even when its installed name has moved.
+fn restart_collection() {
+	image := $if linux { '/proc/self/exe' } $else { os.executable() }
+	if !image.starts_with('/') { fail('cannot resolve the collector executable') }
+	mut argv := []&char{cap: os.args.len + 1}
+	for arg in os.args { argv << &char(arg.str) }
+	argv << &char(unsafe { nil })
+	C.execv(image.str, argv.data)
+	fail('cannot restart collection: ${os.last_error()}')
 }
