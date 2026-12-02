@@ -3054,7 +3054,10 @@ records the native workflows and the remaining acceptance gates.
   across two cold boots from the managed qcow2 disk. A
   [disk-installed ARM64 Vinix host](tests/development/vm-installed-host.md#qualification-on-2-december-2026)
   installed Alpine as UID/GID 1000 and reused the same managed disk across
-  two cold boots of the Vinix host. The
+  two cold boots of the Vinix host. Its
+  [guest integration check](tests/development/vm-installed-host.md#guest-integration-on-2-december-2026)
+  verified the Alpine guest agent, a loopback-only forward and SSH that
+  refused connections without a key and accepted the pinned key. The
   [Alpine guest integration check](tools/development/virtual-machines.md#alpine-guest-integration-check)
   passed read-only 9p, guest-agent queries and authenticated loopback SSH on
   both guest architectures in macOS-hosted QEMU. The
