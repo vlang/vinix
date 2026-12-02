@@ -81,3 +81,18 @@ the exact admin dispatch source used during the run. The sibling
 `section18-interface-inventory.STw6Vz.inventory.json` was recorded and
 independently checked against the complete workspace. Its SHA-256 is
 `a408362665d4c7080a38a94a91e98f39577d5f3123e04ab391278a19b37be92c`.
+
+### Route inventory qualification
+
+Revision `0aa184f39` passed the native decoder and admin dispatch tests,
+plus three QEMU scenarios on each architecture. The guests invoked the
+installed commands as UID 1000. Configured Ethernet reported the connected
+`10.0.2.0/28` route and default gateway `10.0.2.3`. Loopback and
+unconfigured Ethernet stayed visible with empty route arrays. Native
+fixtures checked IPv6 decoding and excluded routes with unsupported
+next-hop attributes.
+
+The retained workspace `~/.local/state/vinix/section18-routes.TJx5hp`
+contains source, binary and kernel pins, boot media and serial output.
+The independently checked sibling inventory has SHA-256
+`8015117b4ef091b883296db746c276a51b5ed1811c3b6988a6ca3b6d50fb302f`.
