@@ -216,3 +216,28 @@ The staged tools, source patch, boot input digests and full workspaces are in
 Its SHA-256 is `66899226c153e7d5914f36ca86625fcebf3c4dfdfc346f9bc85b515f8d021104`.
 A full comparison of the decoded archive verified every path, file's bytes,
 type, mode and link target against the original workspace.
+
+### Collector JSON status qualification
+
+Revision `789c2e727` passed the `audit` scenario on AArch64 HVF and x86-64 TCG
+with kernels from `14021c7db`. An authenticated administrator read one JSON
+object with the current boot, consistent sequence counts, and running or
+stopped state. The guests checked authorization, liveness across in-place
+restarts, and caller attribution. The native tests checked exact JSON with a
+missing log, recovery from a rotated slot, and reset of the watermark when the
+saved cursor came from another boot. All seven native test files passed.
+
+The original guest fixture expected the complete authentication label in the
+kernel stream. Both replays passed after the fixture checked the kernel's
+40-byte label separately from the full caller and outcome in the private
+authentication log.
+
+The production account stager copied the exact shipped action and built the
+static administrator and collector binaries for both architectures with
+`--include-security-events`. Both desktop init fixtures started those collector
+binaries, reported them running, and recorded a private event.
+
+The archive matched the complete retained workspace, including the original
+attempts, final account and desktop boot runs, binaries and input hashes. It
+is `~/.local/state/vinix/section18-audit-status-json.hlHeTi.tar.gz` with
+SHA-256 `758fa408433531d3b0b2f7cb114522b7408da48f50e89786c1696242d9b0aad1`.

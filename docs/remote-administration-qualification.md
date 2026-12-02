@@ -310,6 +310,14 @@ checked the descriptor identity across migration and namespace boundaries.
 The AArch64 app built and published to the guest-sync store.
 [Activity Monitor live group counts](../tests/activity-monitor/README.md#live-group-count-qualification)
 
+The Groups view shows how many live groups descend from the selected
+cgroup. Both guest architectures checked the count as groups were created
+and removed, read it from an ordinary account's cgroup namespace, and
+refused a same-device substituted file. Native Activity Monitor tests
+checked measured zero and unavailable values. The AArch64 graphics guest
+installed the exact build published by the standard sync hook.
+[Activity Monitor descendant group qualification](../tests/activity-monitor/README.md#group-descendant-count-qualification)
+
 Both guests verified hierarchical CPU time through the kernel cgroup
 controller, including CPU use retained after a descendant exited. The
 descriptor checks refused a mounted substitute for the statistic. The
@@ -489,6 +497,13 @@ On AArch64 and x86-64, authenticated status reported the collector running
 through in-place restarts and stopped after termination. Both guests refused
 a duplicate background process. Both desktop init fixtures reported the
 boot-started collector running. [Collector lifecycle qualification](../tools/security-events/README.md#collector-status-qualification)
+
+`vinix-admin services audit-status-json` reports the collector's liveness,
+kernel sequence counts and current-boot log watermark. Both account guests
+checked the read-only command through the authenticated action and tracked
+the running state across an in-place restart and shutdown. Native tests
+verified recovery of the previous log slot and handling of an old boot cursor.
+[Collector JSON status qualification](../tools/security-events/README.md#collector-json-status-qualification)
 
 The process-inspection scenario for revision `c717b1d02` also passed on
 both architectures. It checked help discovery, sampling the caller's own
@@ -1023,6 +1038,12 @@ licenses for 147 Alpine runtime APKs. The unbooted ISO fixture matched
 Hyprland and foot to their APKs and recorded the rebuilt Aquamarine backend
 with its own image digest.
 [Hyprland verification](alpine-userland-provenance.md#hyprland-verification)
+
+The AArch64 Docker layer records the resolved runtime APKs and the BusyBox
+APK used in the offline test image. The dedicated ISO fixture verified
+five installed runtime binaries and the nested BusyBox executable against
+their APKs, and separately hashed the launcher and generated test image.
+[Docker runtime verification](alpine-userland-provenance.md#docker-runtime-verification)
 
 The system update reviewer passed for both signed fixture architectures.
 It checked the exact release tag and source commit, matched the whole ISO and
