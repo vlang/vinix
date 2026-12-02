@@ -664,3 +664,20 @@ The source patch, guest binaries and workspaces, kernels and build logs are
 retained in `~/.local/state/vinix/section18-first-frame.n1RxJv`. The verified
 sibling `.inventory.json` has SHA-256
 `b07af0ffc2f02a3d974c9f9ed21731589d64a6409094c0d687b182e9c1838d1f`.
+
+### Process failure export qualification
+
+Revision `430ab3110` passed `process-diagnostics` on AArch64 HVF and
+x86-64 TCG with the retained `14021c7db` kernels. The privileged reader
+counted the root fixture's nonzero exit and fatal signal. UID 1000 saw an
+empty result before its own failures, then counted exactly its nonzero exit
+and SIGKILL through `vinix-admin`. Equal uptime bounds selected just the
+signal death. Both commands refused attempts to override the caller's scope.
+The guest checked the export against its counts-only JSON schema.
+
+All five native diagnostics and admin CLI test files passed with the regular
+build and with AddressSanitizer and UndefinedBehaviorSanitizer. The source
+patch, guest binaries, kernels and logs are retained in
+`~/.local/state/vinix/section18-failure-export.lLWpdT/proof`. The verified
+`proof.inventory.json` beside it has SHA-256
+`4c8e763b20e7f384535f295dc7536638f7ac68314527fe358189b5ecaae91195`.

@@ -33,6 +33,13 @@ x86-64 guests. Unmodified LibVNCClient 0.9.15 passed a native round trip.
 The socket checks covered one-shot consent, bounds, and revocation.
 [Unicode clipboard qualification](remote-screen-sharing.md#verification)
 
+The local sharing panel can cancel a pending outgoing clipboard transfer.
+The compositor and both guest architectures verified that canceling a
+queued send preserves video and an independently approved incoming transfer.
+The socket fixture also verified viewer disconnect when a packet was
+already partly transmitted.
+[Clipboard send cancellation qualification](remote-screen-sharing.md#clipboard-send-cancellation-qualification)
+
 The stock LibVNCClient `ppmtest` client on the macOS QEMU host connected to
 the AArch64 guest through packaged OpenSSH, waited for local consent,
 matched the captured frame against the compositor, and saw EOF at Super+L
@@ -139,6 +146,12 @@ Both architectures also passed tests for retained signal deaths and nonzero
 exits. The report used the existing process-inspection checks to exclude
 foreign and non-dumpable tasks, and journal export stayed private.
 [Retained failure reports](system-diagnostics.md#review-recent-process-failures)
+
+`vinix-admin diagnostics export-failures` reports shareable counts of
+permitted process failures from the current boot. Both guest architectures
+verified UID isolation and a direct-command export that selects a single
+signal with inclusive uptime bounds.
+[Process failure export qualification](system-diagnostics.md#process-failure-export-qualification)
 
 Both guest architectures captured a real faulting user instruction and
 matched it to the exit accounting identity. A non-dumpable fault and a
@@ -624,6 +637,12 @@ The offline replays of both architecture captures report introduced,
 resolved and changed drift.
 [Offline audit comparison verification](fleet-deployment.md#offline-audit-comparison-verification)
 
+`vinix-fleet apply-all` checks the complete approved inventory before
+contacting hosts, then applies the exact review in host alias order.
+Both packaged OpenSSH guest pairs verified stop-on-failure reporting and
+recovery with a new review after a partial rollout.
+[Ordered rollout verification](fleet-deployment.md#ordered-rollout-verification)
+
 Each guest architecture also exercised directory review across two pinned
 packaged OpenSSH guests and a TLS-verified OpenLDAP endpoint. The hosts
 audited their inventories under their respective administrator identities
@@ -744,6 +763,11 @@ The AArch64 nested QEMU stage recorded 56 source APKs. The ISO fixture
 matched both QEMU executables, omitted a deliberately replaced X11 library
 from the APK matches, and recorded the copied host firmware separately.
 [Nested QEMU system verification](alpine-userland-provenance.md#nested-qemu-system-verification)
+
+Both production V layers recorded the four Alpine TinyCC APKs and their
+declared licenses. The unbooted ISO fixtures matched the original package
+files and recorded the patched header separately in the file inventory.
+[TinyCC verification](alpine-userland-provenance.md#tinycc-verification)
 
 The system update reviewer passed for both signed fixture architectures.
 It checked the exact release tag and source commit, matched the whole ISO and
