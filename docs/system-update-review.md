@@ -336,6 +336,16 @@ keeps the current trial guest running. To make the candidate the default for
 future boots, review and select a persistent template separately.
 [Verify health and select the next template](iso-partition-install.md#verify-health-and-select-the-next-template)
 
+The native checks for revision `5873a83aa` exercised late and duplicate
+confirmation, replacement of the state directory, and a timely marker read
+after the deadline. The trial command refused a window too short for three
+samples before opening the inputs. The existing loopback OpenSSH fixture
+also passed the standalone observer's cadence, replay and trust checks.
+The tool, logs and input pins are in
+`~/.local/state/vinix/section18-slot-confirmation.d5YIcm`. Its verified sibling
+inventory has SHA-256
+`0677b2681ee6710c92db45d1ea104115fad69b22e964d9c301956a2536e85471`.
+
 ## Qualification
 
 The focused test requires `ssh-keygen` and `xorriso`. It signs disposable ISO
