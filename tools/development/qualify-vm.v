@@ -8,56 +8,8 @@ import net.unix
 import os
 import sourcecommand
 import time
+import tools.development.vmfixture.guestsetup
 import vmcore
-
-const share_proof = 'vinix-guest-share\n'
-const guest_setup = r'#!/bin/sh
-set -eu
-test "$(cat /mnt/vinix/share-proof)" = vinix-guest-share
-if (printf bad > /mnt/vinix/share-proof) 2>/tmp/vinix-write-error; then
-    exit 1
-fi
-grep -F "Read-only file system" /tmp/vinix-write-error
-apk --no-network --repositories-file /dev/null -X /mnt/vinix/repo/main \
-    -X /mnt/vinix/repo/community add --no-progress qemu-guest-agent openssh-server
-modprobe virtio_console
-for entry in /sys/class/virtio-ports/*; do
-    if test "$(cat "$entry/name")" = org.qemu.guest_agent.0; then
-        agent_device="/dev/${entry##*/}"
-        break
-    fi
-done
-test -c "$agent_device"
-qemu-ga --daemon --path="$agent_device" \
-    --allow-rpcs=guest-sync-delimited,guest-ping,guest-info,guest-get-osinfo,guest-network-get-interfaces
-
-interface=$(ls /sys/class/net | grep -vx lo)
-ip link set "$interface" up
-udhcpc -i "$interface" -q -n -t 4
-adduser -D vmcheck
-printf "vmcheck:%s\n" "$(head -c 32 /dev/urandom | base64)" | chpasswd
-mkdir -m 700 /home/vmcheck/.ssh
-cp /mnt/vinix/client.pub /home/vmcheck/.ssh/authorized_keys
-chmod 600 /home/vmcheck/.ssh/authorized_keys
-chown -R vmcheck:vmcheck /home/vmcheck/.ssh
-mkdir -p /run/sshd
-cp /mnt/vinix/host /run/sshd/host
-chmod 600 /run/sshd/host
-/usr/sbin/sshd -f /mnt/vinix/sshd_config
-'
-const sshd_config = 'HostKey /run/sshd/host\nAllowUsers vmcheck\nPermitRootLogin no\n' +
-	'PasswordAuthentication no\nKbdInteractiveAuthentication no\nAuthenticationMethods publickey\n' +
-	'DisableForwarding yes\nPermitTTY no\n'
-
-struct GuestCommand {
-	name    string
-	enabled bool
-}
-
-struct AgentInfo {
-	version            string
-	supported_commands []GuestCommand
-}
 
 fn command(argv []string, timeout f64) !string {
 	result := sourcecommand.capture(argv, os.environ(), timeout, 65536, unsafe { nil })!
@@ -112,32 +64,19 @@ fn prepare_guest(mut owner os.Process, cli string, config vmcore.Config, state s
 	wait_serial(mut owner, mut serial, state, 'localhost login:', 150)!
 	serial.write_string('root\r')!
 	wait_serial(mut owner, mut serial, state, 'localhost:~#', 10)!
-	serial.write_string('modprobe 9pnet_virtio && mkdir -p /mnt/vinix && ' +
-		'mount -t 9p -o trans=virtio,version=9p2000.L vinix-share /mnt/vinix && ' +
-		'sh /mnt/vinix/setup && printf "VINIX_GUEST_SETUP_%s\\n" OK ' +
+	serial.write_string(guestsetup.mount + ' && printf "VINIX_GUEST_SETUP_%s\\n" OK ' +
 		'|| printf "VINIX_GUEST_SETUP_%s\\n" FAILED\r')!
 	wait_serial(mut owner, mut serial, state, 'VINIX_GUEST_SETUP_OK', 120)!
 }
 
 fn check_agent(cli string, root string, state string) ! {
 	mut results := map[string]string{}
-	for action in ['guest-ping', 'guest-info', 'guest-osinfo', 'guest-network'] {
+	for action in guestsetup.queries {
 		results[action] = command([cli, action, state], 10)!
 		os.write_file('${root}/${action}.json', results[action] + '\n')!
 	}
-	info := json2.decode[AgentInfo](results['guest-info'])!
-	operating_system := json2.decode[map[string]json2.Any](results['guest-osinfo'])!
-	interfaces := json2.decode[[]map[string]json2.Any](results['guest-network'])!
-	if json2.decode[map[string]json2.Any](results['guest-ping'])!.len != 0 || info.version == ''
-		|| operating_system['id']!.str() != 'alpine' || interfaces.len < 2 {
-		return error('unexpected Alpine guest capabilities or network state')
-	}
-	enabled := info.supported_commands.filter(it.enabled).map(it.name)
-	if enabled.len != 5 || enabled.any(it !in ['guest-sync-delimited', 'guest-ping', 'guest-info',
-		'guest-get-osinfo', 'guest-network-get-interfaces']) {
-		return error('guest agent does not enforce the configured read-only commands')
-	}
-	println('Guest agent ${info.version} returned Alpine OS details and network interfaces')
+	version := guestsetup.check(results)!
+	println('Guest agent ${version} returned Alpine OS details and network interfaces')
 }
 
 fn verify_guest(cli string, config vmcore.Config, root string, state string) ! {
@@ -166,8 +105,9 @@ fn verify_guest(cli string, config vmcore.Config, root string, state string) ! {
 		'-o', 'IdentityAgent=none', '-o', 'StrictHostKeyChecking=yes', '-o',
 		'UserKnownHostsFile=${root}/known_hosts', '-o', 'GlobalKnownHostsFile=/dev/null', '-o',
 		'ConnectTimeout=5', '-i', root + '/client', '-p', config.ssh_port.str(), 'vmcheck@127.0.0.1',
-		'test "$(id -un)" = vmcheck && test "$(id -u)" -ne 0 && cat /mnt/vinix/share-proof'], 15)!
-	if ssh_proof + '\n' != share_proof || os.read_file(root + '/share/share-proof')! != share_proof {
+		guestsetup.readback], 15)!
+	if ssh_proof + '\n' != guestsetup.share_proof
+		|| os.read_file(root + '/share/share-proof')! != guestsetup.share_proof {
 		return error('wrong SSH share readback or the host share changed')
 	}
 	os.write_file(root + '/ssh-readback.txt', ssh_proof + '\n')!
@@ -187,10 +127,10 @@ fn qualify(architecture string, accelerator string, firmware string, iso devcore
 	os.mkdir(share, mode: 0o700)!
 	os.chmod(share, 0o755)!
 	os.cp_all(repo, share + '/repo', false)!
-	os.write_file(share + '/share-proof', share_proof)!
+	os.write_file(share + '/share-proof', guestsetup.share_proof)!
 	os.chmod(share + '/share-proof', 0o644)!
-	os.write_file(share + '/setup', guest_setup)!
-	os.write_file(share + '/sshd_config', sshd_config)!
+	os.write_file(share + '/setup', guestsetup.script)!
+	os.write_file(share + '/sshd_config', guestsetup.sshd_config)!
 	for key in [root + '/client', share + '/host'] {
 		command(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', key], 15)!
 	}

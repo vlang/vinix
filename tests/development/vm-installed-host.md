@@ -49,6 +49,38 @@ partition to extract the three nested serial logs and the exact qcow2.
 It checks the saved install, disk boot and persistence markers and runs
 `qemu-img check` on the extracted disk.
 
+### Optional guest networking and guest agent
+
+Append `--guest-integration APK_REPO REPO_SHA256 SSH_ROOT SSH_ROOT_SHA256`
+to the replay command. `APK_REPO` is the `--guest aarch64` output of
+[`native-repository.v`](../../tools/development/vmfixture/native-repository.v).
+The staged `SSH_ROOT` contains `usr/bin/ssh` and `usr/lib/libcrypto.so.3`
+from the [AArch64 network-tools layer](../../scripts/build-network-tools-aarch64.sh).
+Use `vinix-build hash` on each tree to obtain its pin. The controller
+generates fresh fixture keys and pins the guest's public key in the
+installed Vinix client configuration.
+
+After verifying the existing persistence receipt on the second outer
+disk boot, the ordinary Vinix account starts Alpine again from its qcow2.
+The outer QEMU still has no network adapter. Inside Vinix, the VM manager
+enables QEMU user networking with the SSH forward on `127.0.0.1:2222`
+and the private guest-agent socket. Alpine installs the signed OpenSSH
+and guest-agent packages from the read-only 9p share and obtains its
+address through QEMU DHCP. The fixture checks the live forwarding socket
+in `/proc/net/tcp`, exercises SSH with and without the test key and
+validates the four guest-agent replies. The guest agent enables the four
+read-only queries plus the synchronization command. Host readback of the
+stopped VJFS partition verifies the saved replies and SSH evidence and
+checks the qcow2 again.
+
+The networking boot gives Alpine up to 1,200 seconds to reach its serial
+login prompt. A stopped disk with the original persistence record can
+retry that stage on its next boot. The controller's
+`--readback STOPPED_STATE --guest-integration` mode repeats the disk
+readback without starting either VM. The state must contain the stopped
+`vm/target.img`, `vm/disk-build.log` and `vm/disk-verify.log` and must have
+room for a scratch partition and a new `evidence/` directory.
+
 ## Provisioning controls
 
 The original manager reached the installed Vinix root and passed the

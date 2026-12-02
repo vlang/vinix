@@ -4,13 +4,14 @@ module main
 import json2
 import os
 import tools.development.devcore
+import tools.development.vmfixture.guestsetup
 
-const usage = 'Usage: installed-host BASE_INSTALLER_ISO BASE_SHA256 NESTED_FIXTURE_ISO NESTED_SHA256 NATIVE_MANAGER MANAGER_SHA256 QMP_CLIENT NEW_STATE'
+const usage = 'Usage: installed-host BASE_INSTALLER_ISO BASE_SHA256 NESTED_FIXTURE_ISO NESTED_SHA256 NATIVE_MANAGER MANAGER_SHA256 QMP_CLIENT NEW_STATE [--guest-integration APK_REPO REPO_SHA256 SSH_ROOT SSH_ROOT_SHA256]\n       installed-host --readback STOPPED_STATE [--guest-integration]'
 const modules = ['initramfs.tar.gz', 'nested-install-overlay.tar.gz', 'nested-install-openssl.tar.gz']
 const nested_logs = ['VM_DISK_INSTALLED', 'VM_DISK_BOOTED', 'VM_DISK_PERSISTED']
 
 fn run(args []string, log string) ! {
-	result := os.exec_opt(args)!
+	result := os.exec(args)
 	os.write_file(log, result.output)!
 	if result.exit_code != 0 { return error('${args[0]} returned ${result.exit_code}. See ${log}') }
 }
@@ -19,8 +20,39 @@ fn executable(name string, variable string) !string {
 	return os.find_abs_path_of_executable(os.getenv_opt(variable) or { name })
 }
 
-fn prepare(repo string, state string, base devcore.Pin, nested devcore.Pin, manager devcore.Pin, qmp string) ! {
-	for pin in [base, nested, manager] { devcore.verify(pin)! }
+fn prepare_integration(root string, state string, apk_repo devcore.Pin, ssh_root devcore.Pin) ! {
+	share := root + guestsetup.installed_share
+	os.mkdir(share)!
+	devcore.copy_tree(apk_repo.path, share + '/repo')!
+	devcore.verify(devcore.Pin{share + '/repo', apk_repo.sha256})!
+	for dir in ['main', 'community'] {
+		if !os.is_file(share + '/repo/${dir}/aarch64/APKINDEX.tar.gz') {
+			return error('expected the signed Alpine AArch64 ${dir} package index')
+		}
+	}
+	for path in ['/usr/bin/ssh', '/usr/lib/libcrypto.so.3'] {
+		os.cp(ssh_root.path + path, root + path)!
+		os.chmod(root + path, 0o755)!
+	}
+	// The minimal nested boot root has no user database. OpenSSH resolves the
+	// effective UID through passwd before it opens a connection.
+	os.write_file(root + '/etc/passwd', 'root:x:0:0:root:/root:/bin/sh\ndeveloper:x:1000:1000:Developer:/home/developer:/bin/sh\n')!
+	os.write_file(root + '/etc/group', 'root:x:0:\ndeveloper:x:1000:\n')!
+	os.write_file(share + '/share-proof', guestsetup.share_proof)!
+	os.write_file(share + '/setup', guestsetup.script)!
+	os.write_file(share + '/sshd_config', guestsetup.sshd_config)!
+	client_key := root + '/opt/vm-client'
+	for key in [client_key, share + '/host'] {
+		run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', key], state + '/key-${os.base(key)}.log')!
+		os.chmod(key, 0o600)!
+	}
+	os.cp(client_key + '.pub', share + '/client.pub')!
+	public_key := os.read_file(share + '/host.pub')!.trim_space()
+	os.write_file(root + '/opt/vm-known-hosts', '[127.0.0.1]:${guestsetup.installed_port} ${public_key}\n')!
+}
+
+fn prepare(repo string, state string, base devcore.Pin, nested devcore.Pin, manager devcore.Pin, qmp string, integration []devcore.Pin) ! {
+	for pin in [base, nested, manager, ...integration] { devcore.verify(pin)! }
 	v := executable('v', 'VEXE')!
 	cc := executable('aarch64-linux-musl-gcc', 'CC_AARCH64')!
 	root := state + '/rootfs'
@@ -39,12 +71,15 @@ fn prepare(repo string, state string, base devcore.Pin, nested devcore.Pin, mana
 	os.cp(manager.path, staged_manager)!
 	os.chmod(staged_manager, 0o755)!
 	devcore.verify(devcore.Pin{staged_manager, manager.sha256})!
+	if integration.len != 0 { prepare_integration(root, state, integration[0], integration[1])! }
 	init_source := repo + '/tools/development/vmfixture/native-install.v'
 	generated := state + '/init.c'
 	init := root + '/sbin/init'
-	run([v, '-os', 'linux', '-arch', 'arm64', '-nocache', '-gc', 'none', '-d', 'no_backtrace',
-		'-d', 'no_segfault_handler', '-d', 'installed_host', '-o', generated, init_source],
-		state + '/generate-init.log')!
+	mut generate := [v, '-os', 'linux', '-arch', 'arm64', '-nocache', '-gc', 'none',
+		'-path', '@vlib|@vmodules|${repo}', '-d', 'no_backtrace', '-d', 'no_segfault_handler',
+		'-d', 'installed_host']
+	if integration.len != 0 { generate << ['-d', 'vm_guest_integration'] }
+	run([...generate, '-o', generated, init_source], state + '/generate-init.log')!
 	runtime := os.dir(os.real_path(v)) + '/vlib/os/execute_capture_nix.c'
 	if !os.is_file(runtime) { return error('could not find the V process runtime source') }
 	run([cc, '-static', '-O2', '-std=gnu11', '-D_GNU_SOURCE', generated, runtime, '-o', init,
@@ -61,10 +96,17 @@ fn prepare(repo string, state string, base devcore.Pin, nested devcore.Pin, mana
 	runner_source := repo + '/tests/iso-partition-install/main.v'
 	runner := state + '/partition-runner'
 	run([v, '-cc', 'cc', '-o', runner, runner_source], state + '/build-runner.log')!
-	mut pins := [base, nested, manager]
+	mut pins := [base, nested, manager, ...integration]
 	for path in [@FILE, init_source, runner_source, v, cc, runtime, qmp, init, staged_manager, archive, fixture,
 		...modules.map(state + '/' + it)] {
 		pins << devcore.Pin{path, devcore.file_hash(path)!}
+	}
+	if integration.len != 0 {
+		for path in [repo + '/tools/development/vmfixture/guestsetup/setup.v', root + '/usr/bin/ssh',
+			root + '/usr/lib/libcrypto.so.3', root + '/opt/vm-known-hosts',
+			root + guestsetup.installed_share + '/host.pub'] {
+			pins << devcore.Pin{path, devcore.file_hash(path)!}
+		}
 	}
 	os.write_file(state + '/inputs.json', json2.encode(pins, prettify: true) + '\n')!
 	os.setenv('VINIX_PARTITION_DEVELOPMENT_TIMEOUT', '2400', true)
@@ -81,6 +123,7 @@ fn view_installed_partition(state string) !string {
 	sector := geometry[0].all_after('First sector: ').all_before(' ').u64()
 	if sector == 0 || sector % 2048 != 0 { return error('expected a MiB-aligned system partition') }
 	partition := state + '/system.raw'
+	if os.exists(partition) || os.is_link(partition) { return error('scratch partition already exists') }
 	run(['dd', 'if=' + disk, 'of=' + partition, 'bs=1048576', 'skip=${sector / 2048}',
 		'conv=sparse'], state + '/partition-copy.log')!
 	// debugfs reads the VJFS inode layout in a scratch copy with the ext2 signature.
@@ -95,7 +138,7 @@ fn view_installed_partition(state string) !string {
 	return partition
 }
 
-fn export(state string) ! {
+fn export(state string, integration bool) ! {
 	paths := state + '/evidence'
 	for character in ['"', '\\', '\n', '\r'] {
 		if paths.contains(character) { return error('unsupported path for debugfs: ${paths}') }
@@ -105,7 +148,11 @@ fn export(state string) ! {
 	defer { os.rm(partition) or {} }
 	debugfs := executable('debugfs', 'VINIX_DEBUGFS')!
 	mut digests := map[string]string{}
-	files := [...nested_logs.map(it + '.log'), 'disk.qcow2']
+	mut files := [...nested_logs.map(it + '.log'), 'disk.qcow2']
+	if integration {
+		files << ['VM_GUEST_INTEGRATION.log', 'ssh-readback.txt', 'ssh-no-key.log', 'loopback-listener.txt']
+		files << guestsetup.queries.map(it + '.json')
+	}
 	for name in files {
 		from := '/home/developer/vm/' + name
 		target := paths + '/' + name
@@ -121,6 +168,18 @@ fn export(state string) ! {
 			return error('inner guest did not report its installed root in ${marker}')
 		}
 	}
+	if integration {
+		mut replies := map[string]string{}
+		for action in guestsetup.queries { replies[action] = os.read_file(paths + '/${action}.json')! }
+		guestsetup.check(replies)!
+		guest_log := os.read_file(paths + '/VM_GUEST_INTEGRATION.log')!
+		if os.read_file(paths + '/ssh-readback.txt')! != guestsetup.share_proof
+			|| !os.read_file(paths + '/ssh-no-key.log')!.contains('Permission denied (publickey)')
+			|| !os.read_file(paths + '/loopback-listener.txt')!.contains('0100007F:08AE')
+			|| !guest_log.split_into_lines().any(it.trim_space() == 'VINIX_NATIVE_VM_GUEST_INTEGRATION') {
+			return error('missing persisted Alpine guest integration evidence')
+		}
+	}
 	for boot in ['disk-build', 'disk-verify'] {
 		log := os.read_file(state + '/vm/' + boot + '.log')!
 		if !log.contains('NATIVE VM INSTALLED HOST: UID/GID 1000, device ')
@@ -134,14 +193,27 @@ fn export(state string) ! {
 }
 
 fn qualify(args []string) ! {
-	if args.len != 8 { return error(usage) }
+	if args.len in [2, 3] && args[0] == '--readback' {
+		if args.len == 3 && args[2] != '--guest-integration' { return error(usage) }
+		state := os.abs_path(args[1])
+		devcore.private_directory(state)!
+		export(state, args.len == 3)!
+		println('Read back the stopped installed Vinix disk and verified persisted nested VM evidence.')
+		return
+	}
+	if args.len != 8 && (args.len != 13 || args[8] != '--guest-integration') { return error(usage) }
+	integration := if args.len == 13 {
+		[devcore.Pin{os.real_path(args[9]), args[10]}, devcore.Pin{os.real_path(args[11]), args[12]}]
+	} else {
+		[]devcore.Pin{}
+	}
 	state := os.abs_path(args[7])
 	devcore.fresh_directory(state)!
 	repo := os.dir(os.dir(os.dir(os.dir(@FILE))))
 	prepare(repo, state, devcore.Pin{os.real_path(args[0]), args[1]},
 		devcore.Pin{os.real_path(args[2]), args[3]}, devcore.Pin{os.real_path(args[4]), args[5]},
-		os.real_path(args[6]))!
-	export(state)!
+		os.real_path(args[6]), integration)!
+	export(state, integration.len != 0)!
 	println('Installed Vinix hosted Alpine as UID/GID 1000. The managed disk survived a cold boot of both guests.')
 }
 
