@@ -2353,6 +2353,15 @@ activity.groups.live_cpu
 activity.groups.sampled_cpu
 采样 CPU 时间
 -----
+activity.groups.memory_pressure
+内存压力
+-----
+activity.groups.cpu_throttles
+CPU 限流次数
+-----
+activity.groups.io_throttles
+磁盘限流次数
+-----
 activity.startup.launch_ms
 {0} 毫秒
 -----

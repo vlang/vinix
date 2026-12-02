@@ -2354,6 +2354,15 @@ Group CPU time
 activity.groups.sampled_cpu
 Sampled CPU time
 -----
+activity.groups.memory_pressure
+Memory pressure
+-----
+activity.groups.cpu_throttles
+CPU throttle events
+-----
+activity.groups.io_throttles
+Disk throttle events
+-----
 activity.startup.launch_ms
 {0} ms
 -----

@@ -2354,6 +2354,15 @@ activity.groups.live_cpu
 activity.groups.sampled_cpu
 ЦП по выборке
 -----
+activity.groups.memory_pressure
+Давление на память
+-----
+activity.groups.cpu_throttles
+Ограничения ЦП
+-----
+activity.groups.io_throttles
+Ограничения диска
+-----
 activity.startup.launch_ms
 {0} мс
 -----

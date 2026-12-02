@@ -2354,6 +2354,15 @@ CPU del grupo
 activity.groups.sampled_cpu
 CPU de la muestra
 -----
+activity.groups.memory_pressure
+Presión de memoria
+-----
+activity.groups.cpu_throttles
+Límites de CPU
+-----
+activity.groups.io_throttles
+Límites de disco
+-----
 activity.startup.launch_ms
 {0} ms
 -----

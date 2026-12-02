@@ -161,6 +161,14 @@ include I/O from a group that is absent from the process snapshot. An
 unsupported or unverifiable group displays a dash. A verified idle group
 reports zero.
 
+**Memory pressure** shows the kernel's normal, high or critical state for
+the group's memory controller. High corresponds to usage above `memory.high`.
+Critical means usage reached the hard limit. **CPU throttle events** and
+**Disk throttle events** count cumulative controller events. The three
+values share the verified `resource.pressure` read with charged memory.
+Without a complete pressure summary they show dashes. A measured zero
+remains visible as zero.
+
 Group sampling runs while the view is active. It requires the process table
 and the procfs status before and after a membership read to agree on a nonzero
 accounting ID. The skipped count covers unavailable identities and records
@@ -175,9 +183,9 @@ Activity Monitor opens `cpu.stat`, `resource.pressure` and `io.stat` relative to
 same pinned directory as the verified process-count file. Live lookups refuse
 links and nested mounts. Reading the pressure snapshot avoids a fresh walk of
 process page tables. The global cgroup root uses sampled CPU and resident
-memory and has no group disk totals. A cgroup namespace rooted in a real
-group can display its verified counters. The view lists groups represented
-in the process snapshot.
+memory and has no group disk or pressure totals. A cgroup namespace rooted
+in a real group can display its verified counters. The view lists groups
+represented in the process snapshot.
 
 The Activity host test runner includes `tests/activity_groups_test.v` for
 grouping, unavailable data, PID reuse, rendering and view navigation. The

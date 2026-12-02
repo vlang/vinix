@@ -5,7 +5,7 @@ import desktop.activitygroupio
 import ui2
 
 const activity_group_top = 38
-const activity_group_height = 112
+const activity_group_height = 152
 const activity_group_read_limit = 4096
 const activity_group_mount_limit = 32768
 const activity_group_count_file = 'cgroup.vinix.processes'
@@ -25,6 +25,7 @@ struct ActivityGroupAccounting {
 	cpu_ns       ?u64
 	memory_bytes ?u64
 	disk_bytes   ?activitygroupio.DiskBytes
+	pressure     ?activitygroupio.PressureSummary
 }
 
 struct ActivityGroupRow {
@@ -42,6 +43,8 @@ mut:
 	memory_text     string
 	disk_read_text  string = '—'
 	disk_write_text string = '—'
+	cpu_throttles_text string = '—'
+	io_throttles_text  string = '—'
 }
 
 struct ActivityGroups {
@@ -184,11 +187,17 @@ fn activity_group_read_accounting(path string, identity ActivityGroupIdentity, r
 	if fd < 0 { return none }
 	defer { desktop_close(fd) }
 	counts := activity_group_read_counts(fd, identity, buffer)?
+	pressure := if siblings_verified {
+		activitygroupio.pressure_snapshot(directory, identity.device, buffer)
+	} else {
+		none
+	} or { activitygroupio.PressureSnapshot{} }
 	return ActivityGroupAccounting{
 		counts: counts
 		cpu_ns: if siblings_verified { activitygroupio.cpu_usage_ns(directory, identity.device, root_path, buffer) } else { none }
-		memory_bytes: if siblings_verified { activitygroupio.charged_memory_bytes(directory, identity.device, buffer) } else { none }
+		memory_bytes: pressure.memory_bytes
 		disk_bytes: if siblings_verified { activitygroupio.disk_bytes(directory, identity.device, root_path, buffer, activity_group_read_limit) } else { none }
+		pressure: pressure.summary
 	}
 }
 
@@ -292,6 +301,10 @@ fn (mut groups ActivityGroups) sample(monitor &ActivityMonitor, proc_root string
 				row.disk_read_text = human_size(bytes.read)
 				row.disk_write_text = human_size(bytes.write)
 			}
+			if pressure := live.pressure {
+				row.cpu_throttles_text = pressure.cpu_throttles.str()
+				row.io_throttles_text = pressure.io_throttles.str()
+			}
 			unsafe {
 				direct.free()
 				subtree.free()
@@ -315,6 +328,8 @@ fn (mut groups ActivityGroups) clear() {
 			row.memory_text.free()
 			row.disk_read_text.free()
 			row.disk_write_text.free()
+			row.cpu_throttles_text.free()
+			row.io_throttles_text.free()
 		}
 	}
 	groups.skipped = 0
@@ -338,6 +353,16 @@ fn (groups &ActivityGroups) content_height() int {
 	}
 }
 
+fn (row &ActivityGroupRow) pressure_text() string {
+	live := row.live or { return '—' }
+	pressure := live.pressure or { return '—' }
+	return match pressure.memory {
+		.normal { tr('activity.resources.pressure.normal') }
+		.warning { tr('activity.resources.pressure.high') }
+		.critical { tr('activity.resources.pressure.critical') }
+	}
+}
+
 fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport int) ui2.Element {
 	pad := 12
 	inner := if width > 2 * pad { width - 2 * pad } else { 1 }
@@ -348,7 +373,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 	}
 	last := (scroll + viewport - activity_group_top) / activity_group_height + 1
 	end := if last < groups.rows.len { last } else { groups.rows.len }
-	mut children := frame_elements(2 + if end > first { (end - first) * 14 } else { 0 })
+	mut children := frame_elements(2 + if end > first { (end - first) * 20 } else { 0 })
 	if scroll < activity_group_top {
 		if groups.skipped > 0 {
 			count := groups.skipped.str()
@@ -400,7 +425,17 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 			children << ui2.label('', disk_values[metric], ui2.rect(f64(x), f64(y + 78), f64(span), 20),
 				ui2.TextStyle{ color: body_text, size: 12 })
 		}
-		children << ui2.view('', ui2.rect(f64(pad), f64(y + 105), f64(inner), 1), ui2.BoxStyle{ bg: body_rule }, [])
+		pressure_values := [row.pressure_text(), row.cpu_throttles_text, row.io_throttles_text]!
+		for metric, title in ['activity.groups.memory_pressure', 'activity.groups.cpu_throttles',
+			'activity.groups.io_throttles']! {
+			span := inner / pressure_values.len
+			x := pad + metric * span
+			children << ui2.label('', tr(title), ui2.rect(f64(x), f64(y + 100), f64(span), 18),
+				ui2.TextStyle{ color: body_muted, size: 11 })
+			children << ui2.label('', pressure_values[metric], ui2.rect(f64(x), f64(y + 118), f64(span), 20),
+				ui2.TextStyle{ color: body_text, size: 12 })
+		}
+		children << ui2.view('', ui2.rect(f64(pad), f64(y + 145), f64(inner), 1), ui2.BoxStyle{ bg: body_rule }, [])
 	}
 	return ui2.view('activity.groups', ui2.rect(0, 0, f64(width), f64(height)), ui2.BoxStyle{ bg: app_surface }, children)
 }

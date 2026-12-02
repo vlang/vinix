@@ -30,6 +30,13 @@ It checks growth and reclamation after exit, reuse of closed pressure
 subscriptions, refusal of a same-device bind over `resource.pressure` and
 ordinary-UID read access at a real cgroup namespace root.
 
+The same Activity Monitor reader also checks the complete pressure summary.
+The memory workload goes from normal pressure to warning after setting
+`memory.high` below its charge, then returns to normal after clearing the
+limit. The CPU and disk workloads exceed configured quotas and the reader
+reports that both event counts increased. UID 1000 reads the group's summary
+at its namespace root.
+
 The I/O check adds two disposable, identified block disks. A descendant reads
 4 KiB from one disk and writes 4 KiB to the other. Its counters remain in its
 own and its ancestor's `io.stat` after exit. The fixture verifies the written

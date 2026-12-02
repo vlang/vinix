@@ -59,6 +59,7 @@ fn test_activity_groups_match_full_path_and_sample_identity() ! {
 	assert b.path == '/team-b/worker' && b.count == 1
 	assert b.gpu_ns == none && b.gpu_text == '—'
 	assert b.disk_read_text == '—' && b.disk_write_text == '—'
+	assert b.pressure_text() == '—' && b.cpu_throttles_text == '—' && b.io_throttles_text == '—'
 	begin_frame_elements()
 	tree := app.build(ui2.rect(0, 0, 900, 460))!
 	assert activity_views_element(tree, 'activity.view.groups') != none
@@ -94,7 +95,8 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	disk_file := hierarchy + '/batch/io.stat'
 	os.write_file(count_file, 'direct 12\nsubtree 16\n')!
 	os.write_file(cpu_file, 'usage_usec 9250000\nuser_usec 9000000\nsystem_usec 250000\n')!
-	os.write_file(memory_file, 'level normal\ngeneration 4\nmemory_current 4194304\nmemory_max 0\n')!
+	pressure_snapshot := 'level warning\ngeneration 4\nmemory_current 4194304\nmemory_max 18446744073709551615\ncpu_throttled_events 42\nio_throttled_events 0\n'
+	os.write_file(memory_file, pressure_snapshot)!
 	os.write_file(disk_file, '8:0 rbytes=0 wbytes=2048 rios=0 wios=1\n8:16 rbytes=4096 wbytes=6144 rios=1 wios=1\n')!
 	os.write_file(misleading + '/batch/' + activity_group_count_file, 'direct 88\nsubtree 99\n')!
 	os.write_file(misleading + '/batch/cpu.stat', 'usage_usec 222\n')!
@@ -115,6 +117,8 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	assert live.cpu_ns? == 9_250_000_000
 	assert live.memory_bytes? == 4194304
 	assert live.disk_bytes?.read == 4096 && live.disk_bytes?.write == 8192
+	assert live.pressure?.memory == .warning
+	assert live.pressure?.cpu_throttles == 42 && live.pressure?.io_throttles == 0
 	assert app.groups.rows[0].count_text == '12 / 16'
 	assert app.groups.rows[0].cpu_text == '9.25 s'
 	assert app.groups.rows[0].memory_text == human_size(4194304)
@@ -128,8 +132,29 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	assert body.children.any(it.text == tr('activity.groups.live_memory'))
 	assert body.children.any(it.text == tr('activity.inspector.io.disk_write'))
 	assert body.children.any(it.text == tr('activity.inspector.io.disk_read') && it.frame.y > f64(activity_group_top + 38))
+	assert body.children.any(it.text == tr('activity.groups.memory_pressure'))
+	assert body.children.any(it.text == tr('activity.groups.cpu_throttles'))
+	assert body.children.any(it.text == tr('activity.groups.io_throttles'))
+	assert body.children.any(it.text == tr('activity.resources.pressure.high'))
+	assert body.children.any(it.text == '42') && body.children.any(it.text == '0')
 	assert body.children.any(it.text == '12 / 16')
 	free_tree(tree)
+
+	for invalid in [pressure_snapshot.replace('warning', 'unknown'), pressure_snapshot + 'level normal\n',
+		pressure_snapshot.replace('io_throttled_events 0\n', ''),
+		pressure_snapshot.replace('cpu_throttled_events 42', 'cpu_throttled_events 18446744073709551616'),
+		pressure_snapshot + 'io_throttled_events 5\n'] {
+		os.write_file(memory_file, invalid)!
+		app.groups.sample(&app.monitor, proc_root)
+		assert app.groups.rows[0].live?.memory_bytes? == 4194304
+		assert app.groups.rows[0].live?.pressure == none
+		assert app.groups.rows[0].pressure_text() == '—'
+		assert app.groups.rows[0].cpu_throttles_text == '—' && app.groups.rows[0].io_throttles_text == '—'
+	}
+	os.write_file(memory_file, pressure_snapshot.replace('warning', 'critical'))!
+	app.groups.sample(&app.monitor, proc_root)
+	assert app.groups.rows[0].pressure_text() == tr('activity.resources.pressure.critical')
+	assert app.groups.rows[0].cpu_throttles_text == '42' && app.groups.rows[0].io_throttles_text == '0'
 
 	for invalid in ['user_usec 5\n', 'usage_usec -5\n', 'usage_usec 7', 'usage_usec 7 extra\n',
 		'usage_usec 18446744073709552\n', 'usage_usec 18446744073709551616\n']! {
@@ -172,6 +197,7 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	os.symlink(memory_file + '.moved', memory_file)!
 	app.groups.sample(&app.monitor, proc_root)
 	assert app.groups.rows[0].live?.memory_bytes == none
+	assert app.groups.rows[0].live?.pressure == none
 	assert app.groups.rows[0].count_text == '12 / 16'
 	os.rename(cpu_file, cpu_file + '.moved')!
 	os.symlink(cpu_file + '.moved', cpu_file)!
@@ -234,6 +260,9 @@ fn test_activity_group_labels_are_available_in_each_desktop_language() {
 		for key in ['activity.view.groups', 'activity.groups.scope', 'activity.groups.skipped',
 			'activity.groups.rss', 'activity.groups.live_count', 'activity.groups.sampled_count',
 			'activity.groups.live_cpu', 'activity.groups.sampled_cpu', 'activity.groups.live_memory',
+			'activity.groups.memory_pressure', 'activity.groups.cpu_throttles', 'activity.groups.io_throttles',
+			'activity.resources.pressure.normal', 'activity.resources.pressure.high',
+			'activity.resources.pressure.critical',
 			'activity.inspector.io.disk_read', 'activity.inspector.io.disk_write']! {
 			text := table[key]
 			assert text != ''

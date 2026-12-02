@@ -6,10 +6,13 @@ import os
 
 #include <fcntl.h>
 #include <sys/mount.h>
+#include <sys/sysmacros.h>
 #include <unistd.h>
 
 fn C.pwrite(i32, voidptr, usize, i64) isize
 fn C.fsync(i32) i32
+fn C.major(u64) u32
+fn C.minor(u64) u32
 
 const group_disk_page = 4096
 const group_disk_offset = 16 * 1024 * 1024
@@ -44,7 +47,10 @@ fn transfer_group_disk() ! {
 		return error('fixture disks do not have distinct roles')
 	}
 	reader := if read_first { first } else { second }
+	read_device := if read_first { first_device } else { second_device }
 	write_device := if read_first { second_device } else { first_device }
+	read_id := u64(os.stat(read_device)!.rdev)
+	write_control(leaf + '/io.max', '${C.major(read_id)}:${C.minor(read_id)} rbps=262144', 0)!
 	write_control(leaf + '/cgroup.procs', '0', 0)!
 	writer := C.open(&char(write_device.str), C.O_RDWR | C.O_CLOEXEC, 0)
 	if writer < 0 { return error('open ${write_device}: errno ${last_error()}') }
@@ -80,6 +86,7 @@ fn check_group_disk_io() ! {
 	if idle != activitygroupio.DiskBytes{} {
 		return error('real idle group did not show measured zero bytes')
 	}
+	pressure_before := group_pressure(descendant, device, &data[0])!
 	pid := i32(C.fork())
 	if pid == 0 {
 		transfer_group_disk() or {
@@ -99,6 +106,11 @@ fn check_group_disk_io() ! {
 	if child.read != group_disk_page || child.write != group_disk_page || ancestor != child {
 		return error('unexpected disk I/O totals: ancestor ${ancestor}, descendant ${child}')
 	}
+	pressure_after := group_pressure(descendant, device, &data[0])!
+	if pressure_after.io_throttles <= pressure_before.io_throttles {
+		return error('group pressure did not record disk quota throttling')
+	}
+	report('HWTEST CASE group pressure reported disk throttle events ${pressure_before.io_throttles} -> ${pressure_after.io_throttles} PASS')
 	raw := os.read_file(leaf + '/io.stat')!
 	if raw.split_into_lines().len != 2 {
 		return error('the descendant did not accrue I/O on both disks: ${raw}')

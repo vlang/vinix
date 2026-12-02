@@ -879,8 +879,10 @@ bytes with cumulative totals and rates. Export writes a diagnostic report to
 the user's home directory through a synced temporary file.
 
 **Groups** summarizes the current process snapshot by full cgroup path. Each
-row shows member count and the members' cumulative CPU time, GPU time and
-resident memory. The view reports skipped processes and leaves GPU time
+row shows process counts, cumulative CPU and GPU time, and memory usage. A
+verified group can display hierarchical charged memory and physical disk
+totals, plus the current memory pressure level and cumulative CPU and disk
+throttle events. The view reports skipped processes and leaves GPU time
 unavailable when a member lacks a GPU counter.
 [Activity Monitor group verification](../tests/activity-monitor/README.md#groups)
 

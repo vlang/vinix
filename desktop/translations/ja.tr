@@ -2353,6 +2353,15 @@ activity.groups.live_cpu
 activity.groups.sampled_cpu
 計測した CPU 時間
 -----
+activity.groups.memory_pressure
+メモリプレッシャー
+-----
+activity.groups.cpu_throttles
+CPU 制限回数
+-----
+activity.groups.io_throttles
+ディスク制限回数
+-----
 activity.startup.launch_ms
 {0} ms
 -----

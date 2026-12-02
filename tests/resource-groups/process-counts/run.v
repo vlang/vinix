@@ -12,7 +12,7 @@ fn main() {
 		scenarios:    [
 			hwhost.Scenario{
 				name:         'process-counts'
-				about:        'namespace-filtered process counts and verified group CPU, memory and disk I/O totals'
+				about:        'namespace-filtered process counts and verified group resource totals and pressure'
 				arches:       ['aarch64', 'x86_64']
 				qemu:         ['-smp', '1']
 				qemu_aarch64: ['-drive', 'if=none,id=groups-read,format=raw,file={state}/group-read.raw',
@@ -36,6 +36,10 @@ fn main() {
 					text:   'VINIX-GROUP-DISK-IO'
 				}]
 				required:     ['HWTEST START process-counts', 'HWTEST GROUP DISK I/O PASS',
+					'HWTEST CASE group pressure reported CPU throttle events',
+					'HWTEST CASE group pressure reported disk throttle events',
+					'HWTEST CASE group memory pressure normal, warning, normal PASS',
+					'HWTEST CASE ordinary UID read its namespace root pressure PASS',
 					'HWTEST CASE ordinary UID read its namespace root disk totals PASS',
 					'HWTEST PASS process-counts']
 				ending:       .poweroff

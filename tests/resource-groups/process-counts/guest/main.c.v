@@ -3,6 +3,7 @@ module main
 
 import desktop.activitygroupio
 import os
+import time
 
 #include <errno.h>
 #include <fcntl.h>
@@ -127,6 +128,13 @@ fn open_group(path string) !i32 {
 	return fd
 }
 
+fn group_pressure(directory i32, device u64, buffer &u8) !activitygroupio.PressureSummary {
+	snapshot := activitygroupio.pressure_snapshot(directory, device, buffer) or {
+		return error('could not read verified group pressure')
+	}
+	return snapshot.summary or { error('incomplete group pressure snapshot') }
+}
+
 fn check_group_cpu() ! {
 	ancestor := open_group(hierarchy)!
 	defer { C.close(ancestor) }
@@ -135,7 +143,7 @@ fn check_group_cpu() ! {
 	descendant := open_group(leaf)!
 	defer { C.close(descendant) }
 	device := u64(os.stat(parent + counts_name)!.dev)
-	mut data := [256]u8{}
+	mut data := [768]u8{}
 	if activitygroupio.cpu_usage_ns(ancestor, device, true, &data[0]) != none {
 		return error('global root placeholder was shown as measured CPU time')
 	}
@@ -145,10 +153,16 @@ fn check_group_cpu() ! {
 	leaf_before := activitygroupio.cpu_usage_ns(descendant, device, false, &data[0]) or {
 		return error('descendant has no measured CPU time')
 	}
+	before := group_pressure(descendant, device, &data[0])!
+	write_control(leaf + '/cpu.max', '1000 100000', 0)!
+	defer { write_control(leaf + '/cpu.max', 'max', 0) or {} }
 	pid := i32(C.fork())
 	if pid == 0 {
 		write_control(leaf + '/cgroup.procs', '0', 0) or { C._exit(1) }
-		for _ in 0 .. 16384 { C.getppid() }
+		deadline := time.sys_mono_now() + 550 * time.millisecond
+		for time.sys_mono_now() < deadline {
+			for _ in 0 .. 1000 { C.getppid() }
+		}
 		C._exit(0)
 	}
 	reap(pid, 0)!
@@ -163,6 +177,11 @@ fn check_group_cpu() ! {
 		|| parent_after - parent_before < leaf_after - leaf_before {
 		return error('unexpected inclusive CPU time: parent ${parent_before} -> ${parent_after}, leaf ${leaf_before} -> ${leaf_after}')
 	}
+	after := group_pressure(descendant, device, &data[0])!
+	if after.cpu_throttles <= before.cpu_throttles {
+		return error('group pressure did not record CPU quota throttling')
+	}
+	report('HWTEST CASE group pressure reported CPU throttle events ${before.cpu_throttles} -> ${after.cpu_throttles} PASS')
 	verified_count := activitygroupio.open_control(descendant, c'cgroup.vinix.processes')
 	if verified_count < 0 { return error('verified count path failed: errno ${last_error()}') }
 	C.close(verified_count)
@@ -214,7 +233,7 @@ fn check_group_memory() ! {
 	defer { C.close(descendant) }
 	device := u64(os.stat(parent + counts_name)!.dev)
 	mut data := [768]u8{}
-	if activitygroupio.charged_memory_bytes(root, device, &data[0]) != none {
+	if activitygroupio.pressure_snapshot(root, device, &data[0]) != none {
 		return error('global root unexpectedly has a group pressure snapshot')
 	}
 	parent_before := await_memory_charge(ancestor, device, 0, max_u64, &data[0])!
@@ -240,6 +259,18 @@ fn check_group_memory() ! {
 	}
 	leaf_active := await_memory_charge(descendant, device, leaf_before + memory_workload, max_u64, &data[0])!
 	parent_active := await_memory_charge(ancestor, device, parent_before + memory_workload, max_u64, &data[0])!
+	if group_pressure(descendant, device, &data[0])!.memory != .normal {
+		return error('unlimited group did not show normal memory pressure')
+	}
+	write_control(leaf + '/memory.high', (leaf_before + memory_workload / 2).str(), 0)!
+	if group_pressure(descendant, device, &data[0])!.memory != .warning {
+		return error('memory charge above memory.high did not show warning pressure')
+	}
+	write_control(leaf + '/memory.high', 'max', 0)!
+	if group_pressure(descendant, device, &data[0])!.memory != .normal {
+		return error('memory pressure did not return to normal after clearing memory.high')
+	}
+	report('HWTEST CASE group memory pressure normal, warning, normal PASS')
 	if C.kill(pid, C.SIGKILL) != 0 { return error('could not stop the memory worker') }
 	mut status := i32(0)
 	reaped = C.waitpid(pid, &status, 0) == pid
@@ -262,7 +293,7 @@ fn check_group_memory() ! {
 		return error('bind pressure snapshot: errno ${last_error()}')
 	}
 	defer { C.umount2(&char(target.str), 0) }
-	if activitygroupio.charged_memory_bytes(descendant, device, &data[0]) != none {
+	if activitygroupio.pressure_snapshot(descendant, device, &data[0]) != none {
 		return error('accepted charged memory through a same-device bind mount')
 	}
 	report('HWTEST CASE charged memory subscription reuse and same-device bind refusal PASS')
@@ -378,6 +409,7 @@ fn check_child_namespace(group_fd i32, ancestor_fd i32, outside_identity i32, pa
 	if activitygroupio.charged_memory_bytes(directory, device, &data[0]) == none {
 		return error('ordinary namespace member could not read its group charge')
 	}
+	group_pressure(directory, device, &data[0])!
 	mut disk_data := [activitygroupio.disk_stat_read_limit]u8{}
 	bytes := activitygroupio.disk_bytes(directory, device, true, &disk_data[0], disk_data.len) or {
 		return error('ordinary namespace member could not read its group disk totals')
@@ -416,6 +448,7 @@ fn check_namespaces(group_fd i32, ancestor_fd i32) ! {
 	reap(pid, 0)!
 	expect_at(group_fd, 1, 1)!
 	report('HWTEST CASE ordinary UID read its namespace root memory charge PASS')
+	report('HWTEST CASE ordinary UID read its namespace root pressure PASS')
 	report('HWTEST CASE ordinary UID read its namespace root disk totals PASS')
 	report('HWTEST CASE caller PID and cgroup namespaces guard inherited count and identity descriptors PASS')
 }
