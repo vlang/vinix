@@ -11,8 +11,10 @@ import os
 const boot = '00112233445566778899aabbccddeeff'
 
 fn snapshot_text(total int, retained int) string {
-	mut lines := ['version=1 capacity=256 total=${total} retained=${retained} dropped=0 boot=${boot}',
-		'# sequence ns kind denied pid tid uid euid loginuid session arg label']
+	mut lines := [
+		'version=1 capacity=256 total=${total} retained=${retained} dropped=0 boot=${boot}',
+		'# sequence ns kind denied pid tid uid euid loginuid session arg label',
+	]
 	for i in 0 .. retained {
 		sequence := total - retained + 1 + i
 		lines << '${sequence} ${sequence * 1000} 7 1 42 42 1001 1001 1001 3 80 bind'
@@ -22,9 +24,54 @@ fn snapshot_text(total int, retained int) string {
 }
 
 fn run(dir string, extra string) int {
-	return os.system('${os.quoted_path(os.join_path(dir, 'collector'))} --once --source ${os.quoted_path(os.join_path(dir,
-		'source'))} --directory ${os.quoted_path(os.join_path(dir, 'log'))} --settings ${os.quoted_path(os.join_path(dir,
-		'audit.conf'))} ${extra} 2>${os.quoted_path(os.join_path(dir, 'stderr'))}')
+	return os.system('${os.quoted_path(os.join_path(dir, 'collector'))} --once --source ${os.quoted_path(os.join_path(dir, 'source'))} --directory ${os.quoted_path(os.join_path(dir, 'log'))} --settings ${os.quoted_path(os.join_path(dir, 'audit.conf'))} ${extra} 2>${os.quoted_path(os.join_path(dir, 'stderr'))}')
+}
+
+fn command(dir string, operation string) os.Result {
+	return os.exec([os.join_path(dir, 'collector'), operation, '--source', os.join_path(dir,
+		'source'), '--directory', os.join_path(dir, 'log'), '--settings',
+		os.join_path(dir, 'audit.conf')])
+}
+
+fn test_status_and_concurrent_flush() ! {
+	dir := os.join_path(os.temp_dir(), 'vinix-events-control-${os.getpid()}')
+	os.mkdir(dir, mode: 0o700)!
+	defer { os.rmdir_all(dir) or {} }
+	compiler := os.exec([@VEXE, '-cc', 'cc', '-gc', 'none', '-o', os.join_path(dir,
+		'collector'), os.join_path(os.dir(os.dir(@FILE)), 'events.v')])
+	assert compiler.exit_code == 0, compiler.output
+	os.write_file(os.join_path(dir, 'source'), snapshot_text(3, 3))!
+	status := command(dir, '--status')
+	assert status.exit_code == 0, status.output
+	assert status.output.contains('kernel-total 3\n')
+	assert status.output.contains('log-through 0\npending 3\n')
+	assert !os.exists(os.join_path(dir, 'log'))
+
+	// Concurrent requests to a fresh directory must write only one copy.
+	requests := [spawn command(dir, '--flush'), spawn command(dir, '--flush'),
+		spawn command(dir, '--flush'), spawn command(dir, '--flush')]
+	for request in requests {
+		result := request.wait()
+		assert result.exit_code == 0, result.output
+		assert result.output.contains('log-through 3\npending 0\n')
+	}
+	log := os.join_path(dir, 'log', 'events.log')
+	first := os.read_file(log)!
+	assert first.split_into_lines().len == 4
+
+	// Simulate interruption after rotation, before the new file was opened.
+	os.rename(log, log + '.1')!
+	os.write_file(os.join_path(dir, 'source'), snapshot_text(5, 5))!
+	rotated := command(dir, '--status')
+	assert rotated.exit_code == 0, rotated.output
+	assert rotated.output.contains('log-through 3\npending 2\n')
+	assert !os.exists(log)
+	flushed := command(dir, '--flush')
+	assert flushed.exit_code == 0, flushed.output
+	assert flushed.output.contains('log-through 5\npending 0\n')
+	assert os.read_file(log + '.1')! == first
+	lines := os.read_file(log)!.split_into_lines()
+	assert lines.len == 2 && lines[0].contains(' seq=4 ') && lines[1].contains(' seq=5 ')
 }
 
 fn test_collector() ! {
@@ -32,8 +79,7 @@ fn test_collector() ! {
 	os.rmdir_all(dir) or {}
 	os.mkdir_all(dir)!
 	defer { os.rmdir_all(dir) or {} }
-	built := os.execute('${os.quoted_path(@VEXE)} -cc cc -gc none -o ${os.quoted_path(os.join_path(dir,
-		'collector'))} ${os.quoted_path(os.join_path(os.dir(os.dir(@FILE)), 'events.v'))}')
+	built := os.execute('${os.quoted_path(@VEXE)} -cc cc -gc none -o ${os.quoted_path(os.join_path(dir, 'collector'))} ${os.quoted_path(os.join_path(os.dir(os.dir(@FILE)), 'events.v'))}')
 	assert built.exit_code == 0, built.output
 	log := os.join_path(dir, 'log', 'events.log')
 
@@ -90,7 +136,7 @@ fn test_collector() ! {
 	os.write_file(os.join_path(dir, 'source'), snapshot_text(total + 1, 1))!
 	os.chmod(os.join_path(dir, 'log'), 0o777)!
 	assert run(dir, '') != 0
-	assert os.read_file(os.join_path(dir, 'stderr'))!.contains('not root\'s alone')
+	assert os.read_file(os.join_path(dir, 'stderr'))!.contains("not root's alone")
 	os.chmod(os.join_path(dir, 'log'), 0o700)!
 	os.rename(log, log + '.real')!
 	os.symlink(log + '.real', log)!
@@ -111,8 +157,7 @@ fn test_half_a_line() ! {
 	os.mkdir_all(os.join_path(dir, 'log'))!
 	os.chmod(os.join_path(dir, 'log'), 0o700)!
 	defer { os.rmdir_all(dir) or {} }
-	built := os.execute('${os.quoted_path(@VEXE)} -cc cc -gc none -o ${os.quoted_path(os.join_path(dir,
-		'collector'))} ${os.quoted_path(os.join_path(os.dir(os.dir(@FILE)), 'events.v'))}')
+	built := os.execute('${os.quoted_path(@VEXE)} -cc cc -gc none -o ${os.quoted_path(os.join_path(dir, 'collector'))} ${os.quoted_path(os.join_path(os.dir(os.dir(@FILE)), 'events.v'))}')
 	assert built.exit_code == 0, built.output
 	log := os.join_path(dir, 'log', 'events.log')
 	os.write_file(log, 'event boot=${boot} seq=1 ns=1000 collected=1 kind=network result=denied pid=42 tid=42 uid=1001 euid=1001 login=1001 session=3 arg=80 label=bind\nevent boot=${boot} seq=2 ns=20')!

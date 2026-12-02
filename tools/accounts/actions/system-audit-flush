@@ -1,0 +1,4 @@
+description = Save the latest kernel security events to the private audit log
+auth = admin
+exec = /usr/sbin/vinix-security-events
+arg = --flush

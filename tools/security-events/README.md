@@ -50,12 +50,27 @@ A service reports by writing one line, `<pid> <0|1> <label>`, as root with
 
 ## The collector
 
-    vinix-security-events            # until stopped
-    vinix-security-events --once     # one pass
+The desktop image packages the collector. An administrator can run these
+commands locally or through an SSH terminal with the same authentication
+and audit rules as other `vinix-admin` actions.
 
-Four times a second it reads the snapshot and appends what is new to
+    vinix-admin services audit-status
+    vinix-admin services audit-flush
+
+Status reads one kernel snapshot and reports aggregate fields. `log-through`
+shows the last sequence covered by an event or a gap in this boot's log.
+`pending` counts sequences past that watermark at the time of the sample.
+`kernel-overwritten` counts every record that left the ring, including
+records collected before they rolled out. Flush appends and syncs the sample
+before printing the updated watermark. Records generated after that sample
+are collected on a later pass, including the flush action's own outcome.
+
+Root can run `vinix-security-events --once` for a quiet pass or
+`vinix-security-events` for continuous collection. In continuous mode it
+reads the snapshot four times a second. Each pass appends what is new to
 `/var/log/vinix-audit/events.log`, one line a record, and syncs the file
-before it counts a record as kept:
+before it counts a record as kept. Collectors and flush requests serialize
+each append and rotation using the private log directory.
 
     event boot=<id> seq=412 ns=<since boot> collected=<unix time> kind=network result=denied pid=311 tid=311 uid=1001 euid=1001 login=1001 session=4 arg=80 label=bind
     loss boot=<id> first=6 last=149 count=144 collected=<unix time>
@@ -93,8 +108,7 @@ decision, and these three numbers are the only place it is made.
   tamper-evident one: there is no chaining, no signing and no copy elsewhere.
 - Between two passes the kernel keeps 256 records. A burst larger than that
   is partly lost, and said to be.
-- Nothing starts the collector at boot yet: a system that wants the record
-  starts `vinix-security-events` beside `vinix-authd`.
+- Continuous collection starts when root runs `vinix-security-events`.
 - The log's lines are this tool's own format, not Linux's audit format;
   `ausearch` and its like do not read it.
 
@@ -104,6 +118,7 @@ decision, and these three numbers are the only place it is made.
 random input), what counts as new, gaps, reboots, resuming from a log and
 the settings. `iotest/io_test.v` runs the built collector against snapshots
 in a file: once-only writing, setting aside and deleting, half a line, and
-what it refuses. The `audit` scenario of
+what it refuses. It also checks aggregate status, concurrent flushes, and
+watermark recovery after an interrupted rotation. The `audit` scenario of
 [`tests/accounts`](../../tests/accounts/README.md) boots a kernel and checks
-the real stream and the real collector.
+the real stream, collector and authenticated administrator commands.

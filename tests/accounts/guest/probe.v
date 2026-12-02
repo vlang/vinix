@@ -184,6 +184,9 @@ fn run_probe(what []string) int {
 		'flood' {
 			return probe_flood(what[1].int())
 		}
+		'audit-flush' {
+			return probe_audit_flush()
+		}
 		'report' {
 			// An account trying to put a record of its own making into the
 			// kernel's stream.

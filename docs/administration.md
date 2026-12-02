@@ -9,6 +9,7 @@ session, use `ssh -t` when a command needs an interactive password prompt.
 | --- | --- | --- |
 | `services` | `list`, `status`, `start NAME`, `stop NAME`, `enable NAME`, `disable NAME` | Running desktop session for the calling UID. Changes require the ordinary account's own password |
 | `services` | `ssh-status`, `ssh-start`, `ssh-stop` manage the packaged OpenSSH listener | Administrator password or root through `vinix-authd` |
+| `services` | `audit-status` shows collection progress and `audit-flush` saves the current kernel security snapshot | Administrator password or root through `vinix-authd` |
 | `users` | `list`, `check`, `add`, `remove`, `rename`, `password`, `lock`, `admin` | Administrator password or root through `vinix-authd` |
 | `storage` | `mounts`, `status DEVICE`, `health DEVICE`, and reviewed mapping creation, growth and removal | Read access follows the device permissions. Applying a reviewed change requires an administrator password or root |
 | `network` | `status` reads interface traffic counters. `hostname NAME` changes and saves the hostname. `hosts` manages local mappings. `dns` shows the active resolver profile. The `hosts-*` and `dns-*` commands review and apply changes | Counter, mapping and profile reads are public. Changes require an administrator password or root |
@@ -46,6 +47,13 @@ the supervisor's own child and leave separately started SSH listeners alone.
 The daemon uses its standard syslog facility. The supervisor records managed
 listener starts, failures, exits and forced stops in the root system journal.
 [OpenSSH daemon options](https://man.openbsd.org/sshd), [system diagnostics](system-diagnostics.md)
+
+Use `vinix-admin services audit-status` to compare the kernel's security event
+sequence with the private log. `audit-flush` saves the latest retained events
+and writes an explicit gap for sequences that rolled out of the kernel ring
+before collection. Both commands print counts, the boot ID, and the log's
+last covered sequence. The authentication service records the caller and
+outcome. [Security event collection](../tools/security-events/README.md#the-collector)
 
 `vinix-admin storage review-map DEVICE SLOT OFFSET_BYTES LENGTH_BYTES ro|rw`
 shows a proposed live mapping and prints its fingerprint. Use `storage apply-map`

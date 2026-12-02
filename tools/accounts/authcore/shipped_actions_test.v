@@ -15,7 +15,7 @@ fn test_shipped_actions_parse() ! {
 			assert false, '${name}: ${err.msg()}'
 			continue
 		}
-		assert action.exec in ['/usr/sbin/vinix-system', '/usr/sbin/vinix-account', '/usr/bin/vinix-package', '/usr/sbin/vinix-session', '/usr/bin/vinix-session', '/usr/sbin/vinix-volume'], name
+		assert action.exec in ['/usr/sbin/vinix-system', '/usr/sbin/vinix-account', '/usr/bin/vinix-package', '/usr/sbin/vinix-session', '/usr/bin/vinix-session', '/usr/sbin/vinix-volume', '/usr/sbin/vinix-security-events'], name
 		if action.exec == '/usr/sbin/vinix-volume' || name == 'storage-map-apply' {
 			assert action.exec == '/usr/sbin/vinix-volume' && action.auth == .admin && !action.input
 			match name {
@@ -72,6 +72,12 @@ fn test_shipped_actions_parse() ! {
 			assert verb in ['status', 'start', 'stop']
 			assert action.exec == '/usr/sbin/vinix-system' && action.auth == .admin
 			assert action.args == ['ssh', verb] && action.params.len == 0 && !action.input
+		}
+		if action.exec == '/usr/sbin/vinix-security-events' || name.starts_with('system-audit-') {
+			verb := name.all_after('system-audit-')
+			assert name.starts_with('system-audit-') && verb in ['status', 'flush']
+			assert action.exec == '/usr/sbin/vinix-security-events' && action.auth == .admin
+			assert action.args == ['--' + verb] && action.params.len == 0 && !action.input
 		}
 	}
 }

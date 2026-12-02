@@ -13,7 +13,7 @@ fn file_digest(path string) !string {
 	return sha256.hexhash(unsafe { tos(data.data, data.len) })
 }
 
-fn build_input_paths(repository string, v string, compiler string) !map[string]string {
+fn build_input_paths(repository string, v string, compiler string, include_security_events bool) !map[string]string {
 	mut paths := {
 		'stager':         os.executable()
 		'compiler-v':     v
@@ -23,6 +23,9 @@ fn build_input_paths(repository string, v string, compiler string) !map[string]s
 	}
 	source_inputs(repository + '/tools/accounts', 'accounts/', mut paths)!
 	source_inputs(repository + '/tools/packages', 'packages/', mut paths)!
+	if include_security_events {
+		source_inputs(repository + '/tools/security-events', 'security-events/', mut paths)!
+	}
 	source_inputs(repository + '/desktop/diagnosticlog', 'diagnosticlog/', mut paths)!
 	source_inputs(os.dir(os.real_path(v)) + '/vlib', 'vlib/', mut paths)!
 	source_inputs(os.dir(os.real_path(v)) + '/thirdparty', 'thirdparty/', mut paths)!
@@ -65,11 +68,17 @@ fn stage() ! {
 	mut staging := ''
 	mut cc := []string{}
 	mut include_session := false
+	mut include_security_events := false
 	mut evidence := ''
 	mut index := 1
 	for index < os.args.len {
 		if os.args[index] == '--include-session' {
 			include_session = true
+			index++
+			continue
+		}
+		if os.args[index] == '--include-security-events' {
+			include_security_events = true
 			index++
 			continue
 		}
@@ -84,7 +93,7 @@ fn stage() ! {
 		index += 2
 	}
 	if architecture !in ['aarch64', 'x86_64'] || staging == '' || staging == '/' || !os.is_dir(staging) {
-		return error('use --arch aarch64|x86_64 --staging EXISTING_ROOT [--cc-argv JSON] [--include-session]')
+		return error('use --arch aarch64|x86_64 --staging EXISTING_ROOT [--cc-argv JSON] [--include-session] [--include-security-events]')
 	}
 	mut installer := stagecore.open(staging)!
 	defer { installer.close() }
@@ -115,11 +124,12 @@ fn stage() ! {
 			return error('account evidence requires an empty private owned directory')
 		}
 		proof = stagecore.open(evidence)!
-		input_paths = build_input_paths(repository, v, compiler)!
+		input_paths = build_input_paths(repository, v, compiler, include_security_events)!
 		for name, path in input_paths { input_hashes[name] = file_digest(path)! }
 	}
 	mut programs := ['authd', 'account', 'system', 'auth', 'sudo', 'admin']
 	if include_session { programs << 'session' }
+	if include_security_events { programs << 'security-events' }
 	// V's Linux process pipes live in an external runtime object. Manual C
 	// links must include it, just as the compiler's normal linker does.
 	mut runtime_sources := []string{}
@@ -129,11 +139,17 @@ fn stage() ! {
 		installer.check()!
 		source := work + '/' + program + '.c'
 		binary := work + '/' + program
+		input := if program == 'security-events' {
+			repository + '/tools/security-events/events.v'
+		} else {
+			repository + '/tools/accounts/' + program + '.v'
+		}
+		modules := '@vlib|@vmodules|' + repository + '|' + repository + '/tools/accounts'
 		v_argv := ['-enable-globals', '-path',
-			'@vlib|@vmodules|' + repository + '|' + repository + '/tools/accounts', '-gc', 'none',
+			modules + (if program == 'security-events' { '|' + repository + '/tools/security-events' } else { '' }), '-gc', 'none',
 			'-manualfree', '-d', 'no_backtrace', '-d', 'no_segfault_handler', '-os', 'linux', '-arch',
 			if architecture == 'aarch64' { 'arm64' } else { 'amd64' }, '-o', source,
-			repository + '/tools/accounts/' + program + '.v']
+			input]
 		c_argv := [...cc[1..], '-static', '-O2', '-std=gnu11', '-D_GNU_SOURCE', source, ...runtime_sources, '-o', binary,
 			'-lm', '-lpthread']
 		invoke(v, v_argv)!
@@ -177,7 +193,7 @@ fn stage() ! {
 		}
 	}
 	if evidence != '' {
-		if build_input_paths(repository, v, compiler)! != input_paths {
+		if build_input_paths(repository, v, compiler, include_security_events)! != input_paths {
 			return error('account build input inventory changed')
 		}
 		for name, path in input_paths {

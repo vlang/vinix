@@ -228,41 +228,39 @@ pub fn advance(cursor Cursor, snapshot Snapshot, wall i64) ([]string, Cursor) {
 // Where a log left off, from its last lines: the boot and number of the
 // last record or the end of the last gap, whichever comes later in the text.
 pub fn cursor_from_log(tail string) Cursor {
-	mut cursor := Cursor{}
-	mut lines := tail.split('\n')
-	// What follows the last line break is a line that was never finished:
-	// its record was not kept and must be written again.
-	lines.delete_last()
-	for line in lines {
-		fields := line.split(' ')
-		if fields.len < 3 {
+	// Ignore bytes after the last newline. Search backwards so a polling
+	// collector does not split or allocate a string for every retained record.
+	mut end := tail.len - 1
+	for end >= 0 && tail[end] != `\n` { end-- }
+	for end > 0 {
+		mut start := end - 1
+		for start >= 0 && tail[start] != `\n` { start-- }
+		line := unsafe { tos(tail.str + start + 1, end - start - 1) }
+		end = start
+		if line.ends_with(' [incomplete]') { continue }
+		boot := log_field(line, ' boot=') or { continue }
+		if boot.len != 32 { continue }
+		if line.starts_with('boundary ') {
+			return Cursor{ boot: boot.clone() }
+		}
+		key := if line.starts_with('event ') {
+			' seq='
+		} else if line.starts_with('loss ') {
+			' last='
+		} else {
 			continue
 		}
-		boot := header_value(fields, 'boot') or { continue }
-		match fields[0] {
-			'event' {
-				sequence := number(header_value(fields, 'seq') or { continue }) or { continue }
-				cursor = Cursor{
-					boot: boot
-					last: sequence
-				}
-			}
-			'loss' {
-				sequence := number(header_value(fields, 'last') or { continue }) or { continue }
-				cursor = Cursor{
-					boot: boot
-					last: sequence
-				}
-			}
-			'boundary' {
-				cursor = Cursor{
-					boot: boot
-				}
-			}
-			else {}
-		}
+		sequence := number(log_field(line, key) or { continue }) or { continue }
+		return Cursor{ boot: boot.clone(), last: sequence }
 	}
-	return cursor
+	return Cursor{}
+}
+
+fn log_field(line string, key string) ?string {
+	start := (line.index(key) or { return none }) + key.len
+	mut end := start
+	for end < line.len && line[end] != ` ` { end++ }
+	return unsafe { tos(line.str + start, end - start) }
 }
 
 // How much is kept. A log that grows past `max_bytes` is set aside under

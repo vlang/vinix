@@ -1,0 +1,4 @@
+description = Show the kernel security event collection status
+auth = admin
+exec = /usr/sbin/vinix-security-events
+arg = --status

@@ -8,6 +8,9 @@
 // disk, once each, saying exactly what it missed.
 module main
 
+import accountcore
+import authclient
+import authproto
 import eventcore
 import os
 
@@ -196,4 +199,43 @@ fn scenario_audit(mut t Test) {
 	}
 	final := os.ls('/var/log/vinix-audit') or { []string{} }
 	t.check(final.len == 3 && 'events.log.2' in final && 'events.log.3' !in final, 'after more records the directory holds ${final}')
+	qualify_audit_commands(mut t, db, alex, sam, log)
+}
+
+fn qualify_audit_commands(mut t Test, db accountcore.Database, alex accountcore.User, sam accountcore.User, log string) {
+	help := run([admin_program, 'help', 'services'], '', db, sam)
+	t.check(help.status == 0 && help.output.contains('services audit-status')
+		&& help.output.contains('services audit-flush'), 'security event commands appear in help')
+	contents := read_text(log)
+	for command in ['audit-status', 'audit-flush'] {
+		denied := run([admin_program, 'services', command], sam_password + '\n', db, sam)
+		t.check(denied.status != 0 && denied.output.contains('not permitted'),
+			'ordinary account cannot use ${command}')
+	}
+	direct := run(['/usr/sbin/vinix-security-events', '--status'], '', db, sam)
+	t.check(direct.status != 0 && direct.output.contains('requires root'), 'direct system status requires root')
+	wire := probe(['audit-flush'], db, sam)
+	t.check(wire.status == 0, 'the daemon rejects the ordinary account\'s direct flush request')
+	status := run([admin_program, 'services', 'audit-status'], alex_password + '\n', db, alex)
+	t.check(status.status == 0 && status.output.contains('kernel-retained ')
+		&& status.output.contains('log-through ') && !status.output.contains('label='),
+		'authenticated aggregate audit status: ${status.output}')
+	t.check(read_text(log) == contents, 'status and denied commands leave the event log alone')
+	flushed := run([admin_program, 'services', 'audit-flush'], alex_password + '\n', db, alex)
+	t.check(flushed.status == 0 && flushed.output.contains('pending 0\n')
+		&& !flushed.output.contains('label='), 'authenticated flush covers the sampled ring: ${flushed.output}')
+	updated := read_text(log) + read_text(log + '.1')
+	t.check(updated.contains(' label=auth:run_system-audit-status_as_alex:'),
+		'the old status action is in the saved kernel stream')
+	audit := read_text('/var/log/vinix/auth.log')
+	t.check(audit.contains('uid=${alex.uid} run system-audit-flush as alex: exit 0')
+		&& audit.contains('uid=${sam.uid} run system-audit-flush: denied'),
+		'the authentication log attributes both flush decisions')
+}
+
+fn probe_audit_flush() int {
+	mut response := authclient.ask_root(authclient.default_socket, authproto.op_run,
+		'system-audit-flush'.bytes(), []u8{}, []u8{}) or { return 1 }
+	defer { response.close() }
+	return if response.code == authproto.status_denied { 0 } else { 2 }
 }

@@ -13,6 +13,8 @@
 //
 //	vinix-security-events            run until stopped
 //	vinix-security-events --once     one pass, for a test or a shutdown
+//	vinix-security-events --status   show the kernel and log watermarks
+//	vinix-security-events --flush    collect once and print the watermarks
 //
 // --source FILE, --directory DIR and --settings FILE name other places, for
 // tests; --interval-ms N another pace.
@@ -27,23 +29,29 @@ import os
 import time
 
 #include <fcntl.h>
+#include <errno.h>
 #include <unistd.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 
 fn C.fsync(fd int) int
-fn C.pread(fd int, buffer voidptr, count usize, offset i64) isize
+fn C.pread(fd int, buffer voidptr, count uint, offset i64) int
 fn C.fstat(fd int, buf &C.stat) int
 fn C.fchmod(fd int, mode u32) int
+fn C.ftruncate(int, u64) int
+fn C.flock(fd int, operation int) int
+fn C.openat(int, &char, int, ...int) int
 fn C.usleep(microseconds u32) int
 fn C.geteuid() u32
+
+const kernel_source = '/proc/security_events'
+const log_directory = '/var/log/vinix-audit'
+const settings_path = '/etc/vinix/audit.conf'
 
 struct Collector {
 	source    string
 	directory string
 	retention eventcore.Retention
-	owned     bool // whether the log must be root's
-mut:
-	cursor eventcore.Cursor
 }
 
 fn fail(message string) {
@@ -55,72 +63,78 @@ fn (c &Collector) log_path() string {
 	return os.join_path(c.directory, 'events.log')
 }
 
-// The directory as it must be, made if it is not there.
-fn (c &Collector) check_directory() ! {
-	if !os.exists(c.directory) && !os.is_link(c.directory) {
-		os.mkdir_all(c.directory, mode: 0o700) or { return error('cannot create ${c.directory}') }
+// The directory inode is also the lock, covering both log slots during rotation.
+fn (c &Collector) lock_directory(writing bool) !int {
+	if writing {
+		os.mkdir_all(c.directory, mode: 0o700)!
 	}
-	info := os.lstat(c.directory) or { return error('cannot inspect ${c.directory}') }
-	if info.get_filetype() != .directory {
-		return error('${c.directory} is not a directory')
-	}
-	if info.mode & 0o022 != 0 || (c.owned && info.uid != 0) {
-		return error('${c.directory} is not root\'s alone')
-	}
-	os.chmod(c.directory, 0o700) or {}
-}
-
-// The log, open for appending: a regular file with one name, root's, that
-// nobody else can read.
-fn (c &Collector) open_log() !int {
-	path := c.log_path()
-	fd := C.open(&char(path.str), C.O_WRONLY | C.O_APPEND | C.O_CREAT | C.O_NOFOLLOW | C.O_CLOEXEC,
-		0o600)
-	if fd < 0 {
-		return error('cannot open ${path}')
+	dir := C.open(c.directory.str, C.O_RDONLY | C.O_DIRECTORY | C.O_NOFOLLOW | C.O_CLOEXEC)
+	if dir < 0 {
+		if !writing && C.errno == C.ENOENT { return -1 }
+		return error('cannot open ${c.directory}')
 	}
 	mut info := C.stat{}
-	if C.fstat(fd, &info) != 0 || u32(info.st_mode) & 0o170000 != 0o100000 || info.st_nlink != 1
-		|| (c.owned && info.st_uid != 0) {
-		C.close(fd)
-		return error('${path} is not a log this collector may write')
+	if C.fstat(dir, &info) != 0 || info.st_uid != C.geteuid() || info.st_mode & 0o022 != 0 {
+		C.close(dir)
+		return error("${c.directory} is not root's alone")
 	}
-	if u32(info.st_mode) & 0o077 != 0 && C.fchmod(fd, 0o600) != 0 {
-		C.close(fd)
-		return error('cannot protect ${path}')
-	}
-	// A collector that was stopped in the middle of a write, or a machine
-	// that lost power, leaves half a line. What is appended starts on a
-	// line of its own.
-	if info.st_size > 0 {
-		mut last := [1]u8{}
-		check := C.open(&char(path.str), C.O_RDONLY | C.O_NOFOLLOW | C.O_CLOEXEC)
-		if check >= 0 {
-			if C.pread(check, &last[0], 1, i64(info.st_size) - 1) == 1 && last[0] != `\n` {
-				C.write(fd, c'\n', 1)
-			}
-			C.close(check)
+	operation := if writing { C.LOCK_EX } else { C.LOCK_SH }
+	for C.flock(dir, operation) != 0 {
+		if C.errno != C.EINTR {
+			C.close(dir)
+			return error('cannot lock ${c.directory}')
 		}
 	}
-	return fd
+	if writing && info.st_mode & 0o777 != 0o700 && C.fchmod(dir, 0o700) != 0 {
+		C.close(dir)
+		return error('cannot protect ${c.directory}')
+	}
+	return dir
 }
 
-// The end of the log as it is, to pick up from after a restart.
-fn (c &Collector) read_tail() string {
-	path := c.log_path()
-	info := os.lstat(path) or { return '' }
-	if info.get_filetype() != .regular || info.size == 0 {
-		return ''
+fn open_log(dir int, name string, flags int) !(int, i64) {
+	fd := C.openat(dir, name.str, flags | C.O_NOFOLLOW | C.O_NONBLOCK | C.O_CLOEXEC, 0o600)
+	if fd < 0 {
+		if flags & C.O_CREAT == 0 && C.errno == C.ENOENT { return -1, 0 }
+		return error('cannot open ${name}')
 	}
-	size := info.size
-	mut file := os.open(path) or { return '' }
-	defer { file.close() }
-	wanted := if size > 65536 { u64(65536) } else { size }
-	mut buffer := []u8{len: int(wanted)}
-	got := file.read_from(size - wanted, mut buffer) or { return '' }
-	text := buffer[..got].bytestr()
+	mut info := C.stat{}
+	if C.fstat(fd, &info) != 0 || u32(info.st_mode) & 0o170077 != 0o100000 || info.st_nlink != 1
+		|| info.st_uid != C.geteuid() || info.st_size < 0 {
+		C.close(fd)
+		return error('${name} must be a private log owned by the collector')
+	}
+	return fd, info.st_size
+}
+
+fn read_tail(dir int, name string) !eventcore.Cursor {
+	fd, size := open_log(dir, name, C.O_RDONLY)!
+	if fd < 0 { return eventcore.Cursor{} }
+	defer { C.close(fd) }
+	if size == 0 { return eventcore.Cursor{} }
+	wanted := int(if size > 65536 { i64(65536) } else { size })
+	buffer := []u8{len: wanted}
+	defer { unsafe { buffer.free() } }
+	if C.pread(fd, buffer.data, uint(wanted), size - wanted) != wanted {
+		return error('cannot read the end of ${name}')
+	}
 	// The first line of a window into the middle of a file is half a line.
-	return if size > wanted { text.all_after('\n') } else { text }
+	mut start := 0
+	if size > wanted {
+		for start < wanted && buffer[start] != `\n` { start++ }
+		start++
+		if start >= wanted { return eventcore.Cursor{} }
+	}
+	return eventcore.cursor_from_log(unsafe { tos(&u8(buffer.data) + start, wanted - start) })
+}
+
+fn read_cursor(dir int) !eventcore.Cursor {
+	if dir < 0 { return eventcore.Cursor{} }
+	current := read_tail(dir, 'events.log')!
+	if current.boot != '' { return current }
+	// If the collector stopped between rotating and appending, the previous
+	// file still supplies the last completed sequence.
+	return read_tail(dir, 'events.log.1')
 }
 
 // Set the log aside when it has grown past its size, and delete what the
@@ -152,100 +166,121 @@ fn (c &Collector) rotate() {
 	}
 }
 
-// One pass: read, append what is new, sync. Returns how many lines went in.
-fn (mut c Collector) collect() !int {
+// One pass with the kernel sample and log watermark taken under the same lock.
+fn (c &Collector) sample(write bool) !(eventcore.Snapshot, eventcore.Cursor) {
+	dir := c.lock_directory(write)!
+	defer { if dir >= 0 { C.close(dir) } }
+	cursor := read_cursor(dir)!
 	text := os.read_file(c.source) or { return error('cannot read ${c.source}') }
 	snapshot := eventcore.parse_snapshot(text) or { return error('${c.source}: ${err.msg()}') }
-	lines, next := eventcore.advance(c.cursor, snapshot, time.now().unix())
+	if !write { return snapshot, cursor }
+	lines, next := eventcore.advance(cursor, snapshot, time.now().unix())
 	if lines.len == 0 {
-		c.cursor = next
-		return 0
+		return snapshot, next
 	}
 	c.rotate()
-	fd := c.open_log()!
-	data := lines.join('\n') + '\n'
+	fd, size := open_log(dir, 'events.log', C.O_RDWR | C.O_APPEND | C.O_CREAT)!
+	defer { C.close(fd) }
+	mut prefix := ''
+	if size > 0 {
+		mut last := u8(0)
+		if C.pread(fd, &last, 1, size - 1) != 1 {
+			return error('cannot read the security event log boundary')
+		}
+		if last != `\n` { prefix = ' [incomplete]\n' }
+	}
+	data := prefix + lines.join('\n') + '\n'
 	mut done := 0
 	for done < data.len {
-		put := C.write(fd, unsafe { data.str + done }, usize(data.len - done))
+		put := C.write(fd, unsafe { data.str + done }, uint(data.len - done))
+		if put < 0 && C.errno == C.EINTR { continue }
 		if put <= 0 {
-			C.close(fd)
+			C.ftruncate(fd, u64(size))
 			return error('cannot write ${c.log_path()}')
 		}
 		done += int(put)
 	}
-	// Kept means on the disk. Only then does the collector move on; a
-	// failure here leaves the cursor where it was and the records are
-	// written again, which a reader can see by their numbers.
-	if C.fsync(fd) != 0 {
-		C.close(fd)
+	if C.fsync(fd) != 0 || C.fsync(dir) != 0 {
+		C.ftruncate(fd, u64(size))
 		return error('cannot sync ${c.log_path()}')
 	}
-	C.close(fd)
-	c.cursor = next
-	return lines.len
+	return snapshot, next
+}
+
+fn print_status(snapshot eventcore.Snapshot, cursor eventcore.Cursor) {
+	through := if cursor.boot == snapshot.boot && cursor.last <= snapshot.total {
+		cursor.last
+	} else {
+		u64(0)
+	}
+	println('vinix-security-events 1\nboot ${snapshot.boot}\nkernel-total ${snapshot.total}\nkernel-retained ${snapshot.retained}\nkernel-overwritten ${snapshot.dropped}\nlog-through ${through}\npending ${snapshot.total - through}')
 }
 
 fn main() {
-	mut source := '/proc/security_events'
-	mut directory := '/var/log/vinix-audit'
-	mut settings := '/etc/vinix/audit.conf'
-	mut once := false
+	mut source := kernel_source
+	mut directory := log_directory
+	mut settings := settings_path
+	mut mode := ''
 	mut interval := 250
-	mut args := os.args[1..].clone()
-	for args.len > 0 {
-		option := args[0]
-		if option == '--once' {
-			once = true
-			args = args[1..].clone()
+	mut i := 1
+	for i < os.args.len {
+		option := os.args[i]
+		i++
+		if option in ['--once', '--status', '--flush'] {
+			if mode != '' { fail('choose one of --once, --status or --flush') }
+			mode = option
 			continue
 		}
-		if args.len < 2 {
+		if i >= os.args.len {
 			fail('${option} needs a value')
 		}
 		match option {
-			'--source' { source = args[1] }
-			'--directory' { directory = args[1] }
-			'--settings' { settings = args[1] }
-			'--interval-ms' { interval = args[1].int() }
+			'--source' { source = os.args[i] }
+			'--directory' { directory = os.args[i] }
+			'--settings' { settings = os.args[i] }
+			'--interval-ms' { interval = os.args[i].int() }
 			else { fail('unknown option ${option}') }
 		}
-		args = args[2..].clone()
+		i++
 	}
 	if interval < 10 || interval > 60000 {
 		fail('--interval-ms must be between 10 and 60000')
 	}
 	owned := C.geteuid() == 0
+	if !owned && (source == kernel_source || directory == log_directory) {
+		fail('system audit requires root')
+	}
 	mut retention := eventcore.Retention{}
-	if os.exists(settings) {
+	if mode != '--status' && (os.exists(settings) || os.is_link(settings)) {
 		info := os.lstat(settings) or {
 			fail('cannot inspect ${settings}')
 			return
 		}
 		if info.get_filetype() != .regular || info.mode & 0o022 != 0 || (owned && info.uid != 0) {
-			fail('${settings} is not root\'s alone')
+			fail("${settings} is not root's alone")
 		}
 		retention = eventcore.parse_retention(os.read_file(settings) or { '' }) or {
 			fail('${settings}: ${err.msg()}')
 			return
 		}
 	}
-	mut collector := Collector{
+	collector := Collector{
 		source:    source
 		directory: directory
 		retention: retention
-		owned:     owned
 	}
-	collector.check_directory() or { fail(err.msg()) }
-	collector.cursor = eventcore.cursor_from_log(collector.read_tail())
-	for {
-		mut failed := false
-		collector.collect() or {
-			eprintln('vinix-security-events: ${err.msg()}')
-			failed = true
-			0
+	if mode != '' {
+		snapshot, cursor := collector.sample(mode != '--status') or {
+			fail(err.msg())
+			return
 		}
-		if once {
-			exit(if failed { 1 } else { 0 })
+		if mode != '--once' { print_status(snapshot, cursor) }
+		return
+	}
+	for {
+		_, _ = collector.sample(true) or {
+			eprintln('vinix-security-events: ${err.msg()}')
+			eventcore.Snapshot{}, eventcore.Cursor{}
 		}
 		C.usleep(u32(interval) * 1000)
 	}

@@ -24,6 +24,8 @@ pub const commands = [
 	Command{'services', 'ssh-status', [], auth, ['run', 'system-ssh-status'], false},
 	Command{'services', 'ssh-start', [], auth, ['run', 'system-ssh-start'], false},
 	Command{'services', 'ssh-stop', [], auth, ['run', 'system-ssh-stop'], false},
+	Command{'services', 'audit-status', [], auth, ['run', 'system-audit-status'], false},
+	Command{'services', 'audit-flush', [], auth, ['run', 'system-audit-flush'], false},
 	Command{'users', 'list', [], auth, ['run', 'account-list'], false},
 	Command{'users', 'check', [], auth, ['run', 'account-check'], false},
 	Command{'users', 'add', ['NAME', 'FULL-NAME', 'admin|standard'], auth, ['run', '--input',

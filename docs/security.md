@@ -224,9 +224,9 @@ no later change of ids alters.
 stream in an append log synced before a record counts as kept, writes a gap
 as a gap with its exact numbers, and sets logs aside and deletes them by
 three settings an administrator can read. The same page lists what is not
-recorded -- ordinary permission failures, pledge and unveil violations,
-what a confined domain was allowed -- and that nothing starts the collector
-at boot yet.
+recorded -- ordinary permission failures, pledge and unveil violations and
+what a confined domain was allowed. Administrators can inspect collection
+progress and flush the latest snapshot through `vinix-admin services`.
 
 ## x86 speculation controls
 
