@@ -215,3 +215,28 @@ The verified SHA-256 is
 `1485956fb5b64c8ec492b7dddc30be395f56d41199e4c1fa1bf56c4395262431`.
 The decoded archive matched its retained original bytes, paths, modes,
 types, and link targets.
+
+### Desktop first-frame receipt qualification
+
+Revision `b814108ac`, tested as a scoped patch on `169976c93`, passed the
+seven signed installed-slot boots on x86-64 QEMU 11.1.3 TCG with OVMF. The
+fixture drove the console graphics transition on the installed root and
+ran the production boot helper. The original, candidate and restored
+boots produced their installed measurements with distinct kernel UUIDs.
+Before the final helper ran, the command rejected the earlier desktop
+ready record retained on the original root. Installer boots and UID 1000
+could not obtain a readiness receipt.
+
+The workstation verified the candidate and restored original against
+their approved signed inventories, expected EFI UUIDs and fresh
+challenges. It rejected a receipt reporting the previous boot UUID.
+Both boot environments preserved their persistent markers. The five
+native test files passed, and the production-mode tool linked statically
+for AArch64 and x86-64.
+
+The complete source patch, test binaries, signed cache, logs and sparse raw
+disk are retained in
+`~/.local/state/vinix/section18-installed-ready.GDzarn/proof`.
+The adjacent `installed-ready.inventory.json` passed a full read-back
+of logical bytes, paths, sizes, modes, types and link targets. Its SHA-256 is
+`ed3510327dd5ca45888fe436f9580879609d8b482594d02e8a0266501a0bc425`.

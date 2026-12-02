@@ -246,9 +246,9 @@ event cannot satisfy the probe.
 The verifier uses the signed cache and the installed-slot checks described
 above, then requires the expected first-frame condition and a kernel UUID
 different from the saved one. The condition represents the boot helper's
-console graphics observation. Use further checks for desktop responsiveness,
-application health or network availability. The receipt relies on trusted
-guest access and does not reset a machine or promote a slot.
+console graphics observation. Receipt verification relies on trusted guest
+access. Desktop responsiveness, application health and network availability
+have their own checks. Operators control resets and permanent slot promotion.
 
 ## Qualification
 
