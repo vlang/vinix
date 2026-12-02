@@ -70,3 +70,40 @@ the default-clock control, source changes against revision
 The evidence is under `~/.local/state/vinix/section18-iso-reproducibility-qualified`.
 The verified adjacent `.inventory.json` has SHA-256
 `9058e8059cea073c56323bff39d96d913ffb060bf5697eebac2a446b5132ee15`.
+
+### Replay a desktop release on AMD64
+
+The release fixture uses an actual AMD64 desktop ISO. Supply its previously
+verified SHA-256, a source revision for the assembler and the repository-pinned
+Limine binary archive.
+
+```sh
+v -cc cc -path '@vlib|@vmodules|build-support' \
+    run tests/iso-reproducibility/release/main.v /path/to/new-state "$PWD" "$revision" \
+    /path/to/vinix-amd64.iso "$iso_sha256" \
+    build-amd64-iso/limine/limine-binary-12.9.3.tar.gz
+```
+
+The fixture checks the input ISO hash, then extracts its kernel and boot
+initramfs. It validates the gzip stream and final USTAR marker and recovers
+the original standalone archive bytes by matching the release's existing
+image identity. It checks that the file set includes init, BusyBox and a native
+desktop ELF.
+
+Each run extracts the same Git revision to a fresh source tree and verifies
+its own kernel, initramfs and Limine copies. The two builds use different
+working directories, input mtimes, time zones and umasks, plus separate V
+temporary directories. Both run the production ISO builder with downloads
+disabled. The fixture compares the complete assembled images and checks the
+rebuilt kernel and standalone initramfs digests, fixed identity metadata, and
+BIOS and UEFI boot catalog entries. The qualification covers ISO assembly
+from pinned runtime inputs.
+
+On December 2, 2026, two builds at assembler revision
+`099653b6a977cce6d889dfaae0ff87e32f20bb9b` and epoch `1796191120` produced
+identical 119,322,624-byte images. Both have SHA-256
+`f5ce8e5f72c80ec53eb22dfb12b9ba9b9961793fa21979154bc37b60fd1974c2`.
+The source was the retained November 28 desktop release, whose original
+inventory verified all 3,251 initramfs entries. Separate QEMU BIOS and UEFI
+boots of the assembled bytes unpacked those entries and reached desktop
+startup. An incorrect source ISO checksum was rejected before staging.
