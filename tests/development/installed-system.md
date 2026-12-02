@@ -80,14 +80,15 @@ validates the manifest with the package model and checks the two archive
 members independently with `bsdtar`. The extracted files are under
 `evidence/package`.
 
-## Optional native AArch64 kernel build
+## Optional native kernel build
 
-Use the retained `kernel-plan.json` and complete SDK archive from the
-[native AArch64 build](native-kernel.md#reproducible-builds-with-the-staged-compiler).
-The archive must include the pinned `/source` tree. Supply its Vinix source
-revision and both input hashes. The controller needs `mcopy` and
-`aarch64-linux-musl-readelf` for this mode. Set `READELF_AARCH64` if the
-cross-architecture executable has a different name.
+Use the retained `kernel-plan.json` and complete SDK archive from the native
+[AArch64](native-kernel.md#reproducible-builds-with-the-staged-compiler) or
+[x86-64](native-kernel.md#reproducible-x86-64-builds) build. The archive must
+include the pinned `/source` tree. Supply its Vinix source revision and both
+input hashes. The controller uses `mcopy` and the target's cross readelf
+(`aarch64-linux-musl-readelf` or `x86_64-linux-musl-readelf`). Use
+`READELF_AARCH64` or `READELF_AMD64` for a different tool path.
 
 ```sh
 v -cc cc -path '@vlib|@vmodules|.|tools' run \
@@ -97,11 +98,17 @@ v -cc cc -path '@vlib|@vmodules|.|tools' run \
   VINIX_SOURCE_REVISION /path/to/vinix-qmp /path/to/new-state-dir
 ```
 
+For x86-64, use the matching partition installer ISO, add `--arch amd64`
+before `--kernel`, and use the plan and `initramfs.tar` from the qualified
+`run11` replay. The x86-64 plan allows two hours for each build step under
+QEMU TCG.
+
 The first disk-only boot uses 8 GiB of RAM and builds the kernel as UID/GID
 1000 on the installed VJFS volume. A second disk-only boot verifies the
-installed build receipt, kernel and log. The host extracts the evidence
-from the installed partition, verifies the receipt and checks that the ELF
-contains symbols and DWARF sections.
+installed build receipt, kernel and log. On x86-64 it also verifies the
+native sampler ELF, generated C and sampler logs. The host extracts the
+evidence from the installed partition, verifies the receipt and checks
+that the kernel ELF contains symbols and DWARF sections.
 
 The controller copies the complete disk image into `candidate.img`, places
 the extracted ELF at `/boot/vinix` on the copy's EFI System Partition,
