@@ -456,6 +456,14 @@ checked a real event-loop poll. Both guest architectures verified the broker's
 startup, polling deadline, recovery and shutdown through the session helper.
 [Desktop health qualification](../tests/session-services/README.md#desktop-health-qualification)
 
+The signed x86-64 slot fixture verified three live health samples across
+six seconds after the candidate's first frame. A second run paused the
+fixture's compositor polling after the first responsive sample. The broker
+reported a stall, QMP acknowledged one reset, and the original slot returned
+three responsive samples with a fresh boot UUID. Production guest supervision
+and permanent promotion remain open.
+[Supervised live desktop qualification](../tests/iso-alternate-install/README.md#supervised-live-desktop-qualification)
+
 A native admin build at `b23c79eac` listed the IPv4 trial, confirmation and
 installed-readiness commands together. All four dispatch, network profile
 and installed receipt test files passed. The verified binary, help output

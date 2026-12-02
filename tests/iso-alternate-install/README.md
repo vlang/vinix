@@ -326,3 +326,29 @@ are retained in `~/.local/state/vinix/section18-readiness-supervisor.0jLzT5/proo
 The adjacent `readiness-supervisor.inventory.json` passed complete read-back
 of paths, bytes, sizes, modes, types and targets. Its SHA-256 is
 `8510fae65e6ce3cfb276e3263ab313323f6296ec10a4bb40e017a13f7aee2813`.
+
+### Supervised live desktop qualification
+
+Revision `77d05c490` passed with x86-64 QEMU 11.1.3 TCG and OVMF.
+The rebuilt signed fixture completed the seven installed-slot boots,
+including occupied-slot refusal, an interrupted install and retry, and
+verification of both disk-only receipts against signed inventories. The
+previous first-frame mode also passed using its retained signed fixture.
+
+The healthy candidate produced three responsive samples across 6.183 seconds
+following its verified first-frame receipt. When the observer paused desktop
+polling after the first sample, the third sample returned `stalled` and QMP
+acknowledged one host reset. The restored original produced a fresh verified
+installed receipt and three responsive samples with a different boot UUID. The
+runs preserved `BootOrder`, the input VARS, and the backing raw disk. The fixture
+used the production broker and status command with a controlled event-loop
+caller. Native tests rejected a replayed challenge, a wrong boot UUID and
+a duplicate response.
+
+The signed media, sparse disk, overlays, tested binaries, source patch,
+sample and QMP traces are retained in
+`~/.local/state/vinix/section18-live-slot.65ZGOt/proof`. The QCOW2 headers
+retain their original backing path under `/tmp/v18live.T6HTZS`, which links
+to the retained proof. The backing-chain checks are in the proof directory.
+The verified adjacent `live-slot.inventory.json` has SHA-256
+`d54a45d6c2a8730e169f45e82231e098528c41c05ec7df627ef59d87f7026bdc`.
