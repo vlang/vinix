@@ -373,12 +373,11 @@ sibling `.inventory.json` has SHA-256
 ### Group CPU quota and period qualification
 
 Revision `2289cb8b5` passed the `process-counts` fixture on AArch64 HVF
-with the retained `ad2b8822b` kernel. The reader reported a quota of 1,000
-microseconds in a 100,000-microsecond period, then an unlimited quota with
-a 250,000-microsecond period. The fixture rejected a same-device bind over
+and x86-64 TCG with the retained `ad2b8822b` kernels. The reader reported a
+quota of 1,000 microseconds in a 100,000-microsecond period, then an unlimited
+quota with a 250,000-microsecond period. The fixture rejected a same-device bind over
 `cpu.max`, checked the real cgroup namespace root and skipped the global
-root placeholder. The live guest qualification covers AArch64. An x86-64
-replay was deferred because the shared host was low on disk space.
+root placeholder.
 
 Both native controller test files, 81 Activity integration cases and 16
 lifetime cases passed. The Groups tests covered finite, unlimited, missing
@@ -393,6 +392,14 @@ published executable are in
 `~/.local/state/vinix/section18-activity-group-cpu-max.tpxmOQ`. The verified
 sibling `.inventory.json` has SHA-256
 `da01813894a79bfb03170c6bcf9372520e14cb674008458df924f67207d98000`.
+
+The x86-64 replay used a private APFS RAM disk for build scratch after the
+host volume ran out of space during ISO assembly. The compiled guest fixture,
+logs and input pins are in
+`~/.local/state/vinix/section18-activity-group-cpu-max-x86.CdibmW`. The runner
+discarded passing boot media with `--failures-only`. The verified sibling
+`.inventory.json` has SHA-256
+`c5112704d46bebb1862c3d5d1e84aa102f15b23251223d49e03c99c523e9a691`.
 
 ### Group memory limit and event qualification
 
