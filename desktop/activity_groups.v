@@ -6,11 +6,25 @@ import ui2
 const activity_group_top = 38
 const activity_group_height = 73
 const activity_group_read_limit = 4096
+const activity_group_mount_limit = 32768
+const activity_group_count_file = '/cgroup.vinix.processes'
+
+struct ActivityGroupIdentity {
+	device u64
+	inode  u64
+}
+
+struct ActivityGroupCounts {
+	direct  u64
+	subtree u64
+}
 
 struct ActivityGroupRow {
 mut:
 	path       string
 	count      int
+	member     int
+	live       ?ActivityGroupCounts
 	cpu_ns     ?u64 = u64(0)
 	gpu_ns     ?u64 = u64(0)
 	rss_bytes  ?u64 = u64(0)
@@ -59,6 +73,114 @@ fn activity_group_membership(proc_root string, row &ActivityRow, data &u8, capac
 	return path
 }
 
+fn activity_group_slice(data string, start int, end int) string {
+	return unsafe { tos(data.str + start, end - start) }
+}
+
+fn activity_group_absolute(path string) bool {
+	if path == '/' { return true }
+	if path.len < 2 || path[0] != `/` || path[path.len - 1] == `/` { return false }
+	mut start := 1
+	for i := 1; i <= path.len; i++ {
+		if i < path.len && path[i] != `/` {
+			if path[i] < 0x20 || path[i] == 0x7f { return false }
+			continue
+		}
+		component := activity_group_slice(path, start, i)
+		if component == '' || component == '.' || component == '..' { return false }
+		start = i + 1
+	}
+	return true
+}
+
+// A mountpoint is only a candidate. Mountinfo can show a different cgroup
+// namespace root at the same apparent path.
+fn activity_group_mountpoint(line string) string {
+	marker := line.index(' - cgroup2 ') or { return '' }
+	mut start := 0
+	for _ in 0 .. 4 {
+		for start < marker && line[start] != ` ` { start++ }
+		start++
+	}
+	mut end := start
+	for end < marker && line[end] != ` ` { end++ }
+	if end == start || end >= marker { return '' }
+	mount := disk_utility_mount_field(activity_group_slice(line, start, end)) or { return '' }
+	if activity_group_absolute(mount) { return mount }
+	unsafe { mount.free() }
+	return ''
+}
+
+fn activity_group_mounts(data string) [16]string {
+	mut mounts := [16]string{}
+	mut start := 0
+	mut index := 0
+	for i in 0 .. data.len {
+		if data[i] != `\n` { continue }
+		mount := activity_group_mountpoint(activity_group_slice(data, start, i))
+		if mount != '' {
+			mounts[index] = mount
+			index++
+			if index == mounts.len { break }
+		}
+		start = i + 1
+	}
+	return mounts
+}
+
+fn activity_group_identity(data string, path string, accounting_id u64) ?ActivityGroupIdentity {
+	line_end := data.index('\n')?
+	id, device_start := activity_resource_number(data, 0)?
+	device, inode_start := activity_resource_number(data, device_start)?
+	inode, end := activity_resource_number(data, inode_start)?
+	if id == 0 || id != accounting_id || device == 0 || inode == 0 || end != line_end
+		|| data.len - line_end != path.len + 5
+		|| activity_group_slice(data, line_end + 1, line_end + 4) != '0::'
+		|| data[data.len - 1] != `\n`
+		|| activity_group_slice(data, line_end + 4, data.len - 1) != path { return none }
+	return ActivityGroupIdentity{device, inode}
+}
+
+fn activity_group_counts(data string) ?ActivityGroupCounts {
+	if !data.starts_with('direct ') { return none }
+	direct, next := activity_resource_number(data, 7)?
+	if next + 10 >= data.len || activity_group_slice(data, next, next + 9) != '\nsubtree ' { return none }
+	subtree, end := activity_resource_number(data, next + 9)?
+	if subtree < direct || end != data.len - 1 || data[end] != `\n` { return none }
+	return ActivityGroupCounts{direct, subtree}
+}
+
+fn activity_group_read_counts(path string, identity ActivityGroupIdentity, buffer &u8) ?ActivityGroupCounts {
+	fd := C.open(&char(path.str), C.O_RDONLY | C.O_NONBLOCK | C.O_NOFOLLOW | C.O_CLOEXEC)
+	if fd < 0 { return none }
+	defer { desktop_close(fd) }
+	mut stat := C.stat{}
+	if C.fstat(fd, unsafe { &stat }) != 0 || u64(stat.st_dev) != identity.device || u64(stat.st_ino) != identity.inode
+		|| stat.st_mode & 0o170000 != 0o100000 { return none }
+	length := desktop_read(fd, buffer, 64)
+	if length <= 0 || length >= 64 { return none }
+	return activity_group_counts(unsafe { tos(buffer, int(length)) })
+}
+
+fn activity_group_live_counts(proc_root string, process &ActivityRow, group string,
+	mounts [16]string, buffer &u8, capacity int) ?ActivityGroupCounts {
+	if mounts[0] == '' || !activity_group_absolute(group) { return none }
+	source := '${proc_root}/${process.pid_text}/cgroup_identity'
+	defer { unsafe { source.free() } }
+	length := activity_group_read(source, buffer, capacity)
+	identity := activity_group_identity(unsafe { tos(buffer, length) }, group, process.accounting_id)?
+	for mount in mounts {
+		if mount == '' { break }
+		parent := if mount == '/' { '' } else { mount }
+		member_path := if group == '/' { '' } else { group }
+		path := '${parent}${member_path}${activity_group_count_file}'
+		result := activity_group_read_counts(path, identity, buffer)
+		unsafe { path.free() }
+		if counts := result { return counts }
+	}
+	return none
+}
+
 fn activity_group_sum(previous ?u64, value u64) ?u64 {
 	total := previous?
 	if total > max_u64 - value { return none }
@@ -67,11 +189,11 @@ fn activity_group_sum(previous ?u64, value u64) ?u64 {
 
 // Takes ownership of the validated path. A complete path distinguishes groups
 // that have the same name under different parents.
-fn (mut groups ActivityGroups) add(path string, process &ActivityRow) {
+fn (mut groups ActivityGroups) add(path string, process &ActivityRow, member int) {
 	mut index := 0
 	for index < groups.rows.len && groups.rows[index].path != path { index++ }
 	if index == groups.rows.len {
-		groups.rows << ActivityGroupRow{ path: path }
+		groups.rows << ActivityGroupRow{ path: path, member: member }
 	} else {
 		unsafe { path.free() }
 	}
@@ -96,7 +218,7 @@ fn (mut groups ActivityGroups) sample(monitor &ActivityMonitor, proc_root string
 	groups.clear()
 	if monitor.error != '' { return }
 	if groups.buffer.len == 0 && monitor.rows.len > 0 {
-		groups.buffer = []u8{len: activity_group_read_limit}
+		groups.buffer = []u8{len: activity_group_mount_limit}
 	}
 	// The total includes processes beyond the snapshot capacity. Count those
 	// alongside records for which membership cannot be verified.
@@ -107,16 +229,40 @@ fn (mut groups ActivityGroups) sample(monitor &ActivityMonitor, proc_root string
 	}
 	for index in 0 .. monitor.rows.len {
 		process := &monitor.rows[index]
-		path := activity_group_membership(proc_root, process, groups.buffer.data, groups.buffer.len)
+		path := activity_group_membership(proc_root, process, groups.buffer.data, activity_group_read_limit)
 		if path == '' {
 			groups.skipped++
 			continue
 		}
-		groups.add(path, process)
+		groups.add(path, process, index)
 	}
 	groups.rows.sort(a.path < b.path)
+	mut mounts := [16]string{}
+	if groups.rows.len > 0 {
+		info := proc_root + '/self/mountinfo'
+		length := activity_group_read(info, groups.buffer.data, groups.buffer.len)
+		unsafe { info.free() }
+		mounts = activity_group_mounts(unsafe { tos(groups.buffer.data, length) })
+	}
+	defer {
+		for mount in mounts {
+			unsafe { mount.free() }
+		}
+	}
 	for mut row in groups.rows {
-		row.count_text = row.count.str()
+		row.live = activity_group_live_counts(proc_root, &monitor.rows[row.member], row.path, mounts,
+			groups.buffer.data, activity_group_read_limit)
+		if counts := row.live {
+			direct := counts.direct.str()
+			subtree := counts.subtree.str()
+			row.count_text = '${direct} / ${subtree}'
+			unsafe {
+				direct.free()
+				subtree.free()
+			}
+		} else {
+			row.count_text = row.count.str()
+		}
 		row.cpu_text = activity_group_time(row.cpu_ns)
 		row.gpu_text = activity_group_time(row.gpu_ns)
 		row.rss_text = if bytes := row.rss_bytes { human_size(bytes) } else { '—' }
@@ -191,7 +337,8 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 			tooltip: row.path
 		}
 		values := [row.count_text, row.cpu_text, row.gpu_text, row.rss_text]!
-		labels := ['activity.view.processes', 'activity.column.cpu_time', 'activity.column.gpu_time',
+		labels := [if row.live != none { 'activity.groups.live_count' } else { 'activity.groups.sampled_count' },
+			'activity.column.cpu_time', 'activity.column.gpu_time',
 			'activity.groups.rss']!
 		for metric, title in labels {
 			x := pad + metric * inner / labels.len

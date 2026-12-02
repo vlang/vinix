@@ -75,12 +75,65 @@ fn test_activity_group_unknown_and_overflow_do_not_become_known_totals() ! {
 	assert activity_group_sum(u64(5), 0)? == 5
 }
 
+fn test_activity_groups_only_use_counts_from_the_bound_descriptor() ! {
+	workspace := os.join_path(os.temp_dir(), 'vinix-activity-group-counts-${os.getpid()}')
+	defer { os.rmdir_all(workspace) or {} }
+	proc_root := workspace + '/proc'
+	self := proc_root + '/self'
+	misleading := workspace + '/wrong'
+	hierarchy := workspace + '/hierarchy'
+	os.mkdir_all(self)!
+	os.mkdir_all(misleading + '/batch')!
+	os.mkdir_all(hierarchy + '/batch')!
+	os.write_file(self + '/mountinfo', '11 1 0:4 / ${misleading} rw - cgroup2 cgroup2 rw\n12 1 0:4 / ${hierarchy} rw - cgroup2 cgroup2 rw\n')!
+	activity_groups_test_process(proc_root, '22', '6', '0::/batch\n')!
+	count_file := hierarchy + '/batch' + activity_group_count_file
+	os.write_file(count_file, 'direct 12\nsubtree 16\n')!
+	os.write_file(misleading + '/batch' + activity_group_count_file, 'direct 88\nsubtree 99\n')!
+	info := os.stat(count_file)!
+	source := proc_root + '/22/cgroup_identity'
+	os.write_file(source, '6 ${info.dev} ${info.inode}\n0::/batch\n')!
+	mut app := ActivityApp{ view: .groups }
+	defer { app.close_app() }
+	app.monitor.rows = [ActivityRow{ pid: 22, pid_text: '22', accounting_id: 6, gpu_time_ns: 0 }]
+	app.groups.sample(&app.monitor, proc_root)
+	assert app.groups.rows[0].live? == ActivityGroupCounts{12, 16}
+	assert app.groups.rows[0].count_text == '12 / 16'
+	begin_frame_elements()
+	tree := app.build(ui2.rect(0, 0, 900, 460))!
+	body := activity_views_element(tree, 'activity.groups') or { panic('missing group summary') }
+	assert body.children.any(it.text == tr('activity.groups.live_count'))
+	assert body.children.any(it.text == '12 / 16')
+	free_tree(tree)
+
+	os.write_file(source, '7 ${info.dev} ${info.inode}\n0::/batch\n')!
+	app.groups.sample(&app.monitor, proc_root)
+	assert app.groups.rows[0].live == none && app.groups.rows[0].count_text == '1'
+	os.write_file(source, '6 ${info.dev} ${info.inode}\n0::/unrelated\n')!
+	app.groups.sample(&app.monitor, proc_root)
+	assert app.groups.rows[0].live == none
+	os.write_file(source, '6 ${info.dev} ${info.inode}\n0::/batch\n')!
+	os.write_file(count_file, 'direct 12\nsubtree 3\n')!
+	app.groups.sample(&app.monitor, proc_root)
+	assert app.groups.rows[0].live == none
+	os.write_file(count_file, 'direct 12\nsubtree 16\n')!
+	os.rename(count_file, count_file + '.moved')!
+	os.symlink(count_file + '.moved', count_file)!
+	app.groups.sample(&app.monitor, proc_root)
+	assert app.groups.rows[0].live == none
+	begin_frame_elements()
+	fallback_tree := app.build(ui2.rect(0, 0, 900, 460))!
+	fallback := activity_views_element(fallback_tree, 'activity.groups') or { panic('missing fallback') }
+	assert fallback.children.any(it.text == tr('activity.groups.sampled_count'))
+	free_tree(fallback_tree)
+}
+
 fn test_activity_group_labels_are_available_in_each_desktop_language() {
 	fonts := load_fonts()
 	for language in desktop_languages {
 		table := desktop_translations[language.code()]
 		for key in ['activity.view.groups', 'activity.groups.scope', 'activity.groups.skipped',
-			'activity.groups.rss']! {
+			'activity.groups.rss', 'activity.groups.live_count', 'activity.groups.sampled_count']! {
 			text := table[key]
 			assert text != ''
 			assert text.contains('{0}') == (key == 'activity.groups.skipped')

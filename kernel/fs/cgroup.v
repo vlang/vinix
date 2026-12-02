@@ -108,6 +108,7 @@ pub struct CGroup {
 pub mut:
 	kernel_charge kbudget.Charge
 	depth int
+	process_counts_inode u64
 	descendants u64
 	max_depth u64 = ~u64(0)
 	max_descendants u64 = ~u64(0)
@@ -276,6 +277,9 @@ fn create_cgroup_directory(parent &VFSNode, name string, parent_group &CGroup) &
 		res.group = group
 		res.name = file_name
 		res.text = default
+		if file_name == 'cgroup.vinix.processes' {
+			group.process_counts_inode = res.stat.ino
+		}
 		child.resource = res.box
 		publish_child(node, file_name, child)
 	}
@@ -368,19 +372,36 @@ fn add_cgroup_path(mut text lib.Text, group &CGroup, root &CGroup) {
 	}
 }
 
-// /proc/<pid>/cgroup.
-pub fn process_cgroup_text(pid int) string {
+// Both procfs views capture the membership under the process-table lock.
+// The identity view identifies the exact count file without granting access
+// to it. Its path is usable only within the reader's cgroup namespace.
+fn process_cgroup_text(pid int, identify bool) string {
+	viewer := proc.current_pid_namespace()
 	proc.lock_table()
 	process := proc.process_at(pid)
-	if process == unsafe { nil } {
+	if process == unsafe { nil } || (identify && (process.constructing || process.exiting
+		|| proc.pid_in(process, viewer) == 0)) {
 		proc.unlock_table()
 		return ''
 	}
 	group := cgroup_of_process(process)
 	root := cgroup_namespace_root(calling_process())
+	if identify && (group == unsafe { nil } || !group.is_within(root)) {
+		proc.unlock_table()
+		return ''
+	}
+	accounting_id := process.accounting_id
 	proc.unlock_table()
 	mut text := unsafe { &lib.Text(C.vinix_stack_alloc(sizeof(lib.Text))) }
-	unsafe { *text = lib.new_text(64) }
+	unsafe { *text = lib.new_text(if identify { 128 } else { 64 }) }
+	if identify {
+		text.add_unsigned(accounting_id)
+		text.add_byte(` `)
+		text.add_unsigned(cgroup_dev_id)
+		text.add_byte(` `)
+		text.add_unsigned(group.process_counts_inode)
+		text.add_byte(`\n`)
+	}
 	text.add('0::')
 	add_cgroup_path(mut text, group, root)
 	text.add_byte(`\n`)

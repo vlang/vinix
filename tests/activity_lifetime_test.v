@@ -102,6 +102,9 @@ fn test_activity_group_sampling_and_scrolled_frames_release_their_buffers() ! {
 	scratch := os.getenv_opt('TMPDIR') or { os.temp_dir() }
 	proc_root := os.join_path(scratch, 'vinix-activity-groups-${os.getpid()}')
 	defer { os.rmdir_all(proc_root) or {} }
+	hierarchy := proc_root + '/hierarchy'
+	os.mkdir_all(proc_root + '/self')!
+	os.write_file(proc_root + '/self/mountinfo', '11 1 0:4 / ${hierarchy} rw - cgroup2 cgroup2 rw\n')!
 	mut monitor := ActivityMonitor{ process_total: 13 }
 	defer { monitor.free_rows() }
 	for pid in 20 .. 32 {
@@ -109,10 +112,17 @@ fn test_activity_group_sampling_and_scrolled_frames_release_their_buffers() ! {
 		os.mkdir_all(path)!
 		os.write_file(path + '/status', 'VinixAccountingId:\t${pid}\n')!
 		os.write_file(path + '/cgroup', '0::/services/${pid}\n')!
+		counts_dir := '${hierarchy}/services/${pid}'
+		os.mkdir_all(counts_dir)!
+		count_file := counts_dir + activity_group_count_file
+		os.write_file(count_file, 'direct 2\nsubtree 4\n')!
+		info := os.stat(count_file)!
+		os.write_file(path + '/cgroup_identity', '${pid} ${info.dev} ${info.inode}\n0::/services/${pid}\n')!
 		monitor.rows << ActivityRow{ pid: pid, pid_text: pid.str(), accounting_id: u64(pid) }
 	}
 	mut groups := ActivityGroups{}
 	groups.sample(unsafe { &monitor }, proc_root)
+	assert groups.rows[0].count_text == '2 / 4'
 	begin_frame_elements()
 	free_tree(groups.build(440, groups.content_height(), 150, 320))
 	C.vinix_heap_begin()

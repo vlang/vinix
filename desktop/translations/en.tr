@@ -2325,10 +2325,16 @@ activity.view.groups
 Groups
 -----
 activity.groups.scope
-Totals for current members
+CPU, GPU and memory use sampled members
 -----
 activity.groups.skipped
-Totals for current members · Skipped processes: {0}
+Sampled workload totals · Skipped processes: {0}
+-----
+activity.groups.live_count
+Direct / subtree
+-----
+activity.groups.sampled_count
+Sampled processes
 -----
 activity.groups.rss
 Resident memory

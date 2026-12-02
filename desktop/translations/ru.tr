@@ -2325,10 +2325,16 @@ activity.view.groups
 Группы
 -----
 activity.groups.scope
-Сумма по текущим участникам
+ЦП, ГП и память по выборке процессов
 -----
 activity.groups.skipped
-Сумма по текущим участникам · Пропущено процессов: {0}
+Сумма по выборке · Пропущено процессов: {0}
+-----
+activity.groups.live_count
+Группа / дерево
+-----
+activity.groups.sampled_count
+В выборке
 -----
 activity.groups.rss
 Резидентная память

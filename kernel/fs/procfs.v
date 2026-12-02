@@ -95,6 +95,7 @@ enum ProcFSKind {
 	sessionid
 	seat_session
 	process_cgroup
+	process_cgroup_identity
 	environ
 	sysctl
 	memfd_noexec
@@ -853,7 +854,10 @@ fn (this &ProcFSResource) contents() string {
 			return text.str()
 		}
 		.process_cgroup {
-			return process_cgroup_text(this.pid)
+			return process_cgroup_text(this.pid, false)
+		}
+		.process_cgroup_identity {
+			return process_cgroup_text(this.pid, true)
 		}
 		.environ {
 			return ''
@@ -1885,7 +1889,7 @@ fn populate_process_directory(mut node VFSNode, pid int) {
 // descriptors, namespaces and mounts are its process', since Vinix threads
 // share all three.
 
-const process_entry_names = ['cmdline', 'comm', 'stat', 'statm', 'status', 'syscall', 'user_stack', 'io', 'cgroup', 'environ',
+const process_entry_names = ['cmdline', 'comm', 'stat', 'statm', 'status', 'syscall', 'user_stack', 'io', 'cgroup', 'cgroup_identity', 'environ',
 	'mountinfo', 'mounts', 'mountstats', 'maps', 'smaps', 'auxv', 'limits', 'loginuid', 'sessionid',
 	'oom_score_adj', 'uid_map', 'gid_map', 'setgroups', 'root', 'cwd', 'exe', 'fd', 'fdinfo', 'ns', 'attr']
 
@@ -1916,6 +1920,7 @@ fn add_process_entry(mut node VFSNode, pid int, name string, is_process bool) bo
 		'user_stack' { add_process_file(mut node, 'user_stack', .task_user_stack, pid) }
 		'io' { add_process_file(mut node, 'io', .process_io, pid) }
 		'cgroup' { add_process_file(mut node, 'cgroup', .process_cgroup, pid) }
+		'cgroup_identity' { add_process_file(mut node, 'cgroup_identity', .process_cgroup_identity, pid) }
 		'environ' { add_process_file(mut node, 'environ', .environ, pid) }
 		'mountinfo' { add_process_file(mut node, 'mountinfo', .mountinfo, pid) }
 		'mounts' { add_process_file(mut node, 'mounts', .mounts, pid) }

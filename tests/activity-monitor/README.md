@@ -105,16 +105,23 @@ linked ELF after retrying the staging copy. Its SHA-256 is
 
 Open **Groups** in Activity Monitor to see the processes in the current
 snapshot grouped by their full unified cgroup path as reported by procfs.
-Each row shows process count, cumulative CPU and GPU time in seconds, and
-the sum of the members' resident set sizes. Shared pages can contribute to
-multiple members' resident sets. CPU and GPU totals include work done before
-a member entered the group. Totals can fall when members leave or exit.
+Each row shows the live process counts for the direct group and its subtree
+when Activity Monitor can verify an accessible count file. A row labeled
+**Sampled processes** counts the members in Activity Monitor's snapshot.
+Cumulative CPU and GPU time and the sum of resident set sizes use the sampled
+members. Shared pages can contribute to multiple members' resident sets. CPU
+and GPU totals include work done before a member entered the group. Totals
+can fall when members leave or exit.
 
 Group sampling runs while the view is active. It requires the process table
 and the procfs status before and after a membership read to agree on a nonzero
 accounting ID. The skipped count covers unavailable identities and records
 beyond the snapshot limit. A member without a GPU counter makes its group's
-GPU total unavailable. The view applies the caller's procfs permissions.
+GPU total unavailable. The view finds candidates in the caller's mount table
+and checks the device and inode on the actual count descriptor against
+`/proc/PID/cgroup_identity`. The identity includes the sampled process's
+accounting ID and the group's path. Older kernels and inaccessible or
+unverified cgroup mounts use sampled counts.
 
 The Activity host test runner includes `tests/activity_groups_test.v` for
 grouping, unavailable data, PID reuse, rendering and view navigation. The

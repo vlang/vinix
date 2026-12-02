@@ -14,6 +14,9 @@ The fixture mounts a fresh hierarchy and verifies root, direct and descendant
 counts through fork, migration, a quota denial, and an unreaped child exit. It
 compares a multithreaded process with `pids.current`, checks offset reads and
 file mode, and exercises PID and cgroup namespaces using inherited descriptors.
+It matches `/proc/PID/cgroup_identity` against the count file's device and inode
+before and after migration and checks the namespace-relative view and refusal
+for an outside process.
 After warming the read path and waiting for the reader grace period, it requires
-unchanged `/proc/slabinfo` across two consecutive batches of 1,000 reads of the
-same descriptor.
+unchanged `/proc/slabinfo` across two consecutive batches of 1,000 count and
+identity reads through retained descriptors.

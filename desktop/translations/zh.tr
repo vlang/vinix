@@ -2324,10 +2324,16 @@ activity.view.groups
 分组
 -----
 activity.groups.scope
-当前成员合计
+CPU、GPU 和内存按采样成员统计
 -----
 activity.groups.skipped
-当前成员合计 · 跳过的进程：{0}
+采样成员负载合计 · 跳过的进程：{0}
+-----
+activity.groups.live_count
+直接 / 子树
+-----
+activity.groups.sampled_count
+采样进程
 -----
 activity.groups.rss
 物理内存

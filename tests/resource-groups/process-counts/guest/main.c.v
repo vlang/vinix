@@ -81,6 +81,21 @@ fn expect_at(fd i32, direct int, subtree int) ! {
 	if got != wanted { return error('wanted ${wanted.trim_space()}, got ${got.trim_space()}') }
 }
 
+fn check_identity(process string, group string, shown string) ! {
+	info := os.stat(group + counts_name)!
+	mut accounting_id := ''
+	for line in os.read_file(process + '/status')!.split_into_lines() {
+		if line.starts_with('VinixAccountingId:\t') {
+			accounting_id = line.all_after_first('\t')
+			break
+		}
+	}
+	if accounting_id.u64() == 0 { return error('missing process accounting ID') }
+	wanted := '${accounting_id} ${info.dev} ${info.inode}\n0::${shown}\n'
+	got := os.read_file(process + '/cgroup_identity')!
+	if got != wanted { return error('wanted identity ${wanted}, got ${got}') }
+}
+
 fn write_control(path string, value string, wanted_error i32) ! {
 	fd := C.open(&char(path.str), C.O_WRONLY | C.O_CLOEXEC, 0)
 	if fd < 0 { return error('write open ${path}: errno ${last_error()}') }
@@ -106,6 +121,7 @@ fn check_migration() ! {
 	}
 	expect_counts(parent, 2, 2)!
 	write_control(leaf + '/cgroup.procs', pid.str(), 0)!
+	check_identity('/proc/${pid}', leaf, '/workload/branch/leaf')!
 	expect_counts(parent, 1, 2)!
 	expect_counts(branch, 0, 1)!
 	expect_counts(leaf, 1, 1)!
@@ -156,7 +172,7 @@ fn check_threads() ! {
 	report('HWTEST CASE one process and two tasks PASS')
 }
 
-fn check_child_namespace(group_fd i32, ancestor_fd i32) ! {
+fn check_child_namespace(group_fd i32, ancestor_fd i32, outside_identity i32, parent_identity i32) ! {
 	if C.unshare(C.CLONE_NEWCGROUP | C.CLONE_NEWPID) != 0 {
 		return error('unshare: errno ${last_error()}')
 	}
@@ -165,10 +181,22 @@ fn check_child_namespace(group_fd i32, ancestor_fd i32) ! {
 		return error('cgroup namespace could inspect ancestor through an inherited descriptor')
 	}
 	expect_at(group_fd, 2, 2)!
+	check_identity('/proc/self', parent, '/')!
+	if read_at(outside_identity, 0, 256)! != '' {
+		return error('cgroup namespace could identify an outside process count file')
+	}
 	pid := i32(C.fork())
 	if pid == 0 {
 		expect_at(group_fd, 1, 1) or {
 			report('PID namespace: ${err}')
+			C._exit(1)
+		}
+		identity := read_at(parent_identity, 0, 256) or {
+			C._exit(1)
+			''
+		}
+		if identity != '' {
+			report('PID namespace exposed an invisible process count identity')
 			C._exit(1)
 		}
 		members := os.read_file(parent + '/cgroup.procs') or {
@@ -181,9 +209,26 @@ fn check_child_namespace(group_fd i32, ancestor_fd i32) ! {
 }
 
 fn check_namespaces(group_fd i32, ancestor_fd i32) ! {
+	outside := i32(C.fork())
+	if outside < 0 { return error('outside process fork failed') }
+	if outside == 0 {
+		for { C.pause() }
+	}
+	defer {
+		C.kill(outside, C.SIGKILL)
+		reap(outside, C.SIGKILL) or {}
+	}
+	write_control(hierarchy + '/cgroup.procs', outside.str(), 0)!
+	outside_identity := open_read('/proc/${outside}/cgroup_identity')!
+	defer { C.close(outside_identity) }
+	parent_identity := open_read('/proc/self/cgroup_identity')!
+	defer { C.close(parent_identity) }
+	if read_at(outside_identity, 0, 256)! == '' || read_at(parent_identity, 0, 256)! == '' {
+		return error('root could not read the fixture identities')
+	}
 	pid := i32(C.fork())
 	if pid == 0 {
-		check_child_namespace(group_fd, ancestor_fd) or {
+		check_child_namespace(group_fd, ancestor_fd, outside_identity, parent_identity) or {
 			report('namespace: ${err}')
 			C._exit(1)
 		}
@@ -191,17 +236,22 @@ fn check_namespaces(group_fd i32, ancestor_fd i32) ! {
 	}
 	reap(pid, 0)!
 	expect_at(group_fd, 1, 1)!
-	report('HWTEST CASE caller PID namespace and inherited cgroup descriptor boundary PASS')
+	report('HWTEST CASE caller PID and cgroup namespaces guard inherited count and identity descriptors PASS')
 }
 
 fn check_retention(fd i32) ! {
+	identity_fd := open_read('/proc/self/cgroup_identity')!
+	defer { C.close(identity_fd) }
 	slab_fd := open_read('/proc/slabinfo')!
 	defer { C.close(slab_fd) }
 	mut buffer := [64]u8{}
 	mut before := [4096]u8{}
 	mut after := [4096]u8{}
 	for _ in 0 .. 32 {
-		if C.pread(fd, unsafe { &buffer[0] }, 64, 0) != 19 { return error('warmup read failed') }
+		if C.pread(fd, unsafe { &buffer[0] }, 64, 0) != 19
+			|| C.pread(identity_fd, unsafe { &buffer[0] }, 64, 0) <= 0 {
+			return error('warmup read failed')
+		}
 	}
 	// Drain deferred VFS name/lookup reclamation from fixture setup.
 	C.sleep(7)
@@ -209,7 +259,8 @@ fn check_retention(fd i32) ! {
 	for _ in 0 .. 6 {
 		baseline := C.pread(slab_fd, unsafe { &before[0] }, 4095, 0)
 		for _ in 0 .. 1000 {
-			if C.pread(fd, unsafe { &buffer[0] }, 64, 0) != 19 {
+			if C.pread(fd, unsafe { &buffer[0] }, 64, 0) != 19
+				|| C.pread(identity_fd, unsafe { &buffer[0] }, 64, 0) <= 0 {
 				return error('repeated read failed')
 			}
 		}
@@ -218,7 +269,7 @@ fn check_retention(fd i32) ! {
 		if final == baseline && unsafe { C.memcmp(&before[0], &after[0], usize(baseline)) } == 0 {
 			consecutive++
 			if consecutive == 2 {
-				report('HWTEST CASE two consecutive batches of 1000 reads kept all slab classes flat PASS')
+				report('HWTEST CASE two consecutive batches of 1000 count and identity reads kept all slab classes flat PASS')
 				return
 			}
 		} else {
@@ -244,9 +295,11 @@ fn run() ! {
 	ancestor_fd := open_read(hierarchy + counts_name)!
 	defer { C.close(ancestor_fd) }
 	expect_at(ancestor_fd, 1, 1)!
+	check_identity('/proc/self', hierarchy, '/')!
 	write_control(parent + '/cgroup.procs', '0', 0)!
 	expect_at(ancestor_fd, 0, 1)!
 	expect_at(group_fd, 1, 1)!
+	check_identity('/proc/self', parent, '/workload')!
 	if read_at(group_fd, 0, 7)! != 'direct ' || read_at(group_fd, 7, 64)! != '1\nsubtree 1\n'
 		|| read_at(group_fd, 19, 64)! != '' || os.stat(parent + counts_name)!.mode & 0o777 != 0o444 {
 		return error('partial-read, EOF or mode mismatch')

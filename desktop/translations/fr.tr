@@ -2324,10 +2324,16 @@ activity.view.groups
 Groupes
 -----
 activity.groups.scope
-Totaux des membres actuels
+CPU, GPU et mémoire des membres échantillonnés
 -----
 activity.groups.skipped
-Totaux des membres actuels · Processus ignorés : {0}
+Totaux échantillonnés · Processus ignorés : {0}
+-----
+activity.groups.live_count
+Directs / sous-arbre
+-----
+activity.groups.sampled_count
+Processus sondés
 -----
 activity.groups.rss
 Mémoire résidente

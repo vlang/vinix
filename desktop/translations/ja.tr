@@ -2324,10 +2324,16 @@ activity.view.groups
 グループ
 -----
 activity.groups.scope
-現在のメンバーの合計
+計測したメンバーの CPU、GPU、メモリ
 -----
 activity.groups.skipped
-現在のメンバーの合計 · 除外したプロセス: {0}
+計測した負荷の合計 · 除外したプロセス: {0}
+-----
+activity.groups.live_count
+直接 / 配下
+-----
+activity.groups.sampled_count
+計測したプロセス
 -----
 activity.groups.rss
 物理メモリ
