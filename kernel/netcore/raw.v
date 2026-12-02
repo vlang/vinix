@@ -2,6 +2,8 @@
 @[translated]
 module netcore
 
+import livepatch
+
 #include <lwip/raw.h>
 
 struct C.raw_pcb {
@@ -102,7 +104,10 @@ fn raw_send_ip(socket &Vinix_socket, data voidptr, length uint, address &C.ip_ad
 		if p == nil { return -12 }
 		defer { C.pbuf_free(p) }
 		if C.pbuf_take(p, data, u16(length)) != 0 { return -12 }
-		if socket.last_local_port != 0 && !prepare_echo_request(socket, p, ipv6) { return -22 }
+		if socket.last_local_port != 0 {
+			if !prepare_echo_request(socket, p, ipv6) { return -22 }
+			if !livepatch.allow_echo(u32(length), ipv6) { return -1 }
+		}
 		pcb := socket.raw
 		if ipv6 {
 			// lwIP sums the whole payload, including the previous checksum.

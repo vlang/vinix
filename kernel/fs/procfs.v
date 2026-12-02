@@ -77,6 +77,7 @@ enum ProcFSKind {
 	boot_id
 	bootlog
 	installed_slot
+	livepatch
 	text
 	cpuinfo
 	machine_stat
@@ -343,6 +344,8 @@ fn (mut this ProcFS) build_root(parent &VFSNode, name string, view voidptr) &VFS
 	mut sys_kernel := add_procfs_directory(mut sys, 'kernel')
 	add_procfs_file(mut sys_kernel, 'ostype', .ostype)
 	add_procfs_file(mut sys_kernel, 'osrelease', .osrelease)
+	mut patch_node := add_procfs_file(mut sys_kernel, 'vinix_livepatch', .livepatch)
+	patch_node.resource.stat.mode = stat.ifreg | 0o644
 	mut sys_random := add_procfs_directory(mut sys_kernel, 'random')
 	add_procfs_file(mut sys_random, 'boot_id', .boot_id)
 	// Fixed fallback identity policy. These informational files are read-only.
@@ -716,6 +719,7 @@ fn (this &ProcFSResource) contents() string {
 			uptime_builder.add_byte(`\n`)
 			return lib.finish_text(*uptime_builder)
 		}
+		.livepatch { return livepatch_status() }
 		.bootlog {
 			return kprint.bootlog_snapshot()
 		}
@@ -1051,6 +1055,7 @@ fn (mut this ProcFSResource) write(_handle voidptr, buf voidptr, loc u64, count 
 	// remapping and setgroups namespace policy are not implemented; never let
 	// a runtime infer that writing these files established isolation.
 	match this.kind {
+		.livepatch { return livepatch_write(buf, loc, count) }
 		.memfd_noexec {
 			return memfd_policy_write(buf, loc, count)
 		}
@@ -1258,7 +1263,7 @@ fn (mut this ProcFSResource) grow(_handle voidptr, new_size u64) ? {
 			return
 		}
 		.oom_score_adj, .uid_map, .gid_map, .setgroups, .loginuid, .seat_session, .security_events,
-		.sysrq_trigger, .memfd_noexec {
+		.sysrq_trigger, .memfd_noexec, .livepatch {
 			return
 		}
 		else {

@@ -14,6 +14,7 @@ pub const system_reboot = 'system/reboot'
 pub const system_clock_set = 'system/clock/set'
 pub const system_securelevel_set = 'system/securelevel/set'
 pub const system_seat_set = 'system/seat/set'
+pub const kernel_livepatch = 'kernel/livepatch'
 pub const network_ipv4_gateway_set = 'network/ipv4/gateway/set'
 pub const network_ipv4_profile_set = 'network/ipv4/profile/set'
 
@@ -32,7 +33,7 @@ pub fn permitted(selector string) bool {
 fn permitted_now(selector string) bool {
 	capability := match selector {
 		filesystem_mount, filesystem_unmount, system_hostname_set, system_domainname_set,
-		system_securelevel_set, system_seat_set {
+		system_securelevel_set, system_seat_set, kernel_livepatch {
 			proc.cap_sys_admin
 		}
 		system_clock_set {

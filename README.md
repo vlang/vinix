@@ -383,6 +383,9 @@ the helper automatically builds the coherent copy in
 `/usr/share/vinix/desktop-dev`. Pass both `--source=DIR` and `--modules=DIR` to
 deliberately build a different source generation.
 
+Kernel patches for supported hooks can also be applied and rolled back from
+the running system. See [kernel live patches](docs/kernel-livepatch.md).
+
 The runner shares its own checkout by default. Set
 `VINIX_QEMU_HOST_SOURCE=/path/to/vinix` to select another checkout, or set it
 to `0` to disable the host source service. `vinix-host-sync` can be run by
