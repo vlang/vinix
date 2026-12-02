@@ -135,3 +135,40 @@ The `SHA256SUMS` manifest verified all 74 entries and has SHA-256
 `outer-disks.sha256` records the original byte digests of all three outer
 disks. The seven VM core host test files also passed with the buffered
 manager in an isolated checkout.
+
+## Guest integration on 2 December 2026
+
+The `6976858ae` fixture passed on disk-installed ARM64 Vinix as
+UID/GID 1000. Native QEMU 9.1.2 TCG booted Alpine 3.22.2 from the
+managed qcow2. Alpine installed OpenSSH `10.0_p1-r11` and QEMU guest
+agent `10.0.0-r1` from the signed, read-only 9p repository. QEMU DHCP
+assigned `10.0.2.15`. The manager obtained all four guest-agent replies
+and verified that the guest enabled those queries and the synchronization
+command. Vinix exposed one TCP listener on `127.0.0.1:2222`. OpenSSH
+refused the connection without a key, then accepted the pinned test key
+and returned `vinix-guest-share` as the ordinary Alpine account.
+
+The 480-second control reached OpenRC's login-record stage before timing
+out. A retry reached login and found Alpine's installer share already
+mounted by `fstab`. The fixture now allows up to 1,200 seconds for the
+networking boot and releases the existing mount before mounting the
+integration share. A further control verified guest-agent replies and
+the no-key refusal. The fixture now preserves the expected exit status
+from that refusal so it can continue with the keyed check.
+
+The passing retry cold-booted a private copy of the original installed
+Vinix disk with the final fixture `/sbin/init`. The host verified the
+updated ELF by byte comparison and checked both GPT copies. Vinix and
+Alpine shut down cleanly. Independent VJFS readback verified the agent
+JSON, listener row, both SSH results and nested serial log. Native and
+host `qemu-img check` passed. The extracted qcow2 SHA-256 is
+`a5251fb74a67be3a1e48d60ac55e36457113e59a4fc6edc224ed42e9f23cc954`.
+The macOS-hosted integration controls also passed on AArch64 and x86-64,
+and all seven VM core host test files passed.
+
+The transcripts, input pins, readbacks and exact disk reconstruction
+deltas are retained under
+`/Users/alex/.local/state/vinix/s17-installed-vm-net-20261202`.
+The compact bundle includes replay instructions. Its 148-entry
+`SHA256SUMS` verified with SHA-256
+`a77022419764590c0efc4f80539a38bf785122fc1ea7f120123f97904337b6ad`.
