@@ -562,3 +562,24 @@ The production stage, source APKs, firmware input pins, fixture ISOs and
 logs are retained in `~/.local/state/vinix/section18-qemu-prov.ymdQKW`.
 The verified sibling `.inventory.json` has SHA-256
 `8a78d18c4b77fde69d860541eb577d348a6ef36cb70def9f52c3aaacdd780ed3`.
+
+### TinyCC verification
+
+Both production V layers built with the provenance implementation at
+`de21d9729`, using V source `edda834b9`. The builders verified four pinned
+Alpine v3.24 community APKs per architecture. The packages were
+`0.9.27_git20250619-r1` and declared `LGPL-2.1-or-later`. Receipt replay from
+the retained archives reproduced the staged bytes for both architectures.
+The x86-64 build used a private copy of the retained Alpine sysroot with
+`libdl.a` and `libatomic.a` restored from its cached packages.
+
+Each unbooted ISO attributed the staged executable, header and libraries to
+their four original APKs. Both inventories recorded the staged digest of
+the patched `stddef.h` outside the APK matches. Repeat captures were
+identical. The fixture rejected an architecture mismatch, all four native
+test files passed, and earlier manifests verified on both architectures.
+
+The production stages, pinned APKs, replayed receipts, ISO fixtures and
+logs are retained in `~/.local/state/vinix/section18-tcc-provenance.IGMnx3`.
+The verified sibling `.inventory.json` has SHA-256
+`6c84e89f627dc4fbb69f669ed4350dc54b9fea9e120f7b257c402294a6aa8ab3`.
