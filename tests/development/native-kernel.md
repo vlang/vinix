@@ -132,6 +132,44 @@ including the plan, incomplete receipt, native logs, compiler progress
 samples and original evidence volume, are retained with `SHA256SUMS` at
 `/Users/alex/.local/state/vinix/section17-x86-kernel-20261201`.
 
+## Reproducible x86-64 builds
+
+On 2 December 2026, an offline QEMU 11.1.3 TCG guest with 12 GiB of RAM and
+two vCPUs built Vinix revision `4f1ebb0ac0eb29594258c68b3fcdfd0bebc1bd87`
+in two private workspaces as UID/GID 1000. The replay used the retained
+build ISO from controller revision `ea00b700d402cae5e6f34b9a48469685494a528f`,
+the staged V compiler, Alpine GCC 14.2.0 and binutils 2.43.1. The pinned
+recipe kept the native kernel's `-O2 -g` profile and allowed two hours per
+build step.
+
+The two original x86-64 kernel ELFs were byte-identical and retained their
+DWARF sections. Both fresh candidate guests reached
+`KERNEL SELFHOST REBOOT PASS`. The controller recorded
+`reproducible: true`. Independent readback matched each kernel ELF in the
+original evidence disk, its build receipt and its boot ISO. Both native
+sampler runs generated the same C as the independent host generation.
+The sampler executables differ in the embedded workspace path and GNU
+build ID.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Source tree | `70bbdc640522ccb51d8e80b4474445fc6c2e6120c39f5440b556e584f77a0a44` |
+| Bootstrap kernel | `e74b2e9b8822074e3fe00f4c7b545bbed409d75abc96ffdecd5b27ef7854bdf2` |
+| Replayed build ISO | `029a4a779ae62c9403cf64c731bfd423dcc0d59b52bb46295f4723fd891bb1c8` |
+| Native V | `5cd454970b077d95d7eca37d03c92e3ae87527b1d0e1041e08fec30a791ce0fb` |
+| Both native kernels | `8979916c16d1cf25b2e73dc581c515864a77605a074a970bb0b5c7273c9338a8` |
+| Generated sampler C | `faba70e0e6e00738acb95707c61e66c9320db36ba8c3624c63db2686504cf362` |
+| Qualification receipt | `412b94a94214681be6c1dfe224e327652b3be3d4c37375a88d9a5035abe75e24` |
+| Input checksum manifest | `ed2f633975dbb5002ccc18416ee474f16d154adc4e77936c3b9ed65631bedd38` |
+| Result checksum manifest | `d603910660d57e0b616f893bd6b266b85faa873b6bcc985ea2a47e4e3edb6bd3` |
+| Replay workspace inventory | `529825641516be1d776ee71c8872e70862147b23f2ada99d470135f8790eb54f` |
+
+The input archive, original evidence volume, plans and receipts, candidate
+ISOs, serial logs and readback audit are retained under
+`/Users/alex/.local/state/vinix/section17-x86-kernel-20261201`. The
+completed replay is in `run11`. Its `RUN.md` records how a later launchd
+retry hit the fresh-state guard and replaced the wrapper exit-status file
+after the controller wrote the qualification receipt.
+
 Remaining qualification covers a full installed desktop boot, physical
-hardware, amd64, and the combined kernel, desktop, userland and packages
-rebuild.
+hardware and the combined kernel, desktop, userland and packages rebuild.
