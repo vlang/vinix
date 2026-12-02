@@ -10,7 +10,7 @@ fn main() {
 	mut required := ['HWTEST START diagnostics', 'HWTEST DIAGNOSTICS FOLLOW PASS', 'HWTEST DIAGNOSTICS FILTER PASS',
 		'HWTEST DIAGNOSTICS REPLAY PASS', 'HWTEST DIAGNOSTICS UPTIME PASS',
 		'HWTEST DIAGNOSTICS RETAINED BOOT PASS', 'HWTEST DIAGNOSTICS BOOT INVENTORY PASS', 'HWTEST DIAGNOSTICS TAIL PASS',
-		'HWTEST DIAGNOSTICS ADMIN TAIL PASS', 'HWTEST PASS diagnostics']
+		'HWTEST DIAGNOSTICS FILTERED BOOTS PASS', 'HWTEST DIAGNOSTICS ADMIN TAIL PASS', 'HWTEST PASS diagnostics']
 	if fixture := os.getenv_opt('VINIX_APP_DIAGNOSTICS_BINARY') {
 		binaries << hwhost.RootBinary{source: fixture, path: 'usr/bin/vinix-app-diagnostics-fixture'}
 		files << hwhost.RootFile{path: 'etc/passwd', text: 'root:x:0:0:root:/root:/bin/sh\nordinary:x:1000:1000:Ordinary:/home/ordinary:/bin/sh\n'}

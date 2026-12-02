@@ -18,6 +18,7 @@ fn test_only_a_discoverable_command_with_the_right_arity_is_admitted() ! {
 		['storage', 'create', '/dev/vda'], ['network', 'hostname', 'a', 'b'],
 		['diagnostics', 'watch-boot'], ['diagnostics', 'inspect'], ['diagnostics', 'inspect', '1', '2'],
 		['diagnostics', 'tail'], ['diagnostics', 'tail', '1', '--system'],
+		['diagnostics', 'boots', '--system'], ['diagnostics', 'boots', '--kind', 'boot_started'],
 		['diagnostics', 'follow'], ['diagnostics', 'follow', '1', '--system'],
 		['diagnostics', 'desktop-health', '1000'], ['network', 'interfaces', 'eth0'],
 		['network', 'routes', 'eth0'],
@@ -67,6 +68,10 @@ fn test_journal_readers_run_with_the_callers_credentials() ! {
 		assert command.argv(['3'], false) == [verb, '3']
 		assert command.argv(['3'], true) == [verb, '3']
 	}
+	boots := find(['diagnostics', 'boots'])!
+	assert boots.program == '/usr/bin/vinix-diagnostics'
+	assert boots.argv([], false) == ['boots']
+	assert boots.argv([], true) == ['boots']
 }
 
 fn test_desktop_health_runs_in_the_callers_session() ! {

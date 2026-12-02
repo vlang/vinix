@@ -104,6 +104,17 @@ fn check_admin_tail(count string, expected string) ! {
 	}
 }
 
+fn check_admin_boots(expected string) ! {
+	result := run(admin_program, ['diagnostics', 'boots'])
+	if result.exit_code != 0 || result.output.trim_space() != expected {
+		return error('administrative boot inventory did not return the expected caller journal: ${result.output}')
+	}
+	refused := run(admin_program, ['diagnostics', 'boots', '--system'])
+	if refused.exit_code != 2 || refused.output.contains('"boots":') {
+		return error('administrative boot inventory accepted a scope override: ${refused.output}')
+	}
+}
+
 fn ordinary(boot_id string, previous_boot string) bool {
 	if C.setgid(1000) != 0 || C.setuid(1000) != 0 || C.geteuid() != 1000 {
 		return false
@@ -154,12 +165,17 @@ fn ordinary(boot_id string, previous_boot string) bool {
 		...diagnosticlog.event(.service_started, 'private-unit', 1122, 0)
 		uptime_ms: 120
 	}) or { return false }
-	for args in [['boots'], ['boots', '--session']] {
+	expected_boots := '{"version":1,"boots":[{"boot_id":"${boot_id}","records":1}],"untagged_records":0}'
+	for args in [['boots'], ['boots', '--session'], ['boots', '--kind', 'service_started', '--component', 'private-unit']] {
 		inventory := run(program, args)
-		if inventory.exit_code != 0 || inventory.output.trim_space() != '{"version":1,"boots":[{"boot_id":"${boot_id}","records":1}],"untagged_records":0}' {
+		if inventory.exit_code != 0 || inventory.output.trim_space() != expected_boots {
 			report('ordinary boot inventory did not match the session journal: ${inventory.output}')
 			return false
 		}
+	}
+	check_admin_boots(expected_boots) or {
+		report(err.msg())
+		return false
 	}
 	boot_denial := run(program, ['boots', '--system'])
 	if boot_denial.exit_code != 1 || !boot_denial.output.contains('require root') || boot_denial.output.contains('"boots":') {
@@ -380,10 +396,23 @@ fn test_guest() ! {
 		|| !show.output.contains('private-previous') {
 		return error('missing private boot and crash records: ${show.output}')
 	}
+	expected_boots := '{"version":1,"boots":[{"boot_id":"${other_boot}","records":1},{"boot_id":"${boot_id}","records":3}],"untagged_records":1}'
 	for args in [['boots'], ['boots', '--system']] {
 		inventory := run(program, args)
-		if inventory.exit_code != 0 || inventory.output.trim_space() != '{"version":1,"boots":[{"boot_id":"${other_boot}","records":1},{"boot_id":"${boot_id}","records":3}],"untagged_records":1}' {
+		if inventory.exit_code != 0 || inventory.output.trim_space() != expected_boots {
 			return error('boot inventory did not group the two retained files: ${inventory.output}')
+		}
+	}
+	check_admin_boots(expected_boots)!
+	for args, expected in {
+		'--kind process_failed': '{"version":1,"boots":[{"boot_id":"${other_boot}","records":1}],"untagged_records":0}'
+		'--component private-legacy': '{"version":1,"boots":[],"untagged_records":1}'
+		'--kind process_crash --component private-service': '{"version":1,"boots":[{"boot_id":"${boot_id}","records":1}],"untagged_records":0}'
+		'--kind process_crash --component private-previous': '{"version":1,"boots":[],"untagged_records":0}'
+	} {
+		inventory := run(program, ['boots', ...args.split(' ')])
+		if inventory.exit_code != 0 || inventory.output.trim_space() != expected {
+			return error('boot inventory did not apply ${args}: ${inventory.output}')
 		}
 	}
 	lines := show.output.split_into_lines()
@@ -393,8 +422,9 @@ fn test_guest() ! {
 	}
 	check_admin_tail('4', tail.output)!
 	help := run(admin_program, ['help', 'diagnostics'])
-	if help.exit_code != 0 || '  diagnostics tail N' !in help.output.split_into_lines() {
-		return error('administrative help did not list diagnostics tail N: ${help.output}')
+	help_lines := help.output.split_into_lines()
+	if help.exit_code != 0 || '  diagnostics tail N' !in help_lines || '  diagnostics boots' !in help_lines {
+		return error('administrative help did not list diagnostics tail N and diagnostics boots: ${help.output}')
 	}
 	filtered := run(program, ['show', '--current-boot', '--system'])
 	if filtered.exit_code != 0 || filtered.output.split_into_lines().len != 3
@@ -456,6 +486,7 @@ fn test_guest() ! {
 	report('HWTEST DIAGNOSTICS UPTIME PASS inclusive endpoints, single boot, aggregate export and permissions')
 	report('HWTEST DIAGNOSTICS RETAINED BOOT PASS exact UUID selection, uptime bounds, aggregate export and permissions')
 	report('HWTEST DIAGNOSTICS BOOT INVENTORY PASS retained and untagged counts with caller scope')
+	report('HWTEST DIAGNOSTICS FILTERED BOOTS PASS exact counts, combined filters, help, root and UID 1000 admin alias')
 	report('HWTEST DIAGNOSTICS TAIL PASS retained and active records, filters and caller permissions')
 	report('HWTEST DIAGNOSTICS ADMIN TAIL PASS default root and session scope, help and count validation')
 	if os.exists(app_fixture) {

@@ -3,14 +3,31 @@ module main
 
 const sample_boot = '00112233-4455-4677-8899-aabbccddeeff'
 
-fn test_boot_inventory_only_accepts_one_journal_scope() {
-	for args in [['--system', '--session'], ['--session', '--session'], ['--current-boot'],
-		['--boot-id', sample_boot], ['--kind', 'boot_started'], ['']] {
-		list_boots(args) or {
-			assert err.msg() == 'usage: vinix-diagnostics boots [--system|--session]'
+fn test_boot_inventory_rejects_duplicate_and_unsupported_options() {
+	for args in [['boots', '--system', '--session'], ['boots', '--session', '--session'],
+		['boots', '--current-boot'], ['boots', '--boot-id', sample_boot],
+		['boots', '--uptime-from-ms', '0'], ['boots', '--uptime-to-ms', '0'],
+		['boots', '--include-retained'], ['boots', '--kind'],
+		['boots', '--kind', 'boot_started', '--kind', 'desktop_ready'], ['boots', '--component'],
+		['boots', '--component', 'init', '--component', 'desktop'], ['boots', '']] {
+		view_journal(args) or {
+			assert err.msg() == 'usage: vinix-diagnostics boots [--system|--session] [--kind KIND] [--component NAME]'
 			continue
 		}
 		assert false, 'accepted unsupported boot inventory options ${args}'
+	}
+}
+
+fn test_boot_inventory_validates_kind_and_component_filters() {
+	if _ := view_journal(['boots', '--kind', '*']) {
+		assert false
+	} else {
+		assert err.msg() == 'unknown diagnostics event kind. Run vinix-diagnostics kinds.'
+	}
+	if _ := view_journal(['boots', '--component', 'private/file']) {
+		assert false
+	} else {
+		assert err.msg() == 'invalid diagnostics component filter'
 	}
 }
 

@@ -20,7 +20,8 @@ const component_option = ' [--component NAME]'
 const follow_replay_option = ' [--include-retained]'
 const uptime_options = ' [--uptime-from-ms MS] [--uptime-to-ms MS]'
 const uptime_error = 'diagnostics uptime bounds must be decimal milliseconds from 0 to 9223372036854775807'
-const boots_usage = 'boots ${scope_options}'
+const boots_options = '${scope_options} [--kind KIND]'
+const boots_usage = 'boots ${boots_options}${component_option}'
 const help = 'Usage\n  vinix-diagnostics show ${retained_options}${component_option}${uptime_options}\n  vinix-diagnostics tail N ${retained_options}${component_option}${uptime_options}\n  vinix-diagnostics ${boots_usage}\n  vinix-diagnostics export ${retained_options}${uptime_options}\n  vinix-diagnostics follow SECONDS ${journal_options}${component_option}${follow_replay_option}\n  vinix-diagnostics kinds\n  vinix-diagnostics inspect PID [--thread TID]\n  vinix-diagnostics observe PID [--thread TID] SECONDS [--stack]\n  vinix-diagnostics stack PID [--thread TID]\n  vinix-diagnostics failures\n  vinix-diagnostics ${failure_export_usage}\n  vinix-diagnostics crashes\n  vinix-diagnostics ${crash_export_usage}\n  vinix-diagnostics installed-ready CHALLENGE\n\nshow prints private JSON Lines records. export prints aggregate event counts.\ntail prints the last 1 to ${diagnosticlog.max_tail_records} matching retained records in journal order.\nboots lists the identifiers and record counts in the retained journal.\nfollow streams new private records for 1 to 30 seconds. --include-retained replays the existing snapshot first.\nRoot reads the system journal by default. Other users read their session journal.\n--current-boot limits journal commands to records from this boot.\n--boot-id UUID selects one retained boot for show, tail or export.\nJournal uptime bounds are inclusive milliseconds and require --current-boot or --boot-id.\nkinds lists names accepted by --kind.\n--component limits private output to an exact component identifier.\ninspect prints a read-only snapshot of an accessible task.\nobserve samples the same task once a second for 1 to 30 seconds. --stack adds its user stack to each sample.\nstack prints a bounded private sample of user instruction addresses.\nfailures lists accessible recent signal deaths and nonzero exits.\nexport-failures prints shareable counts for the caller from the current boot. Uptime bounds are inclusive.\ncrashes prints accessible recent synchronous user crash stacks.\nexport-crashes counts the caller\'s retained crash samples by signal from the current boot. Uptime bounds are inclusive.\ninstalled-ready prints the installed boot receipt after the current desktop first frame.'
 
 // The desktop switches the console to KD_GRAPHICS on its first frame. The
@@ -133,13 +134,8 @@ fn journal_in_scope(scope string) !diagnosticlog.Journal {
 	}
 }
 
-fn list_boots(args []string) ! {
-	if args.len > 1 || (args.len == 1 && args[0] !in ['--system', '--session']) {
-		return error('usage: vinix-diagnostics ${boots_usage}')
-	}
-	scope := if args.len == 1 { args[0] } else { '' }
-	journal := journal_in_scope(scope)!
-	inventory := journal.boot_inventory()!
+fn print_boot_inventory(journal diagnosticlog.Journal, options diagnosticlog.ScanOptions) ! {
+	inventory := journal.boot_inventory(options)!
 	defer { inventory.release() }
 	line := json2.encode(inventory)
 	defer { unsafe { line.free() } }
@@ -148,7 +144,7 @@ fn list_boots(args []string) ! {
 
 fn view_journal(args []string) ! {
 	command := args[0]
-	if command !in ['show', 'tail', 'export', 'follow'] {
+	if command !in ['show', 'tail', 'export', 'follow', 'boots'] {
 		return error('unknown diagnostics command. Run vinix-diagnostics --help.')
 	}
 	syntax := match command {
@@ -156,9 +152,18 @@ fn view_journal(args []string) ! {
 		'follow' { 'follow SECONDS' }
 		else { command }
 	}
-	base_options := if command == 'follow' { journal_options } else { retained_options }
+	supports_boot_selection := command in ['show', 'tail', 'export']
+	base_options := match command {
+		'boots' { boots_options }
+		'follow' { journal_options }
+		else { retained_options }
+	}
 	private_options := if command != 'export' { component_option } else { '' }
-	extra_options := if command == 'follow' { follow_replay_option } else { uptime_options }
+	extra_options := match command {
+		'boots' { '' }
+		'follow' { follow_replay_option }
+		else { uptime_options }
+	}
 	usage := 'usage: vinix-diagnostics ${syntax} ${base_options}${private_options}${extra_options}'
 	mut limit := 0
 	mut option_start := 1
@@ -189,11 +194,11 @@ fn view_journal(args []string) ! {
 	mut to_ms := ?i64(none)
 	for at := option_start; at < args.len; at++ {
 		option := args[at]
-		if option == '--current-boot' && !current && selected_boot == '' {
+		if command != 'boots' && option == '--current-boot' && !current && selected_boot == '' {
 			current = true
 		} else if command == 'follow' && option == '--include-retained' && !include_retained {
 			include_retained = true
-		} else if command != 'follow' && option == '--boot-id' && !current && selected_boot == '' && at + 1 < args.len {
+		} else if supports_boot_selection && option == '--boot-id' && !current && selected_boot == '' && at + 1 < args.len {
 			at++
 			if !diagnosticlog.valid_boot_id(args[at]) {
 				return error('diagnostics --boot-id requires a canonical lowercase boot UUID')
@@ -212,10 +217,10 @@ fn view_journal(args []string) ! {
 			if !diagnosticlog.valid_component_name(component) {
 				return error('invalid diagnostics component filter')
 			}
-		} else if command != 'follow' && option == '--uptime-from-ms' && from_ms == none && at + 1 < args.len {
+		} else if supports_boot_selection && option == '--uptime-from-ms' && from_ms == none && at + 1 < args.len {
 			at++
 			from_ms = uptime_bound(args[at]) or { return error(uptime_error) }
-		} else if command != 'follow' && option == '--uptime-to-ms' && to_ms == none && at + 1 < args.len {
+		} else if supports_boot_selection && option == '--uptime-to-ms' && to_ms == none && at + 1 < args.len {
 			at++
 			to_ms = uptime_bound(args[at]) or { return error(uptime_error) }
 		} else {
@@ -243,6 +248,8 @@ fn view_journal(args []string) ! {
 		}
 	} else if command == 'tail' {
 		journal.tail(limit, show_event, options)!
+	} else if command == 'boots' {
+		print_boot_inventory(journal, options)!
 	} else if command == 'export' {
 		println(json2.encode(journal.summary(options)!))
 	} else {
@@ -263,10 +270,6 @@ fn run(args []string) ! {
 	}
 	if args.len == 0 || args == ['--help'] || args == ['help'] {
 		println(help)
-		return
-	}
-	if args[0] == 'boots' {
-		list_boots(args[1..])!
 		return
 	}
 	if args[0] == 'kinds' {

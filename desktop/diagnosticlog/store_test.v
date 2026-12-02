@@ -109,7 +109,11 @@ fn test_boot_inventory_groups_retained_records_and_counts_untagged_rows() ! {
 	previous := '${home}/.vinix-diagnostics/${previous_file}'
 	active := '${home}/.vinix-diagnostics/${active_file}'
 	old_line := json_line(Event{...base, boot_id: older, uptime_ms: 900})
-	new_line := json_line(Event{...base, boot_id: newer, uptime_ms: 10})
+	new_line := json_line(Event{
+		...event(.desktop_ready, 'another-project', 4321, 0)
+		boot_id: newer
+		uptime_ms: 10
+	})
 	untagged := json_line(base)
 	os.write_file(previous, '${old_line}\n${untagged}\n${new_line}\n')!
 	os.chmod(previous, 0o600)!
@@ -117,6 +121,20 @@ fn test_boot_inventory_groups_retained_records_and_counts_untagged_rows() ! {
 	inventory := journal.boot_inventory()!
 	defer { inventory.release() }
 	assert json2.encode(inventory) == '{"version":1,"boots":[{"boot_id":"${older}","records":2},{"boot_id":"${newer}","records":2}],"untagged_records":1}'
+	by_kind := journal.boot_inventory(kind: .process_failed)!
+	defer { by_kind.release() }
+	assert by_kind.boots == [BootCount{older, 2}]
+	assert by_kind.untagged_records == 1
+	by_component := journal.boot_inventory(component: 'another-project')!
+	defer { by_component.release() }
+	assert by_component.boots == [BootCount{newer, 2}]
+	assert by_component.untagged_records == 0
+	combined := journal.boot_inventory(kind: .desktop_ready, component: 'another-project')!
+	defer { combined.release() }
+	assert combined.boots == by_component.boots && combined.untagged_records == 0
+	no_match := journal.boot_inventory(kind: .process_failed, component: 'another-project')!
+	defer { no_match.release() }
+	assert no_match.boots.len == 0 && no_match.untagged_records == 0
 }
 
 fn test_uptime_bounds_are_inclusive_and_boot_scoped() ! {

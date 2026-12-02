@@ -159,12 +159,12 @@ vinix-diagnostics follow 15 --current-boot --include-retained
 the current kernel UUID and requires that UUID to be readable. Untagged records
 are available in unfiltered reads.
 
-`--kind KIND` selects one event type in `show`, `tail`, `follow` or `export`.
-Use `kinds` to list the accepted names. `show`, `tail` and `follow` also accept
-`--component NAME` to select an exact component identifier. Each selected
-record must match every supplied filter. Journal permissions apply before
-records are read. A filter with no matches yields no private records or an
-aggregate report with an empty events array.
+`--kind KIND` selects one event type in `show`, `tail`, `boots`, `follow` or
+`export`. Use `kinds` to list the accepted names. `show`, `tail`, `boots` and
+`follow` also accept `--component NAME` to select an exact component
+identifier. Each selected record must match every supplied filter. Journal
+permissions apply before records are read. With no matches, `show`, `tail`
+and `follow` emit no records, and `export` returns an empty events array.
 
 `export` emits only a schema version and aggregate counts by event type for
 the selected scope. The output contains no times, identifiers, paths, exit
@@ -176,15 +176,19 @@ Application reports come from the desktop's owned process channels.
 
 Run `vinix-diagnostics boots` to find the boot UUIDs in the caller's retained
 journal. Root defaults to the system journal. Other accounts default to their
-session journal. `--system` requires root, and `--session` selects the
-caller's session journal.
+session journal. `vinix-admin diagnostics boots` uses that same default
+scope. Use `vinix-diagnostics boots` to pass options. `--system` requires
+root, and `--session` selects the caller's session journal.
 
-The version 1 JSON object lists each tagged boot and its record count in
-order of first appearance across the rotated and active journal files.
-`untagged_records` counts valid legacy records without a UUID. Counts cover
-the same retained snapshot as `show`. The inventory contains no per-record
-timestamps, component names or process IDs. Use the count-only `export`
-command for a report without boot identifiers.
+The version 1 JSON object lists each tagged boot and its record count.
+Boots appear in the order of their first matching record across the
+rotated and active journal files.
+Use `--kind KIND` and `--component NAME` to find boots that contain matching
+events. `untagged_records` counts matching legacy records without a UUID.
+An inventory with no matches has an empty `boots` array and zero untagged
+records. Counts cover the same retained snapshot as `show`. The inventory
+contains no per-record timestamps, component names or process IDs. Use the
+count-only `export` command for a report without boot identifiers.
 
 Use `--boot-id UUID` with `show`, `tail` or `export` to select one retained boot.
 Copy the lowercase, hyphenated `boot_id` from `boots` or the private journal.
@@ -199,7 +203,8 @@ The other journal filters and scope permissions still apply. Export returns
 counts by event type for the selected interval.
 
 ```sh
-vinix-diagnostics boots --system
+vinix-admin diagnostics boots
+vinix-diagnostics boots --system --kind service_reload_failed --component sshd
 vinix-diagnostics show --system --current-boot --uptime-to-ms 90000
 vinix-diagnostics show --system --boot-id "$previous_boot_id"
 vinix-diagnostics export --boot-id "$previous_boot_id" --kind process_crash \
