@@ -58,6 +58,28 @@ the build plan, receipt, output hashes and target ELF header. The state
 directory holds the input manifest, QEMU arguments, serial transcripts and
 extracted artifacts.
 
+## Optional package build
+
+Add `--package /path/to/native/vinix-package CLI_SHA256` before the ISO path
+and after any `--arch` flag. The controller verifies the package CLI pin
+and target ELF architecture, then stages it with the SDK. The build plan
+pins the installed CLI and BusyBox alongside V and GCC and includes the
+package recipe as a separate input.
+
+After compiling `lscpu`, UID/GID 1000 copies the exact executable into a
+private payload directory and runs `vinix-package pack`. The command writes
+a native package manifest and its content-addressed payload object. BusyBox
+archives the manifest and objects directory from the local repository.
+The build receipt records the payload copy, manifest and archive hashes.
+
+On both disk-only boots, the developer verifies the archive inventory and
+checks that the archived payload, repository object and staged payload all
+match the built ELF. The second boot also checks the hashes first recorded
+on the installed disk. The host extracts these files from the VJFS copy,
+validates the manifest with the package model and checks the two archive
+members independently with `bsdtar`. The extracted files are under
+`evidence/package`.
+
 ## AArch64 run on 2 December 2026
 
 QEMU 11.1.3 with HVF installed the fixture on a disposable GPT disk and
@@ -111,6 +133,30 @@ cases passed, and the host verified the build receipt and x86-64 ELF.
 The serial transcripts, extracted build data and 64.7 MiB compressed
 disk are retained together with `SHA256SUMS` under
 `/Users/alex/.local/state/vinix/section17-installed-development-x86-20261202`.
+
+## AArch64 package run on 2 December 2026
+
+The package mode passed on QEMU 11.1.3 with HVF. It used the static
+AArch64 `vinix-package` retained by the
+[installed offline media qualification](../packages/installed-media-check.md).
+The seven-step receipt names UID 1000 and pins the package recipe and CLI.
+Both disk-only boots verified the same archive, and the archived object,
+repository object and built executable all matched by SHA-256.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Native package CLI | `e9563014b9ec966a8c61007b29930f054ff5d1d2e36655d9eae78ebe4c70e53b` |
+| Built `lscpu` and payload object | `14d26675bbbf1b17510833397aaa006dc6a8755069fea021608c24ba33765a97` |
+| Package manifest | `6be97cd1ef4dd2e2e5ac7fd80b6492f7ff70278e8bfaacaf71f1888c09845e80` |
+| `lscpu-package.tar` | `45ed4a986d8549c0dd0cb455a6ddc4a13414aeb5aef9b58ba6aaed33b8470336` |
+| Result archive | `d807cd70c9c4cba8a480253ed42c33f81ab8aab56feea727220089eb1fd9512e` |
+| Compressed installed disk | `d711cbd27b5fbc6886ae6b09aa0442ba6eed9a172410aaa3b521eab2a7344bda` |
+| Original 6 GiB disk | `242931f878a1cefd055e1a75107b1fa0a093fcfb86eb07a3c0496a52cfab6ce7` |
+
+The result archive, 82.5 MiB compressed disk and passing default-mode
+regression are retained with `SHA256SUMS` under
+`/Users/alex/.local/state/vinix/section17-installed-package-20261202`.
+The package run exercises a local unsigned package build.
 
 This qualification covers the installed development fixture and one shipped
 userland utility. The installed desktop login and the combined kernel,

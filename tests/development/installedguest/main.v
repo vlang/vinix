@@ -4,6 +4,7 @@ module main
 import crypto.sha256
 import os
 import serialcore as _
+import tests.development.installedproof
 
 #include <grp.h>
 #include <sys/reboot.h>
@@ -23,6 +24,7 @@ const fixture = '/usr/share/vinix-installed-development'
 const home = '/home/developer'
 const output = home + '/lscpu-build'
 const binary = output + '/work/lscpu'
+const package_recipe = fixture + '/' + installedproof.recipe
 
 fn require(condition bool, message string) ! {
 	if !condition {
@@ -36,12 +38,39 @@ fn own_path(path string, device u64, uid u32, gid u32) ! {
 		path)!
 }
 
+fn artifact_hash(name string, device u64) !string {
+	path := output + '/' + name
+	own_path(path, device, 1000, 1000)!
+	return sha256.hexhash(os.read_file(path)!)
+}
+
+fn package_evidence(device u64, architecture string, digest string) !string {
+	mut evidence := ''
+	mut hashes := map[string]string{}
+	for name in installedproof.package_files(architecture, digest) {
+		hashes[name] = artifact_hash(name, device)!
+		evidence += hashes[name] + '  ' + name + '\n'
+	}
+	manifest := installedproof.manifest(architecture)
+	object := installedproof.object(digest)
+	require(hashes['work/' + installedproof.payload] == digest
+		&& hashes['work/repository/' + object] == digest, 'package payload differs from the built lscpu')!
+	installedproof.verify_archive(['/bin/busybox', 'tar'], output + '/work/' + installedproof.archive,
+		{
+			manifest: hashes['work/repository/' + manifest]
+			object:   digest
+		})!
+	println('${prefix} PACKAGE ${hashes['work/' + installedproof.archive]}')
+	return evidence
+}
+
 fn check_output(device u64) !string {
 	mut evidence := ''
+	mut digest := ''
 	for name in ['receipt.json', 'work/lscpu', 'test.log', 'compile.log', 'run.log'] {
-		path := output + '/' + name
-		own_path(path, device, 1000, 1000)!
-		evidence += sha256.hexhash(os.read_file(path)!) + '  ' + name + '\n'
+		hash := artifact_hash(name, device)!
+		evidence += hash + '  ' + name + '\n'
+		if name == 'work/lscpu' { digest = hash }
 	}
 	tests := os.read_file(output + '/test.log')!
 	require(tests.contains('4 passed, 4 total'), 'lscpu parser tests did not report all four passes')!
@@ -52,6 +81,7 @@ fn check_output(device u64) !string {
 		&& probe.output == os.read_file(output + '/run.log')!, 'lscpu output differs from the build run: ' +
 		probe.output)!
 	println(probe.output.trim_space())
+	if os.exists(package_recipe) { evidence += package_evidence(device, architecture, digest)! }
 	return evidence
 }
 
@@ -69,7 +99,8 @@ fn developer(device u64, verify bool) ! {
 		result := os.exec(['/usr/bin/vinix-build', 'build', fixture + '/plan.json', output])
 		println(result.output.trim_space())
 		if result.exit_code != 0 {
-			for name in ['test', 'compile', 'run'] {
+			for name in ['test', 'compile', 'run', 'prepare-payload', 'copy-payload', 'pack-package',
+				'archive-package'] {
 				log := os.read_file(output + '/' + name + '.log') or { continue }
 				println(log.trim_space())
 			}
@@ -92,8 +123,10 @@ fn run() !string {
 	require(roots.len == 1, 'ambiguous installed root mount')!
 	println('${prefix} MOUNT ${roots[0]}')
 	device := (os.stat('/')!).dev
-	for path in ['/sbin/init', '/usr/bin/gcc', '/usr/lib/vlang/v', '/usr/bin/vinix-build',
-		fixture + '/lscpu/main.v', fixture + '/plan.json'] {
+	mut inputs := ['/sbin/init', '/usr/bin/gcc', '/usr/lib/vlang/v', '/usr/bin/vinix-build',
+		fixture + '/lscpu/main.v', fixture + '/plan.json']
+	if os.exists(package_recipe) { inputs << [package_recipe, installedproof.package_cli] }
+	for path in inputs {
 		own_path(path, device, 0, 0)!
 		require((os.lstat(path)!).mode & 0o022 == 0, 'writable installed input: ' + path)!
 	}
