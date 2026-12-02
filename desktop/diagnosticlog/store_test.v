@@ -95,6 +95,30 @@ fn test_boot_filter_keeps_legacy_rows_available_and_export_private() {
 	assert json_line(Event{ ...live, boot_id: 'forged' }) == ''
 }
 
+fn test_boot_inventory_groups_retained_records_and_counts_untagged_rows() ! {
+	home := private_home()!
+	defer { os.rmdir_all(home) or {} }
+	journal := session(home)!
+	empty := journal.boot_inventory()!
+	defer { empty.release() }
+	assert empty.boots.len == 0 && empty.untagged_records == 0
+	base := event(.process_failed, 'private-project', 1234, 7)
+	journal.append(base)!
+	older := 'fedcba98-7654-4321-a234-56789abcdef0'
+	newer := '00112233-4455-4677-8899-aabbccddeeff'
+	previous := '${home}/.vinix-diagnostics/${previous_file}'
+	active := '${home}/.vinix-diagnostics/${active_file}'
+	old_line := json_line(Event{...base, boot_id: older, uptime_ms: 900})
+	new_line := json_line(Event{...base, boot_id: newer, uptime_ms: 10})
+	untagged := json_line(base)
+	os.write_file(previous, '${old_line}\n${untagged}\n${new_line}\n')!
+	os.chmod(previous, 0o600)!
+	os.write_file(active, '${new_line}\n{"boot_id":"bogus"}\n${old_line}\n${new_line}')!
+	inventory := journal.boot_inventory()!
+	defer { inventory.release() }
+	assert json2.encode(inventory) == '{"version":1,"boots":[{"boot_id":"${older}","records":2},{"boot_id":"${newer}","records":2}],"untagged_records":1}'
+}
+
 fn test_uptime_bounds_are_inclusive_and_boot_scoped() ! {
 	home := private_home()!
 	defer { os.rmdir_all(home) or {} }
@@ -400,5 +424,38 @@ fn test_repeated_tail_releases_selected_records() {
 		// The two JSON parses already retain one EOF byte each per record.
 		retained := C.vinix_heap_end()
 		assert retained <= 6 * 100, 'tail retained ${retained} bytes'
+	}
+}
+
+fn test_repeated_boot_inventory_releases_indexes_and_identifiers() {
+	$if track_heap ? {
+		home := private_home()!
+		defer { os.rmdir_all(home) or {} }
+		journal := session(home)!
+		base := event(.service_started, 'private-service', 1122, 0)
+		journal.append(base)!
+		active := '${home}/.vinix-diagnostics/${active_file}'
+		mut file := os.create(active)!
+		for index in 0 .. 24 {
+			id := '${index:08x}-2345-4567-8910-a1b2c3d4e5f6'
+			line := json_line(Event{...base, boot_id: id})
+			file.write_string('${line}\n${line}\n')!
+		}
+		file.close()
+		ignore_event := fn (_ Event) {}
+		C.vinix_heap_begin()
+		for _ in 0 .. 100 {
+			journal.scan(ignore_event)!
+		}
+		parser_bytes := C.vinix_heap_end()
+		C.vinix_heap_begin()
+		for _ in 0 .. 100 {
+			inventory := journal.boot_inventory()!
+			assert inventory.boots.len == 24 && inventory.boots[23].records == 2
+			inventory.release()
+		}
+		// The same tagged rows are decoded by the baseline scan.
+		retained := C.vinix_heap_end()
+		assert retained <= parser_bytes, 'boot inventory retained ${retained} bytes, scan retained ${parser_bytes}'
 	}
 }

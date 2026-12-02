@@ -154,6 +154,17 @@ fn ordinary(boot_id string, previous_boot string) bool {
 		...diagnosticlog.event(.service_started, 'private-unit', 1122, 0)
 		uptime_ms: 120
 	}) or { return false }
+	for args in [['boots'], ['boots', '--session']] {
+		inventory := run(program, args)
+		if inventory.exit_code != 0 || inventory.output.trim_space() != '{"version":1,"boots":[{"boot_id":"${boot_id}","records":1}],"untagged_records":0}' {
+			report('ordinary boot inventory did not match the session journal: ${inventory.output}')
+			return false
+		}
+	}
+	boot_denial := run(program, ['boots', '--system'])
+	if boot_denial.exit_code != 1 || !boot_denial.output.contains('require root') || boot_denial.output.contains('"boots":') {
+		return false
+	}
 	window := ['--current-boot', '--uptime-from-ms', '120', '--uptime-to-ms', '120']
 	show := run(program, ['show', '--kind', 'service_started', '--component', 'private-unit', ...window])
 	tail := run(program, ['tail', '1', '--kind', 'service_started', '--component', 'private-unit', ...window])
@@ -369,6 +380,12 @@ fn test_guest() ! {
 		|| !show.output.contains('private-previous') {
 		return error('missing private boot and crash records: ${show.output}')
 	}
+	for args in [['boots'], ['boots', '--system']] {
+		inventory := run(program, args)
+		if inventory.exit_code != 0 || inventory.output.trim_space() != '{"version":1,"boots":[{"boot_id":"${other_boot}","records":1},{"boot_id":"${boot_id}","records":3}],"untagged_records":1}' {
+			return error('boot inventory did not group the two retained files: ${inventory.output}')
+		}
+	}
 	lines := show.output.split_into_lines()
 	tail := run(program, ['tail', '4', '--system'])
 	if lines.len < 4 || tail.exit_code != 0 || tail.output.split_into_lines() != lines[lines.len - 4..] {
@@ -438,6 +455,7 @@ fn test_guest() ! {
 	report('HWTEST DIAGNOSTICS FILTER PASS exact kind and component selection, unchanged export and permissions')
 	report('HWTEST DIAGNOSTICS UPTIME PASS inclusive endpoints, single boot, aggregate export and permissions')
 	report('HWTEST DIAGNOSTICS RETAINED BOOT PASS exact UUID selection, uptime bounds, aggregate export and permissions')
+	report('HWTEST DIAGNOSTICS BOOT INVENTORY PASS retained and untagged counts with caller scope')
 	report('HWTEST DIAGNOSTICS TAIL PASS retained and active records, filters and caller permissions')
 	report('HWTEST DIAGNOSTICS ADMIN TAIL PASS default root and session scope, help and count validation')
 	if os.exists(app_fixture) {

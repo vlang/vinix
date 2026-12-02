@@ -174,9 +174,21 @@ Application reports come from the desktop's owned process channels.
 
 ## Filter by boot and uptime
 
+Run `vinix-diagnostics boots` to find the boot UUIDs in the caller's retained
+journal. Root defaults to the system journal. Other accounts default to their
+session journal. `--system` requires root, and `--session` selects the
+caller's session journal.
+
+The version 1 JSON object lists each tagged boot and its record count in
+order of first appearance across the rotated and active journal files.
+`untagged_records` counts valid legacy records without a UUID. Counts cover
+the same retained snapshot as `show`. The inventory contains no per-record
+timestamps, component names or process IDs. Use the count-only `export`
+command for a report without boot identifiers.
+
 Use `--boot-id UUID` with `show`, `tail` or `export` to select one retained boot.
-Copy the lowercase, hyphenated `boot_id` from the private journal. Use one
-boot selector per command.
+Copy the lowercase, hyphenated `boot_id` from `boots` or the private journal.
+Use one boot selector per command.
 
 With `--current-boot` or `--boot-id`, `show`, `tail` and `export` accept an inclusive lower bound
 `--uptime-from-ms MS`, an inclusive upper bound `--uptime-to-ms MS`, or both.
@@ -187,6 +199,7 @@ The other journal filters and scope permissions still apply. Export returns
 counts by event type for the selected interval.
 
 ```sh
+vinix-diagnostics boots --system
 vinix-diagnostics show --system --current-boot --uptime-to-ms 90000
 vinix-diagnostics show --system --boot-id "$previous_boot_id"
 vinix-diagnostics export --boot-id "$previous_boot_id" --kind process_crash \

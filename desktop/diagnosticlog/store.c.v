@@ -313,22 +313,35 @@ fn record_from_line(buffer []u8, start int, end int, options ScanOptions) ?Event
 	return decode_record(unsafe { tos(&buffer[start], length) }, options)
 }
 
+struct RecordCursor {
+	buffer []u8
+mut:
+	offset int
+}
+
+fn (mut records RecordCursor) next(options ScanOptions) ?Event {
+	for end := records.offset; end < records.buffer.len; end++ {
+		if records.buffer[end] != `\n` { continue }
+		start := records.offset
+		records.offset = end + 1
+		if event := record_from_line(records.buffer, start, end, options) {
+			return event
+		}
+	}
+	return none
+}
+
 fn read_file(file File, beginning i64, options ScanOptions, visit fn (Event)) !i64 {
 	if file.size == beginning { return beginning }
 	buffer := read_file_buffer(file, beginning)!
 	defer { unsafe { buffer.free() } }
-	mut start := 0
-	for i, byte in buffer {
-		if byte != `\n` {
-			continue
-		}
-		if event := record_from_line(buffer, start, i, options) {
-			visit(event)
-			event.release_decoded()
-		}
-		start = i + 1
+	mut records := RecordCursor{ buffer: buffer }
+	for {
+		entry := records.next(options) or { break }
+		visit(entry)
+		entry.release_decoded()
 	}
-	return beginning + start
+	return beginning + records.offset
 }
 
 fn (j Journal) snapshot(dir int) ![2]File {

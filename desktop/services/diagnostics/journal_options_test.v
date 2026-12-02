@@ -3,6 +3,17 @@ module main
 
 const sample_boot = '00112233-4455-4677-8899-aabbccddeeff'
 
+fn test_boot_inventory_only_accepts_one_journal_scope() {
+	for args in [['--system', '--session'], ['--session', '--session'], ['--current-boot'],
+		['--boot-id', sample_boot], ['--kind', 'boot_started'], ['']] {
+		list_boots(args) or {
+			assert err.msg() == 'usage: vinix-diagnostics boots [--system|--session]'
+			continue
+		}
+		assert false, 'accepted unsupported boot inventory options ${args}'
+	}
+}
+
 fn test_explicit_boot_requires_the_canonical_kernel_uuid_format() {
 	for value in ['', sample_boot.to_upper(), sample_boot.replace('-', ''), '00112233-4455-1677-8899-aabbccddeeff',
 		'00112233-4455-4677-0899-aabbccddeeff', '../boot', '${sample_boot}\n'] {
