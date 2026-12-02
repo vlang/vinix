@@ -197,3 +197,27 @@ executables, recording and graphical regression logs are in
 The archive and a full restoration passed byte, path, type, mode and link
 checks. Archive SHA-256
 `b7f78f687391b668c1f2b260128ae1651e8b42bfde16c98e07bd884b14f7d9c3`.
+
+### x86-64 graphical audio qualification
+
+On 2026-12-02, fixture revision `02500c57a` passed on x86-64 QEMU TCG
+through UEFI. It used the native compositor and account services built from
+`71ecfec47`, the retained kernel from `c69c7fb04`, packaged OpenSSH 9.9p2,
+e1000 networking, VGA, USB input and Intel HDA. The desktop and the outside
+clients ran on the same physical host.
+
+The owner received HTTP 204 after local approval. The other authenticated
+UID received `EACCES` while the socket was armed. The owner was refused
+before consent, on replay and after lock. The Intel HDA recording contained
+all 12,000 approved frames at 48 kHz stereo and zero denied frames. The
+viewer received a nonblank desktop region after approval, saw EOF at lock,
+and the SSH tunnels stayed connected. The greeter painted again. The
+AArch64 audio and in-guest viewer regressions and the native waveform checks
+also passed.
+
+The complete x86-64 boot workspace, desktop build inputs, source patch,
+screenshots, waveform and AArch64 regression records are archived at
+`~/.local/state/vinix/section18-ssh-audio-graphical-x86/x86-graphical-ssh-audio.tar.zst`.
+The decoded archive matched the original paths, bytes, types, modes and
+link targets. Archive SHA-256
+`fccb50524c2c55522f60605aa0fd75b4a6c3974eb824b9785df64e30ae6f3ef2`.
