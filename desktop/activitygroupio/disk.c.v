@@ -10,13 +10,15 @@ import desktop.activityhistory
 const disk_stat_devices = 32
 pub const disk_stat_read_limit = 4096
 
-pub struct DiskBytes {
+pub struct DiskIo {
 pub mut:
-	read  u64
-	write u64
+	read_bytes  u64
+	write_bytes u64
+	read_ops    u64
+	write_ops   u64
 }
 
-fn disk_stat_row(line string) ?(u64, DiskBytes) {
+fn disk_stat_row(line string) ?(u64, DiskIo) {
 	colon := line.index_u8(`:`)
 	if colon < 1 || colon + 1 >= line.len || line[0] < `0` || line[0] > `9` || line[colon + 1] < `0`
 		|| line[colon + 1] > `9` {
@@ -38,34 +40,44 @@ fn disk_stat_row(line string) ?(u64, DiskBytes) {
 		at = next
 	}
 	if at != line.len { return none }
-	return (major << 20) | minor, DiskBytes{ read: values[0], write: values[1] }
+	return (major << 20) | minor, DiskIo{
+		read_bytes:  values[0]
+		write_bytes: values[1]
+		read_ops:    values[2]
+		write_ops:   values[3]
+	}
 }
 
-fn parse_disk_stat(data string) ?DiskBytes {
-	mut total := DiskBytes{}
+fn parse_disk_stat(data string) ?DiskIo {
+	mut total := DiskIo{}
 	mut devices := [disk_stat_devices]u64{}
 	mut count := 0
 	mut start := 0
 	for end, byte in data {
 		if byte != `\n` { continue }
 		if count == devices.len { return none }
-		device, bytes := disk_stat_row(unsafe { tos(data.str + start, end - start) })?
+		device, io := disk_stat_row(unsafe { tos(data.str + start, end - start) })?
 		for index in 0 .. count {
 			if devices[index] == device { return none }
 		}
-		if total.read > max_u64 - bytes.read || total.write > max_u64 - bytes.write { return none }
+		if total.read_bytes > max_u64 - io.read_bytes || total.write_bytes > max_u64 - io.write_bytes
+			|| total.read_ops > max_u64 - io.read_ops || total.write_ops > max_u64 - io.write_ops {
+			return none
+		}
 		devices[count] = device
 		count++
-		total.read += bytes.read
-		total.write += bytes.write
+		total.read_bytes += io.read_bytes
+		total.write_bytes += io.write_bytes
+		total.read_ops += io.read_ops
+		total.write_ops += io.write_ops
 		start = end + 1
 	}
 	if start != data.len { return none }
 	return total
 }
 
-// disk_bytes reports cumulative read/write bytes for the group and descendants.
-pub fn disk_bytes(directory int, device u64, root_path bool, buffer &u8, capacity int) ?DiskBytes {
+// disk_io reports cumulative bytes and completed operations for the group and descendants.
+pub fn disk_io(directory int, device u64, root_path bool, buffer &u8, capacity int) ?DiskIo {
 	if capacity < disk_stat_read_limit { return none }
 	if root_path {
 		// The global root's empty io.stat is a placeholder. A real group

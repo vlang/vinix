@@ -611,10 +611,11 @@ fn check_child_namespace(group_fd i32, ancestor_fd i32, outside_identity i32, pa
 	denials := tasks.denials or { return error('ordinary namespace member could not read its task denials') }
 	if peak < 2 || denials != 0 { return error('ordinary namespace member saw incorrect task history') }
 	mut disk_data := [activitygroupio.disk_stat_read_limit]u8{}
-	bytes := activitygroupio.disk_bytes(directory, device, true, &disk_data[0], disk_data.len) or {
+	io := activitygroupio.disk_io(directory, device, true, &disk_data[0], disk_data.len) or {
 		return error('ordinary namespace member could not read its group disk totals')
 	}
-	if bytes.read < group_disk_page || bytes.write < group_disk_page {
+	if io.read_bytes < group_disk_page || io.write_bytes < group_disk_page
+		|| io.read_ops == 0 || io.write_ops == 0 {
 		return error('group namespace root lost the disk activity of its exited descendant')
 	}
 }

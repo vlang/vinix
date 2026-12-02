@@ -2368,6 +2368,12 @@ Quota CPU
 activity.groups.cpu_period
 Période CPU
 -----
+activity.groups.disk_read_ops
+Opérations de lecture
+-----
+activity.groups.disk_write_ops
+Opérations d’écriture
+-----
 activity.groups.io_throttles
 Limitations disque
 -----

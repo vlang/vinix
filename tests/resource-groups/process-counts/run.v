@@ -35,7 +35,7 @@ fn main() {
 					offset: 16 * 1024 * 1024
 					text:   'VINIX-GROUP-DISK-IO'
 				}]
-				required:     ['HWTEST START process-counts', 'HWTEST GROUP DISK I/O PASS',
+				required:     ['HWTEST START process-counts', 'HWTEST GROUP DISK I/O PASS inclusive bytes and operations after exit',
 					'HWTEST CASE group pressure reported CPU throttle events',
 					'HWTEST CASE verified scheduled CPU throttle time',
 					'HWTEST CASE verified finite and unlimited CPU quotas, periods and same-device bind refusal PASS',

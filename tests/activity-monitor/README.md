@@ -155,11 +155,12 @@ resident sets. GPU time uses sampled members. Sampled CPU and GPU times
 include work done before a member joined and can fall as members leave.
 
 **Disk reads** and **Disk writes** show cumulative physical-device bytes
-accounted to the group and its descendants, including I/O retained after a
-member exits. The totals come from a complete `io.stat` snapshot and can
-include I/O from a group that is absent from the process snapshot. An
-unsupported or unverifiable group displays a dash. A verified idle group
-reports zero.
+accounted to the group and its descendants. **Disk read operations** and
+**Disk write operations** count completed device requests. All four totals
+come from the same verified `io.stat` snapshot, include I/O retained after
+a member exits and can include I/O from a group outside the process
+snapshot. An unsupported or unverifiable group displays a dash. A verified
+idle group reports zero.
 
 **Subtree tasks** counts threads in the group and its descendants. **Group
 task limit** shows the configured limit, including zero or **Unlimited**.

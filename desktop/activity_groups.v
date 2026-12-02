@@ -5,7 +5,7 @@ import desktop.activitygroupio
 import ui2
 
 const activity_group_top = 38
-const activity_group_height = 432
+const activity_group_height = 472
 const activity_group_read_limit = 4096
 const activity_group_mount_limit = 32768
 const activity_group_count_file = 'cgroup.vinix.processes'
@@ -28,7 +28,7 @@ struct ActivityGroupAccounting {
 	memory_bytes ?u64
 	memory       activitygroupio.MemoryControls
 	swap         activitygroupio.SwapSnapshot
-	disk_bytes   ?activitygroupio.DiskBytes
+	disk_io      ?activitygroupio.DiskIo
 	pressure     ?activitygroupio.PressureSummary
 	tasks        activitygroupio.TaskSnapshot
 }
@@ -54,6 +54,8 @@ mut:
 	swap_limit_text string = '—'
 	disk_read_text  string = '—'
 	disk_write_text string = '—'
+	disk_read_ops_text  string = '—'
+	disk_write_ops_text string = '—'
 	cpu_throttles_text string = '—'
 	cpu_throttle_time_text string = '—'
 	cpu_quota_text     string = '—'
@@ -223,7 +225,7 @@ fn activity_group_read_accounting(path string, identity ActivityGroupIdentity, r
 		memory_bytes: pressure.memory_bytes
 		memory: pressure.memory
 		swap: if siblings_verified { activitygroupio.swap_snapshot(directory, identity.device, root_path, buffer) } else { activitygroupio.SwapSnapshot{} }
-		disk_bytes: if siblings_verified { activitygroupio.disk_bytes(directory, identity.device, root_path, buffer, activity_group_read_limit) } else { none }
+		disk_io: if siblings_verified { activitygroupio.disk_io(directory, identity.device, root_path, buffer, activity_group_read_limit) } else { none }
 		pressure: pressure.summary
 		tasks: if siblings_verified { activitygroupio.task_snapshot(directory, identity.device, root_path, buffer) } else { activitygroupio.TaskSnapshot{} }
 	}
@@ -351,9 +353,11 @@ fn (mut groups ActivityGroups) sample(monitor &ActivityMonitor, proc_root string
 			if bytes := live.swap.bytes { row.swap_text = human_size(bytes) }
 			swap_limit := live.swap.max_bytes or { u64(max_u64) }
 			if swap_limit != max_u64 { row.swap_limit_text = human_size(swap_limit) }
-			if bytes := live.disk_bytes {
-				row.disk_read_text = human_size(bytes.read)
-				row.disk_write_text = human_size(bytes.write)
+			if io := live.disk_io {
+				row.disk_read_text = human_size(io.read_bytes)
+				row.disk_write_text = human_size(io.write_bytes)
+				row.disk_read_ops_text = io.read_ops.str()
+				row.disk_write_ops_text = io.write_ops.str()
 			}
 			if pressure := live.pressure {
 				row.cpu_throttles_text = pressure.cpu_throttles.str()
@@ -393,6 +397,8 @@ fn (mut groups ActivityGroups) clear() {
 			row.swap_limit_text.free()
 			row.disk_read_text.free()
 			row.disk_write_text.free()
+			row.disk_read_ops_text.free()
+			row.disk_write_ops_text.free()
 			row.cpu_throttles_text.free()
 			row.cpu_throttle_time_text.free()
 			row.cpu_quota_text.free()
@@ -462,7 +468,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 	}
 	last := (scroll + viewport - activity_group_top) / activity_group_height + 1
 	end := if last < groups.rows.len { last } else { groups.rows.len }
-	mut children := frame_elements(2 + if end > first { (end - first) * 46 } else { 0 })
+	mut children := frame_elements(2 + if end > first { (end - first) * 50 } else { 0 })
 	if scroll < activity_group_top {
 		if groups.skipped > 0 {
 			count := groups.skipped.str()
@@ -505,13 +511,16 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 			children << ui2.label('', values[metric], ui2.rect(f64(x), f64(y + 38), f64(span), 20),
 				ui2.TextStyle{ color: body_text, size: 12 })
 		}
-		disk_values := [row.disk_read_text, row.disk_write_text]!
-		for metric, title in ['activity.inspector.io.disk_read', 'activity.inspector.io.disk_write']! {
-			span := inner / disk_values.len
-			x := pad + metric * span
-			children << ui2.label('', tr(title), ui2.rect(f64(x), f64(y + 60), f64(span), 18),
+		disk_values := [row.disk_read_text, row.disk_write_text, row.disk_read_ops_text,
+			row.disk_write_ops_text]!
+		for metric, title in ['activity.inspector.io.disk_read', 'activity.inspector.io.disk_write',
+			'activity.groups.disk_read_ops', 'activity.groups.disk_write_ops']! {
+			span := inner / 2
+			x := pad + (metric % 2) * span
+			top := y + 60 + (metric / 2) * 40
+			children << ui2.label('', tr(title), ui2.rect(f64(x), f64(top), f64(span), 18),
 				ui2.TextStyle{ color: body_muted, size: 11 })
-			children << ui2.label('', disk_values[metric], ui2.rect(f64(x), f64(y + 78), f64(span), 20),
+			children << ui2.label('', disk_values[metric], ui2.rect(f64(x), f64(top + 18), f64(span), 20),
 				ui2.TextStyle{ color: body_text, size: 12 })
 		}
 		pressure_values := [row.pressure_text(), row.io_throttles_text, row.cpu_throttles_text,
@@ -520,7 +529,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 			'activity.groups.cpu_throttles', 'activity.groups.cpu_throttle_time']! {
 			span := inner / 2
 			x := pad + (metric % 2) * span
-			top := y + 100 + (metric / 2) * 40
+			top := y + 140 + (metric / 2) * 40
 			children << ui2.label('', tr(title), ui2.rect(f64(x), f64(top), f64(span), 18),
 				ui2.TextStyle{ color: body_muted, size: 11 })
 			children << ui2.label('', pressure_values[metric], ui2.rect(f64(x), f64(top + 18), f64(span), 20),
@@ -543,7 +552,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 			'activity.groups.task_peak', 'activity.groups.task_denials']! {
 			span := inner / 2
 			x := pad + (metric % 2) * span
-			top := y + 180 + (metric / 2) * 40
+			top := y + 220 + (metric / 2) * 40
 			children << ui2.label('', tr(title), ui2.rect(f64(x), f64(top), f64(span), 18),
 				ui2.TextStyle{ color: body_muted, size: 11 })
 			children << ui2.label('', control_values[metric], ui2.rect(f64(x), f64(top + 18), f64(span), 20),

@@ -77,14 +77,14 @@ fn check_group_disk_io() ! {
 	defer { C.close(descendant) }
 	device := u64(os.stat(parent + counts_name)!.dev)
 	mut data := [activitygroupio.disk_stat_read_limit]u8{}
-	if activitygroupio.disk_bytes(root, device, true, &data[0], data.len) != none {
+	if activitygroupio.disk_io(root, device, true, &data[0], data.len) != none {
 		return error('global root placeholder was presented as measured disk I/O')
 	}
-	idle := activitygroupio.disk_bytes(descendant, device, false, &data[0], data.len) or {
+	idle := activitygroupio.disk_io(descendant, device, false, &data[0], data.len) or {
 		return error('real idle group did not publish disk counters')
 	}
-	if idle != activitygroupio.DiskBytes{} {
-		return error('real idle group did not show measured zero bytes')
+	if idle != activitygroupio.DiskIo{} {
+		return error('real idle group did not show measured zero bytes and operations')
 	}
 	pressure_before := group_pressure(descendant, device, &data[0])!
 	pid := i32(C.fork())
@@ -97,13 +97,14 @@ fn check_group_disk_io() ! {
 	}
 	reap(pid, 0)!
 	expect_counts(leaf, 0, 0)!
-	child := activitygroupio.disk_bytes(descendant, device, false, &data[0], data.len) or {
+	child := activitygroupio.disk_io(descendant, device, false, &data[0], data.len) or {
 		return error('exited descendant lost its disk totals')
 	}
-	ancestor := activitygroupio.disk_bytes(workload, device, false, &data[0], data.len) or {
+	ancestor := activitygroupio.disk_io(workload, device, false, &data[0], data.len) or {
 		return error('ancestor lost the disk totals of its exited descendant')
 	}
-	if child.read != group_disk_page || child.write != group_disk_page || ancestor != child {
+	if child.read_bytes != group_disk_page || child.write_bytes != group_disk_page
+		|| child.read_ops != 1 || child.write_ops != 1 || ancestor != child {
 		return error('unexpected disk I/O totals: ancestor ${ancestor}, descendant ${child}')
 	}
 	pressure_after := group_pressure(descendant, device, &data[0])!
@@ -121,8 +122,8 @@ fn check_group_disk_io() ! {
 		return error('bind disk counters: errno ${last_error()}')
 	}
 	defer { C.umount2(&char(target.str), 0) }
-	if activitygroupio.disk_bytes(descendant, device, false, &data[0], data.len) != none {
+	if activitygroupio.disk_io(descendant, device, false, &data[0], data.len) != none {
 		return error('accepted disk I/O through a same-device bind mount')
 	}
-	report('HWTEST GROUP DISK I/O PASS inclusive bytes after exit, 2 devices, read=${child.read} write=${child.write}, same-device bind refused')
+	report('HWTEST GROUP DISK I/O PASS inclusive bytes and operations after exit, 2 devices, read=${child.read_bytes} write=${child.write_bytes} rios=${child.read_ops} wios=${child.write_ops}, same-device bind refused')
 }

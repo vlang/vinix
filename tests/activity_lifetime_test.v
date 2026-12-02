@@ -136,8 +136,9 @@ fn test_activity_group_sampling_and_scrolled_frames_release_their_buffers() ! {
 	assert groups.rows[0].count_text == '2 / 4'
 	assert groups.rows[0].cpu_text == '3.25 s'
 	assert groups.rows[0].live?.memory_bytes? == 4194304
-	assert groups.rows[0].live?.disk_bytes?.read == 4096
-	assert groups.rows[0].live?.disk_bytes?.write == 16384
+	assert groups.rows[0].live?.disk_io?.read_bytes == 4096
+	assert groups.rows[0].live?.disk_io?.write_bytes == 16384
+	assert groups.rows[0].disk_read_ops_text == '1' && groups.rows[0].disk_write_ops_text == '4'
 	assert groups.rows[0].pressure_text() == tr('activity.resources.pressure.normal')
 	assert groups.rows[0].memory_high_text == human_size(8388608)
 	assert groups.rows[0].memory_limit_text == human_size(16777216)

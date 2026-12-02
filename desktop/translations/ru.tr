@@ -2369,6 +2369,12 @@ activity.groups.cpu_quota
 activity.groups.cpu_period
 Период ЦП
 -----
+activity.groups.disk_read_ops
+Операции чтения диска
+-----
+activity.groups.disk_write_ops
+Операции записи диска
+-----
 activity.groups.io_throttles
 Ограничения диска
 -----

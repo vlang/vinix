@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 module main
 
+import desktop.activitygroupio
 import os
 import ui2
 
@@ -59,6 +60,7 @@ fn test_activity_groups_match_full_path_and_sample_identity() ! {
 	assert b.path == '/team-b/worker' && b.count == 1
 	assert b.gpu_ns == none && b.gpu_text == '—'
 	assert b.disk_read_text == '—' && b.disk_write_text == '—'
+	assert b.disk_read_ops_text == '—' && b.disk_write_ops_text == '—'
 	assert b.pressure_text() == '—' && b.cpu_throttles_text == '—' && b.io_throttles_text == '—'
 	assert b.cpu_throttle_time_text == '—'
 	assert b.cpu_quota_label() == '—' && b.cpu_period_text == '—'
@@ -149,7 +151,8 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	assert live.memory.high_bytes? == 2097152 && live.memory.max_bytes? == max_u64
 	assert live.memory.high_events? == 7 && live.memory.max_events? == 0
 	assert live.swap.bytes? == 524288 && live.swap.max_bytes? == 1048576
-	assert live.disk_bytes?.read == 4096 && live.disk_bytes?.write == 8192
+	assert live.disk_io?.read_bytes == 4096 && live.disk_io?.write_bytes == 8192
+	assert live.disk_io?.read_ops == 1 && live.disk_io?.write_ops == 2
 	assert live.pressure?.memory == .warning
 	assert live.pressure?.cpu_throttles == 42 && live.pressure?.io_throttles == 0
 	assert live.tasks.current? == 87 && live.tasks.limit? == 64
@@ -160,6 +163,7 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	assert app.groups.rows[0].memory_text == human_size(4194304)
 	assert app.groups.rows[0].disk_read_text == human_size(4096)
 	assert app.groups.rows[0].disk_write_text == human_size(8192)
+	assert app.groups.rows[0].disk_read_ops_text == '1' && app.groups.rows[0].disk_write_ops_text == '2'
 	begin_frame_elements()
 	tree := app.build(ui2.rect(0, 0, 900, 460))!
 	body := activity_views_element(tree, 'activity.groups') or { panic('missing group summary') }
@@ -168,6 +172,10 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	assert body.children.any(it.text == tr('activity.groups.live_memory'))
 	assert body.children.any(it.text == tr('activity.inspector.io.disk_write'))
 	assert body.children.any(it.text == tr('activity.inspector.io.disk_read') && it.frame.y > f64(activity_group_top + 38))
+	assert body.children.any(it.text == tr('activity.groups.disk_read_ops') && it.frame.y == f64(activity_group_top + 100))
+	assert body.children.any(it.text == tr('activity.groups.disk_write_ops') && it.frame.y == f64(activity_group_top + 100))
+	assert body.children.any(it.text == '1' && it.frame.y == f64(activity_group_top + 118))
+	assert body.children.any(it.text == '2' && it.frame.y == f64(activity_group_top + 118))
 	assert body.children.any(it.text == tr('activity.groups.memory_pressure'))
 	assert body.children.any(it.text == tr('activity.groups.cpu_throttles'))
 	assert body.children.any(it.text == tr('activity.groups.cpu_throttle_time'))
@@ -359,17 +367,19 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	for invalid in ['8:0 rbytes=5 wbytes=0 rios=1 wios=0', 'x'.repeat(activity_group_read_limit)] {
 		os.write_file(disk_file, invalid)!
 		app.groups.sample(&app.monitor, proc_root)
-		assert app.groups.rows[0].live?.disk_bytes == none
+		assert app.groups.rows[0].live?.disk_io == none
 		assert app.groups.rows[0].disk_read_text == '—' && app.groups.rows[0].disk_write_text == '—'
+		assert app.groups.rows[0].disk_read_ops_text == '—' && app.groups.rows[0].disk_write_ops_text == '—'
 	}
 	os.write_file(disk_file, '')!
 	app.groups.sample(&app.monitor, proc_root)
-	assert app.groups.rows[0].live?.disk_bytes?.read == 0
+	assert app.groups.rows[0].live?.disk_io?.read_bytes == 0
 	assert app.groups.rows[0].disk_write_text == human_size(0)
+	assert app.groups.rows[0].disk_read_ops_text == '0' && app.groups.rows[0].disk_write_ops_text == '0'
 	os.rename(disk_file, disk_file + '.moved')!
 	os.symlink(disk_file + '.moved', disk_file)!
 	app.groups.sample(&app.monitor, proc_root)
-	assert app.groups.rows[0].live?.disk_bytes == none
+	assert app.groups.rows[0].live?.disk_io == none
 	assert app.groups.rows[0].count_text == '12 / 16'
 	os.rename(memory_file, memory_file + '.moved')!
 	os.symlink(memory_file + '.moved', memory_file)!
@@ -436,7 +446,7 @@ fn test_activity_groups_distinguish_global_root_from_group_namespace_root() ! {
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_ns == none
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_throttled_ns == none
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_limit == none
-	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.disk_bytes == none
+	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.disk_io == none
 	global := activity_group_read_accounting(workspace, identity, true, buffer.data)?.tasks
 	assert global.current == none && global.limit == none && global.peak == none && global.denials == none
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.swap.bytes == none
@@ -448,7 +458,7 @@ fn test_activity_groups_distinguish_global_root_from_group_namespace_root() ! {
 	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_throttled_ns? == 0
 	root_cpu_limit := activity_group_read_accounting(workspace, identity, true, buffer.data)?.cpu_limit?
 	assert root_cpu_limit.quota_us == none && root_cpu_limit.period_us == 100000
-	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.disk_bytes?.read == 0
+	assert activity_group_read_accounting(workspace, identity, true, buffer.data)?.disk_io? == activitygroupio.DiskIo{}
 	tasks := activity_group_read_accounting(workspace, identity, true, buffer.data)?.tasks
 	assert tasks.current? == 42 && tasks.limit? == 64
 	assert tasks.peak? == 68 && tasks.denials? == 6
@@ -460,6 +470,8 @@ fn test_activity_group_labels_are_available_in_each_desktop_language() {
 	fonts := load_fonts()
 	for language in desktop_languages {
 		table := desktop_translations[language.code()]
+		assert table['activity.groups.disk_read_ops'] != table['activity.inspector.io.disk_read']
+		assert table['activity.groups.disk_write_ops'] != table['activity.inspector.io.disk_write']
 		for key in ['activity.view.groups', 'activity.groups.scope', 'activity.groups.skipped',
 			'activity.groups.rss', 'activity.groups.live_count', 'activity.groups.sampled_count',
 			'activity.groups.live_cpu', 'activity.groups.sampled_cpu', 'activity.groups.live_memory',
@@ -473,7 +485,8 @@ fn test_activity_group_labels_are_available_in_each_desktop_language() {
 			'activity.groups.task_peak', 'activity.groups.task_denials',
 			'activity.resources.pressure.normal', 'activity.resources.pressure.high',
 			'activity.resources.pressure.critical',
-			'activity.inspector.io.disk_read', 'activity.inspector.io.disk_write']! {
+			'activity.inspector.io.disk_read', 'activity.inspector.io.disk_write',
+			'activity.groups.disk_read_ops', 'activity.groups.disk_write_ops']! {
 			text := table[key]
 			assert text != ''
 			assert text.contains('{0}') == (key == 'activity.groups.skipped')

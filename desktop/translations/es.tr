@@ -2369,6 +2369,12 @@ Cuota de CPU
 activity.groups.cpu_period
 Período de CPU
 -----
+activity.groups.disk_read_ops
+Operaciones de lectura
+-----
+activity.groups.disk_write_ops
+Operaciones de escritura
+-----
 activity.groups.io_throttles
 Límites de disco
 -----

@@ -2369,6 +2369,12 @@ CPU quota
 activity.groups.cpu_period
 CPU period
 -----
+activity.groups.disk_read_ops
+Disk read operations
+-----
+activity.groups.disk_write_ops
+Disk write operations
+-----
 activity.groups.io_throttles
 Disk throttle events
 -----
