@@ -69,6 +69,12 @@ Binding over either OOM control leaves the other available. The global root
 reports no policy, and UID 1000 reads the whole-group setting at its real
 namespace root.
 
+For swap accounting, the reader checks that a descendant's pageout attempts
+charge denials to the leaf with a zero local limit and to the ancestor with
+a zero ancestor limit. Both counters remain after exit and reconfiguration.
+The fixture refuses a same-device bind over the pressure snapshot and lets
+UID 1000 read its group's denials at a real cgroup namespace root.
+
 The I/O check adds two disposable, identified block disks. A descendant
 completes one 4 KiB read and one 4 KiB write on different disks. The reader
 verifies both byte totals and both operation counts in its own and its

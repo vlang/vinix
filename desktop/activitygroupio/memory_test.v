@@ -39,6 +39,35 @@ fn test_pressure_snapshot_reports_optional_peak_without_reading_memory_peak() ! 
 	assert pressure_snapshot(directory, device, &buffer[0]) == none
 }
 
+fn test_pressure_snapshot_reads_swap_limit_denials_independently() ! {
+	root := os.join_path(os.temp_dir(), 'vinix-group-swap-denials-${os.getpid()}')
+	os.mkdir(root)!
+	defer { os.rmdir_all(root) or {} }
+	path := root + '/resource.pressure'
+	directory := open_directory(root)
+	assert directory >= 0
+	defer { C.close(directory) }
+	device := u64(os.stat(root)!.dev)
+	mut buffer := [768]u8{}
+	base := 'memory_current 4096\nswap_current 1024\n'
+	for invalid in ['', 'swap_max_events -1\n', 'swap_max_events  1\n', 'swap_max_events 1 extra\n',
+		'swap_max_events 1\nswap_max_events 2\n', 'swap_max_events 18446744073709551616\n']! {
+		os.write_file(path, base + invalid)!
+		snapshot := pressure_snapshot(directory, device, &buffer[0])?
+		assert snapshot.memory_bytes? == 4096 && snapshot.swap_limit_events == none
+	}
+	os.write_file(path, base + 'swap_max_events 1')!
+	assert pressure_snapshot(directory, device, &buffer[0]) == none
+	os.write_file(path, base + 'swap_max_events 0\n')!
+	assert pressure_snapshot(directory, device, &buffer[0])?.swap_limit_events? == 0
+	os.write_file(path, base + 'swap_max_events 18446744073709551615\n')!
+	assert pressure_snapshot(directory, device, &buffer[0])?.swap_limit_events? == max_u64
+	assert pressure_snapshot(directory, device + 1, &buffer[0]) == none
+	os.rename(path, path + '.moved')!
+	os.symlink(path + '.moved', path)!
+	assert pressure_snapshot(directory, device, &buffer[0]) == none
+}
+
 fn test_memory_oom_events_distinguish_zero_from_an_unavailable_field() {
 	events := parse_memory_oom_events('low 0\nhigh 0\nmax 1\noom 0\noom_kill 2\noom_group_kill 0\n')
 	assert events.events? == 0 && events.kill_targets? == 2

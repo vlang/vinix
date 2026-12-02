@@ -2425,6 +2425,9 @@ activity.groups.swap
 activity.groups.swap_limit
 交换空间上限
 -----
+activity.groups.swap_limit_events
+交换空间上限拒绝次数
+-----
 activity.groups.tasks
 子树任务数
 -----

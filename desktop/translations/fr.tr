@@ -2425,6 +2425,9 @@ Espace d’échange utilisé
 activity.groups.swap_limit
 Limite d’espace d’échange
 -----
+activity.groups.swap_limit_events
+Refus par limite d’échange
+-----
 activity.groups.tasks
 Tâches du sous-arbre
 -----

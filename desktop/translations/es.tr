@@ -2426,6 +2426,9 @@ Uso de memoria de intercambio
 activity.groups.swap_limit
 Límite de memoria de intercambio
 -----
+activity.groups.swap_limit_events
+Rechazos por límite de intercambio
+-----
 activity.groups.tasks
 Tareas del subárbol
 -----

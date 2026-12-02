@@ -35,6 +35,7 @@ struct ActivityGroupAccounting {
 	memory_oom   activitygroupio.MemoryOomEvents
 	oom_policy   ?activitygroupio.MemoryOomPolicy
 	swap         activitygroupio.SwapSnapshot
+	swap_limit_events ?u64
 	disk_io      ?activitygroupio.DiskIo
 	disk_limit_devices ?int
 	pressure     ?activitygroupio.PressureSummary
@@ -65,6 +66,7 @@ mut:
 	memory_oom_targets_text string = '—'
 	swap_text       string = '—'
 	swap_limit_text string = '—'
+	swap_limit_events_text string = '—'
 	disk_read_text  string = '—'
 	disk_write_text string = '—'
 	disk_read_ops_text  string = '—'
@@ -246,6 +248,7 @@ fn activity_group_read_accounting(path string, identity ActivityGroupIdentity, r
 		memory_oom: if siblings_verified { activitygroupio.memory_oom_events(directory, identity.device, buffer) } else { activitygroupio.MemoryOomEvents{} }
 		oom_policy: if siblings_verified { activitygroupio.memory_oom_policy(directory, identity.device, buffer) } else { none }
 		swap: if siblings_verified { activitygroupio.swap_snapshot(directory, identity.device, root_path, buffer) } else { activitygroupio.SwapSnapshot{} }
+		swap_limit_events: pressure.swap_limit_events
 		disk_io: if siblings_verified { activitygroupio.disk_io(directory, identity.device, root_path, buffer, activity_group_read_limit) } else { none }
 		disk_limit_devices: if siblings_verified { activitygroupio.disk_limit_devices(directory, identity.device, buffer, activity_group_read_limit) } else { none }
 		pressure: pressure.summary
@@ -381,6 +384,7 @@ fn (mut groups ActivityGroups) sample(monitor &ActivityMonitor, proc_root string
 			if bytes := live.swap.bytes { row.swap_text = human_size(bytes) }
 			swap_limit := live.swap.max_bytes or { u64(max_u64) }
 			if swap_limit != max_u64 { row.swap_limit_text = human_size(swap_limit) }
+			if events := live.swap_limit_events { row.swap_limit_events_text = events.str() }
 			if io := live.disk_io {
 				row.disk_read_text = human_size(io.read_bytes)
 				row.disk_write_text = human_size(io.write_bytes)
@@ -429,6 +433,7 @@ fn (mut groups ActivityGroups) clear() {
 			row.memory_oom_targets_text.free()
 			row.swap_text.free()
 			row.swap_limit_text.free()
+			row.swap_limit_events_text.free()
 			row.disk_read_text.free()
 			row.disk_write_text.free()
 			row.disk_read_ops_text.free()
@@ -510,7 +515,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 	}
 	last := (scroll + viewport - activity_group_top) / activity_group_height + 1
 	end := if last < groups.rows.len { last } else { groups.rows.len }
-	mut children := frame_elements(2 + if end > first { (end - first) * 66 } else { 0 })
+	mut children := frame_elements(2 + if end > first { (end - first) * 68 } else { 0 })
 	if scroll < activity_group_top {
 		if groups.skipped > 0 {
 			count := groups.skipped.str()
@@ -589,18 +594,17 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 			activity_group_memory_limit_label(memory.max_bytes, row.memory_limit_text),
 			row.memory_high_events_text, row.memory_limit_events_text,
 			row.memory_oom_events_text, row.memory_oom_targets_text,
-			row.memory_oom_policy_label(), '',
-			row.swap_text, activity_group_memory_limit_label(swap_limit, row.swap_limit_text),
+			row.memory_oom_policy_label(), row.swap_text,
+			activity_group_memory_limit_label(swap_limit, row.swap_limit_text), row.swap_limit_events_text,
 			row.tasks_text, row.task_limit_label(), row.task_peak_text, row.task_denials_text]!
 		for metric, title in ['activity.groups.cpu_quota', 'activity.groups.cpu_period',
 			'activity.groups.memory_high', 'activity.groups.memory_limit',
 			'activity.groups.memory_high_events', 'activity.groups.memory_limit_events',
 			'activity.groups.memory_oom_events', 'activity.groups.memory_oom_targets',
-			'activity.groups.memory_oom_policy', '',
-			'activity.groups.swap', 'activity.groups.swap_limit',
+			'activity.groups.memory_oom_policy', 'activity.groups.swap',
+			'activity.groups.swap_limit', 'activity.groups.swap_limit_events',
 			'activity.groups.tasks', 'activity.groups.task_limit',
 			'activity.groups.task_peak', 'activity.groups.task_denials']! {
-			if title == '' { continue }
 			span := inner / 2
 			x := pad + (metric % 2) * span
 			top := y + 340 + (metric / 2) * 40

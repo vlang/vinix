@@ -540,7 +540,7 @@ fn check_group_oom_policy() ! {
 	report('HWTEST CASE verified OOM policy 0 -> 1 -> 0, independent counters and same-device bind refusal PASS')
 }
 
-fn pageout_group_memory(ancestor i32, descendant i32, device u64, data &u8) ! {
+fn pageout_group_memory(ancestor i32, descendant i32, device u64, data &u8, expected_charge u64) ! {
 	write_control(leaf + '/cgroup.procs', '0', 0)!
 	region := C.mmap(unsafe { nil }, swap_workload, C.PROT_READ | C.PROT_WRITE,
 		C.MAP_PRIVATE | C.MAP_ANONYMOUS, -1, 0)
@@ -552,10 +552,28 @@ fn pageout_group_memory(ancestor i32, descendant i32, device u64, data &u8) ! {
 	}
 	leaf_swap := activitygroupio.swap_snapshot(descendant, device, false, data)
 	parent_swap := activitygroupio.swap_snapshot(ancestor, device, false, data)
-	if leaf_swap.bytes != ?u64(swap_workload) || parent_swap.bytes != leaf_swap.bytes
-		|| leaf_swap.max_bytes != ?u64(swap_workload * 2) || parent_swap.max_bytes != ?u64(max_u64) {
-		return error('pageout charge or configured limits differ between leaf and ancestor: ${leaf_swap}, ${parent_swap}')
+	if leaf_swap.bytes != ?u64(expected_charge) || parent_swap.bytes != leaf_swap.bytes {
+		return error('leaf or ancestor swap charge differs from ${expected_charge}: ${leaf_swap}, ${parent_swap}')
 	}
+}
+
+fn run_group_pageout(ancestor i32, descendant i32, device u64, data &u8, expected_charge u64) ! {
+	pid := i32(C.fork())
+	if pid == 0 {
+		pageout_group_memory(ancestor, descendant, device, data, expected_charge) or {
+			report('swap worker: ${err}')
+			C._exit(1)
+		}
+		C._exit(0)
+	}
+	reap(pid, 0)!
+}
+
+fn group_swap_denials(directory i32, device u64, data &u8) !u64 {
+	snapshot := activitygroupio.pressure_snapshot(directory, device, data) or {
+		return error('missing verified pressure snapshot for swap denials')
+	}
+	return snapshot.swap_limit_events or { error('missing swap limit denials') }
 }
 
 fn check_group_swap() ! {
@@ -566,31 +584,48 @@ fn check_group_swap() ! {
 	descendant := open_group(leaf)!
 	defer { C.close(descendant) }
 	device := u64(os.stat(leaf + counts_name)!.dev)
-	mut data := [64]u8{}
+	mut data := [768]u8{}
 	if activitygroupio.swap_snapshot(root, device, true, &data[0]) != activitygroupio.SwapSnapshot{} {
 		return error('global root exposed a group swap charge or limit')
+	}
+	if group_swap_denials(descendant, device, &data[0])! != 0
+		|| group_swap_denials(ancestor, device, &data[0])! != 0 {
+		return error('unused swap limits already reported denials')
 	}
 	write_control(leaf + '/memory.swap.max', '0', 0)!
 	initial := activitygroupio.swap_snapshot(descendant, device, false, &data[0])
 	if initial.bytes != ?u64(0) || initial.max_bytes != ?u64(0) {
 		return error('zero swap usage and limit did not read back')
 	}
-	write_control(leaf + '/memory.swap.max', (swap_workload * 2).str(), 0)!
-	pid := i32(C.fork())
-	if pid == 0 {
-		pageout_group_memory(ancestor, descendant, device, &data[0]) or {
-			report('swap worker: ${err}')
-			C._exit(1)
-		}
-		C._exit(0)
+	run_group_pageout(ancestor, descendant, device, &data[0], 0)!
+	leaf_denials := group_swap_denials(descendant, device, &data[0])!
+	if leaf_denials == 0 || group_swap_denials(ancestor, device, &data[0])! != 0 {
+		return error('leaf swap quota did not record its own denials')
 	}
-	reap(pid, 0)!
+	write_control(leaf + '/memory.swap.max', (swap_workload * 2).str(), 0)!
+	write_control(parent + '/memory.swap.max', '0', 0)!
+	run_group_pageout(ancestor, descendant, device, &data[0], 0)!
+	ancestor_denials := group_swap_denials(ancestor, device, &data[0])!
+	if ancestor_denials == 0 || group_swap_denials(descendant, device, &data[0])! != leaf_denials {
+		return error('ancestor swap quota did not record denials separately from its leaf')
+	}
+	write_control(parent + '/memory.swap.max', 'max', 0)!
+	if activitygroupio.swap_snapshot(descendant, device, false, &data[0]).max_bytes != ?u64(swap_workload * 2)
+		|| activitygroupio.swap_snapshot(ancestor, device, false, &data[0]).max_bytes != ?u64(max_u64) {
+		return error('finite leaf or unlimited ancestor swap limit did not read back')
+	}
+	run_group_pageout(ancestor, descendant, device, &data[0], swap_workload)!
 	write_control(leaf + '/memory.swap.max', 'max', 0)!
 	final := activitygroupio.swap_snapshot(descendant, device, false, &data[0])
 	if final.bytes != ?u64(0) || final.max_bytes != ?u64(max_u64)
 		|| activitygroupio.swap_snapshot(ancestor, device, false, &data[0]).bytes != ?u64(0) {
 		return error('swap charge survived unmapping or the local limit remained set')
 	}
+	if group_swap_denials(descendant, device, &data[0])! != leaf_denials
+		|| group_swap_denials(ancestor, device, &data[0])! != ancestor_denials {
+		return error('swap denials did not survive quota changes and worker exits')
+	}
+	report('HWTEST CASE verified swap limit denials retained after exit and quota changes: leaf ${leaf_denials}, ancestor ${ancestor_denials} PASS')
 	for file in ['memory.swap.current', 'memory.swap.max']! {
 		source := sibling + '/' + file
 		target := leaf + '/' + file
@@ -608,6 +643,17 @@ fn check_group_swap() ! {
 			return error('swap reader accepted a substitute or lost the independent control')
 		}
 	}
+	source := sibling + '/resource.pressure'
+	target := leaf + '/resource.pressure'
+	if C.mount(&char(source.str), &char(target.str), unsafe { nil }, C.MS_BIND, unsafe { nil }) != 0 {
+		return error('bind pressure snapshot over swap denials: errno ${last_error()}')
+	}
+	pressure := activitygroupio.pressure_snapshot(descendant, device, &data[0])
+	if C.umount2(&char(target.str), 0) != 0 { return error('unmount the substitute pressure snapshot') }
+	if pressure != none || activitygroupio.swap_snapshot(descendant, device, false, &data[0]) != final {
+		return error('swap denials accepted a substitute or changed the separate swap controls')
+	}
+	report('HWTEST CASE verified swap limit denials refuse a same-device bind PASS')
 	report('HWTEST CASE verified hierarchical swap charge, configured limits and same-device bind refusal PASS')
 }
 
@@ -777,6 +823,9 @@ fn check_child_namespace(group_fd i32, ancestor_fd i32, outside_identity i32, pa
 	if swap.bytes != ?u64(0) || swap.max_bytes != ?u64(max_u64) {
 		return error('ordinary namespace member could not read group swap controls')
 	}
+	if (ordinary_memory.swap_limit_events or { u64(0) }) == 0 {
+		return error('ordinary namespace member could not read ancestor swap limit denials')
+	}
 	expect_group_tasks(parent, true, 2, activitygroupio.unlimited_tasks)!
 	tasks := read_group_tasks(parent, true)!
 	peak := tasks.peak or { return error('ordinary namespace member could not read its task peak') }
@@ -832,6 +881,7 @@ fn check_namespaces(group_fd i32, ancestor_fd i32) ! {
 	report('HWTEST CASE ordinary UID read its namespace root OOM counters PASS')
 	report('HWTEST CASE ordinary UID read its namespace root whole-group OOM policy PASS')
 	report('HWTEST CASE ordinary UID read its namespace root swap usage and limit PASS')
+	report('HWTEST CASE ordinary UID read its namespace root swap limit denials PASS')
 	report('HWTEST CASE ordinary UID read its namespace root disk totals PASS')
 	report('HWTEST CASE ordinary UID read its namespace root configured disk limit devices PASS')
 	report('HWTEST CASE ordinary UID read its namespace root task count, limit, peak and denials PASS')

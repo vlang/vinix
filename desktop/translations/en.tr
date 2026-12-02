@@ -2426,6 +2426,9 @@ Swap usage
 activity.groups.swap_limit
 Swap limit
 -----
+activity.groups.swap_limit_events
+Swap limit denials
+-----
 activity.groups.tasks
 Subtree tasks
 -----

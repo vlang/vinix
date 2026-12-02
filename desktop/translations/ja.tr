@@ -2425,6 +2425,9 @@ activity.groups.swap
 activity.groups.swap_limit
 スワップ上限
 -----
+activity.groups.swap_limit_events
+スワップ上限による拒否
+-----
 activity.groups.tasks
 配下のタスク数
 -----

@@ -231,8 +231,11 @@ group and its descendants. **Swap limit** displays the group's configured
 maximum. A verified `max` displays as **Unlimited**, zero displays as a byte
 count, and each missing or invalid value displays its own dash. Sampling
 leaves the global root's swap fields unavailable to avoid a process-table
-walk at every refresh. A real group shown at a namespace root can report
-both fields.
+walk at every refresh. **Swap limit denials** displays the cumulative number
+of swap reservations rejected by the group's own limit, including requests
+from descendants. It reads `swap_max_events` from the verified
+`resource.pressure` snapshot. The count survives member exit and limit
+changes. A real group shown at a namespace root can report all three fields.
 
 Group sampling runs while the view is active. It requires the process table
 and the procfs status before and after a membership read to agree on a nonzero

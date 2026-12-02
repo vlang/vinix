@@ -21,6 +21,7 @@ pub:
 	memory_bytes      ?u64
 	memory_peak_bytes ?u64
 	memory            MemoryControls
+	swap_limit_events ?u64
 	summary           ?PressureSummary
 }
 
@@ -108,6 +109,7 @@ pub fn pressure_snapshot(directory int, device u64, buffer &u8) ?PressureSnapsho
 			high_events: control_number(data, 'memory_high_events ')
 			max_events: control_number(data, 'memory_max_events ')
 		}
+		swap_limit_events: control_number(data, 'swap_max_events ')
 		summary: pressure_summary(data)
 	}
 }

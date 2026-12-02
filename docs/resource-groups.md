@@ -79,6 +79,12 @@ shows its configured `memory.swap.max`. Ancestors can impose tighter limits.
 Zero usage and limits display as zero bytes, and `max` displays as
 **Unlimited**. Missing or unverified values display a dash. The view skips
 the global root's swap scan. A cgroup namespace root can show its own values.
+**Swap limit denials** reads the cumulative `swap_max_events` field from
+the verified `resource.pressure` snapshot. Each denied reservation counts
+against the first group whose limit rejects it, so an ancestor can record
+a descendant's denied reservation. Denials remain after members exit or
+the limit changes. A verified zero displays as `0`. Missing or unverified
+counters display a dash.
 
 `memory.current` is logical committed anonymous usage plus conservative kernel
 capacity reservations, rather than RSS. `memory.stat` separates `anon`, `kernel`

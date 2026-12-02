@@ -2426,6 +2426,9 @@ activity.groups.swap
 activity.groups.swap_limit
 Лимит подкачки
 -----
+activity.groups.swap_limit_events
+Отказы по лимиту подкачки
+-----
 activity.groups.tasks
 Задачи в поддереве
 -----
