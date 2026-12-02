@@ -460,6 +460,27 @@ and verification logs are in
 `.inventory.json` has SHA-256
 `ca72e318d4df8f99243c7479d567567a6430892749ffb70a20764ee23ecd9bfd`.
 
+### Nested desktop disk verification
+
+The AArch64 nested desktop builder in `2db327216` recorded 15 packages from
+the pinned Alpine 3.21.7 archive. Readback from its FAT image verified the
+exact receipt and all 88 regular Alpine paths, including BusyBox and the
+installed package database. The fixture also verified the init and desktop
+executables, the Activity Monitor alias and the fixed resolution. A renamed
+copy of the default archive produced the same receipt. A changed archive was
+refused before image publication, and both build paths cleaned scratch
+directories whose paths contained spaces.
+
+The two native receipt tests and the ARM, x86 and sanitizer guest image tool
+profiles passed. Two isolated AArch64 HVF boots produced byte-identical
+1024×768 first-run frames. The boot of the readback-qualified disk left its
+SHA-256 unchanged.
+
+The verified archive matches the complete retained workspace, including the
+pinned inputs, builder and readback logs, FAT images, and serial logs and
+frames. It is `~/.local/state/vinix/section18-nested-desktop-alpine.27O0dr.tar.gz`
+with SHA-256 `c8c8518ce46c00d7242c9b6db46ecdf2846461b56ba8d46404ac10e83645ad95`.
+
 ### X11 verification
 
 Both production X11 builders completed in isolated staging directories with
