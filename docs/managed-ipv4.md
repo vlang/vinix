@@ -229,8 +229,7 @@ Both guests rejected overlapping trials, an invalid duration, a wrong or
 stale fingerprint, ordinary account confirmation and replay. The tests
 checked successful and denied auth audit records, unchanged boot options,
 and all three supervisor outcomes in private diagnostics. They used
-guest-local administration and real UDP transfers. Physical networking
-and an SSH reconnect during a trial still need qualification.
+guest-local administration and real UDP transfers.
 
 The existing `managed-ipv4-profile` scenario passed on both architectures.
 Five native V test files passed, and the integrated admin dispatch suite
@@ -244,3 +243,15 @@ with the direct authorization probe, and used `--failures-only`. The
 complete retained workspace passed typed inventory read-back. Its adjacent
 `live-ipv4-trial.inventory.json` has SHA-256
 `be2060481145a2e752d115a2150ab518076f69ebb431f08df82db4414d44e5e0`.
+
+### SSH reconnect during a live trial
+
+On AArch64 HVF and x86-64 TCG, host OpenSSH connected to the packaged
+OpenSSH server as an ordinary UID account with administrator rights. The
+initial session closed on address change. A new session with the pinned
+guest host key connected to the candidate address and confirmed the trial.
+During a separate unconfirmed trial, a new session reached the candidate
+address and another regained the prior address after the watchdog restored
+it. Both guests audited two trial starts and one confirmation from UID 1000.
+The run covered QEMU user networking on one physical host. Physical network
+qualification remains open. [Reproduction and retained evidence](../tests/network/ipv4-trial-ssh/README.md#qualification)

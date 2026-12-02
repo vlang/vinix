@@ -33,3 +33,25 @@ system executables from the retained `program-N` build directories.
 The fixture uses its own accounts and keys inside the disposable VM.
 Both network forwards are confined to host loopback. The controller and
 guests use the same physical host.
+
+## Qualification
+
+On December 2, 2026, runner `c30f064b6` passed on AArch64 HVF and x86-64
+TCG. It used the `e4fb8cbfc` kernels from the live profile qualification,
+the `b23c79eac` account trial executables, the packaged PAM-enabled server
+from the fleet directory qualification, and the host OpenSSH 10.5p1
+client. [Fleet directory qualification](../../../docs/remote-organization.md)
+
+Both changes closed the initiating SSH connection. Fresh pinned
+connections authenticated as UID 1000 at `10.0.2.6` and `10.0.2.22` as each
+address became active. The client confirmed the first trial at `10.0.2.22`.
+It regained that address after the watchdog restored it on timeout of the
+second trial. Both guests audited two starts and one confirmation by the
+login UID and recorded the two watchdog outcomes.
+
+The source patch, staged executables, kernel digests, QEMU arguments, SSH
+transcripts and guest logs are at
+`~/.local/state/vinix/section18-ipv4-ssh.7JKaNv`. The successful runs are in
+`arm-final` and `x86-final`. The complete retained workspace passed typed
+inventory read-back. The adjacent `section18-ipv4-ssh.7JKaNv.inventory.json`
+has SHA-256 `f1056b24ee3b35dd74c94e9d0ac86d0fb6a4fcc9c2d39c91576e754b1332d530`.
