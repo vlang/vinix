@@ -158,6 +158,29 @@ regression are retained with `SHA256SUMS` under
 `/Users/alex/.local/state/vinix/section17-installed-package-20261202`.
 The package run exercises a local unsigned package build.
 
+## x86-64 package run on 2 December 2026
+
+The same seven-step package mode passed on QEMU 11.1.3 with TCG, using
+the static x86-64 `vinix-package` from the installed offline media run.
+The first disk-only boot compiled and packaged `lscpu` as UID/GID 1000.
+All four parser tests passed. The second disk-only boot verified the
+same archive, and the host matched both archived members and the
+repository object to the manifest and build receipt.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Native package CLI | `60adae0e9f0184ddfe479c2361ff6e45f0efbd19c9b6f4fb50be48fe968bcf79` |
+| Built `lscpu` and payload object | `e01e0d1ed96fef28affd8e4689da8f05b2fe1c99c71dc3808ea6e82ada7eb4c1` |
+| Package manifest | `43ec1e25c4311dee1eb70cede640039992381760a99745246e154d365e07ff90` |
+| `lscpu-package.tar` | `b87fd36d963718d23ab0a33597a4147d991a2951756d5cf51db1a5df7690d5a5` |
+| Result archive | `413ad53bfebaac3452ca95ce08c3ff15db8be32900c0091ff0ddcd46f37820c0` |
+| Compressed installed disk | `8efe61c03bb345e3e438b942829c44c9189a9bc6ddcbc6d90dad5c2b6bcd6daa` |
+| Original 6 GiB disk | `fba9b3fbd63fc679f18a118861c4acd264d859686963a1012b28a050be59071e` |
+
+The result archive and 65.9 MiB compressed disk are retained with
+`SHA256SUMS` under
+`/Users/alex/.local/state/vinix/section17-installed-package-x86-20261202`.
+
 This qualification covers the installed development fixture and one shipped
 userland utility. The installed desktop login and the combined kernel,
 desktop, userland and package rebuild remain separate qualification work.
