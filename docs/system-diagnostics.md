@@ -727,6 +727,23 @@ patch, guest binaries, kernels and logs are retained in
 `proof.inventory.json` beside it has SHA-256
 `4c8e763b20e7f384535f295dc7536638f7ac68314527fe358189b5ecaae91195`.
 
+### User crash export qualification
+
+Revision `51bff1bf8` passed `process-diagnostics` and `syscall-policy-crash`
+on AArch64 HVF and x86-64 TCG with the retained `14021c7db` kernels. The
+fixtures checked exact counts-only JSON under root and UID 1000, equal
+uptime bounds, an empty window, and refusal of journal scope overrides.
+They counted eligible CPU exceptions and process-killing seccomp verdicts.
+All four runs ended in guest-initiated QMP shutdowns.
+
+The four native diagnostics test files and the admin CLI test file passed
+both normally and with AddressSanitizer and UndefinedBehaviorSanitizer.
+The source patch, input pins, and complete guest workspaces are in
+`~/.local/state/vinix/section18-crash-export.PejXnK`. The compressed
+workspaces passed restoration against their typed inventory. The verified
+sibling `.inventory.json` has SHA-256
+`6bbb6033746cbcb8bb78b0c0f156acd84fbaf51f8b79aec4458df93ccc42c4bb`.
+
 ### Journal replay qualification
 
 Revision `4f1566d24` passed `diagnostics` on AArch64 HVF and x86-64 TCG
