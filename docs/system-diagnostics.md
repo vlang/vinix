@@ -546,3 +546,21 @@ The guest runner retained generated media only on failure.
 The decoded archive matched all retained paths, bytes, modes, types and
 link targets. Its SHA-256 is
 `1294a33c6ab0799ddc8e5975b1f5af4215fa922f5113560372b7246c3c9f5652`.
+
+### Uptime window qualification
+
+Revision `49a456ef6` passed the diagnostics scenario on AArch64 HVF and
+x86-64 TCG with the retained `e4fb8cbfc` kernels. Both guests verified the
+inclusive endpoints, excluded previous and untagged boot records at the
+same uptimes, and matched the aggregate JSON exactly. UID 1000 selected a
+single timestamp in its own session and was denied system journal access
+for both commands. The guests rejected malformed, repeated and reversed
+bounds, bounds without `--current-boot`, and bounds on `follow`.
+
+The native diagnostic suites and manual-free journal heap checks passed.
+The workspace also retains an initial AArch64 run that stopped at the
+fixture's boot UUID check with an older kernel. The source patch, guest
+binaries, kernel pins and logs are in
+`~/.local/state/vinix/section18-diagnostics-uptime.D1KA3j`. Its verified
+sibling `.inventory.json` has SHA-256
+`4458e66edb958409fafd3cb01a03d30b6c9f0e9071a3a1d570ad1e38f71643d1`.
