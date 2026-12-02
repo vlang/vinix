@@ -156,6 +156,12 @@ identifies the built binary. Boot sectors and installer partitions remain
 covered by the whole-ISO checksum. Earlier inventories without the Limine
 entry still verify.
 
+Set `TMPDIR` to an existing writable directory to place the temporary
+Limine archive extraction workspace on a separate filesystem. Both
+builders use a private subdirectory and remove it after provenance
+staging. A nonempty, unusable `TMPDIR` fails with the selected path in the
+error.
+
 ### Reassemble the same inputs
 
 The AMD64 and AArch64 assembly scripts honor `SOURCE_DATE_EPOCH` to reproduce

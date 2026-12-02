@@ -186,10 +186,16 @@ fn verify_archive(archive string, hash string) ! {
 }
 
 fn workspace() !string {
-	mut name := os.join_path(os.temp_dir(), 'vinix-limine-provenance-XXXXXX').bytes()
+	selected := os.getenv('TMPDIR')
+	// V's macOS temp_dir uses /tmp even when a build supplies TMPDIR.
+	temp := if selected != '' { selected } else { os.temp_dir() }
+	mut name := os.join_path(temp, 'vinix-limine-provenance-XXXXXX').bytes()
 	name << u8(0)
 	created := C.mkdtemp(unsafe { &char(name.data) })
-	if isnil(created) { return error('cannot create Limine provenance workspace') }
+	if isnil(created) {
+		failure := os.error_posix()
+		return error('cannot create Limine provenance workspace in ${temp}: ${failure.msg()}')
+	}
 	return unsafe { cstring_to_vstring(created).clone() }
 }
 
