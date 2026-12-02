@@ -184,3 +184,19 @@ The fixture workspace, binaries, and logs are retained in
 `~/.local/state/vinix/section18-update-stage.bb2tRm/evidence.tar.gz`. The
 complete archive was checked against the original workspace. Its SHA-256 is
 `643ff3ffd3bfbfd17cd931ed7e20ce9030637cfbffeee7efcdb7f4b0c935f695`.
+
+Revision `1e46a10d6` passed signed trial media selection and restoration with
+x86-64 and AArch64 image inputs on macOS. The focused tests checked
+cancellation after the temporary link was prepared, rejection of a same-size
+ISO mutation before publication, and preservation of the earlier selection and
+both retained images. V-generated x86-64 Linux code linked as a static executable.
+
+In the x86-64 UEFI fixture, fresh guests booted the original trial, the newer
+trial and the restored original through the same `boot.iso`. Each guest reported
+the expected release from its initramfs and powered off. Both retained image
+digests matched their signed source assets after restoration. The guests used
+read-only optical media and firmware.
+
+The complete fixture workspace was verified against the archive at
+`~/.local/state/vinix/section18-trial-media/trial-media.tar.zst`. The archive
+has SHA-256 `87a6aee0b1deb4fee01d2fe19ab9f185235a2eb6548c9a1796e790aeba9c6fcd`.
