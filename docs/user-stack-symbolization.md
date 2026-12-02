@@ -178,3 +178,25 @@ It includes the captured stacks, pinned fixture ELFs, transcripts,
 LLVM results, source patch and compiler and kernel pins. The complete
 manifest verified with SHA-256
 `99dfdd5dcfe61c58e0831ba007515e0d115cf74e58225cddf954df60a5f1e5b6`.
+
+### Task observation qualification
+
+Revision `604e01c67` passed on QEMU 11.1.3 with AArch64 HVF and x86-64 TCG.
+The production collector captured two samples of the same pipe-blocked PIE
+task in each guest. The offline report preserved the elapsed times and task
+identity. Both samples matched the standalone capture's frame order,
+functions and DWARF 5 or 4 source locations. Changed observation, stack,
+maps and ELF digests were refused. Reversing the option order returned the
+same observation report, and the older AArch64 standalone invocation
+produced byte-identical output against the same new capture.
+
+Both native V test files passed with AddressSanitizer and
+UndefinedBehaviorSanitizer. The added cases cover sample and frame bounds,
+task identity, missing stacks, elapsed times and unordered or repeated
+source lookup addresses.
+
+The runtime captures, compiled fixture and tool binaries, serial traces,
+input pins and check logs are retained in
+`~/.local/state/vinix/section18-stack-observation-20261202`. The verified
+sibling `.inventory.json` has SHA-256
+`b50aa7468872544152fb49f495a718bfe7f70b10b0cbe936c25a1b916faf8ba7`.
