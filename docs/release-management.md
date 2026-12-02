@@ -155,6 +155,10 @@ tag before preparing installation media. [Signed system image review](system-upd
 
 Save a restorable backup of personal data and keep the old ISO before replacing
 an installed system.
+Prepared UEFI ext2 installations can keep the current system and install the
+verified candidate into a separate boot and root partition pair. Select either
+pair in firmware. [Alternate system installation](iso-partition-install.md#install-a-candidate-alongside-the-current-system)
+
 Test the new image on the intended machine in a live session or on a spare
 disk. The erase-and-install option replaces every partition and file on the
 selected disk. Use the documented legacy-disk entry only for disks created

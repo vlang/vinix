@@ -141,7 +141,9 @@ fn build(root string, efi string, limine string, bios_sys string, extra string, 
 		'${live}${install}    cmdline: vinix.disk=install-partition${args}\n\n' +
 		'/Install Vinix in a Btrfs subvolume (UEFI)\n    comment: Use Vinix Boot and a Vinix Btrfs partition with a prepared @vinix subvolume.\n' +
 		'${live}${install}    cmdline: vinix.disk=install-btrfs${args}\n\n' +
-		'/Boot or update a legacy Vinix disk\n${live}    cmdline: vinix.disk=legacy${args}\n')!
+		'/Boot or update a legacy Vinix disk\n${live}    cmdline: vinix.disk=legacy${args}\n\n' +
+		'/Install Vinix in the alternate system slot (UEFI)\n    comment: Use empty Vinix Boot B and Vinix System B partitions alongside the existing ext2 pair.\n' +
+		'${live}${install}    cmdline: vinix.disk=install-alternate${args}\n')!
 }
 
 fn run(args []string, env map[string]string) ! {

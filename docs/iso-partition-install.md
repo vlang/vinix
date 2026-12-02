@@ -34,3 +34,35 @@ and a standard 128-entry GPT partition table.
 **Try Vinix (run from initramfs)** remains the default. Choose it for a
 temporary session. Limine waits 15 seconds before starting it automatically.
 Press an arrow key while the menu is visible to stop the countdown.
+
+## Install a candidate alongside the current system
+
+On a prepared GPT disk using the ext2 layout above, you can install a newer
+release into a second pair of partitions and keep booting the current system.
+First back up the data and verify the candidate release and ISO on your
+workstation. [Signed system image review](system-update-review.md)
+
+1. In unallocated space on the same disk, prepare two empty partitions.
+
+   | GPT partition name | GPT type | Size |
+   | --- | --- | --- |
+   | `Vinix Boot B` | EFI System (`EF00` in `sgdisk`) | Exactly 64 MiB |
+   | `Vinix System B` | Linux filesystem data (`8300` in `sgdisk`) | At least 4 GiB, or 16 GiB for apps |
+
+2. Boot the candidate ISO in UEFI mode and choose **Install Vinix in the
+   alternate system slot (UEFI)**. The installer checks both GPT copies,
+   then writes the second EFI and system partitions. If the installation is
+   interrupted, boot the original EFI partition to recover or retry from the
+   same candidate installer with the same partition layout.
+3. Remove the installer. In your firmware setup, boot
+   `EFI/BOOT/BOOTX64.EFI` or `EFI/BOOT/BOOTAA64.EFI` from **Vinix Boot B**.
+   If the firmware shows similar entries, use their partition paths or create
+   a distinct boot entry for each partition. Choose **Vinix Boot** again to
+   return to the original release.
+
+Each EFI partition loads its own kernel and binds the boot to its corresponding
+system partition. The two roots have independent accounts, applications, and
+data. Back up and transfer the files you want to use in the new installation.
+The alternate entry accepts an empty pair or a pending installation on that
+same pair. Firmware selection is manual. See the
+[two-slot test](../tests/iso-alternate-install/README.md) for the tested layout.

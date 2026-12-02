@@ -81,8 +81,12 @@ the trusted signers.
     x86_64 "$installed_tag" "$expected_tag" "$expected_commit"
 ```
 
-Use the verified cache to prepare installation media. Follow the installed
-system maintenance guidance for live testing, backups, and recovery.
+Use the verified cache to prepare installation media. A prepared UEFI ext2
+installation can keep the current kernel and root while you install the
+candidate into an alternate partition pair. Select either system in firmware.
+[Alternate system installation](iso-partition-install.md#install-a-candidate-alongside-the-current-system)
+
+See the installed system maintenance guidance for backups and other layouts.
 [Installed system maintenance](release-management.md#maintain-an-installed-system)
 
 ## Select and restore separate trial media
@@ -124,8 +128,7 @@ review arguments. To restore it for the next boot, repeat `select-media`
 with that generation's approved fingerprint, original review base, tag and
 commit. Each selection checks the retained bytes again. Keep the staged
 generations intact while using their media. This workflow switches separate
-boot media. Installed-system recovery still uses the previous boot media and a
-restorable data backup.
+boot media.
 
 ## Verify the live trial boot
 

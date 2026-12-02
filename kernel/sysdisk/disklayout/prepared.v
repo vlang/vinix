@@ -20,6 +20,11 @@ pub:
 	btrfs bool
 }
 
+pub enum PreparedSlot {
+	primary
+	alternate
+}
+
 // Accept the ordinary 128-entry GPT produced by disk partitioning tools. Both
 // copies must agree before any partition on a shared disk can be installed.
 fn valid_shared_header(hdr Header, table &Table, sectors u64, backup bool) bool {
@@ -47,6 +52,11 @@ fn (entry &Entry) named(name string) bool {
 }
 
 pub fn prepared_pair(primary Header, table &Table, backup Header, mirror &Table, sectors u64) ?PreparedPair {
+	return prepared_pair_for_slot(primary, table, backup, mirror, sectors, .primary)
+}
+
+pub fn prepared_pair_for_slot(primary Header, table &Table, backup Header, mirror &Table, sectors u64,
+	slot PreparedSlot) ?PreparedPair {
 	if !valid_shared_header(primary, table, sectors, false) || !valid_shared_header(backup, mirror, sectors, true)
 		|| !primary.disk.matches(backup.disk) || primary.first != backup.first || primary.last != backup.last
 		|| unsafe { C.memcmp(table, mirror, sizeof(Table)) } != 0 {
@@ -55,6 +65,8 @@ pub fn prepared_pair(primary Header, table &Table, backup Header, mirror &Table,
 	mut esp := Extent{}
 	mut root := Extent{}
 	mut btrfs := false
+	esp_name := if slot == .alternate { 'Vinix Boot B' } else { 'Vinix Boot' }
+	root_name := if slot == .alternate { 'Vinix System B' } else { 'Vinix System' }
 	for i in 0 .. table.entries.len {
 		entry := unsafe { &table.entries[i] }
 		if entry.kind.matches(Guid{}) { continue }
@@ -70,15 +82,15 @@ pub fn prepared_pair(primary Header, table &Table, backup Header, mirror &Table,
 			}
 		}
 		count := entry.last - entry.first + 1
-		if entry.named('Vinix Boot') {
+		if entry.named(esp_name) {
 			if esp.count != 0 || !entry.kind.matches(esp_type) || count != esp_bytes / sector_bytes
 				|| entry.flags & (u64(1) << 60) != 0 {
 				return none
 			}
 			esp = Extent{ index: i, id: entry.id, first: entry.first, count: count }
 		}
-		is_btrfs := entry.named('Vinix Btrfs')
-		if is_btrfs || entry.named('Vinix System') {
+		is_btrfs := slot == .primary && entry.named('Vinix Btrfs')
+		if is_btrfs || entry.named(root_name) {
 			if root.count != 0 || !entry.kind.matches(linux_data_type) || count < min_disk_bytes / sector_bytes
 				|| entry.flags & (u64(1) << 60) != 0 {
 				return none

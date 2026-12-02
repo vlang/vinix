@@ -35,6 +35,7 @@ pub enum Mode {
 	install
 	install_partition
 	install_btrfs
+	install_alternate
 	erase
 	installed
 	apple_ssd
@@ -48,6 +49,7 @@ pub fn mode() Mode {
 		'install' { .install }
 		'install-partition' { .install_partition }
 		'install-btrfs' { .install_btrfs }
+		'install-alternate' { .install_alternate }
 		'erase' { .erase }
 		'installed' { .installed }
 		'apple-ssd' { .apple_ssd }
@@ -60,7 +62,7 @@ pub fn mode() Mode {
 pub fn mount_or_install(boot Mode) Outcome {
 	return match boot {
 		.install, .erase { install_bootable(boot == .erase) }
-		.install_partition, .install_btrfs { install_prepared_partition(boot == .install_btrfs) }
+		.install_partition, .install_btrfs, .install_alternate { install_prepared_partition(boot) }
 		.installed { mount_bootable() }
 		.auto, .legacy { mount_legacy(boot == .auto) }
 		else { .in_memory }

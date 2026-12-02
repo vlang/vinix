@@ -108,3 +108,53 @@ fn test_prepared_pair_refuses_hybrid_mbr() {
 	mbr[466] = 0x83
 	assert !plain_protective_mbr(&mbr, sectors)
 }
+
+fn test_prepared_alternate_pair_keeps_each_esp_with_its_own_root() {
+	sectors := u64(10) * (1 << 30) / sector_bytes
+	mut table := &Table{}
+	disk := Guid{ low: 1 }
+	root_sectors := min_disk_bytes / sector_bytes
+	alternate_esp := root_start + root_sectors
+	alternate_root := alternate_esp + esp_bytes / sector_bytes
+	unsafe {
+		table.entries[0] = Entry{
+			kind: esp_type
+			id: Guid{ low: 2 }
+			first: esp_start
+			last: root_start - 1
+			name: gpt_name('Vinix Boot')
+		}
+		table.entries[1] = Entry{
+			kind: linux_data_type
+			id: Guid{ low: 3 }
+			first: root_start
+			last: alternate_esp - 1
+			name: gpt_name('Vinix System')
+		}
+		table.entries[4] = Entry{
+			kind: esp_type
+			id: Guid{ low: 4 }
+			first: alternate_esp
+			last: alternate_root - 1
+			name: gpt_name('Vinix Boot B')
+		}
+		table.entries[5] = Entry{
+			kind: linux_data_type
+			id: Guid{ low: 5 }
+			first: alternate_root
+			last: alternate_root + root_sectors - 1
+			name: gpt_name('Vinix System B')
+		}
+	}
+	primary := header(table, sectors, disk, false)
+	backup := header(table, sectors, disk, true)
+	a := prepared_pair(primary, table, backup, table, sectors) or { panic('missing original pair') }
+	b := prepared_pair_for_slot(primary, table, backup, table, sectors, .alternate) or { panic('missing alternate pair') }
+	assert a.esp.index == 0 && a.root.index == 1
+	assert b.esp.index == 4 && b.root.index == 5 && !b.btrfs
+	unsafe { table.entries[5].name = gpt_name('Unlabelled system') }
+	assert prepared_pair_for_slot(header(table, sectors, disk, false), table,
+		header(table, sectors, disk, true), table, sectors, .alternate) == none
+	assert prepared_pair(header(table, sectors, disk, false), table,
+		header(table, sectors, disk, true), table, sectors) != none
+}

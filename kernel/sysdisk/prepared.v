@@ -18,7 +18,8 @@ struct PreparedTarget {
 	pair layout.PreparedPair
 }
 
-fn read_prepared_pair(disk &fs.VFSNode, table &layout.Table, mirror &layout.Table) ?layout.PreparedPair {
+fn read_prepared_pair(disk &fs.VFSNode, table &layout.Table, mirror &layout.Table, slot layout.PreparedSlot,
+	boot_esp layout.Guid) ?layout.PreparedPair {
 	sectors := disk_sectors(disk)
 	mut mbr := [512]u8{}
 	mut primary := layout.Header{}
@@ -30,7 +31,20 @@ fn read_prepared_pair(disk &fs.VFSNode, table &layout.Table, mirror &layout.Tabl
 		|| !read_disk(disk, mirror, layout.table_lba(sectors, true) * layout.sector_bytes, sizeof(layout.Table)) {
 		return none
 	}
-	return layout.prepared_pair(primary, table, backup, mirror, sectors)
+	if boot_esp.matches(layout.Guid{}) {
+		if slot == .alternate {
+			// An alternate install is only offered on a disk with the original
+			// prepared ext2 layout too. Neither original extent is opened.
+			original := layout.prepared_pair(primary, table, backup, mirror, sectors)?
+			if original.btrfs { return none }
+		}
+		return layout.prepared_pair_for_slot(primary, table, backup, mirror, sectors, slot)
+	}
+	for candidate in [layout.PreparedSlot.primary, .alternate]! {
+		pair := layout.prepared_pair_for_slot(primary, table, backup, mirror, sectors, candidate) or { continue }
+		if pair.esp.id.matches(boot_esp) { return pair }
+	}
+	return none
 }
 
 fn prepared_id(pair layout.PreparedPair) string {
@@ -43,7 +57,7 @@ fn prepared_id(pair layout.PreparedPair) string {
 	return lib.finish_text(text)
 }
 
-fn select_prepared_target(file &limine.LimineFile, use_btrfs bool) ?PreparedTarget {
+fn select_prepared_target(file &limine.LimineFile, mode Mode) ?PreparedTarget {
 	disks := whole_disks()
 	defer { unsafe { disks.free() } }
 	table := table_buffer()
@@ -53,10 +67,11 @@ fn select_prepared_target(file &limine.LimineFile, use_btrfs bool) ?PreparedTarg
 		memory.free(mirror)
 	}
 	mut selected := PreparedTarget{}
+	slot := if mode == .install_alternate { layout.PreparedSlot.alternate } else { layout.PreparedSlot.primary }
 	for disk in disks {
 		if !writable_install_disk(disk) { continue }
-		pair := read_prepared_pair(disk, table, mirror) or { continue }
-		if pair.btrfs != use_btrfs { continue }
+		pair := read_prepared_pair(disk, table, mirror, slot, layout.Guid{}) or { continue }
+		if pair.btrfs != (mode == .install_btrfs) { continue }
 		if is_installer_media(disk, file) or { return none } { continue }
 		if selected.disk != unsafe { nil } {
 			println('sysdisk: more than one disk matches this partition installation')
@@ -68,22 +83,22 @@ fn select_prepared_target(file &limine.LimineFile, use_btrfs bool) ?PreparedTarg
 	return selected
 }
 
-fn install_prepared_partition(use_btrfs bool) Outcome {
+fn install_prepared_partition(mode Mode) Outcome {
 	file := limine.kernel_file()
 	if !limine.booted_with_uefi64() || file == unsafe { nil } {
 		println('sysdisk: partition installation requires booting the ISO in UEFI mode')
 		return .in_memory
 	}
-	target := select_prepared_target(file, use_btrfs) or {
-		println(if use_btrfs {
-			'sysdisk: need one valid GPT disk with Vinix Boot and Vinix Btrfs partitions; running from initramfs'
-		} else {
-			'sysdisk: need one valid GPT disk with Vinix Boot and Vinix System partitions; running from initramfs'
+	target := select_prepared_target(file, mode) or {
+		println(match mode {
+			.install_btrfs { 'sysdisk: need one valid GPT disk with Vinix Boot and Vinix Btrfs partitions; running from initramfs' }
+			.install_alternate { 'sysdisk: need one GPT disk with the original Vinix Boot and Vinix System and a Vinix Boot B and Vinix System B pair; running from initramfs' }
+			else { 'sysdisk: need one valid GPT disk with Vinix Boot and Vinix System partitions; running from initramfs' }
 		})
 		return .in_memory
 	}
 	result := prepare_partition_installation(target) or {
-		println(if use_btrfs {
+		println(if mode == .install_btrfs {
 			'sysdisk: need an empty EFI partition and initialized, exclusive @vinix/vinix-system.img, or a matching interrupted installation; running from initramfs'
 		} else {
 			'sysdisk: both prepared partitions must be empty or from this interrupted installation; running from initramfs'
@@ -155,8 +170,8 @@ fn mount_prepared_installation(disks []&fs.VFSNode, table &layout.Table, disk_id
 	mut selected := PreparedTarget{}
 	for disk in disks {
 		if !writable_install_disk(disk) { continue }
-		pair := read_prepared_pair(disk, table, mirror) or { continue }
-		if !pair.disk.matches(disk_id) || !pair.esp.id.matches(esp_id) { continue }
+		pair := read_prepared_pair(disk, table, mirror, .primary, esp_id) or { continue }
+		if !pair.disk.matches(disk_id) { continue }
 		if selected.disk != unsafe { nil } { return false }
 		selected = PreparedTarget{ disk: disk, pair: pair }
 	}
