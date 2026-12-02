@@ -2963,9 +2963,12 @@ records the native workflows and the remaining acceptance gates.
   inside an installed Vinix system with documented, reproducible tooling.
   The [native build tools](tools/development/README.md) stage pinned inputs,
   and the [desktop guest test](tests/vlang/guest-init.sh) rebuilt and reloaded
-  the desktop inside Vinix. [Native ARM64 kernel builds](tests/development/native-kernel.md#reproducible-builds-with-the-staged-compiler)
-  produced byte-identical ELFs in two ordinary-account workspaces. Both
-  originals booted with their debug information intact.
+  the desktop inside Vinix.
+  [Native ARM64 builds](tests/development/native-kernel.md#reproducible-builds-with-the-staged-compiler)
+  and [native x86-64 builds](tests/development/native-kernel.md#reproducible-x86-64-builds)
+  produced byte-identical kernel ELFs in two ordinary-account workspaces
+  per architecture. All four originals booted with their debug information
+  intact.
   [Installed-system builds](tests/development/installed-system.md) compiled
   and tested the shipped `lscpu` as UID/GID 1000 on both architectures.
   Each system ran its persisted executable after a second disk-only boot.
