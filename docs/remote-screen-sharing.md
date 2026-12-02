@@ -462,3 +462,29 @@ The commands, source patch, input checksums and complete guest workspaces
 are in `~/.local/state/vinix/section18-share-file-outcomes.aZYAF1`. The
 verified sibling `.inventory.json` has SHA-256
 `eb389903ee19c07fae656416ad71cb7e48d79dcb43957c7eac6e8972f40bdd03`.
+
+### Viewer audio playback journal qualification
+
+Revision `e8c2b527b` passed 16 native transport cases, 15 heap-tracked journal
+cases, the legacy event compatibility case, and 10 headless compositor cases.
+The response-queue test reported one playback completion while the HTTP reply
+was still blocked. Worker failure and local revocation produced zero
+completions.
+
+The direct AArch64 VirtIO sound and x86-64 Intel HDA guests each recorded
+all 12,000 approved frames and only a short prefix of the disconnected
+sender’s clip. Both guests checked that only the completed playback signaled
+an outcome.
+
+The graphical OpenSSH fixtures on both architectures checked one completion
+in the owner-only journal after playing one clip and locking during the next.
+The record used the fixed `screen-share` fields with zero PID and numeric
+detail. Both recordings contained the approved tone and no frames from the
+locked clip’s tail. The initial x86-64 run reached public-key acceptance
+before its forwarding deadline expired. The final fixture passed with a
+longer, bounded SSH setup window.
+
+The source patch, checksums, desktop builds, boot workspaces and captured
+audio are in `~/.local/state/vinix/section18-audio-playback-journal.mbiMnX`.
+The verified sibling `.inventory.json` has SHA-256
+`a39692ef981746f10f118089c39bab123c61c2ace612c26953e15a53f9089700`.
