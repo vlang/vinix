@@ -213,3 +213,34 @@ Archive SHA-256
 `88bf10290297193ae254e4a04b2b40f77b4590e6c35aa2fb220328bfddf07a60`.
 The decoded archive matched the retained paths, bytes, modes, types and
 link targets.
+
+### Live static IPv4 trial qualification
+
+The scoped `b23c79eac` change on `169976c93` passed the
+`managed-ipv4-trial` scenario on AArch64 HVF and x86-64 TCG using the
+same pinned kernels as the earlier live static profile test. A candidate
+with an unreachable gateway lost TFTP connectivity. After five seconds
+without confirmation, the detached watchdog restored the previous address,
+prefix, gateway and TFTP connectivity. A reachable candidate stayed active
+after a separate administrator command confirmed it. A later gateway change
+superseded a third trial and survived expiration.
+
+Both guests rejected overlapping trials, an invalid duration, a wrong or
+stale fingerprint, ordinary account confirmation and replay. The tests
+checked successful and denied auth audit records, unchanged boot options,
+and all three supervisor outcomes in private diagnostics. They used
+guest-local administration and real UDP transfers. Physical networking
+and an SSH reconnect during a trial still need qualification.
+
+The existing `managed-ipv4-profile` scenario passed on both architectures.
+Five native V test files passed, and the integrated admin dispatch suite
+passed again with the current command table. The native macOS tool built
+and refused the Vinix-only operation.
+
+The retained source patch, ELF digests, runner and guest workspaces are in
+`~/.local/state/vinix/section18-ipv4-trial.O5QqXN/proof`. The final runs
+reused the exact initial guest ELF binaries, rebuilt the guest init fixture
+with the direct authorization probe, and used `--failures-only`. The
+complete retained workspace passed typed inventory read-back. Its adjacent
+`live-ipv4-trial.inventory.json` has SHA-256
+`be2060481145a2e752d115a2150ab518076f69ebb431f08df82db4414d44e5e0`.
