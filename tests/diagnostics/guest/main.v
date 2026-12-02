@@ -148,6 +148,11 @@ fn ordinary(boot_id string, previous_boot string) bool {
 		|| filtered_denial.output.contains('private-service') {
 		return false
 	}
+	export_denial := run(program, ['export', '--system', '--component', 'private-service'])
+	if export_denial.exit_code != 1 || !export_denial.output.contains('require root')
+		|| export_denial.output.contains('private-service') || export_denial.output.contains('"events":') {
+		return false
+	}
 	for command in [['show'], ['export'], ['tail', '4']] {
 		denied := run(program, [...command, '--system', '--current-boot', '--uptime-from-ms', '0'])
 		if denied.exit_code != 1 || !denied.output.contains('require root') || denied.output.contains('"version":') {
@@ -184,10 +189,10 @@ fn ordinary(boot_id string, previous_boot string) bool {
 	window := ['--current-boot', '--uptime-from-ms', '120', '--uptime-to-ms', '120']
 	show := run(program, ['show', '--kind', 'service_started', '--component', 'private-unit', ...window])
 	tail := run(program, ['tail', '1', '--kind', 'service_started', '--component', 'private-unit', ...window])
-	exported := run(program, ['export', '--kind', 'service_started', ...window])
+	exported := run(program, ['export', '--kind', 'service_started', '--component', 'private-unit', ...window])
 	if show.exit_code != 0 || !show.output.contains('private-unit') || exported.exit_code != 0
-		|| !show.output.contains(boot_id) || !exported.output.contains('service_started')
-		|| exported.output.contains('private-unit') || exported.output.contains(boot_id)
+		|| !show.output.contains(boot_id)
+		|| exported.output != '{"version":1,"events":[{"kind":"service_started","count":1}]}\n'
 		|| tail.exit_code != 0 || tail.output != show.output {
 		return false
 	}
@@ -316,7 +321,8 @@ fn check_retained_boot(previous diagnosticlog.Event, boot_id string) ! {
 		|| all.output != show.output || tail.exit_code != 0 || tail.output != show.output {
 		return error('retained boot selection did not return exactly the tagged previous record: ${all.output}')
 	}
-	exported := run(program, ['export', ...window, '--kind', 'process_failed'])
+	exported := run(program, ['export', ...window, '--kind', 'process_failed', '--component',
+		previous.component])
 	if exported.exit_code != 0 || exported.output.trim_space() != '{"version":1,"events":[{"kind":"process_failed","count":1}]}' {
 		return error('incorrect count-only export for the selected boot: ${exported.output}')
 	}
@@ -336,6 +342,25 @@ fn check_retained_boot(previous diagnosticlog.Event, boot_id string) ! {
 		if refused.exit_code != 1 || refused.output.contains('"version":') {
 			return error('invalid retained boot selection was accepted')
 		}
+	}
+}
+
+fn check_component_export(journal diagnosticlog.Journal) ! {
+	// The uptime fixture already put two private-window records at the bounds.
+	// Give an equally timed record of the same kind a distinct component.
+	journal.append(diagnosticlog.Event{
+		...diagnosticlog.event(.service_started, 'private-window-other', 1915, 0)
+		uptime_ms: 600_000
+	})!
+	filters := ['export', '--system', '--current-boot', '--kind', 'service_started',
+		'--uptime-from-ms', '600000', '--uptime-to-ms', '600100']
+	all := run(program, filters)
+	selected := run(program, [...filters, '--component', 'private-window'])
+	missing := run(program, [...filters, '--component', 'private-win'])
+	if all.exit_code != 0 || all.output != '{"version":1,"events":[{"kind":"service_started","count":3}]}\n'
+		|| selected.exit_code != 0 || selected.output != '{"version":1,"events":[{"kind":"service_started","count":2}]}\n'
+		|| missing.exit_code != 0 || missing.output != '{"version":1,"events":[]}\n' {
+		return error('incorrect count-only component selection: ${all.output}${selected.output}${missing.output}')
 	}
 }
 
@@ -452,7 +477,8 @@ fn test_guest() ! {
 	if only_crash.exit_code != 0 || only_crash.output.trim_space() != '{"version":1,"events":[{"kind":"process_crash","count":1}]}' {
 		return error('event filter did not produce the expected redacted export: ${only_crash.output}')
 	}
-	for args in [['show', '--kind'], ['export', '--component', 'private-service'],
+	for args in [['show', '--kind'], ['export', '--component', 'private/service'],
+		['export', '--component', 'private-service', '--component', 'desktop'],
 		['show', '--kind', '999'], ['show', '--kind', 'process_crash', '--kind', 'desktop_ready'],
 		['show', '--component', '../x'], ['show', '--component', ''], ['kinds', 'extra']] {
 		refused := run(program, args)
@@ -462,6 +488,7 @@ fn test_guest() ! {
 	}
 	check_uptime_window(journal, boot_id)!
 	check_retained_boot(previous, boot_id)!
+	check_component_export(journal)!
 	check_live_follow(journal, boot_id, 'private-system-live', program,
 		['follow', '2', '--current-boot', '--kind', 'service_started', '--component', 'private-system-live',
 			'--include-retained'])!
@@ -483,6 +510,7 @@ fn test_guest() ! {
 	report('HWTEST DIAGNOSTICS FOLLOW PASS system-and-session live JSON with boot filter and root-only system scope')
 	report('HWTEST DIAGNOSTICS REPLAY PASS retained system event preceded live event, ordinary system access denied')
 	report('HWTEST DIAGNOSTICS FILTER PASS exact kind and component selection, unchanged export and permissions')
+	report('HWTEST DIAGNOSTICS COMPONENT EXPORT PASS exact active and retained selection, redacted counts and caller scope')
 	report('HWTEST DIAGNOSTICS UPTIME PASS inclusive endpoints, single boot, aggregate export and permissions')
 	report('HWTEST DIAGNOSTICS RETAINED BOOT PASS exact UUID selection, uptime bounds, aggregate export and permissions')
 	report('HWTEST DIAGNOSTICS BOOT INVENTORY PASS retained and untagged counts with caller scope')

@@ -31,6 +31,24 @@ fn test_boot_inventory_validates_kind_and_component_filters() {
 	}
 }
 
+fn test_export_component_uses_the_shared_filter_syntax() {
+	assert help.contains('vinix-diagnostics export ${retained_options}${component_option}${uptime_options}')
+	for args in [['export', '--component'], ['export', '--component', 'desktop', '--component', 'init']] {
+		view_journal(args) or {
+			assert err.msg() == 'usage: vinix-diagnostics export ${retained_options}${component_option}${uptime_options}'
+			continue
+		}
+		assert false, 'accepted invalid component selection ${args}'
+	}
+	for name in ['', '../private', 'private service'] {
+		view_journal(['export', '--component', name]) or {
+			assert err.msg() == 'invalid diagnostics component filter'
+			continue
+		}
+		assert false, 'accepted invalid component name ${name}'
+	}
+}
+
 fn test_explicit_boot_requires_the_canonical_kernel_uuid_format() {
 	for value in ['', sample_boot.to_upper(), sample_boot.replace('-', ''), '00112233-4455-1677-8899-aabbccddeeff',
 		'00112233-4455-4677-0899-aabbccddeeff', '../boot', '${sample_boot}\n'] {

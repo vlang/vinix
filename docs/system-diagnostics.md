@@ -17,7 +17,7 @@ vinix-diagnostics follow 15 --system --current-boot
 vinix-admin diagnostics follow 15
 vinix-diagnostics kinds
 vinix-diagnostics follow 15 --current-boot --component sshd --kind service_reload_failed
-vinix-diagnostics export --current-boot --kind service_restart_exhausted
+vinix-diagnostics export --system --current-boot --component sshd
 ```
 
 `show` displays schema version 1 JSON Lines records, in journal order. Each
@@ -162,15 +162,16 @@ the current kernel UUID and requires that UUID to be readable. Untagged records
 are available in unfiltered reads.
 
 `--kind KIND` selects one event type in `show`, `tail`, `boots`, `follow` or
-`export`. Use `kinds` to list the accepted names. `show`, `tail`, `boots` and
-`follow` also accept `--component NAME` to select an exact component
-identifier. Each selected record must match every supplied filter. Journal
+`export`. Use `kinds` to list the accepted names. Those commands also accept
+`--component NAME` to select an exact component identifier. Each selected
+record must match every supplied filter. Journal
 permissions apply before records are read. With no matches, `show`, `tail`
 and `follow` emit no records, and `export` returns an empty events array.
 
 `export` emits only a schema version and aggregate counts by event type for
-the selected scope. The output contains no times, identifiers, paths, exit
-codes or process IDs. Kernel messages, command arguments, environment
+matching records in the selected scope. The report omits the selected
+component name, times, boot identifiers, paths, exit codes and process IDs.
+Kernel messages, command arguments, environment
 variables, application stdout and credentials are outside the journal schema.
 Application reports come from the desktop's owned process channels.
 
