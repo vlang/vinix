@@ -80,7 +80,29 @@ viewer reports EOF after the local lock while the SSH connection is still
 alive. The runner also checks that the guest removed the seat and invitation
 and painted the greeter again.
 
-Both fixtures opt the test accounts into `AllowStreamLocalForwarding local`
+### One-shot viewer audio
+
+Use `--audio` to run the audio check with the runner's built-in RFB client.
+It needs host curl, a desktop build with viewer audio, and an AArch64 kernel
+and QEMU with VirtIO sound support.
+
+```sh
+v -path '@vlib|@vmodules|tests/hardware-platform|tools' run tests/remote-screen-sharing/ssh/graphical.v \
+  /path/to/vinix-kernel /path/to/staged-root /path/to/account-services \
+  /path/to/vinix-desktop /path/to/new-state-dir --audio
+```
+
+The outside viewer stays connected in view-only mode. Host curl uploads
+stereo PCM through Unix-to-Unix SSH forwards to the active desktop UID’s
+audio socket. The runner checks refusal before any audio consent and denial
+for a different authenticated UID while consent is active. A local tablet
+click grants one upload. The owner receives HTTP 204 after playback, and
+another upload requires a fresh click. Super+L revokes the second grant,
+closes the picture, and returns to the greeter while SSH stays connected.
+The QEMU recording must contain the approved tone and zero frames at the
+denied tone’s level.
+
+The SSH fixtures opt the test accounts into `AllowStreamLocalForwarding local`
 and `AllowTcpForwarding local`. The latter also permits client-initiated TCP
 forwarding for those accounts. In the packaged OpenSSH version, disabling
 local TCP forwarding or setting `PermitOpen none` blocks the Unix channel
@@ -152,3 +174,22 @@ archive, compositor build inputs and recordings are under
 workspaces were verified against their original byte and file metadata
 inventories. The verified sibling `.inventory.json` receipt has SHA-256
 `afe2295fd8161ca4de5cee333373c04feeca83cad854e78820056ed0d0037b41`.
+
+On 2026-12-02, graphical audio passed on AArch64 QEMU HVF from source
+revision `6bbeeecf69144385423d98c9a8ca3c0f85988e65` with the fixture changes
+recorded in the archive. The authenticated owner received HTTP 204, and
+packaged OpenSSH denied a second authenticated account with `EACCES` while
+the socket was armed. The owner’s attempts before consent, after playback
+and after local lock failed because the audio socket was absent. The VirtIO
+recording contained all 12,000 approved frames at 48 kHz stereo and zero
+denied frames. The RFB viewer saw EOF after local lock, both audio SSH
+connections remained up, and the greeter painted. The separate LibVNCClient
+and in-guest graphical checks also passed. The macOS clients and Vinix VM
+ran on one physical machine.
+
+The complete audio boot workspace, source patch, input digests,
+executables, recording and graphical regression logs are in
+`~/.local/state/vinix/section18-ssh-audio-graphical/ssh-audio-proof.tar.zst`.
+The archive and a full restoration passed byte, path, type, mode and link
+checks. Archive SHA-256
+`b7f78f687391b668c1f2b260128ae1651e8b42bfde16c98e07bd884b14f7d9c3`.

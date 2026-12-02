@@ -2,6 +2,7 @@
 module main
 
 import hwhost
+import io
 import net
 import os
 import qmpclient
@@ -11,6 +12,9 @@ import x.json2
 const screen_width = 1024
 const screen_height = 768
 const guest_ssh_port = 22242
+const audio_frames = 12_000
+const approved_level = 7_000
+const denied_level = 13_000
 
 fn wait_marker(mut child os.Process, state string, marker string) ! {
 	deadline := time.sys_mono_now() + 55 * time.second
@@ -79,24 +83,33 @@ fn shot(mut monitor qmpclient.Monitor, state string, name string) !hwhost.Pictur
 	return hwhost.read_picture(os.read_bytes(path)!)!
 }
 
-fn greeter(mut monitor qmpclient.Monitor, state string, name string) ! {
+enum Greeter {
+	manual
+	picker
+}
+
+fn greeter(mut monitor qmpclient.Monitor, state string, name string) !Greeter {
 	deadline := time.sys_mono_now() + 12 * time.second
 	for !hwhost.interrupted() && time.sys_mono_now() < deadline {
 		picture := shot(mut monitor, state, name)!
 		if picture.width == screen_width && picture.height == screen_height {
 			offset := (300 * picture.width + 100) * 3
 			// The login panel's blue backdrop is outside any window or text.
-			if picture.pixels[offset..offset + 3] == [u8(0x17), 0x22, 0x35] { return }
+			if picture.pixels[offset..offset + 3] == [u8(0x17), 0x22, 0x35] { return .manual }
+			if picture.pixels[300..303] == [u8(0x29), 0x3d, 0x5a] { return .picker }
 		}
 		time.sleep(350 * time.millisecond)
 	}
 	return error('greeter did not paint at ${name}')
 }
 
-fn drive(mut monitor qmpclient.Monitor, mut child os.Process, state string, viewer string, ssh_port u16) ! {
+fn drive(mut monitor qmpclient.Monitor, mut child os.Process, state string, viewer string, ssh_port u16, audio bool) ! {
 	wait_marker(mut child, state, 'GRAPHICAL SSH wait for login')!
-	greeter(mut monitor, state, '01-greeter')!
-	for credential in ['share-owner', 'localtestpass'] {
+	login := greeter(mut monitor, state, '01-greeter')!
+	// The test creates the session owner first. The picker focuses that
+	// account's password field, while the older greeter starts with its name.
+	credentials := if login == .picker { ['localtestpass'] } else { ['share-owner', 'localtestpass'] }
+	for credential in credentials {
 		for letter in credential.bytes() {
 			key(mut monitor, [if letter == `-` { 'minus' } else { [letter].bytestr() }])!
 		}
@@ -111,8 +124,8 @@ fn drive(mut monitor qmpclient.Monitor, mut child os.Process, state string, view
 	click(mut monitor, 842, 706)!
 	shot(mut monitor, state, '02-invitation')!
 	click(mut monitor, 842, 702)!
-	if viewer != '' {
-		external_viewer(mut monitor, mut child, state, viewer, ssh_port)!
+	if viewer != '' || audio {
+		external_viewer(mut monitor, mut child, state, viewer, ssh_port, audio)!
 		greeter(mut monitor, state, '05-locked')!
 		return
 	}
@@ -135,14 +148,19 @@ fn local_port() !u16 {
 	return address.port()
 }
 
-fn stage_viewer_credentials(state string, stage string, port u16) ! {
-	for name in ['host', 'viewer'] {
+fn stage_viewer_credentials(state string, stage string, port u16, audio bool) ! {
+	mut names := ['host', 'viewer']
+	if audio { names << 'other' }
+	for name in names {
 		hwhost.run_tool(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f',
 			state + '/fixture-' + name], {}, state + '/keygen.log', 10)!
 	}
 	os.cp(state + '/fixture-host', stage + '/root/graphical-host-key')!
 	os.cp(state + '/fixture-host.pub', stage + '/root/graphical-host-key.pub')!
 	os.cp(state + '/fixture-viewer.pub', stage + '/root/graphical-viewer-key.pub')!
+	if audio {
+		os.cp(state + '/fixture-other.pub', stage + '/root/graphical-other-key.pub')!
+	}
 	os.chmod(stage + '/root/graphical-host-key', 0o600)!
 	public_key := os.read_file(state + '/fixture-host.pub')!.trim_space()
 	os.write_file(state + '/known_hosts', '[127.0.0.1]:${port} ${public_key}\n')!
@@ -193,7 +211,164 @@ fn count_matching_pixels(remote hwhost.Picture, local hwhost.Picture) !int {
 	return matches
 }
 
-fn external_viewer(mut monitor qmpclient.Monitor, mut child os.Process, state string, executable string, ssh_port u16) ! {
+fn start_ssh_forward(state string, port u16, key_name string, user string, forward string, ready string, log_path string) !hwhost.Child {
+	mut tunnel := hwhost.start_child(['ssh', '-F', '/dev/null', '-n', '-v', '-N',
+		'-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'ExitOnForwardFailure=yes',
+		'-o', 'StrictHostKeyChecking=yes', '-o', 'GlobalKnownHostsFile=/dev/null',
+		'-o', 'UserKnownHostsFile=${state}/known_hosts', '-o', 'IdentitiesOnly=yes',
+		'-o', 'IdentityAgent=none', '-p', port.str(), '-i', '${state}/fixture-${key_name}',
+		'-L', forward, '${user}@127.0.0.1'], {}, log_path)!
+	deadline := time.sys_mono_now() + 8 * time.second
+	for !tunnel.poll() && !hwhost.interrupted() && time.sys_mono_now() < deadline {
+		log := os.read_file(log_path) or { '' }
+		if log.contains('Authenticated to ') && log.contains(ready) { return tunnel }
+		time.sleep(20 * time.millisecond)
+	}
+	tunnel.stop()
+	return error('host SSH did not establish forwarding; see ${log_path}')
+}
+
+fn write_audio_clip(path string, level int) ! {
+	mut pcm := []u8{len: audio_frames * 4}
+	for frame in 0 .. audio_frames {
+		sample := u16(if frame / 60 % 2 == 0 { level } else { -level })
+		for channel in 0 .. 2 {
+			offset := frame * 4 + channel * 2
+			pcm[offset] = u8(sample)
+			pcm[offset + 1] = u8(sample >> 8)
+		}
+	}
+	os.write_file_array(path, pcm)!
+}
+
+fn post_audio(socket string, clip string, log string) ! {
+	hwhost.run_tool(['curl', '-q', '--fail', '--silent', '--http1.0', '--max-time', '5',
+		'--noproxy', '*', '--unix-socket', socket, '--header', 'Expect:', '--data-binary',
+		'@' + clip, '--output', '/dev/null', '--write-out', '%{http_code}\n',
+		'http://localhost/audio'], {}, log, 7)!
+}
+
+fn audio_refused(state string, name string, socket string, remote_socket string, ssh_log string, reason string) ! {
+	serial := '${state}/boot/serial.log'
+	serial_before := os.read_file(serial)!.len
+	ssh_before := os.read_file(ssh_log)!.len
+	log := '${state}/${name}.log'
+	post_audio(socket, '${state}/denied.pcm', log) or {
+		ssh := os.read_file(ssh_log)!
+		guest := os.read_file(serial)!
+		// OpenSSH reports only a generic stream-local connect failure to the
+		// client. Its guest log identifies the actual socket and errno.
+		if os.read_file(log)!.trim_space() == '000'
+			&& ssh[ssh_before..].contains('open failed: connect failed:')
+			&& guest[serial_before..].contains('connect to ${remote_socket} port -2 failed: ${reason}') {
+			return
+		}
+		return error('${name}: expected SSH to reject the audio channel with ${reason}; see ${ssh_log} and ${log}')
+	}
+	return error('${name}: denied upload reached the audio endpoint')
+}
+
+fn external_audio(mut monitor qmpclient.Monitor, mut child os.Process, state string, port u16, remote_socket string) ! {
+	owner_socket := '${state}/audio-owner.sock'
+	other_socket := '${state}/audio-other.sock'
+	owner_log := '${state}/audio-owner-ssh.log'
+	other_log := '${state}/audio-other-ssh.log'
+	audio_socket := remote_socket + '-audio'
+	mut owner := start_ssh_forward(state, port, 'viewer', 'share-owner', '${owner_socket}:${audio_socket}',
+		'Local forwarding listening on path ${owner_socket}', owner_log)!
+	defer { owner.stop() }
+	mut other := start_ssh_forward(state, port, 'other', 'share-other', '${other_socket}:${audio_socket}',
+		'Local forwarding listening on path ${other_socket}', other_log)!
+	defer { other.stop() }
+	approved_clip := '${state}/approved.pcm'
+	write_audio_clip(approved_clip, approved_level)!
+	write_audio_clip('${state}/denied.pcm', denied_level)!
+	audio_refused(state, 'audio-before-consent', owner_socket, audio_socket, owner_log, 'No such file or directory')!
+	// Open the red share badge and click the audio button above Stop sharing.
+	click(mut monitor, 792, 752)!
+	shot(mut monitor, state, '04a-audio-panel')!
+	click(mut monitor, 792, 666)!
+	wait_marker(mut child, state, 'GRAPHICAL SSH local audio consent opened')!
+	shot(mut monitor, state, '04b-audio-consent')!
+	audio_refused(state, 'audio-wrong-uid', other_socket, audio_socket, other_log, 'Permission denied')!
+	approved_log := '${state}/audio-approved.log'
+	post_audio(owner_socket, approved_clip, approved_log)!
+	if os.read_file(approved_log)!.trim_space() != '204' {
+		return error('audio upload did not return HTTP 204 after playback')
+	}
+	wait_marker(mut child, state, 'GRAPHICAL SSH one-shot audio socket consumed')!
+	audio_refused(state, 'audio-replayed', owner_socket, audio_socket, owner_log, 'No such file or directory')!
+	click(mut monitor, 792, 666)!
+	wait_marker(mut child, state, 'GRAPHICAL SSH local audio consent opened again')!
+	key(mut monitor, ['meta_l', 'l'])!
+	wait_marker(mut child, state, 'GRAPHICAL SSH lock retired outstanding audio consent')!
+	audio_refused(state, 'audio-after-lock', owner_socket, audio_socket, owner_log, 'No such file or directory')!
+	if owner.poll() || other.poll() {
+		return error('SSH audio forwarding disconnected during the lock check')
+	}
+	os.write_file('${state}/host-audio-check.log', 'Owner upload rejected before local consent\nWrong UID rejected while consent was active\nOwner received HTTP 204 after playback\nReplay rejected after one-shot consent\nLocal lock retired new consent while SSH stayed connected\n')!
+}
+
+fn check_audio_recording(state string) ! {
+	recording := hwhost.read_recording(os.read_bytes('${state}/viewer.wav')!)!
+	approved := recording.frames_at(approved_level)
+	denied := recording.frames_at(denied_level)
+	if recording.rate != 48_000 || recording.channels != 2 || approved < 11_500
+		|| approved > audio_frames || denied != 0 {
+		return error('recorded ${recording.rate} Hz, ${recording.channels} channels, ${approved} approved frames and ${denied} denied frames')
+	}
+	os.write_file('${state}/host-audio-recording.log', '${recording.rate} Hz stereo, ${approved} approved frames and ${denied} denied frames\n')!
+}
+
+fn expect_rfb(mut viewer net.TcpConn, expected []u8) ! {
+	mut received := []u8{len: expected.len}
+	io.read_full(mut viewer, mut received)!
+	if received != expected { return error('unexpected RFB response from the desktop') }
+}
+
+// Keep one real RFB session throughout consent, playback and revocation.
+// The upstream ppmtest example exits after about five seconds on its own.
+fn drive_audio_viewer(mut monitor qmpclient.Monitor, mut child os.Process, state string, ssh_port u16, rfb_port u16, remote_socket string) ! {
+	mut viewer := net.dial_tcp('127.0.0.1:${rfb_port}')!
+	defer { viewer.close() or {} }
+	wait_marker(mut child, state, 'GRAPHICAL SSH viewer waiting for local consent')!
+	mut byte := []u8{len: 1}
+	viewer.set_read_deadline(time.now().add(300 * time.millisecond))
+	if _ := viewer.read(mut byte) {
+		return error('RFB started before the local approval click')
+	} else {
+		if err.code() != net.err_timed_out_code { return err }
+	}
+	shot(mut monitor, state, '03-local-consent')!
+	click(mut monitor, 792, 630)!
+	viewer.set_read_deadline(time.now().add(5 * time.second))
+	version := 'RFB 003.008\n'
+	expect_rfb(mut viewer, version.bytes())!
+	viewer.write_string(version)!
+	expect_rfb(mut viewer, [u8(1), 1])!
+	viewer.write([u8(1)])!
+	expect_rfb(mut viewer, [u8(0), 0, 0, 0])!
+	viewer.write([u8(1)])!
+	expect_rfb(mut viewer, [u8(2), 128, 1, 224, 32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0,
+		0, 0, 0, 0, 0, 0, 20])!
+	expect_rfb(mut viewer, 'Vinix Screen Sharing'.bytes())!
+	viewer.write([u8(3), 0, 0, 0, 0, 0, 0, 16, 0, 16])!
+	expect_rfb(mut viewer, [u8(0), 0, 0, 1, 0, 0, 0, 0, 0, 16, 0, 16, 0, 0, 0, 0])!
+	mut pixels := []u8{len: 16 * 16 * 4}
+	io.read_full(mut viewer, mut pixels)!
+	if pixels.all(it == 0) { return error('RFB returned a blank desktop region') }
+	shot(mut monitor, state, '04-live-sharing')!
+	external_audio(mut monitor, mut child, state, ssh_port, remote_socket)!
+	viewer.set_read_deadline(time.now().add(3 * time.second))
+	if _ := viewer.read(mut byte) {
+		return error('viewer received RFB data after local lock')
+	} else {
+		if err !is io.Eof { return err }
+	}
+	os.write_file('${state}/host-viewer-check.log', 'Viewer waited for consent\nViewer received a nonblank 16 × 16 region\nViewer reported EOF after local lock\n')!
+}
+
+fn external_viewer(mut monitor qmpclient.Monitor, mut child os.Process, state string, executable string, ssh_port u16, audio bool) ! {
 	wait_marker(mut child, state, 'GRAPHICAL SSH invitation ready')!
 	serial := os.read_file(state + '/boot/serial.log')!
 	uid_text := serial.all_after_last('ordinary desktop ready UID=').all_before('\n').trim_space()
@@ -201,21 +376,15 @@ fn external_viewer(mut monitor qmpclient.Monitor, mut child os.Process, state st
 	if uid < 1000 || uid_text != uid.str() { return error('guest did not report an ordinary desktop UID') }
 	remote_socket := '/run/user/${uid}/vinix-session.${uid}/screen-share'
 	port := local_port()!
-	mut tunnel := hwhost.start_child(['ssh', '-F', '/dev/null', '-n', '-v', '-N',
-		'-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'ExitOnForwardFailure=yes',
-		'-o', 'StrictHostKeyChecking=yes', '-o', 'GlobalKnownHostsFile=/dev/null',
-		'-o', 'UserKnownHostsFile=${state}/known_hosts', '-o', 'IdentitiesOnly=yes',
-		'-o', 'IdentityAgent=none', '-p', ssh_port.str(), '-i', state + '/fixture-viewer',
-		'-L', '127.0.0.1:${port}:${remote_socket}', 'share-owner@127.0.0.1'], {}, state + '/host-ssh.log')!
+	mut tunnel := start_ssh_forward(state, ssh_port, 'viewer', 'share-owner', '127.0.0.1:${port}:${remote_socket}',
+		'Local forwarding listening on 127.0.0.1 port ${port}', '${state}/host-ssh.log')!
 	defer { tunnel.stop() }
-	deadline := time.sys_mono_now() + 8 * time.second
-	for {
-		if tunnel.poll() || hwhost.interrupted() || time.sys_mono_now() >= deadline {
-			return error('host SSH could not forward the share; see ${state}/host-ssh.log')
-		}
-		log := os.read_file(state + '/host-ssh.log') or { '' }
-		if log.contains('Authenticated to ') && log.contains('Local forwarding listening on 127.0.0.1 port ${port}') { break }
-		time.sleep(20 * time.millisecond)
+	if audio {
+		drive_audio_viewer(mut monitor, mut child, state, ssh_port, port, remote_socket)!
+		wait_marker(mut child, state, 'GRAPHICAL SSH lock retired the active seat and invitation')!
+		wait_marker(mut child, state, 'HWTEST PASS screen-sharing-ssh')!
+		if tunnel.poll() { return error('RFB forwarding disconnected during the lock check') }
+		return
 	}
 	mut viewer := start_viewer(executable, port, state)!
 	defer { viewer.stop() }
@@ -247,12 +416,14 @@ fn external_viewer(mut monitor qmpclient.Monitor, mut child os.Process, state st
 
 fn run() ! {
 	if os.args.len !in [6, 7] {
-		return error('Usage: graphical KERNEL NETWORK_AND_ACCOUNT_ROOT SESSION_SERVICES_ROOT DESKTOP NEW_STATE_DIR [PPMTEST_EXECUTABLE]')
+		return error('Usage: graphical KERNEL NETWORK_AND_ACCOUNT_ROOT SESSION_SERVICES_ROOT DESKTOP NEW_STATE_DIR [PPMTEST_EXECUTABLE | --audio]')
 	}
 	root := hwhost.find_root(@FILE)!
 	host := hwhost.find_host(root, 'aarch64', '')!
 	kernel, input, services, desktop, state := os.abs_path(os.args[1]), os.abs_path(os.args[2]), os.abs_path(os.args[3]), os.abs_path(os.args[4]), os.abs_path(os.args[5])
-	viewer := if os.args.len == 7 { os.abs_path(os.args[6]) } else { '' }
+	audio := os.args.len == 7 && os.args[6] == '--audio'
+	viewer := if os.args.len == 7 && !audio { os.abs_path(os.args[6]) } else { '' }
+	external := viewer != '' || audio
 	if viewer != '' && !os.is_executable(viewer) {
 		return error('supply an executable LibVNCClient ppmtest')
 	}
@@ -282,20 +453,27 @@ fn run() ! {
 	}
 	os.cp(desktop, stage + '/usr/bin/vinix-desktop')!
 	os.chmod(stage + '/usr/bin/vinix-desktop', 0o755)!
-	ssh_port := if viewer != '' { local_port()! } else { u16(0) }
+	ssh_port := if external { local_port()! } else { u16(0) }
 	mut guest_flags := ['-enable-globals', '-manualfree', '-d', 'graphical_ssh']
 	mut network := ['-nic', 'none']
 	defer {
-		if viewer != '' {
+		if external {
 			os.rm(state + '/fixture-viewer') or {}
 			os.rm(state + '/fixture-host') or {}
+			if audio { os.rm(state + '/fixture-other') or {} }
 		}
 	}
-	if viewer != '' {
-		stage_viewer_credentials(state, stage, ssh_port)!
+	if external {
+		stage_viewer_credentials(state, stage, ssh_port, audio)!
 		guest_flags << ['-d', 'external_graphical_ssh']
 		network = ['-netdev', 'user,id=shares,restrict=on,hostfwd=tcp:127.0.0.1:${ssh_port}-10.0.2.15:${guest_ssh_port}',
 			'-device', 'virtio-net-device,netdev=shares']
+	}
+	mut sound := []string{}
+	if audio {
+		guest_flags << ['-d', 'graphical_ssh_audio']
+		sound << ['-audiodev', 'wav,id=shareaudio,path=${state}/viewer.wav,out.frequency=48000',
+			'-device', 'virtio-sound-device,audiodev=shareaudio,streams=1']
 	}
 	guest := hwhost.build_program_with_flags(host, os.dir(@FILE) + '/guest', state + '/guest',
 		'init', ['.'], guest_flags)!
@@ -306,7 +484,7 @@ fn run() ! {
 	socket := state + '/qmp.sock'
 	args := ['-machine', 'virt,gic-version=3', '-device', 'ramfb', '-device', 'virtio-keyboard-device',
 		'-device', 'virtio-tablet-device', ...host.accelerator(), ...media, '-m', '1024', '-smp',
-		'2', '-display', 'none', '-no-reboot', ...network, '-serial',
+		'2', '-display', 'none', '-no-reboot', ...network, ...sound, '-serial',
 		'file:' + boot + '/serial.log', '-qmp', 'unix:${socket},server=on,wait=off']
 	os.write_file(state + '/qemu-argv.json', json2.encode([host.qemu, ...args]))!
 	hwhost.watch_interrupts()
@@ -328,8 +506,12 @@ fn run() ! {
 	mut monitor := qmpclient.connect_bounded(socket, u64(time.sys_mono_now() + 170 * time.second),
 		hwhost.interrupted)!
 	defer { monitor.close() }
-	drive(mut monitor, mut child, state, viewer, ssh_port)!
+	drive(mut monitor, mut child, state, viewer, ssh_port, audio)!
 	monitor.command('quit', {})!
+	if audio {
+		child.wait()
+		check_audio_recording(state)!
+	}
 	println('HWTEST PASS graphical screen sharing through OpenSSH (aarch64). Evidence in ${state}')
 }
 

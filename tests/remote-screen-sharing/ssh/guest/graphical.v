@@ -52,6 +52,20 @@ fn read_desktop_frame(mut viewer net.TcpConn) ! {
 	if pixels.all(it == 0) { return error('compositor framebuffer was blank') }
 }
 
+fn graphical_audio(path string, active string) ! {
+	audio := path + '-audio'
+	if os.exists(audio) { return error('audio socket existed before the local consent action') }
+	wait_path(audio, true, sessionipc.monotonic_millis() + 20000)!
+	report('GRAPHICAL SSH local audio consent opened')
+	wait_path(audio, false, sessionipc.monotonic_millis() + 15000)!
+	report('GRAPHICAL SSH one-shot audio socket consumed')
+	wait_path(audio, true, sessionipc.monotonic_millis() + 10000)!
+	report('GRAPHICAL SSH local audio consent opened again')
+	wait_path(active, false, sessionipc.monotonic_millis() + 10000)!
+	wait_path(audio, false, sessionipc.monotonic_millis() + 3000)!
+	report('GRAPHICAL SSH lock retired outstanding audio consent')
+}
+
 fn graphical_share(uid u32) ! {
 	configure_graphical_password()!
 	// The QEMU runner owns cleanup. Terminating the live session manager
@@ -72,7 +86,11 @@ fn graphical_share(uid u32) ! {
 		report('GRAPHICAL SSH invitation ready')
 		wait_path(path, false, sessionipc.monotonic_millis() + 10000)!
 		report('GRAPHICAL SSH viewer waiting for local consent')
-		wait_path(active, false, sessionipc.monotonic_millis() + 15000)!
+		$if graphical_ssh_audio ? {
+			graphical_audio(path, active)!
+		} $else {
+			wait_path(active, false, sessionipc.monotonic_millis() + 15000)!
+		}
 		if os.exists(path) || !manager.is_alive() {
 			return error('local lock did not leave a live manager and retired invitation')
 		}

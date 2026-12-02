@@ -74,10 +74,14 @@ fn setup_user(user string) !u32 {
 	os.chmod(authorized, 0o600)!
 	os.chown(authorized, int(uid), int(uid))!
 	$if external_graphical_ssh ? {
-		if user == owner {
+		mut external_key := if user == owner { '/root/graphical-viewer-key.pub' } else { '' }
+		$if graphical_ssh_audio ? {
+			if user == other { external_key = '/root/graphical-other-key.pub' }
+		}
+		if external_key != '' {
 			mut keys := os.open_append(authorized)!
 			defer { keys.close() }
-			keys.write_string(os.read_file('/root/graphical-viewer-key.pub')!)!
+			keys.write_string(os.read_file(external_key)!)!
 		}
 	}
 	return uid
