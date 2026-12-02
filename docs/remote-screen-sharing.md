@@ -358,3 +358,23 @@ Logs, the tested CLI and source pins are retained at
 `~/.local/state/vinix/section18-screen-share-diagnostics.jH8GnW`. The verified
 sibling `.inventory.json` has SHA-256
 `b8c92e0bca0d6ae594bd1b2d5d8c688c1be3076c8599c138d9abb3922b5bdc34`.
+
+### Clipboard send cancellation qualification
+
+The December 2, 2026 run tested revision `3f34f73f4`. All 15 native socket
+tests and the three headless compositor suites for clipboard, input and
+diagnostics passed. The compositor used the local tray action and verified
+the cancellation label in all six desktop languages. The partial-packet
+case verified that cancellation closes the viewer's connection.
+
+Vinix guests on AArch64 HVF and x86-64 TCG ran the RFB server as UID 1000
+against a viewer in the same guest. The viewer received an Extended
+Clipboard announcement, then the local controller canceled the send.
+Its late clipboard request received no text. The same connection returned
+the expected framebuffer bytes and delivered a separately approved inbound
+clipboard transfer to the desktop account.
+
+The complete results, source patch and input checksums are retained in
+`~/.local/state/vinix/section18-screen-cancel.xIu802`. The verified sibling
+`.inventory.json` has SHA-256
+`70e62f1d24799e261861b2867cd7b91fc3bd0ba49153196a22738c49096ee915`.
