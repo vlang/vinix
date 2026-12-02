@@ -143,10 +143,13 @@ snapshot grouped by their full unified cgroup path as reported by procfs.
 Each row shows the live process counts for the direct group and its subtree
 when Activity Monitor can verify an accessible count file. A row labeled
 **Sampled processes** counts the members in Activity Monitor's snapshot.
-Cumulative CPU and GPU time and the sum of resident set sizes use the sampled
-members. Shared pages can contribute to multiple members' resident sets. CPU
-and GPU totals include work done before a member entered the group. Totals
-can fall when members leave or exit.
+**Group CPU time** reads the kernel's cumulative CPU time for the group and
+its descendants, including work retained after members exit. **Sampled CPU
+time** sums the cumulative time of currently sampled members when the kernel
+group total is unavailable. GPU time and resident memory always use sampled
+members. Sampled CPU and GPU times include work done before a member joined
+and can fall as members leave. Shared pages can contribute to multiple
+members' resident sets.
 
 Group sampling runs while the view is active. It requires the process table
 and the procfs status before and after a membership read to agree on a nonzero
@@ -157,6 +160,13 @@ and checks the device and inode on the actual count descriptor against
 `/proc/PID/cgroup_identity`. The identity includes the sampled process's
 accounting ID and the group's path. Older kernels and inaccessible or
 unverified cgroup mounts use sampled counts.
+
+Activity Monitor opens `cpu.stat` relative to the same pinned directory as
+the verified process-count file. Both lookups for group CPU time refuse
+links and nested mounts. The global cgroup root reports sampled CPU time
+because it lacks a kernel group counter. A cgroup namespace rooted in a
+real group can display its CPU time. The view lists groups represented in
+the process snapshot.
 
 The Activity host test runner includes `tests/activity_groups_test.v` for
 grouping, unavailable data, PID reuse, rendering and view navigation. The

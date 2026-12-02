@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 module main
 
+import desktop.activitygroupio
 import ui2
 
 const activity_group_top = 38
 const activity_group_height = 73
 const activity_group_read_limit = 4096
 const activity_group_mount_limit = 32768
-const activity_group_count_file = '/cgroup.vinix.processes'
+const activity_group_count_file = 'cgroup.vinix.processes'
 
 struct ActivityGroupIdentity {
 	device u64
@@ -19,12 +20,17 @@ struct ActivityGroupCounts {
 	subtree u64
 }
 
+struct ActivityGroupAccounting {
+	counts ActivityGroupCounts
+	cpu_ns ?u64
+}
+
 struct ActivityGroupRow {
 mut:
 	path       string
 	count      int
 	member     int
-	live       ?ActivityGroupCounts
+	live       ?ActivityGroupAccounting
 	cpu_ns     ?u64 = u64(0)
 	gpu_ns     ?u64 = u64(0)
 	rss_bytes  ?u64 = u64(0)
@@ -150,10 +156,7 @@ fn activity_group_counts(data string) ?ActivityGroupCounts {
 	return ActivityGroupCounts{direct, subtree}
 }
 
-fn activity_group_read_counts(path string, identity ActivityGroupIdentity, buffer &u8) ?ActivityGroupCounts {
-	fd := C.open(&char(path.str), C.O_RDONLY | C.O_NONBLOCK | C.O_NOFOLLOW | C.O_CLOEXEC)
-	if fd < 0 { return none }
-	defer { desktop_close(fd) }
+fn activity_group_read_counts(fd int, identity ActivityGroupIdentity, buffer &u8) ?ActivityGroupCounts {
 	mut stat := C.stat{}
 	if C.fstat(fd, unsafe { &stat }) != 0 || u64(stat.st_dev) != identity.device || u64(stat.st_ino) != identity.inode
 		|| stat.st_mode & 0o170000 != 0o100000 { return none }
@@ -162,8 +165,29 @@ fn activity_group_read_counts(path string, identity ActivityGroupIdentity, buffe
 	return activity_group_counts(unsafe { tos(buffer, int(length)) })
 }
 
-fn activity_group_live_counts(proc_root string, process &ActivityRow, group string,
-	mounts [16]string, buffer &u8, capacity int) ?ActivityGroupCounts {
+fn activity_group_read_accounting(path string, identity ActivityGroupIdentity, root_path bool,
+	buffer &u8) ?ActivityGroupAccounting {
+	directory := activitygroupio.open_directory(path)
+	if directory < 0 { return none }
+	defer { desktop_close(directory) }
+	mut fd := activitygroupio.open_control(directory, &char(activity_group_count_file.str))
+	siblings_verified := fd >= 0
+	if !siblings_verified {
+		// A mounted count file can still prove its own identity. It cannot
+		// establish that other files in the directory belong to its group.
+		fd = C.openat(directory, &char(activity_group_count_file.str), C.O_RDONLY | C.O_NONBLOCK | C.O_NOFOLLOW | C.O_CLOEXEC, 0)
+	}
+	if fd < 0 { return none }
+	defer { desktop_close(fd) }
+	counts := activity_group_read_counts(fd, identity, buffer)?
+	return ActivityGroupAccounting{
+		counts: counts
+		cpu_ns: if siblings_verified { activitygroupio.cpu_usage_ns(directory, identity.device, root_path, buffer) } else { none }
+	}
+}
+
+fn activity_group_live_accounting(proc_root string, process &ActivityRow, group string,
+	mounts [16]string, buffer &u8, capacity int) ?ActivityGroupAccounting {
 	if mounts[0] == '' || !activity_group_absolute(group) { return none }
 	source := '${proc_root}/${process.pid_text}/cgroup_identity'
 	defer { unsafe { source.free() } }
@@ -171,12 +195,10 @@ fn activity_group_live_counts(proc_root string, process &ActivityRow, group stri
 	identity := activity_group_identity(unsafe { tos(buffer, length) }, group, process.accounting_id)?
 	for mount in mounts {
 		if mount == '' { break }
-		parent := if mount == '/' { '' } else { mount }
-		member_path := if group == '/' { '' } else { group }
-		path := '${parent}${member_path}${activity_group_count_file}'
-		result := activity_group_read_counts(path, identity, buffer)
+		path := if group == '/' { mount.clone() } else if mount == '/' { group.clone() } else { mount + group }
+		result := activity_group_read_accounting(path, identity, group == '/', buffer)
 		unsafe { path.free() }
-		if counts := result { return counts }
+		if live := result { return live }
 	}
 	return none
 }
@@ -250,12 +272,14 @@ fn (mut groups ActivityGroups) sample(monitor &ActivityMonitor, proc_root string
 		}
 	}
 	for mut row in groups.rows {
-		row.live = activity_group_live_counts(proc_root, &monitor.rows[row.member], row.path, mounts,
+		row.live = activity_group_live_accounting(proc_root, &monitor.rows[row.member], row.path, mounts,
 			groups.buffer.data, activity_group_read_limit)
-		if counts := row.live {
-			direct := counts.direct.str()
-			subtree := counts.subtree.str()
+		mut cpu_time := row.cpu_ns
+		if live := row.live {
+			direct := live.counts.direct.str()
+			subtree := live.counts.subtree.str()
 			row.count_text = '${direct} / ${subtree}'
+			if cpu_ns := live.cpu_ns { cpu_time = cpu_ns }
 			unsafe {
 				direct.free()
 				subtree.free()
@@ -263,7 +287,7 @@ fn (mut groups ActivityGroups) sample(monitor &ActivityMonitor, proc_root string
 		} else {
 			row.count_text = row.count.str()
 		}
-		row.cpu_text = activity_group_time(row.cpu_ns)
+		row.cpu_text = activity_group_time(cpu_time)
 		row.gpu_text = activity_group_time(row.gpu_ns)
 		row.rss_text = if bytes := row.rss_bytes { human_size(bytes) } else { '—' }
 	}
@@ -337,8 +361,12 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 			tooltip: row.path
 		}
 		values := [row.count_text, row.cpu_text, row.gpu_text, row.rss_text]!
+		mut cpu_title := 'activity.groups.sampled_cpu'
+		if live := row.live {
+			if live.cpu_ns != none { cpu_title = 'activity.groups.live_cpu' }
+		}
 		labels := [if row.live != none { 'activity.groups.live_count' } else { 'activity.groups.sampled_count' },
-			'activity.column.cpu_time', 'activity.column.gpu_time',
+			cpu_title, 'activity.column.gpu_time',
 			'activity.groups.rss']!
 		for metric, title in labels {
 			x := pad + metric * inner / labels.len

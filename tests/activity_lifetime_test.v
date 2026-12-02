@@ -114,8 +114,9 @@ fn test_activity_group_sampling_and_scrolled_frames_release_their_buffers() ! {
 		os.write_file(path + '/cgroup', '0::/services/${pid}\n')!
 		counts_dir := '${hierarchy}/services/${pid}'
 		os.mkdir_all(counts_dir)!
-		count_file := counts_dir + activity_group_count_file
+		count_file := counts_dir + '/' + activity_group_count_file
 		os.write_file(count_file, 'direct 2\nsubtree 4\n')!
+		os.write_file(counts_dir + '/cpu.stat', 'usage_usec 3250000\n')!
 		info := os.stat(count_file)!
 		os.write_file(path + '/cgroup_identity', '${pid} ${info.dev} ${info.inode}\n0::/services/${pid}\n')!
 		monitor.rows << ActivityRow{ pid: pid, pid_text: pid.str(), accounting_id: u64(pid) }
@@ -123,6 +124,7 @@ fn test_activity_group_sampling_and_scrolled_frames_release_their_buffers() ! {
 	mut groups := ActivityGroups{}
 	groups.sample(unsafe { &monitor }, proc_root)
 	assert groups.rows[0].count_text == '2 / 4'
+	assert groups.rows[0].cpu_text == '3.25 s'
 	begin_frame_elements()
 	free_tree(groups.build(440, groups.content_height(), 150, 320))
 	C.vinix_heap_begin()

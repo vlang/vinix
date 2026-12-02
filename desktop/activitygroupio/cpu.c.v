@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+module activitygroupio
+
+import desktop.activityhistory
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+fn C.fstat(int, &C.stat) int
+fn C.openat(int, &char, int, ...int) int
+fn C.read(int, voidptr, uint) int
+
+struct OpenHow {
+	flags   u64
+	mode    u64
+	resolve u64
+}
+
+pub fn open_directory(path string) int {
+	// Traversal and control-file access do not require reading a directory.
+	access := $if linux { C.O_PATH } $else { C.O_RDONLY }
+	return C.open(&char(path.str), access | C.O_DIRECTORY | C.O_NOFOLLOW | C.O_CLOEXEC)
+}
+
+// Control files inherit the identity of the pinned cgroup directory. Refuse
+// nested mounts, including a same-filesystem bind over a single control file.
+pub fn open_control(directory int, name &char) int {
+	flags := C.O_RDONLY | C.O_NONBLOCK | C.O_NOFOLLOW | C.O_CLOEXEC
+	$if linux {
+		// openat2 is 437 on both desktop targets. NO_XDEV also rejects binds.
+		how := OpenHow{ flags: u64(flags), resolve: 0x01 | 0x04 }
+		return int(C.syscall(437, directory, name, unsafe { &how }, u64(sizeof(OpenHow))))
+	} $else {
+		return C.openat(directory, name, flags)
+	}
+}
+
+pub fn cpu_usage_ns(directory int, device u64, root_path bool, buffer &u8) ?u64 {
+	if root_path {
+		// Vinix's global cgroup root publishes placeholder cpu.stat and has
+		// no cpu.max. A namespace root inside a real group still has both.
+		limit := open_control(directory, c'cpu.max')
+		if limit < 0 { return none }
+		C.close(limit)
+	}
+	fd := open_control(directory, c'cpu.stat')
+	if fd < 0 { return none }
+	defer { C.close(fd) }
+	mut stat := C.stat{}
+	if C.fstat(fd, unsafe { &stat }) != 0 || u64(stat.st_dev) != device
+		|| stat.st_mode & C.S_IFMT != C.S_IFREG { return none }
+	length := C.read(fd, buffer, 256)
+	if length <= 0 || length >= 256 { return none }
+	data := unsafe { tos(buffer, length) }
+	if !data.starts_with('usage_usec ') { return none }
+	microseconds, end := activityhistory.number(data, 11)?
+	if end >= data.len || data[end] != `\n` || microseconds > max_u64 / 1000 { return none }
+	return microseconds * 1000
+}

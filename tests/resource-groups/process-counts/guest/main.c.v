@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 module main
 
+import desktop.activitygroupio
 import os
 
 #include <errno.h>
@@ -30,6 +31,7 @@ fn C.pthread_create(&C.pthread_t, voidptr, fn (voidptr) voidptr, voidptr) i32
 fn C.pthread_join(C.pthread_t, voidptr) i32
 fn C.reboot(i32) i32
 fn C.sleep(u32) u32
+fn C.umount2(&char, i32) i32
 fn C.unshare(i32) i32
 fn C.waitid(i32, u32, &C.siginfo_t, i32) i32
 fn C.waitpid(i32, &i32, i32) i32
@@ -113,6 +115,68 @@ fn reap(pid i32, expected i32) ! {
 	}
 }
 
+fn open_group(path string) !i32 {
+	fd := activitygroupio.open_directory(path)
+	if fd < 0 { return error('open group ${path}: errno ${last_error()}') }
+	return fd
+}
+
+fn check_group_cpu() ! {
+	ancestor := open_group(hierarchy)!
+	defer { C.close(ancestor) }
+	workload := open_group(parent)!
+	defer { C.close(workload) }
+	descendant := open_group(leaf)!
+	defer { C.close(descendant) }
+	device := u64(os.stat(parent + counts_name)!.dev)
+	mut data := [256]u8{}
+	if activitygroupio.cpu_usage_ns(ancestor, device, true, &data[0]) != none {
+		return error('global root placeholder was shown as measured CPU time')
+	}
+	parent_before := activitygroupio.cpu_usage_ns(workload, device, false, &data[0]) or {
+		return error('workload has no measured CPU time')
+	}
+	leaf_before := activitygroupio.cpu_usage_ns(descendant, device, false, &data[0]) or {
+		return error('descendant has no measured CPU time')
+	}
+	pid := i32(C.fork())
+	if pid == 0 {
+		write_control(leaf + '/cgroup.procs', '0', 0) or { C._exit(1) }
+		for _ in 0 .. 16384 { C.getppid() }
+		C._exit(0)
+	}
+	reap(pid, 0)!
+	expect_counts(leaf, 0, 0)!
+	leaf_after := activitygroupio.cpu_usage_ns(descendant, device, false, &data[0]) or {
+		return error('descendant lost measured CPU time after exit')
+	}
+	parent_after := activitygroupio.cpu_usage_ns(workload, device, false, &data[0]) or {
+		return error('workload lost measured CPU time after exit')
+	}
+	if leaf_after <= leaf_before || parent_after < parent_before
+		|| parent_after - parent_before < leaf_after - leaf_before {
+		return error('unexpected inclusive CPU time: parent ${parent_before} -> ${parent_after}, leaf ${leaf_before} -> ${leaf_after}')
+	}
+	verified_count := activitygroupio.open_control(descendant, c'cgroup.vinix.processes')
+	if verified_count < 0 { return error('verified count path failed: errno ${last_error()}') }
+	C.close(verified_count)
+	source := sibling + '/cpu.stat'
+	target := leaf + '/cpu.stat'
+	if C.mount(&char(source.str), &char(target.str), unsafe { nil }, u64(C.MS_BIND), unsafe { nil }) != 0 {
+		return error('bind a sibling CPU control over the target: errno ${last_error()}')
+	}
+	defer { C.umount2(&char(target.str), 0) }
+	overlay := activitygroupio.open_control(descendant, c'cpu.stat')
+	if overlay >= 0 {
+		C.close(overlay)
+		return error('accepted CPU data through a same-device bind mount')
+	}
+	if last_error() != C.EXDEV || activitygroupio.cpu_usage_ns(descendant, device, false, &data[0]) != none {
+		return error('did not reject the substitute CPU control')
+	}
+	report('HWTEST CASE inclusive CPU time after exit and same-device bind refusal PASS')
+}
+
 fn check_migration() ! {
 	pid := i32(C.fork())
 	if pid < 0 { return error('fork failed') }
@@ -182,6 +246,12 @@ fn check_child_namespace(group_fd i32, ancestor_fd i32, outside_identity i32, pa
 	}
 	expect_at(group_fd, 2, 2)!
 	check_identity('/proc/self', parent, '/')!
+	directory := open_group(parent)!
+	defer { C.close(directory) }
+	mut data := [256]u8{}
+	if activitygroupio.cpu_usage_ns(directory, u64(os.stat(parent + counts_name)!.dev), true, &data[0]) == none {
+		return error('namespace root hid the real group CPU time')
+	}
 	if read_at(outside_identity, 0, 256)! != '' {
 		return error('cgroup namespace could identify an outside process count file')
 	}
@@ -307,6 +377,7 @@ fn run() ! {
 	check_retention(group_fd)!
 	check_migration()!
 	check_threads()!
+	check_group_cpu()!
 	check_namespaces(group_fd, ancestor_fd)!
 }
 

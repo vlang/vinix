@@ -2327,10 +2327,10 @@ activity.view.groups
 分组
 -----
 activity.groups.scope
-CPU、GPU 和内存按采样成员统计
+GPU 和物理内存按采样成员统计
 -----
 activity.groups.skipped
-采样成员负载合计 · 跳过的进程：{0}
+跳过的进程：{0}
 -----
 activity.groups.live_count
 直接 / 子树
@@ -2340,6 +2340,12 @@ activity.groups.sampled_count
 -----
 activity.groups.rss
 物理内存
+-----
+activity.groups.live_cpu
+组 CPU 时间
+-----
+activity.groups.sampled_cpu
+采样 CPU 时间
 -----
 activity.startup.launch_ms
 {0} 毫秒

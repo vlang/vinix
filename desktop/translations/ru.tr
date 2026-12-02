@@ -2328,10 +2328,10 @@ activity.view.groups
 Группы
 -----
 activity.groups.scope
-ЦП, ГП и память по выборке процессов
+ГП и резидентная память по выборке процессов
 -----
 activity.groups.skipped
-Сумма по выборке · Пропущено процессов: {0}
+Пропущено процессов: {0}
 -----
 activity.groups.live_count
 Группа / дерево
@@ -2341,6 +2341,12 @@ activity.groups.sampled_count
 -----
 activity.groups.rss
 Резидентная память
+-----
+activity.groups.live_cpu
+ЦП группы
+-----
+activity.groups.sampled_cpu
+ЦП по выборке
 -----
 activity.startup.launch_ms
 {0} мс

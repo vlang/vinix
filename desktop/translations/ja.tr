@@ -2327,10 +2327,10 @@ activity.view.groups
 グループ
 -----
 activity.groups.scope
-計測したメンバーの CPU、GPU、メモリ
+計測したメンバーの GPU と物理メモリ
 -----
 activity.groups.skipped
-計測した負荷の合計 · 除外したプロセス: {0}
+除外したプロセス: {0}
 -----
 activity.groups.live_count
 直接 / 配下
@@ -2340,6 +2340,12 @@ activity.groups.sampled_count
 -----
 activity.groups.rss
 物理メモリ
+-----
+activity.groups.live_cpu
+グループの CPU 時間
+-----
+activity.groups.sampled_cpu
+計測した CPU 時間
 -----
 activity.startup.launch_ms
 {0} ms
