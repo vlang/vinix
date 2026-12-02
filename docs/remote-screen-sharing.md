@@ -334,3 +334,17 @@ The checked archive `screen-audio-verified.tar.zst` in
 `~/.local/state/vinix/section18-screen-audio` preserves the complete guest
 workspaces, waveform captures, source patch, logs and kernel checksums.
 Its SHA-256 is `1ad1757801c26ae242703e814f5a6cd074838199b55aab135ba5e3ed1b238687`.
+
+### Sharing activity qualification
+
+Revision `286842419` passed the macOS headless compositor diagnostics, input
+and clipboard tests and the native manual-free journal and RFB suites. The
+compositor fixture used real Unix socket peers, input from a keyboard pipe
+and the switch-user handler up to the login manager handoff. It checked the
+records' order, private file mode, fixed fields and omission of unapproved
+viewer traffic. A rebuilt diagnostics command listed all four event kinds.
+
+Logs, the tested CLI and source pins are retained at
+`~/.local/state/vinix/section18-screen-share-diagnostics.jH8GnW`. The verified
+sibling `.inventory.json` has SHA-256
+`b8c92e0bca0d6ae594bd1b2d5d8c688c1be3076c8599c138d9abb3922b5bdc34`.
