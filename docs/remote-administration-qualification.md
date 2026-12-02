@@ -177,6 +177,13 @@ signal sent asynchronously produced no crash stack. Cross-UID checks passed
 and the address list stayed out of the diagnostic export.
 [Retained crash stacks](system-diagnostics.md#read-retained-user-crash-stacks)
 
+`vinix-admin diagnostics export-crashes` reports retained crash samples by
+signal for the caller. The direct command also accepts an inclusive uptime
+window. The guest scenarios verified the exact counts, including eligible
+seccomp process kills, without exporting process identifiers, timestamps or
+addresses.
+[Crash export qualification](system-diagnostics.md#user-crash-export-qualification)
+
 The offline symbolizer resolved an actual pipe-blocked PIE frame captured
 on each architecture. Its report used the executable map's file offset
 and the pinned ELF function range. Altered inputs failed their digest checks.
@@ -274,6 +281,14 @@ mounted substitute. Native desktop tests checked readback, missing and
 malformed control data, and all six desktop languages. The standard hook
 published the AArch64 app.
 [Activity Monitor group CPU quota and period](../tests/activity-monitor/README.md#group-cpu-quota-and-period-qualification)
+
+The Groups view reads hierarchical swap usage and the configured swap limit
+from the verified cgroup. It displays zero and unlimited limits separately
+from unavailable values. Both guest architectures charged anonymous pageout
+to a leaf and its ancestor and checked limits and mounted substitute refusal.
+The AArch64 app built. Live publication is pending because the host sync
+store ran out of space.
+[Activity Monitor group swap qualification](../tests/activity-monitor/README.md#group-swap-qualification)
 
 Both guests measured hierarchical memory charges as a descendant committed
 anonymous pages and reclaimed them at exit. The fixture exercised ordinary
@@ -675,6 +690,14 @@ selected pinned host. Two-host AArch64 and x86-64 QEMU runs checked missing,
 mixed and complete coverage and refused publication when the second host's
 lock bytes changed. Saved coverage can be inspected offline.
 [Saved fleet coverage verification](fleet-deployment.md#saved-fleet-coverage-verification)
+
+`vinix-fleet audit-save-all` selects every host in the approved review and
+checks all inventory pins before SSH. It saves a private report covering
+every locked package and dependency on each reviewed host. It only publishes
+after every reviewed host returns a complete audit. Two packaged OpenSSH
+guests on each architecture verified drift and complete coverage, and a
+changed lock on the second target prevented publication.
+[Full reviewed coverage qualification](fleet-deployment.md#full-reviewed-coverage-qualification)
 
 `vinix-fleet compare-audit` verifies both audit digests and the common
 deployment lock before comparing package coverage on the same pinned hosts.
