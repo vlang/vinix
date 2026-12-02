@@ -8,6 +8,31 @@ import qmpclient
 import sourcecommand
 import time
 
+fn test_vm_input_copy_keeps_exact_bytes_and_removes_invalid_copy() ! {
+	root := os.join_path(os.temp_dir(), 'vinix-vmi-copy-${os.getpid()}')
+	devcore.fresh_directory(root)!
+	defer { os.rmdir_all(root) or {} }
+	source := root + '/source'
+	destination := root + '/destination'
+	content := 'VM input\x00\xff'.repeat(24000) + 'short final block'
+	os.write_file(source, content)!
+	pin := installer_pin(source)!
+	mut refused := false
+	copy_vm_input(devcore.Pin{pin.path, '0'.repeat(64)}, destination, 0o400) or {
+		refused = true
+	}
+	assert refused
+	assert !os.exists(destination)
+	copy_vm_input(pin, destination, 0o400)!
+	assert os.read_file(destination)! == content
+	assert os.stat(destination)!.mode & 0o777 == 0o400
+	refused = false
+	copy_vm_input(pin, destination, 0o600) or { refused = true }
+	assert refused
+	assert os.stat(destination)!.mode & 0o777 == 0o400
+	assert devcore.file_hash(destination)! == pin.sha256
+}
+
 fn installer_pin(path string) !devcore.Pin {
 	return devcore.Pin{os.real_path(path), devcore.file_hash(path)!}
 }

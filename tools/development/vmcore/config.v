@@ -118,13 +118,14 @@ pub fn initialise(config_text string, destination string) ! {
 	defer { guard.release() }
 	// Each VM owns its disk and firmware variables. No writable state is
 	// shared with another VM or with the user's original image.
-	os.cp(config.firmware_code.path, state + '/code.fd')!
-	os.cp(config.firmware_vars.path, state + '/vars.fd')!
+	for name, pin in {
+		'code.fd': config.firmware_code
+		'vars.fd': config.firmware_vars
+	} {
+		copy_vm_input(pin, state + '/' + name, (os.stat(pin.path)!).mode & 0o7777)!
+	}
 	if config.installer_iso.path != '' {
-		installer := state + '/installer.iso'
-		os.cp(config.installer_iso.path, installer)!
-		os.chmod(installer, 0o400)!
-		verify_installer(devcore.Pin{installer, config.installer_iso.sha256})!
+		copy_vm_input(config.installer_iso, state + '/installer.iso', 0o400)!
 	}
 	disk := state + '/disk.qcow2'
 	command := if config.disk_size_mib == 0 {
