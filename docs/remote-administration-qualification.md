@@ -135,6 +135,13 @@ the caller's journal. Both guest architectures checked the rotated and
 active files, untagged records and the root-only system scope.
 [Retained boot inventory qualification](system-diagnostics.md#retained-boot-inventory-qualification)
 
+`vinix-diagnostics boots` accepts exact kind and component filters across
+both retained files. `vinix-admin diagnostics boots` lists the caller's
+retained boots with the default journal scope. Both guest architectures
+verified exact matching counts, legacy records, discoverable help and the
+ordinary account's system-journal boundary.
+[Filtered boot inventory qualification](system-diagnostics.md#filtered-boot-inventory-qualification)
+
 Kind and component selection passed on each guest architecture. The
 filters combined with the boot UUID in snapshots and live follow, while
 aggregate export kept its count-only schema and existing permissions.
@@ -313,6 +320,14 @@ exercised finite and unlimited limits, an actual high-threshold crossing,
 and hard-limit enforcement.
 [Group memory limit and event qualification](../tests/activity-monitor/README.md#group-memory-limit-and-event-qualification)
 
+The Groups view shows each verified cgroup's OOM enforcement events and
+the number of processes selected for termination. Both guests observed
+one event with two targets under the whole-group policy, zeroes for the
+unaffected ancestor and an ordinary namespace root, and refusal of a
+mounted substitute. The standard publisher built the AArch64 app and
+the host sync server returned its exact bytes and version marker.
+[Activity Monitor group memory OOM qualification](../tests/activity-monitor/README.md#group-memory-oom-qualification)
+
 The Groups disk counters matched completed 4 KiB reads and writes on
 separate emulated disks on each architecture, and ancestor and leaf totals
 survived worker exit. The reader accepted a verified ordinary namespace
@@ -423,6 +438,12 @@ checked valid and invalid inputs, missing keys and ordinary account refusal.
 An authenticated session and the managed listener stayed active during the
 checks.
 [Managed SSH configuration preflight](../tests/network/managed-ssh/README.md#configuration-preflight-qualification)
+
+Explicit authorized SSH checks record `service_check_passed` or
+`service_check_failed` in the system journal. Both packaged OpenSSH guests
+verified three successes and three failures, a denied request, and
+count-only export. Startup and reload retain their lifecycle records.
+[SSH check journal qualification](../tests/network/managed-ssh/README.md#configuration-preflight-journal-qualification)
 
 At `d28746c95`, the standard account stager built and installed static
 `vinix-admin`, `vinix-system` and `vinix-security-events` for AArch64 and
