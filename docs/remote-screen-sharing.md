@@ -437,3 +437,25 @@ The commands, source patch, input hashes, compiled guest workspaces and
 logs are in `~/.local/state/vinix/section18-share-cancellation-journal.8dNKm9`.
 The verified sibling `.inventory.json` has SHA-256
 `25b99bf5e180a4110d45ea9f4f6d04bd6ee0d1b050c04829d02e69c0471c0b78`.
+
+### File transfer outcome qualification
+
+Revision `98a6792d7` passed all ten headless compositor cases. The file
+cases checked one completion after the full outgoing response and one save
+record after a binary upload was saved through the local picker. Rejected
+requests, incomplete sends, occupied destinations, cancellation and display
+shutdown produced zero success records. The journal used mode `0600`, the
+fixed `screen-share` component and zero PID and numeric detail. The tests
+checked that the journal and count-only export omitted paths, filenames
+and file contents.
+
+All 15 native RFB transport cases, 15 heap-tracked manual-free journal
+cases and the legacy event compatibility case passed. The packaged OpenSSH
+transfer fixture passed on AArch64 HVF and x86-64 TCG. Both guests checked
+one-shot downloads, local approval before saving uploads and permission
+denial for the second authenticated account.
+
+The commands, source patch, input checksums and complete guest workspaces
+are in `~/.local/state/vinix/section18-share-file-outcomes.aZYAF1`. The
+verified sibling `.inventory.json` has SHA-256
+`eb389903ee19c07fae656416ad71cb7e48d79dcb43957c7eac6e8972f40bdd03`.
