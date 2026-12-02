@@ -44,6 +44,10 @@ fn test_real_tables_keep_architecture_numbers_and_private_extension() {
 		}
 		mseal := report.syscalls.filter(it.arch == arch && it.name == 'mseal')
 		assert mseal.len == 1 && mseal[0].number == 462 && mseal[0].handler == 'mmap.syscall_mseal'
+		perf := report.syscalls.filter(it.arch == arch && it.name == 'perf_event_open')
+		perf_number := if arch == 'aarch64' { 241 } else { 298 }
+		assert perf.len == 1 && perf[0].number == perf_number
+		assert perf[0].handler == 'file.syscall_perf_event_open'
 	}
 }
 
