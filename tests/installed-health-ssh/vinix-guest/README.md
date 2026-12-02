@@ -36,3 +36,17 @@ v -prod -cc clang -path '@vlib|@vmodules|.|tests/hardware-platform' \
 Each run starts the guest on a disposable QEMU loopback port and uses
 temporary Ed25519 test keys. The private workspace retains compiler and
 SSH logs, the boot media and the measured recovery cadence.
+
+## Qualification
+
+Revision `d240a93eb` passed on QEMU 11.1.3 with AArch64 HVF and x86-64
+TCG using the pinned live IPv4 kernels. Both runs used packaged PAM
+OpenSSH and newly compiled Vinix admin and session binaries. The saved
+recovery samples carry three distinct challenges, the guest's own kernel
+boot UUID and at least three seconds between each reply and the next
+request. Both architectures also refused a malformed challenge.
+
+The source revision, input and binary checks, guest logs and measured
+samples are in `~/.local/state/vinix/section18-real-ssh-health.PjugEA`.
+The independently verified sibling inventory has SHA-256
+`ae8138fe72afc34bf9bc074baf7de4b27274627804dfefb988d166f5e900135f`.
