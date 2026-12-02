@@ -113,6 +113,29 @@ more than five seconds old suppress the value. Older kernels and machines
 without RAPL use the same unavailable state. The package reading is separate
 from battery power and per-process energy instrumentation remains open.
 
+### Package power qualification
+
+Revision `2f5436f72` passed six thermal test files, 80 Activity integration
+checks and 16 lifetime checks. Thermal tests cover rollover, reset and stale
+sample handling. Activity tests cover the package value independently of
+battery power, including a zero reading and missing or invalid data. The
+repeated Energy view check retained zero bytes.
+
+Isolated AArch64 and x86-64 kernels built from `d0e69f381` plus the feature
+patch. Both thermal guests verified that the kernel leaves the package power
+file absent when their virtual hardware exposes no RAPL registers. Physical
+x86 hardware with RAPL remains unqualified. The post-commit hook built and
+published the AArch64 Activity Monitor binary to the live app directory. Its
+SHA-256 is
+`cc102dfe0b90ca9e79770dbc3bce9eb5dbb2ec264b7349ddcc5e1fefa9f67689`.
+
+The source patch, kernel builds, generated C, complete guest workspaces and
+host results are in
+`~/.local/state/vinix/section18-rapl-package-power/rapl-package-power.tar.zst`.
+The archive matched the workspace's bytes, paths, types, modes and links.
+Its SHA-256 is
+`87448348174ae3934e7d7d1a4934c70216e66e74e095ff68e27021758602df37`.
+
 ## Groups
 
 Open **Groups** in Activity Monitor to see the processes in the current
