@@ -38,7 +38,7 @@ pub fn install_or_mount_partition(device &fs.VFSNode) ?Outcome {
 	}
 	if pending {
 		println('sysdisk: preparing VINIX-SSD-PROVISION-V1; keep the Mac connected to power')
-		return provision_partition(device, &boot_area, partition_install_id)
+		return provision_partition(device, &boot_area, partition_install_id, false)
 	}
 	mount_provisioned_partition(device, partition_install_id)?
 	println('sysdisk: running from the SSD partition')
@@ -54,7 +54,7 @@ fn mount_provisioned_partition(device &fs.VFSNode, id string) ? {
 	}
 }
 
-fn provision_partition(device &fs.VFSNode, boot_area &[1024]u8, id string) ?Outcome {
+fn provision_partition(device &fs.VFSNode, boot_area &[1024]u8, id string, retain_source bool) ?Outcome {
 	if !initramfs.has_system_archive() || !ext2.format_with_boot_area(device, 'vinix', boot_area) {
 		return none
 	}
@@ -66,7 +66,11 @@ fn provision_partition(device &fs.VFSNode, boot_area &[1024]u8, id string) ?Outc
 	if !fs.install_empty_disk_root(mut root) {
 		return none
 	}
-	initramfs.install('')
+	if retain_source {
+		initramfs.install_prepared_ext2()
+	} else {
+		initramfs.install('')
+	}
 	init := fs.get_node(root, '/sbin/init', true)?
 	if !stat.isreg(init.resource.stat.mode) || init.resource.stat.mode & 0o111 == 0
 		|| init.resource.stat.size <= 0 || !pagecache.sync_all() || !write_id(id)

@@ -6,6 +6,8 @@ import hwhost
 import json2
 import os
 import time
+import tools.packages.pkgcore
+import tools.sourcecommand
 
 const sector_bytes = i64(512)
 const disk_bytes = i64(10) << 30
@@ -28,6 +30,7 @@ struct Boot {
 	iso string
 	alternate bool
 	interrupt bool
+	challenge string
 }
 
 fn checked(args []string) ! {
@@ -78,11 +81,18 @@ fn disk_layout_digest(path string) ![]string {
 		extent_digest(path, foreign_first * sector_bytes, foreign_sectors * sector_bytes)!]
 }
 
-fn build_iso(host hwhost.Host, state string, guest string, kernel string, release string, entry string) !string {
+fn build_iso(host hwhost.Host, state string, guest string, admin string, kernel string, release string, entry string) !string {
 	stage := os.join_path(state, release)
 	extras := os.join_path(stage, 'extras', 'etc')
 	os.mkdir_all(extras)!
 	os.write_file(os.join_path(extras, 'vinix-release'), release + '\n')!
+	if admin != '' {
+		bin := os.join_path(stage, 'extras', 'usr', 'bin')
+		os.mkdir_all(bin)!
+		path := os.join_path(bin, 'vinix-admin')
+		os.cp(admin, path)!
+		os.chmod(path, 0o755)!
+	}
 	archive := hwhost.build_initramfs(guest, 'alternate-install', stage,
 		os.dir(extras))!
 	assembled := hwhost.boot_media(host, kernel, archive, '', stage)!.last()
@@ -133,9 +143,11 @@ fn boot(host hwhost.Host, variables string, root string, disk string, spec Boot)
 		'if=pflash,format=raw,unit=0,readonly=on,file=${host.firmware}', '-drive',
 		'if=pflash,format=raw,unit=1,file=${vars}', '-drive',
 		'format=raw,file=${disk},cache=none' + if spec.interrupt { ',bps_wr=4194304' } else { '' },
-		'-display', 'none', '-serial', 'file:${log}', '-monitor', 'none',
+		'-display', 'none', '-monitor', 'none',
 		'-nic', 'none', '-no-reboot']
 	if spec.iso != '' { argv << ['-boot', 'order=d', '-cdrom', spec.iso] }
+	if spec.challenge != '' { return receive_receipt(host, root, log, argv, spec) }
+	argv << ['-serial', 'file:${log}']
 	os.write_file(os.join_path(root, spec.name + '.argv.json'), json2.encode([host.qemu, ...argv]) + '\n')!
 	mut process := os.new_process(host.qemu)
 	process.set_args(argv)
@@ -176,7 +188,10 @@ fn boot(host hwhost.Host, variables string, root string, disk string, spec Boot)
 }
 
 fn run() ! {
-	if os.args.len != 5 { return error('usage: run ORIGINAL_KERNEL CANDIDATE_KERNEL OVMF_VARS NEW_STATE_DIR') }
+	signed := os.args.len == 9 && os.args[5] == '--signed'
+	if os.args.len != 5 && !signed {
+		return error('usage: run ORIGINAL_KERNEL CANDIDATE_KERNEL OVMF_VARS NEW_STATE_DIR [--signed SYSTEM_UPDATE IMAGE_MANIFEST RELEASE_SIGNATURE]')
+	}
 	state := os.abs_path(os.args[4])
 	os.mkdir(state, mode: 0o700)!
 	root := hwhost.find_root(@FILE)!
@@ -184,8 +199,19 @@ fn run() ! {
 	variables := os.real_path(os.args[3])
 	guest := hwhost.build_program(host, os.join_path(root, 'tests', 'iso-alternate-install', 'guest'),
 		os.join_path(state, 'guest'), 'init', [])!
-	original := build_iso(host, state, guest, os.real_path(os.args[1]), 'original', old_entry)!
-	candidate := build_iso(host, state, guest, os.real_path(os.args[2]), 'candidate', next_entry)!
+	work := if signed { sourcecommand.temporary('vinix-slot-sign')! } else { '' }
+	defer { if work != '' { os.rmdir_all(work) or {} } }
+	signing := if signed { init_signing(host, state, work, os.args[6..])! } else { Signing{} }
+	admin := if signed {
+		hwhost.build_program_with_flags(host, os.join_path(root, 'tools', 'accounts', 'admin.v'),
+			os.join_path(state, 'guest'), 'vinix-admin', ['.', 'tools/accounts'], ['-manualfree'])!
+	} else { '' }
+	old := if signed { original_tag } else { 'original' }
+	next := if signed { candidate_tag } else { 'candidate' }
+	original := build_iso(host, state, guest, admin, os.real_path(os.args[1]), old, old_entry)!
+	candidate := build_iso(host, state, guest, admin, os.real_path(os.args[2]), next, next_entry)!
+	old_iso := if signed { signing.stage_iso(host, state, original, old, 'iso-preview-2026-11-28')! } else { StagedIso{path: original} }
+	new_iso := if signed { signing.stage_iso(host, state, candidate, next, old)! } else { StagedIso{path: candidate} }
 	disk := os.join_path(state, 'target.raw')
 	checked(['truncate', '-s', disk_bytes.str(), disk])!
 	checked(['sgdisk', '--clear',
@@ -198,43 +224,48 @@ fn run() ! {
 		'--typecode=8:8300', '--change-name=8:Vinix System B', disk])!
 	write_at(disk, foreign_first * sector_bytes + 4096, 'unchanged neighboring partition'.bytes())!
 	baseline := disk_layout_digest(disk)!
-	boot(host, variables, state, disk, Boot{ name: 'install-original', iso: original,
-		expect: 'VINIX SLOT CREATED original' })!
+	boot(host, variables, state, disk, Boot{ name: 'install-original', iso: old_iso.path,
+		expect: 'VINIX SLOT CREATED ${old}' })!
 	prior := original_partition_digest(disk)!
 	foreign_offset := next_root * sector_bytes + (8 << 20)
 	foreign := 'occupied candidate root'.bytes()
 	write_at(disk, foreign_offset, foreign)!
-	boot(host, variables, state, disk, Boot{ name: 'refuse-occupied', iso: candidate,
-		alternate: true, expect: 'VINIX SLOT LIVE candidate' })!
+	boot(host, variables, state, disk, Boot{ name: 'refuse-occupied', iso: new_iso.path,
+		alternate: true, expect: 'VINIX SLOT LIVE ${next}' })!
 	if read_at(disk, foreign_offset, foreign.len)! != foreign
 		|| read_at(disk, next_esp * sector_bytes, int(esp_sectors * sector_bytes))!.any(it != 0) {
 		return error('installer failed to refuse the occupied alternate slot')
 	}
 	write_at(disk, foreign_offset, []u8{len: foreign.len})!
-	boot(host, variables, state, disk, Boot{ name: 'interrupt-alternate', iso: candidate,
+	boot(host, variables, state, disk, Boot{ name: 'interrupt-alternate', iso: new_iso.path,
 		alternate: true, interrupt: true })!
 	if original_partition_digest(disk)! != prior {
 		return error('refused or interrupted alternate installation changed the original slot')
 	}
 	boot(host, variables, state, disk, Boot{ name: 'recover-original',
-		expect: 'VINIX SLOT EXISTING original' })!
+		expect: 'VINIX SLOT EXISTING ${old}', challenge: signing.challenge(state, 'recover-original')! })!
 	before_retry := original_partition_digest(disk)!
-	boot(host, variables, state, disk, Boot{ name: 'complete-alternate', iso: candidate,
-		alternate: true, expect: 'VINIX SLOT CREATED candidate' })!
+	boot(host, variables, state, disk, Boot{ name: 'complete-alternate', iso: new_iso.path,
+		alternate: true, expect: 'VINIX SLOT CREATED ${next}' })!
+	candidate_challenge := signing.challenge(state, 'boot-alternate')!
 	boot(host, variables, state, disk, Boot{ name: 'boot-alternate', alternate: true,
-		expect: 'VINIX SLOT EXISTING candidate' })!
+		expect: 'VINIX SLOT EXISTING ${next}', challenge: candidate_challenge })!
 	if original_partition_digest(disk)! != before_retry
 		|| read_at(disk, next_root * sector_bytes, 1024)!.any(it != 0) {
 		return error('committed alternate install touched the original slot or left a pending seed')
 	}
+	rollback_challenge := signing.challenge(state, 'rollback-original')!
 	boot(host, variables, state, disk, Boot{ name: 'rollback-original',
-		expect: 'VINIX SLOT EXISTING original' })!
+		expect: 'VINIX SLOT EXISTING ${old}', challenge: rollback_challenge })!
 	if disk_layout_digest(disk)! != baseline {
 		return error('alternate install or reboot changed the GPT or neighboring data')
 	}
 	os.write_file(os.join_path(state, 'verified-digests.txt'),
 		'GPT and neighboring partition\n' + baseline.join('\n') +
 		'\nOriginal ESP and root before interruption\n${prior}\nOriginal ESP and root before retry\n${before_retry}\n')!
+	if signed {
+		signing.verify_installation(state, disk, old_iso, new_iso, candidate_challenge, rollback_challenge)!
+	}
 	println('Installed and booted both slots. Occupied-target refusal, interrupted install, retry, rollback and byte preservation passed.')
 }
 

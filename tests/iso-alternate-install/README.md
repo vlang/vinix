@@ -31,6 +31,22 @@ partition GUID and its `EFI/BOOT/BOOTX64.EFI`. The runner uses an EDK II
 authenticated-format variable store with regular boot variables.
 [EDK II variable record format](https://github.com/tianocore/edk2/blob/master/MdeModulePkg/Include/Guid/VariableFormat.h)
 
+### Signed media and installed receipts
+
+Append `--signed SYSTEM_UPDATE IMAGE_MANIFEST RELEASE_SIGNATURE` with absolute
+paths to the three release tools to run the seven boots through the signed
+workflow. Both kernels must support keeping the signed ISO marker in a
+prepared ext2 installation. The fixture signs the exact unattended optical
+images, reviews and stages them, and attaches the staged bytes directly.
+The disk-only guests run `vinix-admin updates installed-receipt` under
+UID and GID 1000 with a fresh challenge from the workstation. The verifier
+checks both installed slots, refuses a wrong EFI UUID, stale challenge and
+stale source marker, and compares both installed EFI kernel files with the
+corresponding signed ISO. The disposable signing key stays in temporary
+storage. The `VINIX_SIGNED_SLOT_SOURCE` override identifies the source Git
+repository when the runner is built from an isolated source snapshot.
+[Signed system image tools](../../docs/system-update-review.md)
+
 ## Qualification
 
 On December 2, 2026, the x86-64 QEMU TCG fixture passed all seven boots

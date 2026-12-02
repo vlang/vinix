@@ -75,6 +75,7 @@ __global (
 	// Set while the image is unpacked onto a disk for sysdisk. Its id entry
 	// is then left for the installer to write once everything else is there.
 	installing bool
+	retain_source_marker bool
 	// While an image is unpacked over an installed system to update it, the
 	// entries under this directory that the system already has are left as
 	// they are: the user's own files outlive the image they came with.
@@ -178,7 +179,7 @@ fn unpack(initramfs_begin voidptr, initramfs_size u64, module_index u64) bool {
 
 		link_name := ustar_field_string(&current_header.link_name[0], current_header.link_name.len)
 		size := octal_to_int(ustar_field_string(&current_header.size[0], current_header.size.len))
-		mode := octal_to_int(ustar_field_string(&current_header.mode[0], current_header.mode.len))
+		mut mode := octal_to_int(ustar_field_string(&current_header.mode[0], current_header.mode.len))
 
 		// Debug: print first 20 and every 200th entry
 		if entry_count <= 20 || entry_count % 200 == 0 {
@@ -199,10 +200,22 @@ fn unpack(initramfs_begin voidptr, initramfs_size u64, module_index u64) bool {
 		}
 
 		if installing {
+			if retain_source_marker && (full_name == './.vinix-source-image-id'
+				|| full_name == '.vinix-source-image-id') {
+				unsafe { goto next }
+			}
 			if full_name == './.vinix-image-id' || full_name == '.vinix-image-id' {
-				unsafe {
-					goto next
+				if !retain_source_marker || module_index != 0 || size == 0 || size > 256
+					|| u64(current_header) + 512 + size > initramfs_end
+					|| current_header.filetype != u8(USTARFileType.regular_file) {
+					unsafe { goto next }
 				}
+				if joined {
+					unsafe { full_name.free() }
+					joined = false
+				}
+				full_name = '.vinix-source-image-id'
+				mode = 0o644
 			}
 			if keep_existing_under.len > 0 {
 				if kept_by_update(full_name) {
@@ -307,6 +320,14 @@ pub fn install(keep string) {
 	unpack_modules(0)
 	installing = false
 	keep_existing_under = ''
+}
+
+// On prepared ext2 the installer writes a GPT slot marker at the original
+// path. Keep the selected ISO's exact bytes at a separate, reserved path.
+pub fn install_prepared_ext2() {
+	retain_source_marker = true
+	install('')
+	retain_source_marker = false
 }
 
 // Whether an entry of the image is one an update keeps: something below the

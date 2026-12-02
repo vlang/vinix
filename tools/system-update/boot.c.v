@@ -34,7 +34,13 @@ fn new_boot_challenge() !string {
 }
 
 fn read_boot_receipt(path string) !trialboot.Receipt {
-	if path == '' || path.contains('\x00') { return error('expected a trial receipt file') }
+	return json2.decode[trialboot.Receipt](read_receipt_bytes(path)!) or {
+		return error('invalid trial boot receipt')
+	}
+}
+
+fn read_receipt_bytes(path string) !string {
+	if path == '' || path.contains('\x00') { return error('expected a boot receipt file') }
 	input := open_stage_input(C.AT_FDCWD, StageAsset{path, boot_receipt_limit, false})!
 	defer { C.close(input.fd) }
 	mut data := [boot_receipt_limit + 1]u8{}
@@ -42,15 +48,12 @@ fn read_boot_receipt(path string) !trialboot.Receipt {
 	for length <= int(input.bytes) {
 		count := C.read(input.fd, unsafe { &data[0] + length }, u32(int(input.bytes) + 1 - length))
 		if count < 0 && C.errno == C.EINTR { continue }
-		if count < 0 { return error('cannot read the trial receipt: ${os.last_error()}') }
+		if count < 0 { return error('cannot read the boot receipt: ${os.last_error()}') }
 		if count == 0 { break }
 		length += int(count)
 	}
-	if length != int(input.bytes) { return error('trial receipt size changed while reading') }
-	content := unsafe { tos(&data[0], length).clone() }
-	return json2.decode[trialboot.Receipt](content) or {
-		return error('invalid trial boot receipt')
-	}
+	if length != int(input.bytes) { return error('boot receipt size changed while reading') }
+	return unsafe { tos(&data[0], length).clone() }
 }
 
 fn verify_boot_receipt(receipt trialboot.Receipt, challenge string, architecture string, tag string,
@@ -61,8 +64,12 @@ fn verify_boot_receipt(receipt trialboot.Receipt, challenge string, architecture
 	if receipt.root != 'tmpfs' || receipt.architecture != architecture || receipt.release != tag {
 		return error('trial boot receipt does not report the selected live release and architecture')
 	}
+	verify_boot_members(receipt, inventory, 'trial boot')!
+}
+
+fn verify_boot_members(receipt trialboot.Receipt, inventory string, label string) ! {
 	manifest := json2.decode[BootInventory](inventory) or {
-		return error('signed image inventory does not contain trial boot measurements')
+		return error('signed image inventory does not contain ${label} measurements')
 	}
 	wanted := {
 		trialboot.release_path:  receipt.release_sha256
@@ -73,15 +80,15 @@ fn verify_boot_receipt(receipt trialboot.Receipt, challenge string, architecture
 	for member in manifest.image.members {
 		digest := wanted[member.path] or { continue }
 		if member.path in seen || member.type != 'file' || !pkgcore.digest_valid(member.sha256) {
-			return error('invalid signed trial boot member ${member.path}')
+			return error('invalid signed ${label} member ${member.path}')
 		}
 		if digest != member.sha256 {
-			return error('trial boot measurement differs for ${member.path}')
+			return error('${label} measurement differs for ${member.path}')
 		}
 		seen[member.path] = true
 	}
 	if seen.len != wanted.len {
-		return error('signed image inventory is missing a trial boot member')
+		return error('signed image inventory is missing a ${label} member')
 	}
 }
 

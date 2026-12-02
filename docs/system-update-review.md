@@ -172,6 +172,46 @@ attestation mechanism. For a previous release without the receipt command, use
 a compatible `vinix-admin` built from a trusted checkout and run it inside the
 guest, leaving the measured files intact.
 
+## Verify an installed UEFI slot
+
+Review and stage the candidate as above. Recheck the approved cache before
+preparing the installer, then use its exact ISO bytes to install the alternate
+slot. Before rebooting, record the GPT UUID of the **Vinix Boot B** EFI
+partition. Detach the installer and select that EFI partition in firmware.
+[Alternate system installation](iso-partition-install.md#install-a-candidate-alongside-the-current-system)
+
+Generate a fresh `boot-challenge` on the workstation and give it to the
+running system. Copy the resulting JSON line to `installed.json` through a
+trusted connection to that system. The command uses the caller's read access.
+
+```sh
+vinix-admin updates installed-receipt "$challenge"
+```
+
+Check the report using the original review base tag, selected staged cache,
+and the recorded EFI partition UUID.
+
+```sh
+/tmp/vinix-system-update check-installed "$approved_fingerprint" \
+    "$new_cache_dir" "$allowed_signers" \
+    x86_64 "$review_base_tag" "$expected_tag" "$expected_commit" \
+    "$challenge" "$esp_partuuid" installed.json
+```
+
+The verifier authenticates the cache and complete ISO again. It checks the
+challenge, release, architecture, ext2 root and EFI UUID, then compares the
+release marker, source image marker and init executable with the signed
+inventory. The guest reads the GPT disk, EFI partition and system partition
+UUIDs that the kernel publishes after checking the disk boot. The installer keeps
+the original ISO marker in `/.vinix-source-image-id` for this comparison.
+The receipt depends on trusted access to the running guest. It covers these
+three files and the reported slot identity.
+
+This command requires a disk boot of a prepared ext2 slot with the retained
+source marker. When rolling back to a slot installed with this feature, use
+a new challenge, the older release's reviewed cache and that slot's EFI UUID.
+Firmware can also boot an older installation created before receipt support.
+
 ## Qualification
 
 The focused test requires `ssh-keygen` and `xorriso`. It signs disposable ISO

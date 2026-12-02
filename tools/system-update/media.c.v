@@ -146,21 +146,27 @@ fn review_media_generation(parent int, bank string, request Request, fingerprint
 	if directory < 0 {
 		return error('cannot open staged trial media generation: ${os.last_error()}')
 	}
+	return review_staged_cache(directory, os.join_path(bank, generation), request, fingerprint,
+		image_name)
+}
+
+// Take ownership of the opened directory and return it with the verified ISO.
+fn review_staged_cache(directory int, cache string, request Request, fingerprint string,
+	image_name string) !ReviewedMedia {
 	mut ready := false
 	defer { if !ready { C.close(directory) } }
 	if !media_private_directory(directory) {
-		return error('trial media generation must be a private staged cache')
+		return error('system image requires a private staged cache')
 	}
-	cache := os.join_path(bank, generation)
 	if !cache_name_matches(directory, C.AT_FDCWD, cache) {
-		return error('staged trial media generation path changed')
+		return error('staged system image cache path changed')
 	}
 	result, inventory := review_candidate_inventory(Request{ ...request, directory: cache })!
 	confirm_review(result, fingerprint)!
 	asset := result.candidate.image
 	image := open_stage_input(directory, StageAsset{asset.name, asset.bytes, true})!
 	defer { if !ready { C.close(image.fd) } }
-	stamp := media_iso_stamp(directory, image) or { return error('trial media ISO must be private') }
+	stamp := media_iso_stamp(directory, image) or { return error('staged system image ISO must be private') }
 	if !pkgcore.verified_file(os.join_path(cache, image_name), pkgcore.Payload{ bytes: asset.bytes, sha256: asset.sha256 }) {
 		return error('staged ISO must match the signed image inventory')
 	}

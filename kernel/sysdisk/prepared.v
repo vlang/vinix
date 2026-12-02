@@ -156,7 +156,7 @@ fn prepare_partition_installation(target PreparedTarget) ?Outcome {
 	} else {
 		report('sysdisk: installing the system on', root, '')
 	}
-	provision_partition(root, &seed, id) or {
+	provision_partition(root, &seed, id, !pair.btrfs) or {
 		panic('sysdisk: failed to install the system partition; retry from the ISO')
 	}
 	println('sysdisk: installed; remove the ISO or USB before the next boot')
@@ -198,6 +198,7 @@ fn mount_prepared_installation(disks []&fs.VFSNode, table &layout.Table, disk_id
 	if pair.btrfs {
 		report('sysdisk: running from the installed @vinix subvolume on', device, '')
 	} else {
+		fs.record_prepared_slot(id)
 		report('sysdisk: running from the installed SSD partition on', device, '')
 	}
 	return true

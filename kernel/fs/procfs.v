@@ -76,6 +76,7 @@ enum ProcFSKind {
 	osrelease
 	boot_id
 	bootlog
+	installed_slot
 	text
 	cpuinfo
 	machine_stat
@@ -322,6 +323,7 @@ fn (mut this ProcFS) build_root(parent &VFSNode, name string, view voidptr) &VFS
 	add_procfs_file(mut root, 'uptime', .uptime)
 	add_procfs_file(mut root, 'version', .version)
 	add_procfs_file(mut root, 'bootlog', .bootlog)
+	add_procfs_file(mut root, 'vinix_installed_slot', .installed_slot)
 	mut audit_node := add_procfs_file(mut root, 'security_audit', .security_audit)
 	audit_node.resource.stat.mode = stat.ifreg | 0o400
 	// Decisions the kernel made and trusted services report; see
@@ -985,6 +987,9 @@ fn (mut this ProcFSResource) read(_handle voidptr, buf voidptr, loc u64, count u
 	}
 	if this.kind == .slabinfo {
 		return slabinfo_read(buf, loc, count)
+	}
+	if this.kind == .installed_slot {
+		return read_prepared_slot(buf, loc, count)
 	}
 	if this.kind == .memfd_noexec {
 		return memfd_policy_read(buf, loc, count)

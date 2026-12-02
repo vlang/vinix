@@ -64,6 +64,10 @@ fn execute(command admincli.Command, args []string) ! {
 		println(trialboot.collect(args[0])!.encode())
 		return
 	}
+	if command.group == 'updates' && command.verb == 'installed-receipt' {
+		println(trialboot.collect_installed(args[0])!.encode())
+		return
+	}
 	if command.program == '' {
 		if command.arguments.len == 0 {
 			release_status()
