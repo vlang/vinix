@@ -232,11 +232,13 @@ fn verify(state string, repo string, revision string, cache string) ! {
 	env['VINIX_AARCH64_USERLAND_BUILD_DIR'] = first + '/out'
 	env['TMPDIR'] = first + '/tmp'
 	env['VTMP'] = first + '/tmp'
-	env['SOURCE_DATE_EPOCH'] = '-1'
-	command([first + '/repo/scripts/build-userland-aarch64.sh', '--devtools-only'], env,
+	// This is a valid compiler timestamp beyond the ISO and USTAR policy range.
+	env['SOURCE_DATE_EPOCH'] = '4354819200'
+	refused := command([first + '/repo/scripts/build-userland-aarch64.sh', '--devtools-only'], env,
 		first + '/repo', evidence + '/invalid-epoch.log', false)!
-	if os.read_file(prior)! != 'previous archive\n' {
-		return error('a rejected epoch replaced the published archive')
+	if !refused.contains('pack-devtools: SOURCE_DATE_EPOCH must be non-negative Unix seconds through 2107')
+		|| os.read_file(prior)! != 'previous archive\n' {
+		return error('the writer did not refuse the date while preserving the published archive')
 	}
 	print(os.read_file(evidence + '/result.txt')!)
 }
