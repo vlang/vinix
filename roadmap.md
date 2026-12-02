@@ -2997,6 +2997,8 @@ records the native workflows and the remaining acceptance gates.
   [Offline symbolization](docs/user-stack-symbolization.md#qualification)
   resolved saved instruction addresses to function names and source locations
   from pinned PIE fixtures on both architectures.
+  [Blocked-stack profiles](docs/user-stack-symbolization.md#profile-the-captured-stacks)
+  count repeated stacks and leaf and inclusive locations from those captures.
 - [ ] Finish namespaces, resource groups, overlay storage and security semantics
   needed by OCI containers; qualify a mainstream runtime and rootless workflows.
   Both native architectures passed
@@ -3004,9 +3006,12 @@ records the native workflows and the remaining acceptance gates.
   and [confined `openat2` lookup](docs/linux-posix-qualification.md#confined-openat2-beneath-paths)
   checks against Linux.
   [Rootful `crun`](tests/development/oci.md) created, inspected, deleted and
-  ran offline OCI containers on both architectures with cgroup limits
-  disabled. The payload observed PID 1, the container hostname, a separate
-  root and `EROFS` on writes to that root.
+  ran offline OCI containers on both architectures. The payload observed
+  PID 1, the container hostname, a separate root and `EROFS` on root writes.
+  With the standard cgroup v2 manager, the
+  [PID limit check](tests/development/oci.md#cgroup-v2-pid-limit-qualification)
+  hit the two-task ceiling and admitted another child after reaping on both
+  architectures.
   The [AArch64 rootless run](tests/development/oci.md#aarch64-rootless-attempt)
   stopped at libcrun's memory-file re-execution before namespace setup.
   The same rootless bundle passed on Linux.
