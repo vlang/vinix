@@ -657,3 +657,24 @@ The stage, source archives, compiler logs and ISO evidence are retained in
 `~/.local/state/vinix/section18-hyprland-provenance.obV5vt`. The verified
 sibling `.inventory.json` has SHA-256
 `b2114f13f580805aa601c60efec53034cf5b1fb44974b2e60ea6f41941cccbe9`.
+
+### Docker runtime verification
+
+The AArch64 production builder at `3735133d5` staged 14 Alpine v3.21
+runtime APKs and the `busybox-static` APK for its offline smoke image.
+Docker Engine `27.3.1-r5` declared `Apache-2.0`, and BusyBox
+`1.37.0-r15` declared `GPL-2.0-only`. Both recorded their Alpine recipe
+commits. A second build from the pinned indexes and APKs reproduced the
+receipt, staged executables and offline tar byte for byte.
+
+The unbooted ISO fixture matched the exact engine, CLI, containerd, runc
+shim and runc binaries to their APKs. It verified the nested BusyBox bytes
+and the separate image digests for the generated tar and Vinix launcher.
+Repeat captures returned identical manifests. All four native receipt and
+image manifest test files passed. Earlier manifests from both architectures
+also verified.
+
+The archive matches the complete retained workspace, including both builds,
+source archives, and ISO evidence. It is
+`~/.local/state/vinix/section18-docker-provenance.y2kr3S.tar.gz` with
+SHA-256 `9a8aa7e85e832348388597b66f261e27508d48109198c0a685547697f4ce4489`.
