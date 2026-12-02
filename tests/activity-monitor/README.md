@@ -308,6 +308,32 @@ The archive SHA-256 is
 The decoded archive matched every path, byte, type, mode and link target in
 the evidence directory.
 
+### Group user and system CPU time qualification
+
+Revision `1602fe4b0` passed the `process-counts` fixture on AArch64 HVF and
+x86-64 TCG using the retained cgroup-enabled `ad2b8822b` kernels. Both user
+and system CPU time grew in a descendant and its ancestor and remained
+readable after the descendant exited. The sum matched the total within
+one microsecond. UID 1000 read both counters at its cgroup namespace root.
+Both guests rejected the global root placeholder and a same-device bind over
+`cpu.stat`.
+
+All 13 reader, 81 Activity integration and 16 lifetime cases passed. The
+desktop checks covered all six languages, measured zero, sub-centisecond
+times, missing and malformed fields, and zero retained heap bytes over
+24 live Groups refreshes.
+
+The post-commit hook published the AArch64 build from `1602fe4b0`.
+The host sync endpoint returned matching executable bytes and version
+`1242166480 18441376`. The executable contains both new labels and has
+SHA-256 `cde41d972e064ad6286620b761a01fb408baadb335ef956420938eaf96274236`.
+Publication verification ended at the host sync endpoint.
+
+The source patch, kernel pins, native logs, full guest workspaces and served
+app are retained in `~/.local/state/vinix/section18-group-cpu-split.4wgKiZ`.
+The verified sibling `.inventory.json` has SHA-256
+`e7211755812bb72ed2e101ba4e67548e434d0979faf466fda1c8e763fcb436b8`.
+
 ### Group memory charge qualification
 
 Revision `53fc96e6c` passed on AArch64 HVF and x86-64 TCG with the retained
