@@ -55,7 +55,6 @@ const min_supported_version = u16(11)
 const max_supported_version = u16(12)
 const power_state_on = u16(0x20)
 const power_state_init = u16(0x220)
-const wake_boot_poll_limit = 10_000_000
 const boot_phase_timeout_ns = u64(1_000_000_000)
 const boot_irq_poll_us = u64(100)
 const buffer_request = u8(1)
@@ -439,6 +438,7 @@ fn (mut rtk RTKit) boot_transport(request_wake bool, receive_irq u32, send_irq u
 	}
 	rtk.state = .hello_wait
 	rtk.firmware_led_boot = !request_wake
+	rtk.protocol_version = 0
 	rtk.iop_power_state = 0
 	rtk.ap_power_state = 0
 	rtk.refresh_application_ready()
@@ -453,21 +453,14 @@ fn (mut rtk RTKit) boot_transport(request_wake bool, receive_irq u32, send_irq u
 	mut endpoint_map_done := false
 	mut iop_acknowledged := false
 	mut ap_power_requested := false
-	mut phase_started := if request_wake { u64(0) } else { timer.get_ns() }
-	for polls := 0; ; polls++ {
-		if request_wake {
-			if polls >= wake_boot_poll_limit { break }
-		} else if timer.get_ns() - phase_started >= boot_phase_timeout_ns {
-			break
-		}
+	mut phase_started := timer.get_ns()
+	for timer.get_ns() - phase_started < boot_phase_timeout_ns {
 		msg := rtk.mbox.recv() or {
-			if request_wake {
-				cpu.wfe()
-			} else if receive_irq != 0 {
+			if receive_irq != 0 {
 				rtk.wait_boot_receive_irq(receive_irq)
 			} else {
-				// The manager and RTKit locks mask interrupts. Keep the
-				// deadline check runnable even without a mailbox event.
+				// A polled mailbox does not promise an event to wake WFE.
+				// Keep checking the deadline even with a silent coprocessor.
 				timer.busywait_us(10)
 			}
 			continue
@@ -502,6 +495,7 @@ fn (mut rtk RTKit) boot_transport(request_wake bool, receive_irq u32, send_irq u
 					return rtk.fail(c'failed to acknowledge HELLO')
 				}
 				rtk.state = .epmap_wait
+				if request_wake { phase_started = timer.get_ns() }
 				C.kprintf(c'rtkit[%.*s]: negotiated protocol version %llu\n', i32(rtk.name.len),
 					rtk.name.str, u64(version))
 			}
@@ -544,7 +538,7 @@ fn (mut rtk RTKit) boot_transport(request_wake bool, receive_irq u32, send_irq u
 					if !start_system_endpoints(mut rtk, !request_wake) {
 						return rtk.fail(c'failed to start a system endpoint')
 					}
-					if !request_wake && !endpoint_map_done {
+					if !endpoint_map_done {
 						phase_started = timer.get_ns()
 					}
 					endpoint_map_done = true
@@ -584,7 +578,7 @@ fn (mut rtk RTKit) boot_transport(request_wake bool, receive_irq u32, send_irq u
 			}
 			ap_power_requested = true
 			rtk.state = .booting
-			if !request_wake { phase_started = timer.get_ns() }
+			phase_started = timer.get_ns()
 		}
 		if ap_power_requested && iop_ready && (rtk.ap_power_state & 0xff) == power_state_on {
 			rtk.state = .running
@@ -594,7 +588,19 @@ fn (mut rtk RTKit) boot_transport(request_wake bool, receive_irq u32, send_irq u
 		}
 	}
 
-	return rtk.fail(c'boot handshake timed out')
+	phase := if rtk.protocol_version == 0 {
+		c'HELLO'
+	} else if !endpoint_map_done {
+		c'endpoint map'
+	} else if !iop_acknowledged || (request_wake && (rtk.iop_power_state & 0xff) != power_state_on) {
+		c'IOP power acknowledgement'
+	} else {
+		c'AP power acknowledgement'
+	}
+	C.kprintf(c'rtkit[%.*s]: boot handshake timed out waiting for %s (IOP=0x%x AP=0x%x)\n',
+		i32(rtk.name.len), rtk.name.str, phase, u32(rtk.iop_power_state), u32(rtk.ap_power_state))
+	rtk.state = .error
+	return false
 }
 
 // Only the system endpoints that negotiate a buffer call this handler.

@@ -70,7 +70,7 @@ fn run_checks() int {
 	os.cp('${repo}/kernel/gpu/agx/channel/channel.v', '${scratch}/gpu/agx/channel/channel.v') or { panic(err) }
 	os.write_file('${scratch}/gpu/agx/channel/host.v', 'module channel\n__global higher_half = u64(0)\n') or { panic(err) }
 	source := os.read_file(if os.args.len == 4 && os.args[2] == '--gpu-source' { os.args[3] } else { '${repo}/kernel/gpu/agx/gpu/gpu.v' }) or { panic(err) }
-	mut production := 'module gpu\nimport aarch64.cpu\nimport apple.mailbox\nimport apple.rtkit\nimport gpu.agx.fw\nimport gpu.agx.event\nimport gpu.agx.alloc\nimport gpu.agx.channel\nimport gpu.agx.pgtable\nimport katomic\nimport klock\nimport sched\n__global higher_half = u64(0)\n'
+	mut production := 'module gpu\nimport aarch64.cpu\nimport apple.mailbox\nimport apple.rtkit\nimport gpu.agx.fw\nimport gpu.agx.event\nimport gpu.agx.alloc\nimport gpu.agx.channel\nimport gpu.agx.pgtable\nimport katomic\nimport klock\nimport proc\nimport sched\n__global higher_half = u64(0)\n'
 	production += section(source, 'pub enum ProbeResult {', '// All GPU firmware communication channels') or { panic(err) }
 	driver_source := if os.args.len == 4 && os.args[2] == '--driver-source' { os.args[3] } else { '${repo}/kernel/gpu/agx/driver/driver.v' }
 	driver := os.read_file(driver_source) or { panic(err) }

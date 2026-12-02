@@ -35,6 +35,7 @@ const real_max_registers = 8
 const real_max_brightness_failures = 3
 const real_worker_period_ns = i64(20_000_000)
 const real_asc_cpu_control = u64(0x44)
+const real_asc_cpu_status = u64(0x48)
 const real_asc_cpu_run = u32(1 << 4)
 // Linux-Aurora found that J313 firmware rejects 395 nits and higher.
 const j313_write_limit_nits = u32(394)
@@ -1473,7 +1474,7 @@ fn initialise_real_backlight() bool {
 	transport.rtk.set_shmem_allocator(voidptr(transport), real_rtkit_allocator)
 
 	coproc := memory.map_mmio(plan.coproc.base, plan.coproc.size)
-	if coproc == 0 || plan.coproc.size < real_asc_cpu_control + 4 {
+	if coproc == 0 || plan.coproc.size < real_asc_cpu_status + 4 {
 		return false
 	}
 	control := unsafe { &u32(coproc + real_asc_cpu_control) }
@@ -1482,7 +1483,10 @@ fn initialise_real_backlight() bool {
 	cpu.dsb_sy()
 	cpu.isb()
 	if !transport.rtk.boot() {
-		println('dcp-backlight: RTKit boot failed')
+		a2i, i2a := transport.rtk.mbox.control_status()
+		status := kio.mmin32(unsafe { &u32(coproc + real_asc_cpu_status) })
+		C.kprintf(c'dcp-backlight: RTKit boot failed (CPU control 0x%x -> 0x%x, CPU status 0x%x, mailbox A2I 0x%x I2A 0x%x)\n',
+			value, kio.mmin32(control), status, a2i, i2a)
 		return false
 	}
 	if devcore.boot_flag('vinix.apple_dcp_modeset=', false) {

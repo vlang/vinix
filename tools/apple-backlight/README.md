@@ -101,7 +101,17 @@ grep -Ei 'apple bring-up|dcp|dart:' /proc/bootlog
 ```
 
 These messages show whether DT discovery, DART handoff, RTKit boot, or the
-IOMFB callback handshake failed.
+IOMFB callback handshake failed. On an RTKit timeout the log names the
+missing handshake reply and records the DCP CPU and mailbox status.
+
+On December 2, 2026, an M1 Air running Vinix 0.1.0 reported a 2560×1600
+firmware framebuffer. Its boot log showed a DCP RTKit timeout before
+protocol negotiation and no `/dev/apple-panel-bl`. The bounded wake
+polling and failure diagnostics built for ARM64 from `bc371fd1b` plus
+this change. The sanitized RTKit tests covered delayed and silent wake
+replies. The live capture, build, and checksums are in
+`~/.local/state/vinix/m1-backlight-rtkit.kLjPDO/`. Physical testing of
+the diagnostic build is pending.
 
 For a physical check, boot the M1 Air on its internal panel. Read
 `/dev/apple-panel-bl`, write two separated levels within its reported range

@@ -79,6 +79,11 @@ fn (mbox &Mailbox) write_reg64(offset u32, value u64) {
 	kio.mmout(unsafe { &u64(mbox.base + offset) }, value)
 }
 
+// Snapshot the FIFO status without consuming a firmware reply.
+pub fn (mbox &Mailbox) control_status() (u32, u32) {
+	return mbox.read_reg(mbox_a2i_ctrl), mbox.read_reg(mbox_i2a_ctrl)
+}
+
 fn (mbox &Mailbox) try_send_locked(msg MboxMsg) bool {
 	if mbox.read_reg(mbox_a2i_ctrl) & mbox_full != 0 {
 		return false

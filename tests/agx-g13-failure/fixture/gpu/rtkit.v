@@ -609,15 +609,23 @@ fn check_rtkit_started_boot() {
 		}
 	}
 	mut wake := rtkit.RTKit{name: 'legacy-wake'}
-	wake.mbox.inject(mailbox.MboxMsg{data0: 0x00100000000c000b})
+	wake.mbox.inject_after(mailbox.MboxMsg{data0: 0x00100000000c000b}, 5)
 	wake.mbox.inject(mailbox.MboxMsg{data0: 0x0088000000000400})
 	wake.mbox.inject(mailbox.MboxMsg{data0: 0x0070000000000020})
 	wake.mbox.inject(mailbox.MboxMsg{data0: 0x00b0000000000020})
+	started := timer.get_us()
 	assert wake.boot()
+	assert timer.get_us() > started
 	assert wake.mbox.sent == 4
 	assert wake.mbox.timed_attempts == 0
 	assert wake.mbox.sent_at(0).data0 == 0x0060000000000220
-	println('G13 RTKit: 14 started-ASC boot transcripts and one legacy wake transcript')
+	mut silent := rtkit.RTKit{name: 'silent-wake'}
+	timeout_start := timer.get_us()
+	assert !silent.boot() && silent.state == .error
+	elapsed := timer.get_us() - timeout_start
+	assert elapsed >= 1_000_000 && elapsed < 1_010_000
+	assert silent.mbox.sent == 1 && silent.mbox.sent_at(0).data0 == rtkit_wake_iop
+	println('G13 RTKit: 14 started-ASC boot transcripts, a delayed wake and a silent wake')
 	check_rtkit_management_send_failures()
 	check_rtkit_iop_acknowledgements()
 }
