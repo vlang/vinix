@@ -338,3 +338,25 @@ The source patch, binaries, input receipts and output are retained in
 `~/.local/state/vinix/section18-fleet-review-diff.UdMIQo`. Its verified sibling
 `.inventory.json` has SHA-256
 `3abfdf8a2ea58ba23eec78e9bd75097d25dc58221eead18ae8f54be27df9a9e6`.
+
+### Full reviewed coverage qualification
+
+Revision `132195067` passed the local fixture and two-target packaged OpenSSH
+suites on AArch64 HVF and x86-64 TCG. Reversed receipt and inventory rows still
+produced coverage in alias order. Both guest runs saved both hosts and both
+locked packages before the rollout, after the first apply, and after the final
+apply, with exit statuses 3, 3, and 0. A changed lock on the second guest
+returned 1 before publication. The local fixture also refused missing and
+changed reviewed inventory rows before opening SSH and ignored an unreviewed
+alias. The fleet CLI linked statically for both Linux architectures.
+
+The x86-64 fixture directed Limine's archive extraction to private RAM after
+the host temporary filesystem ran out of space. The proof includes the
+one-line scratch path change, commands, source patch, guest and host logs,
+review and coverage records, and the matching original and restored typed
+inventories. It is retained at `~/.local/state/vinix/section18-fleet-full-audit.pvMBIX`.
+The verified sibling `.inventory.json` has SHA-256
+`052179ee8908239f356892ffe7e359eaeabc1bf7b3ce3128466205945d3bfb1c`.
+The full guest archives were restored and checked in private RAM. Host write
+failures left those archives on `/Volumes/V18FleetAuditRetry/archives` with
+their checksums in the retained proof.
