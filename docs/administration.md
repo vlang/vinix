@@ -87,9 +87,10 @@ committing. System image upgrades follow the release and installation workflow.
 Account and hostname operations use named `vinix-authd` actions. The daemon
 authenticates the kernel-reported caller and validates arguments. It records
 the outcome of submitted actions in `/var/log/vinix/auth.log` and the kernel
-security event stream. The current file and `auth.log.1` are root-only and hold
-up to 256 KiB each. On the first write to an oversized older log, the daemon
-keeps the newest complete lines that fit in the previous file. Kernel audit
+security event stream. The current file and `auth.log.1` live in a private
+root-owned directory and hold up to 256 KiB each. On the first write to an
+oversized older log, the daemon keeps the newest complete lines that fit in
+the previous file. Kernel audit
 reporting continues if the log file is unavailable. `users add` and
 `users password` prompt separately for the new account's password.
 `users remove` preserves the home directory. Running the

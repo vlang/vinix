@@ -70,7 +70,8 @@ Root can run `vinix-security-events --once` for a quiet pass or
 reads the snapshot four times a second. Each pass appends what is new to
 `/var/log/vinix-audit/events.log`, one line a record, and syncs the file
 before it counts a record as kept. Collectors and flush requests serialize
-each append and rotation using the private log directory.
+each append and rotation using the private log directory. On a system image
+that directory is root-owned with mode `0700`.
 
     event boot=<id> seq=412 ns=<since boot> collected=<unix time> kind=network result=denied pid=311 tid=311 uid=1001 euid=1001 login=1001 session=4 arg=80 label=bind
     loss boot=<id> first=6 last=149 count=144 collected=<unix time>

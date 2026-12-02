@@ -101,14 +101,14 @@ fn append_audit(path string, line string) ! {
 	defer { C.close(dir) }
 	mut info := C.stat{}
 	if C.fstat(dir, unsafe { &info }) != 0 || info.st_uid != u32(os.geteuid())
-		|| u32(info.st_mode) & 0o022 != 0 {
+		|| u32(info.st_mode) & 0o077 != 0 {
 		return error('unsafe authentication log directory')
 	}
 	name := os.file_name(path)
 	previous := name + '.1'
-	held := open_audit_file(dir, name + '.lock', C.O_RDWR | C.O_CREAT)!
-	defer { held.close() }
-	for C.flock(held.fd, C.LOCK_EX) != 0 {
+	// Lock the directory before creating either log slot. Concurrent first
+	// opens must never race to create a separate lock file.
+	for C.flock(dir, C.LOCK_EX) != 0 {
 		if C.errno != C.EINTR {
 			return error('cannot lock authentication log')
 		}

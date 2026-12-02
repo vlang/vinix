@@ -12,7 +12,10 @@ fn audit_fixture(label string) !string {
 fn write_audit_batch(path string, worker int) bool {
 	padding := 'x'.repeat(350)
 	for row in 0 .. 100 {
-		append_audit(path, '${worker}/${row} ${padding}\n') or { return false }
+		append_audit(path, '${worker}/${row} ${padding}\n') or {
+			eprintln('writer ${worker}, record ${row}: ${err}')
+			return false
+		}
 	}
 	return true
 }
@@ -25,9 +28,11 @@ fn test_audit_serializes_append_and_rotation() ! {
 		spawn write_audit_batch(path, 2), spawn write_audit_batch(path, 3),
 		spawn write_audit_batch(path, 4), spawn write_audit_batch(path, 5),
 		spawn write_audit_batch(path, 6), spawn write_audit_batch(path, 7)]
+	mut complete := true
 	for writer in writers {
-		assert writer.wait()
+		if !writer.wait() { complete = false }
 	}
+	assert complete
 	previous := path + '.1'
 	mut records := map[string]bool{}
 	for slot in [previous, path] {
@@ -67,6 +72,18 @@ fn test_audit_retains_complete_legacy_lines() ! {
 	os.write_file(path, 'interrupted record')!
 	append_audit(path, 'after interruption\n')!
 	assert os.read_file(path)! == 'interrupted record [interrupted]\nafter interruption\n'
+}
+
+fn test_audit_requires_a_private_lock_directory() ! {
+	dir := audit_fixture('public-directory')!
+	defer { os.rmdir_all(dir) or {} }
+	os.chmod(dir, 0o755)!
+	path := os.join_path(dir, 'auth.log')
+	append_audit(path, 'entry\n') or {
+		assert !os.exists(path)
+		return
+	}
+	assert false, 'accepted a publicly accessible audit directory'
 }
 
 fn test_audit_refuses_links_and_preserves_kernel_reporting() ! {

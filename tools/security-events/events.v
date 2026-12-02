@@ -74,7 +74,7 @@ fn (c &Collector) lock_directory(writing bool) !int {
 		return error('cannot open ${c.directory}')
 	}
 	mut info := C.stat{}
-	if C.fstat(dir, &info) != 0 || info.st_uid != C.geteuid() || info.st_mode & 0o022 != 0 {
+	if C.fstat(dir, &info) != 0 || info.st_uid != C.geteuid() || info.st_mode & 0o077 != 0 {
 		C.close(dir)
 		return error("${c.directory} is not root's alone")
 	}

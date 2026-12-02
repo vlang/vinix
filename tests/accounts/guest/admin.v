@@ -51,7 +51,7 @@ fn qualify_auth_log(mut t Test, db accountcore.Database, sam accountcore.User) !
 		'oversized log keeps the newest complete lines in the private previous file')
 	t.check(read_text(log).contains('uid=0 run account-check as root: exit 0') && mode_of(log) == 0o600,
 		'the current file contains the new attributed decision')
-	for path in [log, log + '.1', log + '.lock'] {
+	for path in [log, log + '.1'] {
 		t.check(probe(['read', path], db, sam).output.starts_with('errno'),
 			'an ordinary account cannot read ${path}')
 	}

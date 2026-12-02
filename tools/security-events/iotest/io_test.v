@@ -58,6 +58,10 @@ fn test_status_and_concurrent_flush() ! {
 	log := os.join_path(dir, 'log', 'events.log')
 	first := os.read_file(log)!
 	assert first.split_into_lines().len == 4
+	os.chmod(os.dir(log), 0o755)!
+	assert command(dir, '--status').exit_code != 0
+	assert command(dir, '--flush').exit_code != 0
+	os.chmod(os.dir(log), 0o700)!
 
 	// Simulate interruption after rotation, before the new file was opened.
 	os.rename(log, log + '.1')!
