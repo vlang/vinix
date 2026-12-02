@@ -96,6 +96,13 @@ continue to report their lifecycle outcomes. The authorization audit records
 the actor and outcome. System export includes only the aggregate event counts.
 [Managed OpenSSH verification](../tests/network/managed-ssh/README.md)
 
+The IPv4 trial watchdog writes one outcome for each completed trial under
+`ipv4-trial`. The fixed event kinds count confirmation, explicit cancellation,
+deadline restoration, supersession and restore failure separately. The
+outcome rows omit network settings and fingerprints. The same supervisor
+writes a `service_exited` event with its wait status.
+[Managed IPv4 trial and recovery](managed-ipv4.md#try-a-live-profile-with-automatic-recovery)
+
 The compositor records a signal or nonzero exit when it has the child's
 wait status before sending cleanup signals. A child still running after the
 compositor's request write, response read or shutdown deadline produces

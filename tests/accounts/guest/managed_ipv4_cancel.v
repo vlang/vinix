@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 module main
 
+import desktop.diagnosticlog
 import json2
 
 #include <sys/socket.h>
@@ -114,7 +115,7 @@ fn qualify_managed_ipv4_cancel(mut t Test) ! {
 		return error('authenticated cancellation did not restore the profile: ${accepted.output}')
 	}
 	require_trial_profile('10.0.2.6/28', '10.0.2.3')!
-	wait_for_trial_result(256)!
+	wait_for_trial_result(1, 256, .ipv4_trial_cancelled)!
 	finished := run(status, '', none, none)
 	t.check(finished.status == 0 && finished.output == 'state\tinactive\n',
 		'completed cancellation returns no active trial fingerprint')
@@ -141,12 +142,12 @@ fn qualify_managed_ipv4_cancel(mut t Test) ! {
 		'JSON reports supersession without the stale confirmation fields')
 	refused := run([...direct, active], '', none, none)
 	if refused.status == 0 { return error('cancellation acknowledged a superseded trial') }
-	wait_for_trial_result(512)!
+	wait_for_trial_result(2, 512, .ipv4_trial_superseded)!
 	require_trial_profile('10.0.2.6/28', silent_gateway)!
 
 	disconnected := start_cancel_fixture()!
 	send_trial_record('cancel ${disconnected}')!
-	wait_for_trial_result(256)!
+	wait_for_trial_result(3, 256, .ipv4_trial_cancelled)!
 	require_trial_profile('10.0.2.6/28', silent_gateway)!
 	t.check(read_text('/proc/cmdline') == cmdline, 'cancellation leaves the saved boot options untouched')
 	audit := read_text('/var/log/vinix/auth.log')
@@ -159,6 +160,9 @@ fn qualify_managed_ipv4_cancel(mut t Test) ! {
 		&& audit.contains('uid=${sam.uid} run network-ipv4-profile-trial-status-json: denied')
 		&& !audit.contains(fingerprint), 'status authorization audit records the caller without the fingerprint')
 	t.info('a disconnected requester still rolled back and a superseding profile survived cancellation')
+	require_trial_outcome_counts([diagnosticlog.Count{.service_exited, 3},
+		diagnosticlog.Count{.ipv4_trial_cancelled, 2}, diagnosticlog.Count{.ipv4_trial_superseded, 1}])!
+	t.info('IPv4 journal distinguished explicit cancellation and supersession')
 }
 
 fn scenario_managed_ipv4_cancel(mut t Test) {

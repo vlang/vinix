@@ -3,6 +3,8 @@ module main
 
 import authclient
 import authproto
+import desktop.diagnosticlog
+import json2
 import os
 import time
 
@@ -34,23 +36,28 @@ fn require_trial_profile(address string, gateway string) ! {
 	}
 }
 
-fn wait_for_trial_result(value int) ! {
-	marker := '"kind":"service_exited","component":"ipv4-trial"'
+fn wait_for_trial_result(completed int, value int, outcome diagnosticlog.Kind) ! {
 	deadline := time.sys_mono_now() + 20 * time.second
 	for time.sys_mono_now() < deadline {
 		lines := read_text('/var/log/vinix-diagnostics/events.jsonl').split_into_lines()
-		for line in lines.reverse() {
-			if line.contains(marker) {
-				if (line.ends_with(',"value":${value}}') || line.contains(',"value":${value},"boot_id"'))
-					&& !os.exists(trial_control) {
-					return
-				}
-				break
+			.filter(it.contains('"component":"ipv4-trial"'))
+		if lines.len == completed * 2 && !os.exists(trial_control) {
+			exited := json2.decode[diagnosticlog.Event](lines.last())!
+			result := json2.decode[diagnosticlog.Event](lines[lines.len - 2])!
+			if exited.kind == .service_exited && exited.pid > 0 && exited.value == value
+				&& result.kind == outcome && result.pid == 0 && result.value == 0 {
+				return
 			}
 		}
 		time.sleep(100 * time.millisecond)
 	}
-	return error('IPv4 trial did not report expected exit status ${value}')
+	return error('IPv4 trial did not report ${outcome} and legacy exit status ${value}')
+}
+
+fn require_trial_outcome_counts(expected []diagnosticlog.Count) ! {
+	journal := diagnosticlog.system()!
+	actual := journal.summary(component: 'ipv4-trial')!
+	if actual.events != expected { return error('unexpected IPv4 trial event counts: ${actual.events}') }
 }
 
 fn qualify_managed_ipv4_trial(mut t Test) ! {
@@ -74,7 +81,7 @@ fn qualify_managed_ipv4_trial(mut t Test) ! {
 	}
 	require_trial_profile('10.0.2.30/29', '10.0.2.25')!
 	if _ := gateway_transfer_from('10.0.2.30') { return error('trial unexpectedly reached management endpoint') }
-	wait_for_trial_result(256)!
+	wait_for_trial_result(1, 256, .ipv4_trial_expired)!
 	require_trial_profile('10.0.2.6/28', '10.0.2.3')!
 	gateway_transfer_from('10.0.2.6')!
 	t.info('unconfirmed trial expired and restored actual UDP connectivity')
@@ -98,7 +105,7 @@ fn qualify_managed_ipv4_trial(mut t Test) ! {
 		'only a fresh authorized admin action confirms the trial')
 	accepted := run([...trial_cli, 'ipv4-profile-confirm', fingerprint], alex_password + '\n', db, alex)
 	if accepted.status != 0 { return error('could not confirm reachable trial: ${accepted.output}') }
-	wait_for_trial_result(0)!
+	wait_for_trial_result(2, 0, .ipv4_trial_confirmed)!
 	require_trial_profile('10.0.2.22/29', '10.0.2.18')!
 	gateway_transfer_from('10.0.2.22')!
 	replay := run(['/usr/sbin/vinix-system', 'ipv4', 'profile-confirm', fingerprint], '', none, none)
@@ -115,7 +122,7 @@ fn qualify_managed_ipv4_trial(mut t Test) ! {
 	if newer.status != 0 { return error('cannot apply newer gateway revision: ${newer.output}') }
 	stale_confirm := run(['/usr/sbin/vinix-system', 'ipv4', 'profile-confirm', new_fingerprint], '', none, none)
 	t.check(stale_confirm.status != 0, 'a superseded revision refuses confirmation')
-	wait_for_trial_result(512)!
+	wait_for_trial_result(3, 512, .ipv4_trial_superseded)!
 	require_trial_profile('10.0.2.6/28', silent_gateway)!
 	restored := run(['/usr/sbin/vinix-system', 'ipv4', 'profile-apply', trial_review(boot_ipv4_profile)!,
 		boot_ipv4_profile], '', none, none)
@@ -128,6 +135,10 @@ fn qualify_managed_ipv4_trial(mut t Test) ! {
 		&& audit.contains('uid=${sam.uid} run network-ipv4-profile-confirm: denied'),
 		'authentication audit records trial and confirm with caller identity')
 	t.info('expired trial left the newer gateway revision intact')
+	require_trial_outcome_counts([diagnosticlog.Count{.service_exited, 3},
+		diagnosticlog.Count{.ipv4_trial_confirmed, 1}, diagnosticlog.Count{.ipv4_trial_expired, 1},
+		diagnosticlog.Count{.ipv4_trial_superseded, 1}])!
+	t.info('IPv4 journal distinguished confirmation, expiry and supersession')
 }
 
 fn scenario_managed_ipv4_trial(mut t Test) {

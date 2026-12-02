@@ -16,7 +16,9 @@ recovered fingerprint. A separate trial in the opposite direction expires.
 After reconnecting to the restored address, the fixture checks the exact
 inactive JSON response. The guest independently checks that the authorization
 audit attributed two trials, two JSON status reads and one confirmation to
-the login UID.
+the login UID. The guest verifies separate `ipv4_trial_confirmed` and
+`ipv4_trial_expired` journal records with zero PID and detail, as well as the
+supervisor wait statuses.
 
 ```sh
 v -cc clang -path '@vlib|@vmodules|.|tests/hardware-platform' \

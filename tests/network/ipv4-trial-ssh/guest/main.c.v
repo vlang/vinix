@@ -86,6 +86,10 @@ fn watch_trials(uid int, mut sshd os.Process) ! {
 			marker('IPV4 SSH RESTORED')
 		}
 		if phase == 2 && os.is_file(home + '/finish') {
+			if text.count('"kind":"ipv4_trial_confirmed","component":"ipv4-trial","pid":0,"value":0') != 1
+				|| text.count('"kind":"ipv4_trial_expired","component":"ipv4-trial","pid":0,"value":0') != 1 {
+				return error('missing fixed journal records for confirmation and expiry')
+			}
 			log := os.read_file('/var/log/vinix/auth.log')!
 			if log.count('uid=${uid} run network-ipv4-profile-trial as ${user}: exit 0') != 2
 				|| log.count('uid=${uid} run network-ipv4-profile-confirm as ${user}: exit 0') != 1
@@ -93,6 +97,7 @@ fn watch_trials(uid int, mut sshd os.Process) ! {
 				return error('incorrect audited trial, status or confirmation outcomes')
 			}
 			marker('IPV4 SSH AUDITED uid=${uid} trials=2 status=2 confirmed=1 restored=1')
+			marker('IPV4 SSH OUTCOMES confirmed=1 expired=1')
 			return
 		}
 		time.sleep(100 * time.millisecond)

@@ -147,10 +147,20 @@ Only one trial can run at a time. The watchdog also restores the profile
 when the deadline passes without confirmation. Both restoration paths
 check the exact applied revision. A later profile or gateway change
 supersedes the trial and is preserved. The authentication log records the
-initiating, status, confirming and cancelling administrator commands. System
-diagnostics records an `ipv4-trial` supervisor exit. The wait status
-identifies confirmation (exit 0), restoration (1), supersession (2) or
-restoration failure (3).
+initiating, status, confirming and cancelling administrator commands.
+
+The system journal records each completed trial under `ipv4-trial`. The
+outcome is `ipv4_trial_confirmed`, `ipv4_trial_cancelled` for an early
+restoration, `ipv4_trial_expired` for a successful deadline restoration,
+`ipv4_trial_superseded`, or `ipv4_trial_restore_failed`. Outcome records use
+zero for PID and detail. They omit addresses, routes and fingerprints.
+The supervisor also writes `service_exited` with the wait status for
+confirmation (exit 0), restoration (1), supersession (2) or restore failure (3).
+
+```sh
+vinix-diagnostics export --system --current-boot --component ipv4-trial \
+    --kind ipv4_trial_cancelled
+```
 
 Confirmation keeps the profile active for the current attachment. If the
 watchdog process is killed, use the local console or reboot into the saved

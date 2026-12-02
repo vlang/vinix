@@ -58,14 +58,6 @@ struct Trial {
 	seconds     int
 }
 
-enum TrialResult {
-	confirmed
-	restored
-	superseded
-	restore_failed
-	start_failed
-}
-
 fn trial_address() TrialAddress {
 	mut address := TrialAddress{family: u16(C.AF_UNIX)}
 	unsafe { vmemcpy(&address.path[0], trial_socket.str, trial_socket.len) }
@@ -188,7 +180,10 @@ fn (trial Trial) finish_request(listener int, control int, deadline i64) ?TrialR
 		// A failed early restore leaves the deadline armed. A successful
 		// restore remains final even when the caller has already disconnected.
 		if result == .restore_failed { return none }
-		if result == .restored { C.send(conn, unsafe { &byte }, 1, C.MSG_NOSIGNAL) }
+		if result == .restored {
+			C.send(conn, unsafe { &byte }, 1, C.MSG_NOSIGNAL)
+			return .cancelled
+		}
 		return result
 	}
 	current := read_live_ipv4(control) or { return none }
@@ -257,11 +252,13 @@ fn start_profile_trial(control int, before GatewayState, fingerprint string, raw
 		result := Trial{before, after, fingerprint, seconds}.run(control, listener, channel[1])
 		C.close(channel[1])
 		C.unlink(&char(trial_socket.str))
-		if result != .start_failed {
+		exit_code := result.exit_code()
+		if kind := result.outcome_kind() {
+			diagnosticlog.report_system(diagnosticlog.event(kind, 'ipv4-trial', 0, 0))
 			diagnosticlog.report_system(diagnosticlog.event(.service_exited, 'ipv4-trial',
-				os.getpid(), int(result) << 8))
+				os.getpid(), exit_code << 8))
 		}
-		C._exit(int(result))
+		C._exit(exit_code)
 	}
 	C.close(channel[1])
 	defer { C.close(channel[0]) }
