@@ -79,7 +79,10 @@ fn stage() ! {
 	cmake := overlay + '/usr/bin/cmake'
 	if !os.real_path(cmake).starts_with(overlay + '/') || !os.is_file(cmake) { return error('missing ordinary CMake input') }
 	copy_input(cmake, root + '/bin/cmake', overlay)!
-	os.mkdir_all(root + '/share')!
+	if !os.is_dir(root + '/share') {
+		os.mkdir(root + '/share')!
+		os.chmod(root + '/share', 0o755)!
+	}
 	for name in os.ls(overlay + '/usr/share')! {
 		if name == 'cmake' || name.starts_with('cmake-') {
 			copy_input(overlay + '/usr/share/' + name, root + '/share/' + name, overlay)!

@@ -518,11 +518,8 @@ Both architectures committed/rolled back transactions, reopened the database
 and checked integrity as UID 1000. All fresh-workspace database artifacts had
 hash `fd435e2532e289f73d37c4363ce05638e0bd33156e8e0345b72906c06b86e7d0`.
 The prepared SQLite binaries/runtime come from the existing
-[pinned upstream input build](../packages/sqlite-profile-check.md). These are
-developer reference projects; the package suite separately qualifies WAL and
-application lifecycle workflows. CMake, Node, native x86 build systems and
-production server/SSH/CI workloads retain their own acceptance gates. The later
-CMake acceptance below closes its tested AArch64 reference-project gate.
+[pinned upstream input build](../packages/sqlite-profile-check.md). The package
+suite separately qualifies WAL and application lifecycle workflows.
 
 The maintained [CMake SDK stager](../../tools/development/stage-cmake.v) adds a
 prepared native CMake executable, its module tree and recursively inspected
@@ -560,9 +557,10 @@ and copied runtime pin is
 `e0d2f13520308dadb5acc290783a19018f4b3deb3aea4fc2824b8644b9fb8c1f`.
 The CMake module-tree pin is
 `28e42bb5ce0f2ea9f62fa42d5c2bbe121638ec3e423c0dc29ac81d7f576fa5b2`.
-This qualifies the tested C project and compiler/runtime tuple. Wider CMake
-project and platform support, Node, native x86 build systems and the remaining
-language/IDE/server gates stay open.
+This qualifies the tested C project and compiler/runtime tuple. The
+[x86-64 CMake and Ninja report](cmake.md) records the corresponding reference
+projects and reproducible SDK staging for Alpine's x86-64 toolchain. Wider
+CMake project and platform support retains its own acceptance gates.
 
 The maintained [Go SDK stager](../../tools/development/stage-go.v) imports an
 existing overlay's `usr/lib/go` and ordinary `lib/ld-musl-ARCH.so.1` into a
