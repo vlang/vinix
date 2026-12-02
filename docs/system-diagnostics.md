@@ -872,3 +872,21 @@ The source patch, compiled guest workspaces, commands and serial and QMP
 logs are in `~/.local/state/vinix/section18-filtered-boots.Z0UBgn`. The
 verified sibling `.inventory.json` has SHA-256
 `56684910bbcb1e41824233150f8d42e59c576ab6339ae6fb0f53dd7f6512b397`.
+
+### Component-filtered export qualification
+
+Revision `47ea30f47` passed six native diagnostics and administration test
+files and 15 heap-tracked journal cases. The CLI checks covered missing,
+duplicate and invalid component arguments and the help entry.
+
+AArch64 HVF and x86-64 TCG passed the diagnostics scenario with the
+retained `14021c7db` kernels. The fixture selected an exact component
+alongside kind, boot and inclusive uptime filters, and verified exact
+version 1 counts across active and rotated records. UID 1000 exported its
+session counts and was refused system scope. The JSON omitted component
+names and other private fields, including when the selection was empty.
+
+The source patch, companion journal event schema, kernel pins, guest
+workspaces and logs are in `~/.local/state/vinix/section18-component-export.fV3iM1`.
+The verified sibling `.inventory.json` has SHA-256
+`38e16b92e2801254df08b0c49473b2757bce293f595cde0644bedd830c0c2e89`.

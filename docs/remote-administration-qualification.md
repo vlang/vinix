@@ -71,6 +71,13 @@ and verified that filenames and payloads stayed out of the journal. Both
 architectures passed the packaged OpenSSH transfer regression.
 [File transfer outcome qualification](remote-screen-sharing.md#file-transfer-outcome-qualification)
 
+The private sharing journal also records when the playback worker has
+successfully drained an approved viewer audio clip. The native tests
+verified the fixed metadata and cancellation and worker failure handling.
+Both graphical OpenSSH guests recorded one completion for the clip they
+played and omitted the second clip interrupted by local lock.
+[Viewer audio playback journal qualification](remote-screen-sharing.md#viewer-audio-playback-journal-qualification)
+
 The outbound file offer also passed through packaged OpenSSH on AArch64
 and x86-64. The ordinary account that owned the share downloaded the exact
 binary once with curl. OpenSSH reported filesystem permission denial for the
@@ -160,6 +167,12 @@ Kind and component selection passed on each guest architecture. The
 filters combined with the boot UUID in snapshots and live follow, while
 aggregate export kept its count-only schema and existing permissions.
 [Journal filter qualification](system-diagnostics.md#journal-filter-qualification)
+
+`vinix-diagnostics export --component NAME` counts matching events without
+including the selected component name or private record fields. Both guests
+verified exact matching across retained files, combined filters and the
+ordinary account's journal permissions.
+[Component-filtered export qualification](system-diagnostics.md#component-filtered-export-qualification)
 
 Both guest architectures also observed a blocked process and thread over
 time. They rejected a foreign-owned process and returned no partial report
@@ -333,6 +346,18 @@ namespace-root access, rejected a mounted substitute and reused kernel pressure
 slots across repeated reads. The host lifetime test measured zero retained
 bytes after repeated live Groups sampling and drawing.
 [Activity Monitor group memory qualification](../tests/activity-monitor/README.md#group-memory-charge-qualification)
+
+The Groups view also shows peak charged memory from the verified pressure
+snapshot. Both guests measured memory growth and reclamation and checked
+that the peak stayed available in the leaf and its ancestor after the
+workload exited. UID 1000 read the peak at its real cgroup namespace root.
+[Activity Monitor peak charged memory qualification](../tests/activity-monitor/README.md#group-peak-charged-memory-qualification)
+
+The AArch64 desktop guest installed both published Activity Monitor builds
+after entering graphics mode. The normal sync helper replaced the packaged
+app, and the guest verified the published SHA-256 and version while retaining
+the packaged desktop executable.
+[Activity Monitor live installation qualification](../tests/activity-monitor/live-sync/README.md#qualification)
 
 Activity Monitor reads `memory.high`, `memory.max` and their event counts
 from the same verified pressure snapshot. Both guest architectures
