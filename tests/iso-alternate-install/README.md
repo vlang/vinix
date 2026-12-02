@@ -121,3 +121,23 @@ The archive includes the frozen source inputs, staged signed images, serial
 receipts, firmware settings and both EFI kernel comparisons. The retained
 QCOW2 matches the complete logical test disk. The decoded archive matched
 the retained paths, bytes, types, modes and link targets.
+
+### One-shot installed-slot qualification
+
+Revision `4e7b51156` passed three disk-only boots in QEMU 11.1.3 with
+x86-64 OVMF and TCG. Firmware started `Boot0001`, `Boot0002`, then `Boot0001`.
+The last two boots used the same staged pflash copy. OVMF consumed `BootNext`
+while preserving `BootOrder` as `[1, 2, 0, 3, 4]`. All three boots returned
+fresh receipts matching the signed fixture's release measurements and GPT
+slot identities. The original and candidate retained their independent
+persistent files. The backing QCOW2 and reviewed VARS file kept their
+recorded SHA-256 digests. The fixture also refused a stale fingerprint, the
+occupied output name and a review while `BootNext` was pending.
+
+The native V tests passed and an x86-64 Linux build linked statically. The
+runtime test used QEMU on macOS. The source, firmware and backing inputs,
+serial logs, receipts, and VARS snapshots are preserved in
+`~/.local/state/vinix/section18-uefi-boot-once/boot-once.tar.zst`.
+The archive SHA-256 is `b5d1f0810a5608d86675bed881b386b6e368394868e69df26124ad94f889f2ae`.
+The decoded archive matched the retained paths, bytes, types, modes and
+link targets.
