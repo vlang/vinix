@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (c) 2026 Alexander Medvednikov
 //
-// A polled xHCI driver for USB keyboards and pointers.
+// A polled xHCI driver for USB keyboards, pointers and CDC Ethernet.
 //
 // VirtualBox's arm64 machine has neither PS/2 nor virtio input: its keyboard
 // and tablet are USB devices behind an xHCI controller on PCIe. A PC without
@@ -484,7 +484,8 @@ fn attach(port u32) {
 	if !address_device(mut dev, max_packet) {
 		return
 	}
-	if !control(mut dev, 0x80, 6, 0x0100, 0, 8) {
+	if !control(mut dev, 0x80, 6, 0x0100, 0, 8) || buf_u8(&dev, 0) != 18
+		|| buf_u8(&dev, 1) != 1 {
 		C.kprintf(c'xhci: port %llu: no device descriptor\n', u64(port))
 		return
 	}
@@ -494,17 +495,31 @@ fn attach(port u32) {
 			return
 		}
 	}
-	if !control(mut dev, 0x80, 6, 0x0200, 0, 9) {
-		return
+	if !control(mut dev, 0x80, 6, 0x0100, 0, 18) { return }
+	configurations := buf_u8(&dev, 17)
+	if configurations == 0 || !read_configuration(mut dev, 0) { return }
+	if ecm_probe(mut dev, u64(buf_u16(&dev, 2))) { return }
+	first_hid := xhci_function_cnt
+	take_hid_functions(mut dev, u64(buf_u16(&dev, 2)))
+	if xhci_function_cnt == first_hid && ecm.slot == 0 {
+		for index in u8(1) .. configurations {
+			if !read_configuration(mut dev, index) { break }
+			if ecm_probe(mut dev, u64(buf_u16(&dev, 2))) { return }
+		}
 	}
-	mut total := buf_u16(&dev, 2)
-	if total > 1024 {
-		total = 1024
+}
+
+fn read_configuration(mut dev Device, index u8) bool {
+	descriptor := u16(0x0200) | u16(index)
+	if !control(mut dev, 0x80, 6, descriptor, 0, 9) { return false }
+	total := buf_u16(&dev, 2)
+	if buf_u8(&dev, 0) != 9 || buf_u8(&dev, 1) != 2 || total < 9 || total > 4096 {
+		return false
 	}
-	if !control(mut dev, 0x80, 6, 0x0200, 0, total) {
-		return
-	}
-	take_hid_functions(mut dev, u64(total))
+	// A short, malformed response must not expose bytes from the last read.
+	unsafe { C.memset(voidptr(dev.buf_virt), 0, u64(total)) }
+	return control(mut dev, 0x80, 6, descriptor, 0, total) && buf_u8(&dev, 0) == 9
+		&& buf_u8(&dev, 1) == 2 && buf_u16(&dev, 2) == total && buf_u8(&dev, 5) != 0
 }
 
 // Bring the controller up. Returns false if there is none.
@@ -556,7 +571,12 @@ fn controller_resume(mut core devcore.Device) bool {
 	deadline := now_ns() + 1000000000
 	for katomic.load(&xhci_polling) != 0 && now_ns() < deadline {
 	}
+	if katomic.load(&xhci_polling) != 0 {
+		katomic.store(mut &xhci_stopped, u32(0))
+		return false
+	}
 	xhci_ready = false
+	ecm_stop()
 	forget_keys()
 	xhci_function_cnt = 0
 	release_pages()
@@ -695,6 +715,7 @@ fn start(dev &pci.PCIDevice) bool {
 	for i := 0; i < xhci_function_cnt; i++ {
 		queue_report(mut xhci_functions[i])
 	}
+	ecm_start()
 	barrier()
 	xhci_ready = true
 	start_polling()
@@ -706,6 +727,7 @@ fn handle_event(ev Event) {
 	if event_type(ev) != trb_transfer_event {
 		return
 	}
+	if ecm_event(ev) { return }
 	slot := event_slot(ev)
 	dci := event_endpoint(ev)
 	for i := 0; i < xhci_function_cnt; i++ {
@@ -731,6 +753,7 @@ fn handle_event(ev Event) {
 fn poll() {
 	katomic.store(mut &xhci_polling, u32(1))
 	if katomic.load(&xhci_stopped) == 0 && xhci_ready {
+		ecm_check_port()
 		for {
 			ev := next_event() or { break }
 			handle_event(ev)

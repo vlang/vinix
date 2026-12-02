@@ -81,6 +81,7 @@ pub const driver_apple_wifi = 2
 pub const driver_e1000 = 3
 pub const driver_rtl8169 = 4
 pub const driver_ath10k = 5
+pub const driver_usb_ecm = netcore.driver_usb_ecm
 
 pub struct SockaddrIn {
 pub mut:

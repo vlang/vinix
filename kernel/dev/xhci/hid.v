@@ -106,7 +106,7 @@ fn take_hid_functions(mut dev Device, total u64) {
 			4 {
 				// Interface: class 3 is HID.
 				current = -1
-				if buf_u8(&dev, offset + 5) == 3 && count < candidates.len {
+				if length >= 9 && buf_u8(&dev, offset + 5) == 3 && count < candidates.len {
 					current = count
 					candidates[count] = Candidate{
 						iface:    buf_u8(&dev, offset + 2)
@@ -125,7 +125,7 @@ fn take_hid_functions(mut dev Device, total u64) {
 			5 {
 				// Endpoint: the first interrupt IN one.
 				address := buf_u8(&dev, offset + 2)
-				if current >= 0 && candidates[current].endpoint == 0 && address & 0x80 != 0
+				if length >= 7 && current >= 0 && candidates[current].endpoint == 0 && address & 0x80 != 0
 					&& buf_u8(&dev, offset + 3) & 3 == 3 {
 					candidates[current].endpoint = address & 0x0f
 					candidates[current].packet = buf_u16(&dev, offset + 4) & 0x7ff

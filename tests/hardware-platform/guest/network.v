@@ -60,8 +60,12 @@ fn udp_exchange(port u16, request []u8, mut reply []u8) int {
 
 // One TFTP read request for the probe file, answered with its first block.
 fn tftp_answers() bool {
+	return tftp_file_answers(tftp_file)
+}
+
+fn tftp_file_answers(name string) bool {
 	mut request := [u8(0), 1]
-	request << tftp_file.bytes()
+	request << name.bytes()
 	request << 0
 	request << 'octet'.bytes()
 	request << 0
@@ -70,6 +74,25 @@ fn tftp_answers() bool {
 	// Opcode 3 is data, block 1, then the file.
 	return count >= 4 + tftp_text.len && reply[1] == 3 && reply[3] == 1
 		&& reply[4..4 + tftp_text.len].bytestr() == tftp_text
+}
+
+fn scenario_usb_ethernet(mut t Test) {
+	t.check(network_works(15), 'CDC Ethernet obtains a DHCP lease and exchanges packets')
+	// The extra character makes the request exactly 64 Ethernet bytes, so
+	// QEMU's USB device waits for a separate zero-length packet.
+	t.check(tftp_file_answers(tftp_file + '2'), 'packet-aligned bulk OUT ends with a zero-length packet')
+	log := read_text('/proc/bootlog') or { '' }
+	t.check(log.contains('usb-ecm: Ethernet attached'), 'the USB driver owns the link')
+	t.step('disconnect USB Ethernet')
+	for _ in 0 .. 50 {
+		devices := read_text('/proc/net/dev') or {
+			t.check(false, 'could not read the interface list')
+			return
+		}
+		if net_dev_row(devices, 'eth0').len == 0 { return }
+		sleep_ms(100)
+	}
+	t.check(false, 'removing the USB adapter removes eth0')
 }
 
 // Whether the network works, allowing it `seconds` to come up: the kernel

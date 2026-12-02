@@ -385,6 +385,21 @@ const ec_selftest_actions = [
 
 pub const scenarios = [
 	Scenario{
+		name:     'usb-ethernet'
+		about:    'USB CDC Ethernet over xHCI with DHCP and bidirectional TFTP'
+		arches:   ['aarch64', 'x86_64']
+		qemu:     ['-device', 'qemu-xhci,id=hwusb', '-netdev', 'user,id=hwn0,tftp={state}/tftp',
+			'-device', 'usb-net,id=hwecm,bus=hwusb.0,netdev=hwn0']
+		files:    [tftp_probe, StateFile{path: 'tftp/hwtest-probe2', text: tftp_probe.text}]
+		required: ['HWTEST START usb-ethernet', 'HWTEST PASS usb-ethernet']
+		actions:  [Action{
+			after: 'HWTEST STEP disconnect USB Ethernet'
+			qmp:   '{"execute":"device_del","arguments":{"id":"hwecm"}}'
+		}]
+		events:   ['DEVICE_DELETED']
+		ending:   .poweroff
+	},
+	Scenario{
 		name:     'net-carrier'
 		about:    'production Realtek carrier/DHCP state transitions, then a real lease and packet exchange'
 		arches:   ['x86_64']

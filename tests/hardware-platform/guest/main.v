@@ -42,6 +42,7 @@ fn run_scenario(name string, mut t Test) bool {
 		'devices' { scenario_devices(mut t) }
 		'bootlog' { scenario_bootlog(mut t) }
 		'net-carrier' { scenario_net_carrier(mut t) }
+		'usb-ethernet' { scenario_usb_ethernet(mut t) }
 		'drivers-sleep' { scenario_drivers_sleep(mut t) }
 		'hda-stall' { scenario_hda_stall(mut t) }
 		'virtio-sound-stall' { scenario_virtio_sound_stall(mut t) }

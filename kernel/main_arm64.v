@@ -482,10 +482,10 @@ fn start_pci() {
 	pci.initialise()
 	// What the scan found becomes devices for drivers to be offered.
 	devcore.enumerate_pci()
+	e1000.initialise()
 	if !xhci.initialise() {
 		print('xhci: no USB controller\n')
 	}
-	e1000.initialise()
 }
 
 // What iBoot's tree says of the memory types of physical addresses: in /defaults,
