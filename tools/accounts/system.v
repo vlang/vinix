@@ -10,11 +10,14 @@
 //	vinix-system power off|restart|suspend
 //	vinix-system hostname NAME
 //	vinix-system dns status|review-static|review-dhcp|apply-static|apply-dhcp
+//	vinix-system interfaces
 //	vinix-system ssh status|start|stop|reload
 module main
 
+import json2
 import networkdns
 import networkhosts
+import networkinterfaces
 import networkipv4
 import os
 import sshservice
@@ -108,6 +111,15 @@ fn main() {
 		networkipv4.run(args[1..]) or { fail(err.msg()) }
 		return
 	}
+	if args.len > 0 && args[0] == 'interfaces' {
+		if args.len != 1 { fail('usage: vinix-system interfaces') }
+		inventory := networkinterfaces.read() or {
+			fail(err.msg())
+			return
+		}
+		println(json2.encode(inventory))
+		return
+	}
 	if C.geteuid() != 0 {
 		fail('only root may do this; ask through vinix-auth')
 	}
@@ -163,6 +175,6 @@ fn main() {
 		C.sync()
 		return
 	}
-	eprintln('usage: vinix-system power off|restart|suspend | hostname NAME | hosts COMMAND | dns COMMAND | ipv4 COMMAND | ssh status|start|stop|reload')
+	eprintln('usage: vinix-system power off|restart|suspend | hostname NAME | hosts COMMAND | dns COMMAND | ipv4 COMMAND | interfaces | ssh status|start|stop|reload')
 	exit(2)
 }
