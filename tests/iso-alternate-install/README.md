@@ -42,7 +42,8 @@ The disk-only guests run `vinix-admin updates installed-receipt` under
 UID and GID 1000 with a fresh challenge from the workstation. The verifier
 checks both installed slots, refuses a wrong EFI UUID, stale challenge and
 stale source marker, and compares both installed EFI kernel files with the
-corresponding signed ISO. The disposable signing key stays in temporary
+corresponding signed ISO. Provisioning boots must refuse an installed receipt.
+The disposable signing key stays in temporary
 storage. The `VINIX_SIGNED_SLOT_SOURCE` override identifies the source Git
 repository when the runner is built from an isolated source snapshot.
 [Signed system image tools](../../docs/system-update-review.md)
@@ -70,3 +71,29 @@ Its SHA-256 is `188ecba6c702dc0c0e9136c0a5f4afa560945bbbb397fc0a96f381ac1d036dee
 The archived QCOW2 disk matched the whole logical raw disk through
 `qemu-img compare`. The decoded archive matched the retained workspace's
 bytes, paths, modes, types, and link targets.
+
+### Signed installed-slot qualification
+
+Revision `d60707a9e` passed seven x86-64 UEFI boots on QEMU TCG. The test
+installed reviewed and staged ISO bytes, refused an occupied alternate,
+cut power after the first EFI write, rebooted the original from disk, and
+completed the alternate installation on retry. The workstation verified
+fresh receipts from original recovery, the candidate's disk-only boot and
+the final rollback. It refused a wrong EFI UUID, an old challenge and a
+source marker from the other signed release. Both EFI kernels matched
+their signed image bytes. Candidate operations preserved the original EFI
+and ext2 partitions, both GPT copies and the neighboring data partition.
+
+Both kernel architectures built. The AArch64 optical original, candidate
+and restore regression passed, as did seven native V test files covering
+the update, signature, receipt, admin dispatch and partition code. The
+x86-64 Linux workstation tool linked statically. The installed-slot
+runtime test used x86-64 UEFI.
+
+The complete test workspace is in
+`~/.local/state/vinix/section18-signed-installed-slot/signed-installed.tar.zst`
+with SHA-256 `375b54df248c9961b2e7c0ae8def08050a84d3c5afece5bd76ac6d6ccf2c86ad`.
+The archive includes the frozen source inputs, staged signed images, serial
+receipts, firmware settings and both EFI kernel comparisons. The retained
+QCOW2 matches the complete logical test disk. The decoded archive matched
+the retained paths, bytes, types, modes and link targets.
