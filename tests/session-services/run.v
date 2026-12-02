@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+module main
+
+import hwhost
+import os
+
+fn main() {
+	staged := os.getenv_opt('VINIX_SESSION_GUEST_BIN_DIR') or { 'build/services' }
+	binaries := ['vinix-session', 'vinix-timesync', 'vinix-service-runner'].map(hwhost.RootBinary{
+		source: os.join_path(staged, it)
+		path:   'usr/bin/' + it
+	})
+	suite := hwhost.Suite{
+		name:         'session-services'
+		guest:        'tests/session-services/guest.v'
+		guest_flags:  ['-enable-globals']
+		module_paths: ['.']
+		binaries:     binaries
+		scenarios:    [hwhost.Scenario{
+			name:     'session-services'
+			about:    'standalone session services, retry budget and private diagnostics'
+			arches:   ['aarch64', 'x86_64']
+			required: ['HWTEST START session-services', 'SERVICE CHECK: three failed spawns',
+				'HWTEST PASS session-services']
+			ending:   .running
+			timeout:  90
+		}]
+	}
+	exit(hwhost.run_suite(suite, os.args[1..], @FILE))
+}

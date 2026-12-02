@@ -25,9 +25,11 @@ pub enum Kind {
 	application_exit_timeout
 	service_reload_requested
 	service_reload_failed
+	service_restart_scheduled
+	service_restart_exhausted
 }
 
-const kind_count = int(Kind.service_reload_failed) + 1
+const kind_count = int(Kind.service_restart_exhausted) + 1
 
 pub struct Event {
 pub:

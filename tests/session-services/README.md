@@ -24,5 +24,16 @@ graceful shutdown and cleanup after a killed broker. Including the newly built
 execs `vinix-session` without opening a display. On x86-64, verdicts go to
 `/dev/com1`. A successful boot prints `SESSION SERVICES PASS`.
 
+The fixture also blocks the private service log directory to exercise actual
+spawn failure. It checks two scheduled backoffs, budget exhaustion, and the
+aggregate export without service names. Boot with the production helpers from
+the matching architecture.
+
+```sh
+VINIX_SESSION_GUEST_BIN_DIR=/path/to/built/services \
+    v -path '@vlib|@vmodules|tests/hardware-platform' run tests/session-services/run.v \
+    --arch aarch64 --kernel /path/to/vinix --state-dir /path/to/new-state
+```
+
 The macOS desktop capture at `docs/screenshots/vinix-desktop-recreated.png`
 uses the split executables and shows the real process list.

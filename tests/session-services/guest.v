@@ -2,8 +2,10 @@
 // Boot this as PID 1 with the three static service executables in /usr/bin.
 module main
 
+import desktop.diagnosticlog
 import desktop.sessioncore
 import desktop.sessionipc
+import json2
 import os
 import time
 
@@ -70,6 +72,72 @@ fn wait_gone(pids []int) {
 	panic('service processes survived shutdown: ${pids}')
 }
 
+fn wait_restart_limit() {
+	for _ in 0 .. 100 {
+		record := sessionipc.session_call('services', []) or { '' }
+		for line in record.split_into_lines() {
+			f := sessioncore.fields(line) or { continue }
+			if f.count == 8 && f.values[0] == 'service' && f.values[3].int() == int(sessioncore.ServiceState.failed)
+				&& f.values[4] == '0' && f.values[7] == '3' {
+				return
+			}
+		}
+		time.sleep(20 * time.millisecond)
+	}
+	panic('failed spawns did not exhaust the service retry budget')
+}
+
+fn check_failed_spawn_journal() ! {
+	home := '/root/services-restarts'
+	os.mkdir(home, mode: 0o700)!
+	os.setenv('VINIX_SESSION_RUNTIME', home, true)
+	mut config := sessioncore.Supervisor{count: 1}
+	config.services[0] = sessioncore.Service{
+		name: sessioncore.text('restart-probe')!
+		executable: sessioncore.text('/usr/bin/vinix-timesync')!
+		restart: .on_failure
+		restart_limit: 2
+		restart_delay_ms: 100
+	}
+	config.validate()!
+	sessioncore.save(home + '/.vinix-services', config.encode())!
+	// A non-directory at the private log path makes the broker's real
+	// service launcher fail before it creates a guardian.
+	obstruction := home + '/.vinix-service-logs'
+	os.write_file(obstruction, 'fixture')!
+	broker := sessionipc.session_start_broker(home) or { return error('cannot launch retry fixture') }
+	wait_ready()
+	wait_restart_limit()
+	assert sessionipc.session_call_ok('shutdown', [])
+	mut status := 0
+	assert C.waitpid(broker, &status, 0) == broker && status == 0
+	sessionipc.session_close_control()
+
+	journal := diagnosticlog.session(home)!
+	mut seen := [1]int{}
+	journal.scan(fn [mut seen] (event diagnosticlog.Event) {
+		kind := [
+			diagnosticlog.Kind.service_start_failed, .service_restart_scheduled, .service_start_failed,
+			.service_restart_scheduled, .service_start_failed, .service_restart_exhausted,
+		]!
+		values := [0, 100, 0, 200, 0, 3]!
+		at := seen[0]
+		assert at < kind.len && event.kind == kind[at] && event.value == values[at]
+		assert event.component == 'restart-probe' && event.pid == 0
+		seen[0]++
+	})!
+	assert seen[0] == 6
+	summary := journal.summary()!
+	assert summary.events == [
+		diagnosticlog.Count{.service_start_failed, 3},
+		diagnosticlog.Count{.service_restart_scheduled, 2},
+		diagnosticlog.Count{.service_restart_exhausted, 1},
+	]
+	assert !json2.encode(summary).contains('restart-probe')
+	assert os.read_file(obstruction)! == 'fixture'
+	println('SERVICE CHECK: three failed spawns, 100/200 ms backoff, exhausted budget and private export PASS')
+}
+
 fn main() {
 	$if amd64 {
 		serial := C.open(c'/dev/com1', C.O_WRONLY, 0)
@@ -77,6 +145,7 @@ fn main() {
 		assert C.dup2(serial, 1) == 1 && C.dup2(serial, 2) == 2
 		if serial > 2 { C.close(serial) }
 	}
+	println('HWTEST START session-services')
 	println('SERVICE CHECK: guest init started')
 	for path in ['/run', '/root/services-smoke', '/tmp'] { os.mkdir_all(path)! }
 	for legacy in [false, true] {
@@ -108,6 +177,8 @@ fn main() {
 	sessionipc.session_close_control()
 	wait_gone([runner, clock])
 	println('SERVICE CHECK: broker crash closes the lease and retires the group PASS')
+	check_failed_spawn_journal()!
 	println('SESSION SERVICES PASS')
+	println('HWTEST PASS session-services')
 	for { time.sleep(time.second) }
 }

@@ -252,6 +252,7 @@ fn test_real_service_groups_restart_dependencies_and_broker_crash_cleanup() {
 		service.argument_count = 1
 		s.services[i] = service
 	}
+	s.services[0].restart_limit = 1
 	s.validate() or { panic(err) }
 	config := s.encode()
 	defer { unsafe { config.free() } }
@@ -283,15 +284,18 @@ fn test_real_service_groups_restart_dependencies_and_broker_crash_cleanup() {
 		time.sleep(20 * time.millisecond)
 	}
 	assert next[0] > 0 && next[0] != first[0] && next[1] > 0 && next[1] != first[1]
-	assert sessionipc.session_call_ok('service.enable', ['0', '0'])
+	C.kill(next[0], C.SIGKILL)
 	for _ in 0 .. 100 {
 		if session_test_service_pids() == [0, 0]! { break }
 		time.sleep(20 * time.millisecond)
 	}
 	assert session_test_service_pids() == [0, 0]!
+	assert sessionipc.session_call_ok('service.enable', ['0', '0'])
 	journal := diagnosticlog.session(base)!
 	summary := journal.summary()!
-	assert summary.events.contains(diagnosticlog.Count{kind: .process_crash, count: 1})
+	assert summary.events.contains(diagnosticlog.Count{kind: .process_crash, count: 2})
+	assert summary.events.contains(diagnosticlog.Count{kind: .service_restart_scheduled, count: 1})
+	assert summary.events.contains(diagnosticlog.Count{kind: .service_restart_exhausted, count: 1})
 	assert sessionipc.session_call_ok('service.enable', ['0', '1'])
 	for _ in 0 .. 100 {
 		next = session_test_service_pids()

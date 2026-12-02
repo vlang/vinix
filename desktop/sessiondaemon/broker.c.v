@@ -244,6 +244,20 @@ fn (mut daemon SessionDaemon) serve_request(client int, peer sessionipc.SessionC
 	return sent
 }
 
+fn (daemon &SessionDaemon) report_service_restart(service &sessioncore.Service, outcome sessioncore.RestartOutcome, pid int, now i64) {
+	match outcome {
+		.no_restart {}
+		.scheduled {
+			daemon.diagnostics.report(diagnosticlog.event(.service_restart_scheduled, service.name.str(),
+				pid, int(service.deadline - now)))
+		}
+		.exhausted {
+			daemon.diagnostics.report(diagnosticlog.event(.service_restart_exhausted, service.name.str(),
+				pid, service.failures))
+		}
+	}
+}
+
 fn (mut daemon SessionDaemon) services_tick() {
 	// Runtime process ownership is kept separate from the dependency policy.
 	now := sessionipc.monotonic_millis()
@@ -300,7 +314,8 @@ fn (mut daemon SessionDaemon) services_tick() {
 				}
 			}
 			daemon.diagnostics.report(diagnosticlog.event(.service_exited, service.name.str(), pid, status))
-			daemon.supervisor.exited(i, status, now)
+			outcome := daemon.supervisor.exited(i, status, now)
+			daemon.report_service_restart(service, outcome, pid, now)
 		}
 	}
 	commands := daemon.supervisor.tick(now)
@@ -316,11 +331,12 @@ fn (mut daemon SessionDaemon) services_tick() {
 			.start {
 				process := serviceprocess.start(service, daemon.home)
 				daemon.service_leases[command.index] = process.lease
-				daemon.supervisor.started(command.index, process.pid, now)
+				outcome := daemon.supervisor.started(command.index, process.pid, now)
 				if process.pid > 0 {
 					daemon.diagnostics.report(diagnosticlog.event(.service_started, service.name.str(), process.pid, 0))
 				} else {
 					daemon.diagnostics.report(diagnosticlog.event(.service_start_failed, service.name.str(), 0, 0))
+					daemon.report_service_restart(service, outcome, 0, now)
 				}
 			}
 		}

@@ -28,6 +28,13 @@ as seen by the supervisor. A `service_started` record means that its
 guardian was spawned, and a `service_stop_timeout` means that supervision
 escalated from termination to killing its process group.
 
+For session services, `service_restart_scheduled` gives the backoff in
+milliseconds. `service_restart_exhausted` gives the count of exits and
+spawn failures that exhausted the budget. The PID is zero when the guardian
+could not start.
+One minute of actual running time replenishes the automatic restart budget.
+An intentional stop leaves no restart event.
+
 Root's `/var/log/vinix-diagnostics` records the start of desktop boot,
 graphical manager startup failures and abnormal greeter/compositor exits.
 The boot helper observes the console entering graphics mode. It reports

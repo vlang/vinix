@@ -42,7 +42,7 @@ fn test_provider_crash_stops_consumer_and_bounds_restarts() {
 		_ = s.tick(1000 + i)
 		s.started(i, 10 + i, 1000 + i)
 	}
-	s.exited(0, 9, 2000)
+	assert s.exited(0, 9, 2000) == .scheduled
 	commands := s.tick(2001)
 	assert commands.count == 1 && commands.items[0].index == 2
 	assert s.services[0].state == .backoff && s.services[0].deadline == 3000
@@ -52,10 +52,37 @@ fn test_provider_crash_stops_consumer_and_bounds_restarts() {
 	s.services[0].restart_limit = 1
 	_ = s.tick(3000)
 	s.started(0, 20, 3000)
-	s.exited(0, 9, 3001)
+	assert s.exited(0, 9, 3001) == .exhausted
 	assert s.services[0].state == .failed
 	s.enable(0, true) or { panic(err) }
 	assert s.services[0].failures == 0 && s.services[0].state == .stopped
+}
+
+fn test_failed_spawns_after_uptime_threshold_exhaust_restart_limit() {
+	mut s := services_fixture()
+	s.services[0].restart_limit = 2
+	assert s.tick(120_000).items[0] == ServiceCommand{0, .start}
+	assert s.started(0, 0, 120_000) == .scheduled
+	assert s.services[0].deadline == 121_000
+	assert s.tick(120_999).count == 0
+	assert s.tick(121_000).items[0] == ServiceCommand{0, .start}
+	assert s.started(0, 0, 121_000) == .scheduled
+	assert s.services[0].deadline == 123_000
+	assert s.tick(123_000).items[0] == ServiceCommand{0, .start}
+	assert s.started(0, 0, 123_000) == .exhausted
+	assert s.services[0].failures == 3 && s.services[0].state == .failed
+	assert s.tick(124_000).count == 0
+}
+
+fn test_a_running_service_recovers_its_budget_after_a_minute() {
+	mut s := services_fixture()
+	s.services[0].restart_limit = 1
+	assert s.tick(120_000).items[0] == ServiceCommand{0, .start}
+	assert s.started(0, 0, 120_000) == .scheduled
+	assert s.tick(121_000).items[0] == ServiceCommand{0, .start}
+	assert s.started(0, 20, 121_000) == .no_restart
+	assert s.exited(0, 256, 181_000) == .scheduled
+	assert s.services[0].failures == 1 && s.services[0].deadline == 182_000
 }
 
 fn test_invalid_graph_and_stop_timeout() {

@@ -9,6 +9,12 @@ pub enum Restart {
 	always
 }
 
+pub enum RestartOutcome {
+	no_restart
+	scheduled
+	exhausted
+}
+
 pub enum ServiceState {
 	stopped
 	starting
@@ -162,41 +168,43 @@ pub fn (mut s Supervisor) tick(now i64) ServiceCommands {
 	return result
 }
 
-pub fn (mut s Supervisor) started(index int, pid int, now i64) {
-	if index < 0 || index >= s.count || s.services[index].state != .starting { return }
+pub fn (mut s Supervisor) started(index int, pid int, now i64) RestartOutcome {
+	if index < 0 || index >= s.count || s.services[index].state != .starting { return .no_restart }
 	if pid <= 0 {
-		s.exited(index, 127, now)
-		return
+		return s.exited(index, 127, now)
 	}
 	s.services[index].pid = pid
 	s.services[index].state = .running
 	s.services[index].started_at = now
+	return .no_restart
 }
 
-pub fn (mut s Supervisor) exited(index int, status int, now i64) {
-	if index < 0 || index >= s.count { return }
+pub fn (mut s Supervisor) exited(index int, status int, now i64) RestartOutcome {
+	if index < 0 || index >= s.count { return .no_restart }
 	intentional := s.services[index].state == .stopping
+	was_running := s.services[index].state == .running
 	s.services[index].pid = 0
 	s.services[index].exit_status = status
 	if s.stopping || !s.services[index].requested() || intentional {
 		s.services[index].state = .stopped
 		s.services[index].deadline = now
-		return
+		return .no_restart
 	}
 	if s.services[index].restart == .never || (s.services[index].restart == .on_failure && status == 0) {
 		s.services[index].state = .failed
-		return
+		return .no_restart
 	}
-	if now - s.services[index].started_at >= 60000 { s.services[index].failures = 0 }
+	if was_running && now - s.services[index].started_at >= 60000 { s.services[index].failures = 0 }
 	s.services[index].failures++
 	if s.services[index].failures > s.services[index].restart_limit {
 		s.services[index].state = .failed
-		return
+		return .exhausted
 	}
 	shift := if s.services[index].failures > 6 { 6 } else { s.services[index].failures - 1 }
 	delay := s.services[index].restart_delay_ms * (i64(1) << shift)
 	s.services[index].deadline = now + if delay > 60000 { i64(60000) } else { delay }
 	s.services[index].state = .backoff
+	return .scheduled
 }
 
 pub fn (mut s Supervisor) enable(index int, enabled bool) ! {
