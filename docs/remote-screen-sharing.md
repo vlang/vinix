@@ -410,3 +410,26 @@ standard wrapper ran out of disk scratch space. The source patch, input
 hashes and logs are in `~/.local/state/vinix/section18-share-transfer-audit.7RSd6W`.
 The verified sibling `.inventory.json` has SHA-256
 `04a8a566aaae3f2bbe5c9786eb6a38452a69cc7d465444cac8d353ceb36a9d9d`.
+
+### Transfer cancellation journal qualification
+
+Revision `c165a2727` passed all ten headless compositor cases. The tests
+used the panel controls to cancel a pending Extended Clipboard send, an
+in-progress download, an unsaved incoming file and a waiting audio
+grant. Each action contributed one record and repeating it added no
+records. Remote input and automatic cleanup left the cancellation counts
+unchanged. The private records used mode `0600`, the fixed
+`screen-share` component and zero PID and numeric detail. Tests checked
+that private text and file details stayed out of records and aggregate
+export.
+
+All 15 native RFB transport tests, 15 manual-free journal tests and the
+legacy event compatibility test passed. The existing transport scenario
+passed on AArch64 HVF and x86-64 TCG with the retained screen-sharing
+kernels. Both guests exercised clipboard and audio revocation, then
+powered off.
+
+The commands, source patch, input hashes, compiled guest workspaces and
+logs are in `~/.local/state/vinix/section18-share-cancellation-journal.8dNKm9`.
+The verified sibling `.inventory.json` has SHA-256
+`25b99bf5e180a4110d45ea9f4f6d04bd6ee0d1b050c04829d02e69c0471c0b78`.
