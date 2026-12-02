@@ -108,6 +108,8 @@ Use `vinix-diagnostics inspect PID --thread TID` to inspect a specific thread.
 `vinix-admin diagnostics stack PID` prints a private user-stack sample.
 Use `vinix-diagnostics stack PID --thread TID` to sample a specific thread.
 `vinix-admin diagnostics failures` lists recent signal deaths and nonzero exits.
+`vinix-admin diagnostics export-failures` exports shareable counts from the
+same caller-scoped exit records.
 `vinix-admin diagnostics crashes` reads retained user stacks for fatal CPU faults.
 [Process and thread diagnostics](system-diagnostics.md#inspect-a-process-or-thread)
 

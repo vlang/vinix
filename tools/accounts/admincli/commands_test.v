@@ -23,7 +23,8 @@ fn test_only_a_discoverable_command_with_the_right_arity_is_admitted() ! {
 		['diagnostics', 'desktop-health-receipt'], ['diagnostics', 'desktop-health-receipt', 'challenge', '1000'],
 		['diagnostics', 'observe', '1'], ['diagnostics', 'observe', '1', '2', '3'],
 		['diagnostics', 'stack'], ['diagnostics', 'stack', '1', '--thread', '2'],
-		['diagnostics', 'failures', '--system'], ['diagnostics', 'crashes', '42'],
+		['diagnostics', 'failures', '--system'], ['diagnostics', 'export-failures', '--system'],
+		['diagnostics', 'crashes', '42'],
 		['services', 'start'], ['services', 'stop', 'owner', 'name'], ['services', 'logs', 'clock-sync']] {
 		find(args) or { continue }
 		assert false, 'accepted ${args}'
@@ -42,7 +43,7 @@ fn test_process_inspection_runs_with_the_callers_credentials() ! {
 	observation := find(['diagnostics', 'observe', '42', '3'])!
 	assert observation.program == '/usr/bin/vinix-diagnostics'
 	assert observation.argv(['42', '3'], false) == ['observe', '42', '3']
-	for verb in ['failures', 'crashes'] {
+	for verb in ['failures', 'export-failures', 'crashes'] {
 		command := find(['diagnostics', verb])!
 		assert command.program == '/usr/bin/vinix-diagnostics'
 		assert command.argv([], false) == [verb]

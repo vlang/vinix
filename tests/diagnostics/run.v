@@ -40,9 +40,9 @@ fn main() {
 			timeout:  if binaries.len == 0 { 35 } else { 90 }
 		}, hwhost.Scenario{
 			name:     'process-diagnostics'
-			about:    'UID-scoped task snapshots, stacks, failures and retained crash stacks with aggregate journal privacy'
+			about:    'UID-scoped task snapshots, stacks, failures, failure export and retained crash stacks'
 			arches:   ['aarch64', 'x86_64']
-		required: ['HWTEST START process-diagnostics', 'HWTEST OBSERVE STACK PASS',
+		required: ['HWTEST START process-diagnostics', 'HWTEST EXIT EXPORT PASS', 'HWTEST OBSERVE STACK PASS',
 			'HWTEST CRASH STACK PASS', 'HWTEST PASS process-diagnostics']
 			ending:   .poweroff
 			timeout:  60

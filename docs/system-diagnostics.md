@@ -271,6 +271,20 @@ current boot and filters the snapshot using the caller's process-inspection
 permissions. A signal can reflect an intentional stop by another process.
 Only the local command's output contains this report.
 
+### Export process failure counts
+
+```sh
+vinix-admin diagnostics export-failures
+vinix-diagnostics export-failures --uptime-from-ms 12000 --uptime-to-ms 18000
+```
+
+The version 1 JSON contains the total `nonzero_exits` and a `signal_deaths`
+list with counts by signal number. The command uses the caller's existing
+process-inspection permissions and the current boot's retained exit ring.
+The direct command accepts either or both inclusive uptime bounds in decimal
+milliseconds. The administrative alias summarizes all accessible retained
+exits. The export contains only counts and signal numbers.
+
 ### Read retained user crash stacks
 
 ```sh

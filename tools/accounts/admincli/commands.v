@@ -99,6 +99,7 @@ pub const commands = [
 	Command{'diagnostics', 'observe', ['PID', 'SECONDS'], '/usr/bin/vinix-diagnostics', ['observe'], false},
 	Command{'diagnostics', 'stack', ['PID'], '/usr/bin/vinix-diagnostics', ['stack'], false},
 	Command{'diagnostics', 'failures', [], '/usr/bin/vinix-diagnostics', ['failures'], false},
+	Command{'diagnostics', 'export-failures', [], '/usr/bin/vinix-diagnostics', ['export-failures'], false},
 	Command{'diagnostics', 'crashes', [], '/usr/bin/vinix-diagnostics', ['crashes'], false},
 ]
 

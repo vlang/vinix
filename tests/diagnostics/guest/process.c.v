@@ -303,10 +303,14 @@ fn ordinary_process_inspection(foreign int, foreign_crash int) !int {
 	if help.exit_code != 0 || !help.output.contains('diagnostics inspect PID')
 		|| !help.output.contains('diagnostics observe PID SECONDS') || !help.output.contains('diagnostics stack PID')
 		|| !help.output.contains('diagnostics follow SECONDS')
-		|| !help.output.contains('diagnostics failures') {
+		|| !help.output.contains('diagnostics failures') || !help.output.contains('diagnostics export-failures') {
 		return error('administrative help does not list task inspection')
 	}
 	os.setenv('HOME', private_home, true)
+	initial_failures := failure_summary(run(program, ['export-failures']))!
+	if initial_failures.nonzero_exits != 0 || initial_failures.signal_deaths.len != 0 {
+		return error('ordinary failure export exposed earlier privileged process exits')
+	}
 	before := run(program, ['export'])
 	if before.exit_code != 0 { return error('could not read initial diagnostics summary') }
 	check_denied(admin, ['diagnostics', 'inspect', '1'])!
@@ -337,6 +341,10 @@ fn test_process_guest() ! {
 		|| crashes.crashes[0].pid == private_crash {
 		return error('retained crash eligibility differs for privileged reader')
 	}
+	privileged_failures := failure_summary(run(program, ['export-failures']))!
+	if privileged_failures.nonzero_exits < 1 || privileged_failures.deaths(crash_signal()) < 1 {
+		return error('root failure export omitted privileged process exits')
+	}
 	mut summary := [2]i32{}
 	if C.pipe(&summary[0]) != 0 { return error('could not open inspection summary pipe') }
 	pid := C.fork()
@@ -360,6 +368,7 @@ fn test_process_guest() ! {
 	if C.read(summary[0], &frames, sizeof(frames)) != sizeof(frames) || frames !in 1 .. 17 {
 		return error('ordinary inspection worker did not return its crash count')
 	}
+	report('HWTEST EXIT EXPORT PASS counts-only current-boot output with UID filtering and inclusive uptime bounds')
 	report('HWTEST OBSERVE STACK PASS process-and-thread frames matched procfs and no partial report after revocation')
 	report('HWTEST CRASH STACK PASS frames=${frames} signal=${crash_signal()}')
 }
