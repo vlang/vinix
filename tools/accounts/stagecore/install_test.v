@@ -50,8 +50,8 @@ fn replace(phase string) ! {
 	}
 }
 
-fn short_write(fd int, data voidptr, count usize) isize { return C.write(fd, data, if count > 3 { 3 } else { count }) }
-fn refuse_write(_ int, _ voidptr, _ usize) isize { return 0 }
+fn short_write(fd int, data voidptr, count uint) int { return C.write(fd, data, if count > 3 { 3 } else { count }) }
+fn refuse_write(_ int, _ voidptr, _ uint) int { return 0 }
 fn refuse_flush(_ int) int { return -1 }
 fn refuse_directory_flush(fd int) int {
 	mut info := C.stat{}

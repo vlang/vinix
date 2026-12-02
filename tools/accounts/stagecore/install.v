@@ -59,12 +59,12 @@ pub fn (installer &Installer) check() ! {
 }
 
 fn no_checkpoint(_ string) ! {}
-fn write_bytes(fd int, data voidptr, size usize) isize { return C.write(fd, data, size) }
+fn write_bytes(fd int, data voidptr, size uint) int { return C.write(fd, data, size) }
 fn flush(fd int) int { return C.fsync(fd) }
 
 struct InstallOptions {
 	checkpoint fn (string) ! = no_checkpoint
-	write fn (int, voidptr, usize) isize = write_bytes
+	write fn (int, voidptr, uint) int = write_bytes
 	flush fn (int) int = flush
 }
 
@@ -169,7 +169,7 @@ fn (installer &Installer) put_with(source string, relative string, mode u32, opt
 	defer { unsafe { data.free() } }
 	mut sent := 0
 	for sent < data.len {
-		written := options.write(fd, unsafe { &data[sent] }, usize(data.len - sent))
+		written := options.write(fd, unsafe { &data[sent] }, uint(data.len - sent))
 		if written < 0 && C.errno == C.EINTR { continue }
 		if written <= 0 || written > data.len - sent { return error('cannot write staged account tool') }
 		sent += int(written)
