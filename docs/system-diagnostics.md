@@ -136,7 +136,8 @@ The walk is best effort and may stop early when the program omits frame
 pointers or a frame is unreadable. The command prints to the caller's output
 and keeps the addresses out of journal records and aggregate export. Use the
 offline symbolizer with the map and exact ELF bytes from the sampled process
-to resolve addresses to function names and offsets.
+to resolve addresses to function names and offsets. With embedded DWARF,
+`--source-lines` adds file, line and column.
 [Kernel stack sampling](../tests/process-inspection/README.md#blocked-user-stack-samples) · [Offline symbolization](user-stack-symbolization.md)
 
 ### Review recent process failures

@@ -2966,6 +2966,9 @@ records the native workflows and the remaining acceptance gates.
   the desktop inside Vinix. [Native ARM64 kernel builds](tests/development/native-kernel.md#reproducible-builds-with-the-staged-compiler)
   produced byte-identical ELFs in two ordinary-account workspaces. Both
   originals booted with their debug information intact.
+  An [installed ARM64 build](tests/development/installed-system.md) compiled
+  and tested the shipped `lscpu` as UID/GID 1000 and ran the same executable
+  after a second boot from the installed disk.
 - [ ] Qualify C/C++/V, Python, JavaScript/TypeScript, Rust, Go, Java and other
   reference toolchains, package managers, debuggers, IDEs and build systems.
   [Native Node.js, TypeScript and offline npm](tests/development/node.md)
@@ -2975,14 +2978,18 @@ records the native workflows and the remaining acceptance gates.
   [Native CMake and Ninja](tests/development/cmake.md#2-december-2026-x86-64-qualification)
   built and ran the same C project in two fresh x86-64 workspaces with
   matching executables and readbacks.
+  [Native OpenJDK](tests/development/java.md#2-december-2026-x86-64-qualification)
+  compiled, packaged and ran a Java project twice on x86-64 with matching
+  artifacts and administrator-scoped JIT approval and revocation.
 - [ ] Complete tracing/debugging interfaces, core dumps, symbols, profiling,
   process stack sampling and hang/crash reports without bypassing authorization.
   Both native architectures passed authorized
   [blocked-syscall snapshots](tests/process-inspection/README.md#blocked-syscall-snapshots)
   and [blocked user-stack samples](tests/process-inspection/README.md#blocked-user-stack-samples)
   for processes and individual threads.
-  [Offline symbolization](docs/user-stack-symbolization.md#qualification) resolved
-  saved instruction addresses to function names for PIE fixtures on both architectures.
+  [Offline symbolization](docs/user-stack-symbolization.md#qualification)
+  resolved saved instruction addresses to function names and source locations
+  from pinned PIE fixtures on both architectures.
 - [ ] Finish namespaces, resource groups, overlay storage and security semantics
   needed by OCI containers; qualify a mainstream runtime and rootless workflows.
   Both native architectures passed
