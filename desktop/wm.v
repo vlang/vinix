@@ -1471,7 +1471,8 @@ fn (d &Desktop) app_pointer_changed(window_index int) bool {
 // idle desktop is just the wallpaper and its icons.
 fn (d &Desktop) shortcut_elements() []ui2.Element {
 	mut out := frame_elements(available_apps.len)
-	rows := shortcut_rows_for_height(d.canvas.height, d.taskbar_height())
+	rows := d.shortcut_rows()
+	top := d.shortcut_grid_top()
 	mut visible_slot := 0
 	for slot in 0 .. available_apps.len {
 		app_index := d.shortcut_app_at_slot(slot)
@@ -1490,7 +1491,7 @@ fn (d &Desktop) shortcut_elements() []ui2.Element {
 		row := visible_slot % rows
 		visible_slot++
 		x := shortcut_left + column * (shortcut_width + shortcut_gap)
-		y := shortcut_top + row * (shortcut_height + shortcut_gap)
+		y := top + row * (shortcut_height + shortcut_gap)
 		icon_x := (shortcut_width - shortcut_icon) / 2
 		mut shortcut_children := frame_elements(2)
 		shortcut_children << ui2.button_with_image('', '', factory.icon, ui2.rect(f64(icon_x), 10, f64(shortcut_icon), f64(shortcut_icon)), ui2.BoxStyle{
@@ -1513,12 +1514,14 @@ fn (d &Desktop) shortcut_elements() []ui2.Element {
 	return out
 }
 
-// Shortcuts fill the usable height, then continue in another column. The
-// Eight fit in one column on a MacBook's 720 logical pixels; the ninth begins
-// a second column. A deliberately short display still keeps every utility
-// above the taskbar.
-fn shortcut_rows_for_height(height int, bar_height int) int {
-	usable := height - bar_height - shortcut_top
+fn (d &Desktop) shortcut_grid_top() int {
+	return if d.compact_taskbar() { wallpaper_build_top + wallpaper_build_height + 4 } else { shortcut_top }
+}
+
+// Shortcuts fill the height between the top inset and the taskbar, then
+// continue in another column.
+fn (d &Desktop) shortcut_rows() int {
+	usable := d.canvas.height - d.taskbar_height() - d.shortcut_grid_top()
 	mut rows := usable / (shortcut_height + shortcut_gap)
 	if rows < 1 {
 		rows = 1
@@ -1647,15 +1650,19 @@ fn (d &Desktop) taskbar_padding() int {
 	return if d.compact_taskbar() { 4 } else { taskbar_padding }
 }
 
-// The build stamp belongs to the wallpaper, below every application window.
+const wallpaper_build_top = 10
+const wallpaper_build_height = 36
+
+// The build stamp sits above the shortcut grid in the wallpaper layer.
 fn (d &Desktop) wallpaper_build_element() ui2.Element {
-	width := if d.canvas.width - 24 < taskbar_build_width { d.canvas.width - 24 } else { taskbar_build_width }
-	return ui2.view('desktop.build', ui2.rect(f64(d.canvas.width - width - 12), 10, f64(width), 36),
+	available_width := d.canvas.width - 2 * shortcut_left
+	width := if available_width < taskbar_build_width { available_width } else { taskbar_build_width }
+	return ui2.view('desktop.build', ui2.rect(shortcut_left, wallpaper_build_top, f64(width), wallpaper_build_height),
 		ui2.BoxStyle{ transparent: true }, [
 		ui2.label('build.time', d.taskbar_build_time, ui2.rect(0, 0, f64(width), 18),
-			ui2.TextStyle{ color: d.theme().shortcut_label, size: 12, align: .right }),
+			ui2.TextStyle{ color: d.theme().shortcut_label, size: 12, align: .left, shadow: true }),
 		ui2.label('build.date', d.taskbar_build_date, ui2.rect(0, 18, f64(width), 16),
-			ui2.TextStyle{ color: d.theme().shortcut_label, size: 11, align: .right }),
+			ui2.TextStyle{ color: d.theme().shortcut_label, size: 11, align: .left, shadow: true }),
 	])
 }
 

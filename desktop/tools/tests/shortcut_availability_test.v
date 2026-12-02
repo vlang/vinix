@@ -16,14 +16,17 @@ fn test_shortcuts_only_render_installed_apps_without_gaps_or_changed_actions() {
 	defer {
 		for icon in icons { free_tree(icon) }
 	}
-	rows := shortcut_rows_for_height(desktop.canvas.height, desktop.taskbar_height())
+	rows := desktop.shortcut_rows()
+	top := desktop.shortcut_grid_top()
+	assert desktop.shortcut_slot_at(shortcut_left, top - 1) == none
 	assert desktop.shortcut_order_slot_for_visible_slot(-1) == -1
 	mut visible := 0
 	for slot, index in desktop.shortcut_order {
 		if !available_apps[index].shortcut_available() { continue }
 		assert icons[visible].id == app_shortcut_actions[index]
 		assert icons[visible].frame.x == f64(shortcut_left + visible / rows * (shortcut_width + shortcut_gap))
-		assert icons[visible].frame.y == f64(shortcut_top + visible % rows * (shortcut_height + shortcut_gap))
+		assert icons[visible].frame.y == f64(top + visible % rows * (shortcut_height + shortcut_gap))
+		assert (desktop.shortcut_slot_at(int(icons[visible].frame.x), int(icons[visible].frame.y)) or { -1 }) == visible
 		assert desktop.shortcut_order_slot_for_visible_slot(visible) == slot
 		visible++
 	}
@@ -55,9 +58,10 @@ fn test_shortcut_drag_uses_visible_positions_and_keeps_uninstalled_order_entries
 	defer { unsafe { desktop.shortcut_order.free() } }
 	target := desktop.shortcut_order_slot_for_visible_slot(3)
 	assert target >= 3
-	assert desktop.begin_shortcut_press(app_shortcut_actions[0], shortcut_left + 2, shortcut_top + 2)
+	top := desktop.shortcut_grid_top()
+	assert desktop.begin_shortcut_press(app_shortcut_actions[0], shortcut_left + 2, top + 2)
 	assert (desktop.finish_shortcut_press_in(root, app_shortcut_actions[0], shortcut_left + 2,
-		shortcut_top + 3 * (shortcut_height + shortcut_gap) + 2) or { -1 }) == -1
+		top + 3 * (shortcut_height + shortcut_gap) + 2) or { -1 }) == -1
 	assert desktop.shortcut_slot_for_app(0) == target
 	assert desktop.shortcut_order.len == available_apps.len
 	loaded := load_shortcut_order(root)

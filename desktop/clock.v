@@ -221,8 +221,7 @@ fn (d &Desktop) taskbar_clock_strings_at(seconds i64) (string, string) {
 	return time_text, date_text
 }
 
-// The executable's modification time records when this binary was built, even
-// when a cached build is reused. Display it in the live clock's time zone.
+// Display the build timestamp in the live clock's time zone.
 fn (d &Desktop) taskbar_build_strings_at(seconds i64, gpu_driver_enabled bool) (string, string) {
 	if seconds <= 0 {
 		return tr_fill('clock.built', '--:--'), tr('clock.date_unavailable').clone()

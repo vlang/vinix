@@ -164,16 +164,17 @@ fn (d &Desktop) shortcut_slot_for_app(app_index int) int {
 	return app_index
 }
 
-fn shortcut_slot_at(x int, y int, screen_height int, bar_height int) ?int {
-	if available_apps.len == 0 || x < shortcut_left || y < shortcut_top
-		|| y >= screen_height - bar_height {
+fn (d &Desktop) shortcut_slot_at(x int, y int) ?int {
+	top := d.shortcut_grid_top()
+	if available_apps.len == 0 || x < shortcut_left || y < top
+		|| y >= d.canvas.height - d.taskbar_height() {
 		return none
 	}
-	rows := shortcut_rows_for_height(screen_height, bar_height)
+	rows := d.shortcut_rows()
 	cell_width := shortcut_width + shortcut_gap
 	cell_height := shortcut_height + shortcut_gap
 	column := (x - shortcut_left) / cell_width
-	row := (y - shortcut_top) / cell_height
+	row := (y - top) / cell_height
 	if column < 0 || row < 0 || row >= rows {
 		return none
 	}
@@ -218,7 +219,7 @@ fn (mut d Desktop) update_shortcut_drag(x int, y int) {
 		}
 		d.shortcut_press.dragging = true
 	}
-	visible_target := shortcut_slot_at(x, y, d.canvas.height, d.taskbar_height()) or { return }
+	visible_target := d.shortcut_slot_at(x, y) or { return }
 	target := d.shortcut_order_slot_for_visible_slot(visible_target)
 	from := d.shortcut_slot_for_app(d.shortcut_press.app_index)
 	if from < 0 || target < 0 || target == from {

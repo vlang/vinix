@@ -948,8 +948,8 @@ fn test_available_utility_applications_and_shortcut_layouts() {
 	assert app_start_jump_actions.len == available_apps.len
 	assert app_shortcut_actions.len == available_apps.len
 	assert taskbar_pin_actions.len == available_apps.len
-	assert shortcut_rows_for_height(720, taskbar_height) == 8
-	assert shortcut_rows_for_height(600, taskbar_height) == 6
+	assert (Desktop{ canvas: Canvas{ height: 720 } }).shortcut_rows() == 7
+	assert (Desktop{ canvas: Canvas{ height: 600 } }).shortcut_rows() == 6
 }
 
 fn test_dota2_search_and_taskbar_pin_preserve_app_identity() {
@@ -1255,8 +1255,10 @@ fn test_taskbar_keeps_a_bottom_right_clock_and_open_windows() {
 	build_date := utility_element_named(build_stamp, 'build.date') or { panic('missing desktop build date') }
 	assert build_time.text.starts_with('Built ')
 	assert build_date.text.len > 0
-	assert int(build_stamp.frame.x + build_stamp.frame.width) == desktop.canvas.width - 12
-	assert build_stamp.frame.y < 20
+	assert build_stamp.frame.x == shortcut_left
+	assert build_stamp.frame.y == wallpaper_build_top
+	assert build_time.text_style.align == .left
+	assert build_date.text_style.align == .left
 	assert clock_time.text == '00:00:00'
 	assert desktop.tooltip_text(action_taskbar_clock) == 'Thu 1 Jan'
 	assert utility_element_named(taskbar, action_taskbar_clock) != none
@@ -1549,7 +1551,7 @@ fn test_app_selector_cannot_execute_compositor_context_menu_action() {
 	}
 }
 
-fn test_taskbar_clock_stays_visible_at_m1_200_percent_scale() {
+fn test_clock_and_build_stamp_stay_visible_at_m1_200_percent_scale() {
 	// The 3024×1964 M1 framebuffer becomes a 1512×982 logical desktop. The
 	// taskbar reserves a logical status area before allocating task buttons,
 	// which maps back to the physical lower-right corner during presentation.
@@ -1563,11 +1565,27 @@ fn test_taskbar_clock_stays_visible_at_m1_200_percent_scale() {
 	root := desktop.build_tree()
 	taskbar := utility_element_named(root, 'taskbar') or { panic('missing taskbar') }
 	clock := utility_element_named(taskbar, 'clock.time') or { panic('missing taskbar clock') }
+	stamp := utility_element_named(root, 'desktop.build') or { panic('missing wallpaper build stamp') }
+	build_time := utility_element_named(stamp, 'build.time') or { panic('missing build time') }
+	build_date := utility_element_named(stamp, 'build.date') or { panic('missing build date') }
+	embedded_epoch := i64($d('vinix_build_epoch', 0))
+	epoch := if embedded_epoch > 0 { embedded_epoch } else { os.file_last_mod_unix(os.executable()) }
+	assert epoch > 0
+	expected_time, expected_date := desktop.taskbar_build_strings_at(epoch, desktop_gpu_driver_enabled())
+	assert build_time.text == expected_time
+	assert build_date.text == expected_date
+	first_shortcut := utility_element_named(root, app_shortcut_actions[0]) or { panic('missing Files shortcut') }
+	assert stamp.frame.x == first_shortcut.frame.x
+	assert stamp.frame.y + stamp.frame.height <= first_shortcut.frame.y
 	clock_inset := taskbar_show_desktop_width + desktop.taskbar_gap()
 	assert int(clock.frame.x + clock.frame.width) == desktop.canvas.width - clock_inset
 	assert int(clock.frame.x + clock.frame.width) * desktop_scale_200 == 3024 - 2 * clock_inset
 	assert int(taskbar.frame.y) * desktop_scale_200 == 1964 - 2 * taskbar_height
 	free_tree(root)
+	unsafe {
+		expected_time.free()
+		expected_date.free()
+	}
 }
 
 fn test_firefox_uses_the_hosted_x11_window_path() {
@@ -2081,12 +2099,12 @@ fn test_shortcut_release_processes_coalesced_final_drag_position() {
 	}
 	app_index := desktop.shortcut_order[0]
 	assert desktop.begin_shortcut_press(app_shortcut_actions[app_index], shortcut_left + 2,
-		shortcut_top + 2)
+		desktop.shortcut_grid_top() + 2)
 	// pump_pointer can deliver this final movement only after setting buttons to
 	// the released level. Completion must still reorder and must not treat the
 	// stale original-icon hit action as a click.
 	drop_x := shortcut_left + 2
-	drop_y := shortcut_top + 3 * (shortcut_height + shortcut_gap) + 2
+	drop_y := desktop.shortcut_grid_top() + 3 * (shortcut_height + shortcut_gap) + 2
 	target := desktop.shortcut_order_slot_for_visible_slot(3)
 	if unexpected := desktop.finish_shortcut_press_in(root, app_shortcut_actions[app_index],
 		drop_x, drop_y) {
@@ -2118,10 +2136,10 @@ fn test_shortcut_release_outside_an_icon_restores_preview_without_persisting() {
 	}
 	app_index := desktop.shortcut_order[0]
 	assert desktop.begin_shortcut_press(app_shortcut_actions[app_index], shortcut_left + 2,
-		shortcut_top + 2)
+		desktop.shortcut_grid_top() + 2)
 	target := desktop.shortcut_order_slot_for_visible_slot(3)
 	desktop.update_shortcut_drag(shortcut_left + 2,
-		shortcut_top + 3 * (shortcut_height + shortcut_gap) + 2)
+		desktop.shortcut_grid_top() + 3 * (shortcut_height + shortcut_gap) + 2)
 	assert desktop.shortcut_slot_for_app(app_index) == target
 
 	if unexpected := desktop.finish_shortcut_press_in(root, '', 600, 500) {

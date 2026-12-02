@@ -626,7 +626,7 @@ V_REAL="$("$SCRIPT_DIR/build-support/android/native-tool" resolve "$V")"
 LLD_FOR_CACHE="$(command -v "${LD_LLD:-ld.lld}" || true)"
 DESKTOP_CACHE_ARGS=(
     --staging "$DESKTOP_CACHE_DIR"
-    --value desktop-aarch64-command-v2
+    --value desktop-aarch64-command-v3
     --source "$APP_SRC" --source "$UI2_MODULES/ui2"
     --source "$V_REAL" --vlib "$(dirname "$V_REAL")/vlib"
     --source "$CC_SHIM"
@@ -686,6 +686,7 @@ if [ "$DESKTOP_CACHE_HIT" -eq 0 ]; then
     "$V" -no-memory-limit -os linux -arch arm64 -gc none -manualfree -enable-globals -prod \
         -d glibc \
         -d ui2_headless \
+        -d "vinix_build_epoch=$(date +%s)" \
         -path "@vlib|$UI2_MODULES|@vmodules|$SCRIPT_DIR|$SCRIPT_DIR/third_party|$SCRIPT_DIR/tools/accounts" \
         -o "$BUILD_DIR/desktop.c" "$APP_SRC"
 
@@ -726,6 +727,7 @@ if [ "$MESA_DESKTOP" -eq 1 ]; then
         "$V" -no-memory-limit -os linux -arch arm64 -gc none -manualfree -enable-globals -prod \
             -d glibc \
             -d ui2_headless -d gfx_mesa \
+            -d "vinix_build_epoch=$(date +%s)" \
             -path "@vlib|$UI2_MODULES|@vmodules|$SCRIPT_DIR|$SCRIPT_DIR/third_party|$SCRIPT_DIR/tools/accounts" \
             -o "$BUILD_DIR/desktop-mesa.c" "$APP_SRC"
         # A fixed-address executable: as PIE it would have thousands of relative
