@@ -179,10 +179,11 @@ that pattern.
 
 Add `--stack` to capture the user stack at each interval on kernels with
 `/proc/PID/user_stack` support. Each sample includes a `stack` object in the
-same format as the standalone `stack` command. You can save one object for
-offline symbolization using the executable map and pinned ELF bytes. The
-syscall and stack are consecutive reads and the task can run between them.
-The command only samples the task and leaves its execution unchanged.
+same format as the standalone `stack` command. Resolve all the stacks offline
+from the complete observation using stable executable maps and pinned ELF
+bytes. The syscall and stack are consecutive reads and the task can run between
+them. The command samples the task without pausing it.
+[Offline symbolization](user-stack-symbolization.md#resolve-a-task-observation)
 
 Each sample rechecks access through the original task descriptors. If a sample
 fails because the target exited, replaced its image, or became inaccessible,

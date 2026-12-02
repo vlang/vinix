@@ -21,7 +21,24 @@ struct ResolvedFrame {
 }
 
 struct Resolution {
+	pid    int
+	tid    int
 	frames []ResolvedFrame
+}
+
+struct ResolvedSample {
+	elapsed_ms i64
+	status     string
+	frames     []ResolvedFrame
+}
+
+struct ObservationResolution {
+	version            int
+	pid                int
+	tid                int
+	observation_sha256 string
+	maps_sha256        string
+	samples            []ResolvedSample
 }
 
 fn command(executable string, args []string, log string) !os.Result {
@@ -104,12 +121,15 @@ fn run() ! {
 	serial := os.read_file(outcome.state + '/serial.log')!
 	stack := payload(serial, 'STACK')!
 	maps := payload(serial, 'MAPS')!
+	observation := payload(serial, 'OBSERVATION')!
 	os.write_file_array(state + '/stack.json', stack)!
 	os.write_file_array(state + '/maps', maps)!
+	os.write_file_array(state + '/observation.json', observation)!
 	stack_pin := sha256.sum(stack).hex()
 	maps_pin := sha256.sum(maps).hex()
 	elf_pin := sha256.sum(elf).hex()
-	os.write_file(state + '/SHA256SUMS', '${stack_pin}  stack.json\n${maps_pin}  maps\n${elf_pin}  fixture.elf\n')!
+	observation_pin := sha256.sum(observation).hex()
+	os.write_file(state + '/SHA256SUMS', '${stack_pin}  stack.json\n${maps_pin}  maps\n${elf_pin}  fixture.elf\n${observation_pin}  observation.json\n')!
 	inputs := [state + '/stack.json', stack_pin, state + '/maps', maps_pin, '/sbin/init', actor,
 		elf_pin]
 	result := command(symbolizer, inputs, state + '/symbolized.json')!
@@ -132,6 +152,29 @@ fn run() ! {
 	if os.base(location.file) != 'guest.c.v' || location.line < 15 || location.line > 40 {
 		return error('blocked fixture source is outside its function: ${location.file}:${location.line}')
 	}
+	mut observed_inputs := ['--observation', '--source-lines', state + '/observation.json',
+		observation_pin, ...inputs[2..]]
+	observed := command(symbolizer, observed_inputs, state + '/symbolized-observation.json')!
+	resolved_observation := json2.decode[ObservationResolution](observed.output) or { ObservationResolution{} }
+	if observed.exit_code != 0 || resolved_observation.version != 1
+		|| resolved_observation.pid != resolved.pid || resolved_observation.tid != resolved.tid
+		|| resolved_observation.observation_sha256 != observation_pin || resolved_observation.maps_sha256 != maps_pin
+		|| resolved_observation.samples.len != 2
+		|| resolved_observation.samples[0].elapsed_ms < 0
+		|| resolved_observation.samples[1].elapsed_ms <= resolved_observation.samples[0].elapsed_ms {
+		return error('unexpected observation report. See ${state}/symbolized-observation.json')
+	}
+	for sample in resolved_observation.samples {
+		if sample.status != 'sampled' || sample.frames != with_source.frames {
+			return error('observed stack disagrees with the standalone stack')
+		}
+	}
+	observed_inputs[3] = '0'.repeat(64)
+	bad_observation := command(symbolizer, observed_inputs, state + '/rejected-observation.log')!
+	if bad_observation.exit_code != 1 || !bad_observation.output.contains('observation evidence does not match its SHA-256')
+		|| bad_observation.output.contains('"samples"') {
+		return error('accepted a mismatched observation evidence digest')
+	}
 	for field, label in {
 		1: 'stack'
 		3: 'maps'
@@ -145,7 +188,7 @@ fn run() ! {
 			return error('accepted a mismatched ${label} evidence digest')
 		}
 	}
-	println('PASS native ${arch} PIE stack, maps, symbol lookup, DWARF ${dwarf_version} source and all digest mismatches')
+	println('PASS native ${arch} PIE stack and repeated observation, maps, symbol lookup, DWARF ${dwarf_version} source and all digest mismatches')
 }
 
 fn main() {

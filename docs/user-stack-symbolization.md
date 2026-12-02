@@ -1,7 +1,8 @@
 # Symbolize a user stack offline
 
-`vinix-stack-symbolize` combines a private `vinix-diagnostics stack` report
-with the corresponding `/proc/PID/maps` file and exact ELF objects. Run it on
+`vinix-stack-symbolize` combines a private `vinix-diagnostics stack` or
+`vinix-diagnostics observe --stack` report with the corresponding
+`/proc/PID/maps` file and exact ELF objects. Run it on
 a trusted macOS or Linux workstation with the V compiler. It reads evidence
 files and writes a private JSON report to standard output. [Collect a stack sample](system-diagnostics.md#sample-a-user-stack)
 
@@ -63,6 +64,38 @@ address to handle position-independent binaries. It reads nonempty function
 ranges from the ELF's symbol tables. Build with function symbols for the
 best coverage.
 
+## Resolve a task observation
+
+Capture maps around the full observation and use a single observation only
+when the task's executable mappings stayed stable throughout the interval.
+Matching endpoint snapshots cannot establish whether a mapping changed and
+then returned to its original state. A blocked task with stable mappings is
+a suitable target.
+
+```sh
+umask 077
+cat "/proc/$pid/maps" > maps.before
+vinix-diagnostics observe "$pid" 5 --stack > observation.json
+cat "/proc/$pid/maps" > maps
+cmp maps.before maps && sha256sum observation.json maps application.elf
+```
+
+On the workstation, pass the digest of the complete observation and the
+same map and ELF pins used for a standalone capture.
+
+```sh
+/tmp/vinix-stack-symbolize --observation observation.json "$OBSERVATION_SHA256" \
+  maps "$MAPS_SHA256" /opt/work/application application.elf "$ELF_SHA256" \
+  > symbolized-observation.json
+```
+
+The version 1 report includes `pid`, `tid`, `observation_sha256`,
+`maps_sha256` and `samples`. Each sample preserves the recorded `elapsed_ms`,
+stack `status` and frame order. `running` and `unavailable` carry empty frame
+arrays. The tool accepts a report of up to 32 KiB with 2 to 31 ordered samples
+of the same task, each with a stack of up to 16 addresses. Add
+`--source-lines` to resolve source locations across the observation.
+
 ## Resolve source lines
 
 Compile with debug information and retain the original ELF. Add
@@ -104,8 +137,9 @@ v -path '@vlib|@vmodules|tests/hardware-platform' run \
 Use `x86_64` with the matching kernel for the x86-64 fixture. The guest runner
 requires a kernel with user-stack sampling and the hardware test cross
 toolchain for the selected target. It builds a PIE with frame pointers,
-captures maps around a real pipe-blocked stack sample, and checks the
-function name and refusal of changed evidence digests.
+captures stable maps around a real pipe-blocked stack and a two-sample
+observation, and checks function names, source lines and changed digest
+refusals.
 [Hardware test setup](../tests/hardware-platform/README.md)
 
 Revision `0274e296a` passed on AArch64 HVF and x86-64 TCG. Each guest

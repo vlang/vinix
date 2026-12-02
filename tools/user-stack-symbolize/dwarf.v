@@ -20,6 +20,11 @@ struct SourceLocation {
 	column u32
 }
 
+struct LineTarget {
+	address u64
+	index   int
+}
+
 struct LineReader {
 	data []u8
 mut:
@@ -265,12 +270,24 @@ fn (mut h LineHeader) location(s LineState, mut budget PathBudget) !SourceLocati
 	return SourceLocation{path, u32(s.line), s.column}
 }
 
-fn apply_line_row(previous LineState, end u64, mut header LineHeader, addresses []u64, mut found []SourceLocation, mut budget PathBudget) ! {
+fn apply_line_row(previous LineState, end u64, mut header LineHeader, targets []LineTarget, mut found []SourceLocation, mut budget PathBudget) ! {
 	if end < previous.address { return error('decreasing DWARF line address') }
-	for i, address in addresses {
-		if address < previous.address || address >= end { continue }
-		location := header.location(previous, mut budget)!
-		if location.file == '' { continue }
+	mut first := 0
+	mut last := targets.len
+	for first < last {
+		middle := first + (last - first) / 2
+		if targets[middle].address < previous.address {
+			first = middle + 1
+		} else {
+			last = middle
+		}
+	}
+	if first == targets.len || targets[first].address >= end { return }
+	location := header.location(previous, mut budget)!
+	if location.file == '' { return }
+	for target in targets[first..] {
+		if target.address >= end { break }
+		i := target.index
 		if found[i].file != '' && found[i] != location {
 			return error('address has conflicting DWARF source locations')
 		}
@@ -322,7 +339,7 @@ fn standard_line(op u64, mut r LineReader, h LineHeader, mut s LineState) ! {
 	}
 }
 
-fn read_line_program(mut r LineReader, mut header LineHeader, addresses []u64, mut found []SourceLocation, mut budget PathBudget) ! {
+fn read_line_program(mut r LineReader, mut header LineHeader, targets []LineTarget, mut found []SourceLocation, mut budget PathBudget) ! {
 	mut state := LineState{}
 	mut previous := LineState{}
 	mut has_row := false
@@ -334,7 +351,7 @@ fn read_line_program(mut r LineReader, mut header LineHeader, addresses []u64, m
 		if op == 0 {
 			if extended_line(mut r, mut header, mut state)! {
 				if has_row {
-					apply_line_row(previous, state.address, mut header, addresses, mut found, mut budget)!
+					apply_line_row(previous, state.address, mut header, targets, mut found, mut budget)!
 				}
 				state = LineState{}
 				has_row = false
@@ -353,7 +370,7 @@ fn read_line_program(mut r LineReader, mut header LineHeader, addresses []u64, m
 		}
 		if state.tombstone { continue }
 		if has_row {
-			apply_line_row(previous, state.address, mut header, addresses, mut found, mut budget)!
+			apply_line_row(previous, state.address, mut header, targets, mut found, mut budget)!
 		}
 		previous = state
 		has_row = true
@@ -363,6 +380,9 @@ fn read_line_program(mut r LineReader, mut header LineHeader, addresses []u64, m
 
 fn (debug DebugSections) source_locations(addresses []u64) ![]SourceLocation {
 	if debug.line.len > line_section_limit { return error('DWARF line section is oversized') }
+	mut targets := []LineTarget{cap: addresses.len}
+	for index, address in addresses { targets << LineTarget{address, index} }
+	targets.sort(a.address < b.address)
 	mut found := []SourceLocation{len: addresses.len}
 	mut r := LineReader{ data: debug.line }
 	mut budget := PathBudget{}
@@ -374,7 +394,7 @@ fn (debug DebugSections) source_locations(addresses []u64) ![]SourceLocation {
 		version := unit.uint(2)!
 		if version !in [u64(4), 5] { continue }
 		mut header := line_header(mut unit, debug, version, offset_width, mut budget)!
-		read_line_program(mut unit, mut header, addresses, mut found, mut budget)!
+		read_line_program(mut unit, mut header, targets, mut found, mut budget)!
 	}
 	return found
 }

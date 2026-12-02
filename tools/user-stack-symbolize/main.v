@@ -95,25 +95,27 @@ fn pinned_bytes(path string, digest string, limit int, label string) ![]u8 {
 	return data
 }
 
-fn parse_stack(data string) !Stack {
-	stack := json2.decode[Stack](data) or { return error('invalid stack JSON') }
+fn validate_stack(stack Stack) ! {
 	if stack.version != 1 || stack.pid <= 0 || stack.tid <= 0 || stack.frames.len > stack_limit
 		|| stack.status !in ['sampled', 'running', 'unavailable']
 		|| (stack.status == 'sampled') != (stack.frames.len > 0) {
 		return error('invalid version 1 stack report')
 	}
+}
+
+fn parse_stack(data string) !Stack {
+	stack := json2.decode[Stack](data) or { return error('invalid stack JSON') }
+	validate_stack(stack)!
 	return stack
 }
 
-fn symbolize(args []string, source_lines bool) !Report {
-	stack_bytes := pinned_bytes(args[0], args[1], 4096, 'stack')!
-	stack := parse_stack(stack_bytes.bytestr())!
-	map_bytes := pinned_bytes(args[2], args[3], maps_limit, 'maps')!
+fn symbolize_frames(args []string, frame_text []string, source_lines bool) ![]Frame {
+	map_bytes := pinned_bytes(args[0], args[1], maps_limit, 'maps')!
 	mappings := parse_maps(map_bytes.bytestr())!
-	mut frames := []Frame{cap: stack.frames.len}
-	mut addresses := []u64{cap: stack.frames.len}
-	mut indexes := []int{cap: stack.frames.len}
-	for frame in stack.frames {
+	mut frames := []Frame{cap: frame_text.len}
+	mut addresses := []u64{cap: frame_text.len}
+	mut indexes := []int{cap: frame_text.len}
+	for frame in frame_text {
 		address := frame_address(frame)!
 		index := mapping_index(mappings, address)
 		addresses << address
@@ -128,7 +130,7 @@ fn symbolize(args []string, source_lines bool) !Report {
 		}
 	}
 	mut used := map[string]bool{}
-	for at := 4; at < args.len; at += 3 {
+	for at := 2; at < args.len; at += 3 {
 		mapped := args[at]
 		if mapped in used { return error('duplicate mapped object') }
 		used[mapped] = true
@@ -164,26 +166,59 @@ fn symbolize(args []string, source_lines bool) !Report {
 			}
 		}
 	}
+	return frames
+}
+
+fn symbolize(args []string, source_lines bool) !Report {
+	stack_bytes := pinned_bytes(args[0], args[1], 4096, 'stack')!
+	stack := parse_stack(stack_bytes.bytestr())!
 	return Report{
 		pid:          stack.pid
 		tid:          stack.tid
 		status:       stack.status
 		stack_sha256: args[1]
 		maps_sha256:  args[3]
-		frames:       frames
+		frames:       symbolize_frames(args[2..], stack.frames, source_lines)!
 	}
 }
 
+fn usage() {
+	eprintln('usage: vinix-stack-symbolize [--source-lines] [--observation] REPORT_JSON REPORT_SHA256 MAPS MAPS_SHA256 MAPPED_PATH ELF ELF_SHA256 [MAPPED_PATH ELF ELF_SHA256 ...]')
+	exit(2)
+}
+
 fn main() {
-	source_lines := os.args.len > 1 && os.args[1] == '--source-lines'
-	args := if source_lines { os.args[2..] } else { os.args[1..] }
-	if args.len < 7 || (args.len - 4) % 3 != 0 || args.len > 4 + 3 * stack_limit {
-		eprintln('usage: vinix-stack-symbolize [--source-lines] STACK_JSON STACK_SHA256 MAPS MAPS_SHA256 MAPPED_PATH ELF ELF_SHA256 [MAPPED_PATH ELF ELF_SHA256 ...]')
-		exit(2)
+	mut source_lines := false
+	mut observation := false
+	mut first := 1
+	for first < os.args.len {
+		match os.args[first] {
+			'--source-lines' {
+				if source_lines { usage() }
+				source_lines = true
+			}
+			'--observation' {
+				if observation { usage() }
+				observation = true
+			}
+			else { break }
+		}
+		first++
 	}
-	report := symbolize(args, source_lines) or {
+	args := os.args[first..]
+	if args.len < 7 || (args.len - 4) % 3 != 0 || args.len > 4 + 3 * stack_limit {
+		usage()
+	}
+	output := resolution_json(args, source_lines, observation) or {
 		eprintln('vinix-stack-symbolize: ${err.msg()}')
 		exit(1)
 	}
-	println(json2.encode(report))
+	println(output)
+}
+
+fn resolution_json(args []string, source_lines bool, observation bool) !string {
+	if observation {
+		return json2.encode(symbolize_observation(args, source_lines)!)
+	}
+	return json2.encode(symbolize(args, source_lines)!)
 }

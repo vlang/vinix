@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 module main
 
+import json2
+
 fn test_maps_keeps_path_spaces_and_refuses_ambiguous_identity() ! {
 	maps := parse_maps('1000-2000 r-xp 00000000 00:0f 33  /opt/work app\n2000-3000 r--p 00001000 00:0f 33 /opt/work app\n3000-4000 r-xp 00000000 00:10 33 /opt/work app\n')!
 	assert maps[0].path == '/opt/work app'
@@ -80,5 +82,47 @@ fn test_only_bounded_utf8_names_can_be_emitted() ! {
 		elf := Elf{ data: data }
 		elf.function_name(Section{ size: u64(data.len) }, 0) or { continue }
 		assert false, 'accepted a malformed function name'
+	}
+}
+
+fn observation_sample(elapsed_ms i64, status string, frames []string) ObservationSample {
+	return ObservationSample{
+		elapsed_ms: elapsed_ms
+		task:       ObservedTask{1, 7, 9}
+		stack:      Stack{1, 7, 9, status, frames}
+	}
+}
+
+fn test_observation_preserves_statuses_and_accepts_maximum_sample_count() ! {
+	mut samples := [observation_sample(0, 'running', []), observation_sample(1001, 'unavailable', [])]
+	for second in 2 .. observation_sample_limit {
+		samples << observation_sample(i64(second) * 1000, 'sampled', ['0xffffffffffffffff'].repeat(stack_limit))
+	}
+	data := json2.encode(Observation{1, samples})
+	assert data.len < observation_limit
+	assert parse_observation(data)!.samples == samples
+	samples << observation_sample(31000, 'sampled', ['0x1'])
+	parse_observation(json2.encode(Observation{1, samples})) or {
+		assert err.msg() == 'invalid version 1 stack observation'
+		return
+	}
+	assert false, 'accepted an oversized observation'
+}
+
+fn test_observation_rejects_missing_stacks_inconsistent_tasks_and_times() {
+	first := json2.encode(observation_sample(0, 'running', []))
+	second := json2.encode(observation_sample(1000, 'sampled', ['0x1']))
+	for changed in [
+		second.replace('"elapsed_ms":1000,', ''),
+		second.replace('"elapsed_ms":1000', '"elapsed_ms":-1'),
+		second.replace('"elapsed_ms":1000', '"elapsed_ms":0'),
+		second.replace(',"stack":{"version":1,"pid":7,"tid":9,"status":"sampled","frames":["0x1"]}', ''),
+		second.replace('"pid":7', '"pid":8'),
+		second.replace('"task":{"version":1,"pid":7,"tid":9}', '"task":{"version":1,"pid":7,"tid":8}'),
+		second.replace('"stack":{"version":1', '"stack":{"version":2'),
+	] {
+		assert changed != second
+		parse_observation('{"version":1,"samples":[${first},${changed}]}') or { continue }
+		assert false, 'accepted malformed observation sample ${changed}'
 	}
 }

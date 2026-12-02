@@ -48,21 +48,30 @@ fn emit(label string, data string) {
 	flush_stdout()
 }
 
+fn capture(args []string) !string {
+	mut child := os.new_process('/usr/bin/vinix-diagnostics')
+	defer { child.close() }
+	child.set_args(args)
+	child.set_redirect_stdio_merged()
+	child.run()
+	output := child.stdout_slurp()
+	child.wait()
+	if child.code != 0 { return error('production diagnostics command: ${output.trim_space()}') }
+	return output
+}
+
 fn sample(pid int) ! {
+	maps_path := '/proc/${pid}/maps'
 	for _ in 0 .. 30 {
-		before := os.read_file('/proc/${pid}/maps')!
-		mut child := os.new_process('/usr/bin/vinix-diagnostics')
-		defer { child.close() }
-		child.set_args(['stack', pid.str()])
-		child.set_redirect_stdio_merged()
-		child.run()
-		output := child.stdout_slurp()
-		child.wait()
-		after := os.read_file('/proc/${pid}/maps')!
-		if child.code != 0 { return error('production stack command: ${output.trim_space()}') }
+		before := os.read_file(maps_path)!
+		output := capture(['stack', pid.str()])!
+		after := os.read_file(maps_path)!
 		if before == after && after.contains('/sbin/init') && output.contains('"sampled"') {
+			observation := capture(['observe', pid.str(), '1', '--stack'])!
+			if os.read_file(maps_path)! != after { return error('fixture mappings changed during observation') }
 			emit('STACK', output)
 			emit('MAPS', after)
+			emit('OBSERVATION', observation)
 			return
 		}
 		time.sleep(40 * time.millisecond)

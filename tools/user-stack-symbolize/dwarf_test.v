@@ -22,6 +22,12 @@ fn test_dwarf_uses_half_open_rows_and_keeps_last_row_at_duplicate_address() ! {
 		SourceLocation{'src/fixture.v', 1, 7},
 		SourceLocation{},
 	]
+	assert debug.source_locations([u64(0x1004), 0xfff, 0x1000, 0x1000])! == [
+		SourceLocation{'src/fixture.v', 1, 7},
+		SourceLocation{},
+		SourceLocation{'src/fixture.v', 4, 7},
+		SourceLocation{'src/fixture.v', 4, 7},
+	]
 }
 
 fn test_dwarf_refuses_bad_line_program_bounds_and_leb_overflow() ! {
