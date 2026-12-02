@@ -145,8 +145,11 @@ pub fn arguments(config Config, state string) ![]string {
 }
 
 fn boot_arguments(config Config, state string, install bool) ![]string {
+	return boot_arguments_files(config, state, install, state + '/vars.fd', state + '/serial.log')!
+}
+
+fn boot_arguments_files(config Config, state string, install bool, vars string, serial_log string) ![]string {
 	option_path(state)!
-	serial_log := state + '/serial.log'
 	disk_device := if config.disk_bus == 'sata' {
 		'ide-hd,bus=ide.0'
 	} else if config.architecture == 'aarch64' {
@@ -160,7 +163,7 @@ fn boot_arguments(config Config, state string, install bool) ![]string {
 		'-smp', config.cpus.str(), '-display', 'none', '-monitor', 'none', '-qmp',
 		'unix:${state}/qmp.sock,server=on,wait=off', '-no-reboot',
 		'-drive', 'if=pflash,format=raw,unit=0,readonly=on,file=${state}/code.fd', '-drive',
-		'if=pflash,format=raw,unit=1,file=${state}/vars.fd', '-drive',
+		'if=pflash,format=raw,unit=1,file=${vars}', '-drive',
 		'if=none,id=disk,format=qcow2,file=${state}/disk.qcow2', '-device',
 		'${disk_device},drive=disk' + if install { ',bootindex=1' } else { '' }]
 	if install {

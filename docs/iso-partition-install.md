@@ -255,3 +255,7 @@ Use `template.selected.sha256` with `prepare-template` for the next
 launch. The previous template remains available for reviewed recovery.
 [Managed QEMU template activation](../tools/development/virtual-machines.md#activate-a-reviewed-ovmf-template)
 [Combined health and template qualification](../tests/installed-health-ssh/README.md#combined-health-and-template-qualification)
+
+For a managed VM, use the original working VARS to run a timed one-shot
+candidate before persistent promotion.
+[Managed slot trial](../tools/development/virtual-machines.md#try-an-installed-slot-with-a-fallback-deadline)

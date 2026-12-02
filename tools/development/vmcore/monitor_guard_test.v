@@ -61,7 +61,7 @@ fn test_all_offline_operations_preserve_an_occupied_monitor_and_existing_state()
 		qemu_img: tool
 		firmware_code: devcore.Pin{root + '/code.fd', devcore.file_hash(root + '/code.fd')!}
 	}))!
-	for endpoint in ['qmp.sock', 'agent.sock', 'serial.sock'] {
+	for endpoint in ['qmp.sock', trial_monitor_socket, 'agent.sock', 'serial.sock'] {
 		mut listener := unix.listen_stream(root + '/' + endpoint)!
 		inode := os.lstat(root + '/' + endpoint)!.inode
 		for action in ['start', 'start-install', 'snapshot-create', 'snapshot-restore', 'snapshot-delete', 'snapshot-recover'] {
@@ -95,7 +95,7 @@ fn test_offline_guard_accepts_only_absent_or_refused_sockets_and_preserves_other
 	devcore.fresh_directory(root)!
 	defer { os.rmdir_all(root) or {} }
 	ensure_stopped(root)!
-	for endpoint in ['qmp.sock', 'agent.sock', 'serial.sock'] {
+	for endpoint in ['qmp.sock', trial_monitor_socket, 'agent.sock', 'serial.sock'] {
 		// Closing the socket without unlinking leaves its inode behind.
 		mut listener := unix.listen_stream(root + '/' + endpoint)!
 		listener.sock.close()!

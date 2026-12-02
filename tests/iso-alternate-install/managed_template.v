@@ -10,14 +10,28 @@ import tools.development.devcore
 import tools.development.vmcore
 import tools.packages.pkgcore
 
+#include <signal.h>
+fn C.kill(int, int) int
+
 fn managed_pin(path string) !devcore.Pin {
 	real := os.real_path(path)
 	return devcore.Pin{real, pkgcore.hash_file(real)!}
 }
 
-fn (t BootOnceTrial) managed_wait(vm string, probe HealthProbe, marker string, mut owner hwhost.Child) ! {
+fn initialise_managed_vm(manager string, state string, host hwhost.Host, disk devcore.Pin,
+	variables string, network bool) !vmcore.Config {
+	config := vmcore.Config{architecture: 'x86_64', memory_mib: 1536, cpus: 2, serial_console: true,
+		disk_bus: 'sata', network: network,
+		qemu: managed_pin(host.qemu)!, qemu_img: managed_pin(os.find_abs_path_of_executable('qemu-img')!)!,
+		disk: disk, firmware_code: managed_pin(host.firmware)!, firmware_vars: managed_pin(variables)!}
+	config_path := os.join_path(state, 'vm-input.json')
+	os.write_file(config_path, json2.encode(config, prettify: true) + '\n')!
+	checked_output([manager, 'init', config_path, os.join_path(state, 'vm')])!
+	return config
+}
+
+fn (t BootOnceTrial) managed_wait(log string, probe HealthProbe, marker string, mut owner hwhost.Child) ! {
 	deadline := hwhost.now_ms() + 90_000
-	log := os.join_path(vm, 'serial.log')
 	for hwhost.now_ms() < deadline && !hwhost.interrupted() {
 		data := os.read_file(log) or { '' }
 		if data.contains('VINIX SLOT FAIL') || data.contains('KERNEL PANIC') { break }
@@ -39,23 +53,24 @@ fn wait_managed_exit(label string, mut owner hwhost.Child) ! {
 
 fn stop_managed_child(vm string, mut owner hwhost.Child) {
 	if owner.poll() { return }
-	// This VM is disposable and owned by the fixture. Quit before retiring
-	// the manager so a failed guest cannot outlive the harness's stop grace.
+	// Cancel the foreground operation before retiring its disposable guest.
+	// An unconfirmed exit by itself would start the fallback slot.
+	C.kill(owner.pid, C.SIGTERM)
 	vmcore.control('stop', vm) or {}
 	owner.stop()
 }
 
-fn (t BootOnceTrial) check_managed_boot(vm string, probe HealthProbe, mode string, previous string,
+fn (t BootOnceTrial) check_managed_boot(vm string, log string, probe HealthProbe, mode string, previous string,
 	mut owner hwhost.Child) !string {
 	mut serial := health_serial(os.join_path(vm, 'serial.sock'), mut owner)!
 	defer { serial.close() or {} }
-	t.managed_wait(vm, probe, receipt_ready, mut owner)!
+	t.managed_wait(log, probe, receipt_ready, mut owner)!
 	request := mode + probe.challenge + '\n'
 	if serial.write_string(request)! != request.len { return error('partial managed boot challenge') }
 	marker := if mode == '' { ready_prefix } else { live_ready }
-	t.managed_wait(vm, probe, marker, mut owner)!
+	t.managed_wait(log, probe, marker, mut owner)!
 	if mode == '' { wait_managed_exit(probe.name, mut owner)! }
-	text := os.read_file(os.join_path(vm, 'serial.log'))!
+	text := os.read_file(log)!
 	os.write_file(os.join_path(t.state, probe.name + '.serial.log'), text)!
 	installed := text.split_into_lines().filter(it.starts_with('{"measurement":'))
 	ready := text.split_into_lines().filter(it.starts_with(ready_prefix))
@@ -99,13 +114,7 @@ fn boot_managed_template(args []string) ! {
 	bank := os.join_path(state, 'bank')
 	os.mkdir(bank, mode: 0o700)!
 	vm := os.join_path(state, 'vm')
-	config := vmcore.Config{architecture: 'x86_64', memory_mib: 1536, cpus: 2, serial_console: true,
-		disk_bus: 'sata',
-		qemu: managed_pin(host.qemu)!, qemu_img: managed_pin(os.find_abs_path_of_executable('qemu-img')!)!,
-		disk: disk_pin, firmware_code: managed_pin(host.firmware)!, firmware_vars: managed_pin(old_vars)!}
-	config_path := os.join_path(state, 'vm-input.json')
-	os.write_file(config_path, json2.encode(config, prettify: true) + '\n')!
-	checked_output([manager, 'init', config_path, vm])!
+	config := initialise_managed_vm(manager, state, host, disk_pin, old_vars, false)!
 	select_test_template(tool, bank, 'none', old_vars, old_sha, old_guid,
 		os.join_path(state, 'select-original.json'))!
 	review := json2.decode[BootOnceReview](os.read_file(os.join_path(trial, 'review-after-restore.json'))!)!
@@ -115,7 +124,8 @@ fn boot_managed_template(args []string) ! {
 	prior := ready_receipt(reference, old.reference)!.boot_id
 	mut first := hwhost.start_child([manager, 'start', vm], {}, os.join_path(state, old.name + '.manager.log'))!
 	defer { stop_managed_child(vm, mut first) }
-	first_boot := t.check_managed_boot(vm, old, '+', prior, mut first)!
+	serial_log := os.join_path(vm, 'serial.log')
+	first_boot := t.check_managed_boot(vm, serial_log, old, '+', prior, mut first)!
 	first_working_sha := pkgcore.hash_file(os.join_path(vm, 'vars.fd'))!
 	refuse([manager, 'restart-template', vm, bank, next_sha], 'differs from the expected SHA-256')!
 	if first.poll() || os.exists(os.join_path(vm, 'vars.previous.fd')) {
@@ -130,8 +140,8 @@ fn boot_managed_template(args []string) ! {
 	wait_managed_exit(old.name, mut first)!
 	// Wait for the new slot marker before connecting. A stale serial log and
 	// socket from the first child cannot satisfy this check.
-	t.managed_wait(vm, next, 'VINIX SLOT EXISTING ${next.release}', mut second)!
-	second_boot := t.check_managed_boot(vm, next, '', first_boot, mut second)!
+	t.managed_wait(serial_log, next, 'VINIX SLOT EXISTING ${next.release}', mut second)!
+	second_boot := t.check_managed_boot(vm, serial_log, next, '', first_boot, mut second)!
 	working := os.join_path(vm, 'vars.fd')
 	previous := os.join_path(vm, 'vars.previous.fd')
 	promoted_working_sha := pkgcore.hash_file(working)!
@@ -143,12 +153,12 @@ fn boot_managed_template(args []string) ! {
 	select_test_template(tool, bank, next_sha, old_vars, old_sha, old_guid,
 		os.join_path(state, 'select-restored.json'))!
 	// Remove the old log so a repeated boot marker is always fresh.
-	os.rm(os.join_path(vm, 'serial.log'))!
+	os.rm(serial_log)!
 	restored := t.health_probe('managed-restored', original_tag, 'iso-preview-2026-11-28', old_guid, 'rollback-original')!
 	mut third := hwhost.start_child([manager, 'start-template', vm, bank, old_sha], {},
 		os.join_path(state, restored.name + '.manager.log'))!
 	defer { stop_managed_child(vm, mut third) }
-	third_boot := t.check_managed_boot(vm, restored, '', second_boot, mut third)!
+	third_boot := t.check_managed_boot(vm, serial_log, restored, '', second_boot, mut third)!
 	if first_boot == third_boot || pkgcore.hash_file(previous)! != promoted_working_sha
 		|| pkgcore.hash_file(disk)! != disk_pin.sha256
 		|| pkgcore.hash_file(os.join_path(bank, 'vars-${old_sha}.fd'))! != old_sha

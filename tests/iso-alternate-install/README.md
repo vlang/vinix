@@ -487,3 +487,22 @@ The run, guest receipts, source patch, and build results are retained in
 `~/.local/state/vinix/section18-vm.KwlvLk/run4`. The verified sibling
 `run4.inventory.json` has SHA-256
 `cb202f42df399382f553f3b1d6cc09748a74ba8d090b792994454c802597f460`.
+
+### Managed slot trial and rollback qualification
+
+Replay the signed installed disk and the original VARS from the SSH fixture.
+Build `vinix-vm` and `vinix-system-update` for the workstation and use a short
+fresh path for the trial's private Unix sockets.
+
+```sh
+slot-runner --managed-slot-trial "$system_update" "$ovmf_tool" "$vinix_vm" \
+  "$signed_state" "$ssh_trial_state" "$fresh_managed_state"
+```
+
+The expiry case collects a signed first-frame receipt from the running
+candidate and leaves the trial unconfirmed. The manager requests guest
+powerdown and cold-boots the original slot with the original working VARS.
+The confirmation case uses an ordinary account on the actual installed
+OpenSSH server to confirm three responsive samples for the new boot. The
+fixture waits past the trial deadline, then checks the retained firmware and
+shuts down its guest. Both cases check fresh boot UUIDs and retained bytes.

@@ -67,6 +67,42 @@ manager runs in the foreground. Once it starts, ordinary `start` reuses its
 writable variables. The template bank keeps the approved copies for later
 recovery. Verify the new guest boot using a fresh signed readiness receipt.
 
+### Try an installed slot with a fallback deadline
+
+On a stopped x86-64 Vinix VM, review the existing `vars.fd` and both EFI
+partition UUIDs. Record the previous kernel boot UUID before shutting down the
+original slot. Pass the approved firmware fingerprint and a deadline of 1 to
+240 seconds, including startup and health checks.
+
+```sh
+vinix-uefi-boot-once review "$vm_state/vars.fd" "$original_esp" "$candidate_esp"
+vinix-vm trial-slot "$vm_state" "$firmware_fingerprint" "$original_esp" \
+  "$candidate_esp" "$previous_boot_id" 90
+```
+
+The manager retains the VM lease while running the candidate with `BootNext`
+in a private VARS copy. It writes `slot-trial.json` with the challenge and
+deadline and keeps the candidate logs in `serial-slot-trial.log` and
+`qemu-slot-trial.log`. Collect a first-frame receipt from a trusted guest root
+console using `vinix-admin updates installed-ready CHALLENGE`. Confirm the
+trial using the receipt, signed release approval and the desktop account's
+pinned SSH endpoint. [Confirm a managed VM trial](../../docs/system-update-review.md#confirm-a-managed-vm-trial)
+
+The manager uses its own QMP connection for trial shutdown. The ordinary
+monitor remains available for status and operator control.
+
+If the candidate exits unconfirmed, the manager cold-boots the original slot.
+At the deadline, the manager requests guest powerdown, waits for QEMU to exit,
+then checks the original firmware digest and boots with the original working
+file. If the running guest cannot complete shutdown, the manager keeps it
+under supervision and waits for its exit. The deadline path uses graceful
+shutdown. Send SIGINT or SIGTERM to the manager to cancel the entire trial.
+
+Confirmation keeps the candidate running for this boot. A later normal
+start uses `vars.fd` and its original boot order. Review and apply a
+[persistent template selection](../../docs/iso-partition-install.md#verify-health-and-select-the-next-template)
+when ready to promote the candidate.
+
 ### Configure a VM
 
 Example configuration (supply actual hashes from `vinix-build hash`):

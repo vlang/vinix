@@ -43,6 +43,23 @@ fn test_vm_disk_bus_defaults_to_virtio_and_supports_x86_sata() ! {
 	assert false, 'AArch64 VM accepted a Q35 SATA device'
 }
 
+fn test_trial_directory_pin_rejects_a_replacement() ! {
+	root := '/tmp/vinix-vm-trial-pin-${os.getpid()}'
+	devcore.fresh_directory(root)!
+	defer { os.rmdir_all(root) or {} }
+	state := root + '/vm'
+	os.mkdir(state, mode: 0o700)!
+	pinned := os.lstat(state)!
+	check_trial_directory(state, pinned)!
+	os.rename(state, root + '/displaced')!
+	os.mkdir(state, mode: 0o700)!
+	check_trial_directory(state, pinned) or {
+		assert err.msg().contains('state directory changed')
+		return
+	}
+	assert false, 'managed trial accepted a replacement VM state directory'
+}
+
 fn pin(path string) !devcore.Pin {
 	return devcore.Pin{os.real_path(path), devcore.file_hash(path)!}
 }

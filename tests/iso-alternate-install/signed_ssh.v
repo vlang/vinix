@@ -256,14 +256,30 @@ fn boot_ssh_health(args []string) ! {
 	previous := t.verify_ready_baseline(original)!
 	work := sourcecommand.temporary('slot-ssh')!
 	defer { os.rmdir_all(work) or {} }
+	mut identity := setup_ssh_identity(work, t.state)!
+	defer { identity.agent.stop() }
+	t.observe_signed_ssh(candidate, previous, identity.public, identity.environment, work)!
+	t.check_firmware()!
+	println('SIGNED EXT2 SSH PASS verified candidate, ordinary UID, live observation, template selection and real stall refusal')
+}
+
+struct TrialSshIdentity {
+	public string
+	environment map[string]string
+mut:
+	agent hwhost.Child
+}
+
+fn setup_ssh_identity(work string, state string) !TrialSshIdentity {
 	client := work + '/client'
 	checked_output(['ssh-keygen', '-q', '-N', '', '-t', 'ed25519', '-f', client])!
 	public := os.read_file(client + '.pub')!.fields()
 	if public.len < 2 || public[0] != 'ssh-ed25519' { return error('invalid trial client key') }
 	socket := work + '/agent.sock'
-	mut agent := hwhost.start_child(['ssh-agent', '-D', '-a', socket], {}, os.join_path(t.state,
+	mut agent := hwhost.start_child(['ssh-agent', '-D', '-a', socket], {}, os.join_path(state,
 		'ssh-agent.log'))!
-	defer { agent.stop() }
+	mut ready := false
+	defer { if !ready { agent.stop() } }
 	for _ in 0 .. 50 {
 		if os.exists(socket) || agent.poll() { break }
 		time.sleep(50 * time.millisecond)
@@ -273,7 +289,6 @@ fn boot_ssh_health(args []string) ! {
 	add := sourcecommand.capture(['ssh-add', client], env, 10, 4096, hwhost.interrupted)!
 	if add.status != 0 { return error('cannot add the disposable trial client key: ${add.stderr}') }
 	os.rm(client)!
-	t.observe_signed_ssh(candidate, previous, public[1], env, work)!
-	t.check_firmware()!
-	println('SIGNED EXT2 SSH PASS verified candidate, ordinary UID, live observation, template selection and real stall refusal')
+	ready = true
+	return TrialSshIdentity{public[1], env, agent}
 }
