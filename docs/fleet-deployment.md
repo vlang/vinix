@@ -212,3 +212,23 @@ The source patch, binaries, guest logs, and saved reports are retained in
 `~/.local/state/vinix/section18-fleet-audit.Tf7fVa`. Its verified sibling
 `.inventory.json` has SHA-256
 `396b8262188a55f24f349ada1bc09623f859717f591ab1853aba1f55c25c6b8c`.
+
+### Offline audit comparison verification
+
+Revision `abb9f01b2` compared the saved AArch64 and x86-64 OpenSSH audits
+with SSH unavailable. For each architecture the first apply resolved the
+requested package and its dependency on the first host and returned 3.
+The second apply resolved both rows on the second host and returned 0.
+Comparing the final capture to the baseline reported all four missing rows as
+introduced drift. Each comparison preserved the recorded generations.
+
+The local fixture checked deterministic host ordering, unchanged drift,
+metadata-only changes, and refusal of missing or stale audit pins, changed
+review or lock digests, a changed host key, a different host set and an
+omitted dependency. The CLI linked as a static Linux binary for both
+architectures.
+
+The build logs, source patch, input receipts and replay results are retained
+in `~/.local/state/vinix/section18-fleet-compare.NFVgb4`. Its verified sibling
+`.inventory.json` has SHA-256
+`010adfdc15b4613a85d50ada01864e62b2769a8e28d8fb467090526a369c20f5`.
