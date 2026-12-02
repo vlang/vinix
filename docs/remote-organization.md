@@ -367,6 +367,15 @@ contains the tested account binaries, fixture and runner, QEMU arguments,
 serial logs and input digests. Its SHA-256 is
 `71ebf64578d4e02e7d109959ef92ca26d1653e68c8dc691b8606afdbcc9daac0`.
 
+Batch revision `6e465fcda` passed all 30 live OpenLDAP fixture cases on macOS
+ARM64. The account core suite and LDAP parser sanitizer tests also passed.
+Both Vinix QEMU architectures passed the packaged OpenSSH reconciliation
+fixture with the rebuilt account command. The verified archive at
+`~/.local/state/vinix/section18-ldap-batch/ldap-batch.tar.gz` contains the
+tested binaries, source patch, live LDAP results, and QEMU logs and input
+digests. Its SHA-256 is
+`298a260b9b78afdc6acbae1b70e13fe066e1b5fac5066d1d51a2bd162c1be7a6`.
+
 Use reviewed local hostname mappings for managed static name resolution.
 [Managed host mappings](managed-hosts.md)
 
