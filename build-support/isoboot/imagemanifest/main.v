@@ -4,6 +4,7 @@ module main
 import apkprovenance
 import crypto.sha256
 import json2
+import limineprovenance
 import os
 import tarstream
 import tools.packages.pkgcore
@@ -63,6 +64,7 @@ struct Image {
 	alpine_x11_legacy_glx  ?apkprovenance.Layer           @[omitempty]
 	alpine_ruby            ?apkprovenance.Layer           @[omitempty]
 	alpine_go              ?apkprovenance.Layer           @[omitempty]
+	limine                 ?limineprovenance.Layer       @[omitempty]
 	members                []Member
 }
 
@@ -279,6 +281,32 @@ fn capture_archive(path string, iso Artifact, architecture string, receipt ?Arti
 	}
 }
 
+fn extract_limine(xorriso string, iso string, directory string, architecture string) !limineprovenance.Layer {
+	paths := [limineprovenance.receipt_path, ...limineprovenance.member_paths(architecture)!]
+	mut lookup := ['-no_rc', '-indev', iso]
+	mut extract := ['-no_rc', '-osirrox', 'on', '-indev', iso]
+	for path in paths {
+		limit := if path == limineprovenance.receipt_path {
+			limineprovenance.receipt_limit
+		} else {
+			limineprovenance.member_limit
+		}
+		lookup << ['-find', os.dir(path), '-maxdepth', '1', '-name', os.file_name(path), '-type',
+			'f', '-size', '-=${limit}c', '-exec', 'echo', '--']
+		extract << ['-extract_single', path, os.join_path(directory, os.file_name(path))]
+	}
+	matches := command(xorriso, lookup)!.split_into_lines()
+	for path in paths {
+		if "'${path}'" !in matches {
+			return error('missing, oversized or nonregular Limine provenance member: ${path}')
+		}
+	}
+	command(xorriso, extract)!
+	content := limineprovenance.read_bounded(os.join_path(directory,
+		os.file_name(limineprovenance.receipt_path)), limineprovenance.receipt_limit)!
+	return limineprovenance.match_image(content.bytestr(), architecture, directory)
+}
+
 fn capture_image(iso_path string, architecture string, receipt_path string) !Image {
 	iso := artifact(iso_path)!
 	receipt := if receipt_path == '' {
@@ -295,12 +323,19 @@ fn capture_image(iso_path string, architecture string, receipt_path string) !Ima
 	defer { os.rmdir_all(scratch) or {} }
 	path := os.join_path(scratch, 'initramfs.tar.gz')
 	xorriso := os.find_abs_path_of_executable('xorriso')!
-	command(xorriso, ['-osirrox', 'on', '-indev', os.abs_path(iso_path), '-extract',
-		'/boot/initramfs.tar.gz', path])!
+	iso_absolute := os.abs_path(iso_path)
+	listing := command(xorriso, ['-no_rc', '-osirrox', 'on', '-indev', iso_absolute,
+		'-find', '/boot', '-maxdepth', '1', '-name', os.file_name(limineprovenance.receipt_path),
+		'-exec', 'echo', '--', '-extract', '/boot/initramfs.tar.gz', path])!
+	mut limine := ?limineprovenance.Layer(none)
+	if "'${limineprovenance.receipt_path}'" in listing.split_into_lines() {
+		limine = extract_limine(xorriso, iso_absolute, scratch, architecture)!
+	}
 	if pkgcore.hash_file(iso_path)! != iso.sha256 {
 		return error('ISO changed while capturing its initramfs')
 	}
-	return capture_archive(path, iso, architecture, receipt)
+	image := capture_archive(path, iso, architecture, receipt)!
+	return Image{ ...image, limine: limine }
 }
 
 fn manifest_text(manifest Manifest) string {

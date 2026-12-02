@@ -52,6 +52,7 @@ sha256_file() {
     fi
 }
 
+LIMINE_ARCHIVE="$(limine_binary_archive "$BUILD_DIR/limine")"
 LIMINE_DIR="$(limine_binary_dir "$BUILD_DIR/limine")"
 
 # The host tool that writes the BIOS boot sector of a hybrid image.
@@ -75,6 +76,9 @@ install -m644 "$LIMINE_DIR/BOOTX64.EFI" "$ISO_ROOT/EFI/BOOT/BOOTX64.EFI"
 "$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/isoboot/main.v" \
     "$ISO_ROOT" "$ISO_ROOT/EFI/BOOT/BOOTX64.EFI" "$LIMINE_TOOL" \
     "$ISO_ROOT/boot/limine-bios.sys" "${VINIX_CMDLINE:-}" "$IMAGE_ID_DIR"
+"$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/limine-provenance.v" \
+    "$ISO_ROOT" x86_64 "$LIMINE_BINARY_VERSION" "$LIMINE_ARCHIVE" \
+    "$LIMINE_BINARY_SHA256" "$LIMINE_SOURCE_SHA256" "$LIMINE_DIR" ''
 # Ship the image gzip-compressed, as Ubuntu, Debian and Arch ship their
 # initramfs compressed: the bootloader reads about a third of the bytes and the
 # kernel inflates them (kernel/initramfs/gzip.v). The header's comment field

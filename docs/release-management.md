@@ -106,6 +106,38 @@ coverage of remaining prebuilt layers, and external toolchain and layer pins
 remain open.
 [Alpine userland provenance](alpine-userland-provenance.md)
 
+### Limine bootloader source and licenses
+
+Both ISO builders ship Limine's BSD-2-Clause license and its complete
+third-party notices in `/boot/limine-license.txt` and
+`/boot/limine-third-party.md`. They get both notices from the same
+checksum-pinned binary release archive used for the boot components. The ISO
+also carries `/boot/limine-provenance.json` with the upstream binary and
+source archive URLs and pins, the architecture, the EFI loader origin, and
+the measured boot files and notices.
+
+The image manifest's optional `limine` entry binds that receipt and lists
+full SHA-256 digests of the measured files as stored in the ISO. Its verifier
+reads those files back and checks the receipt. The AMD64 BIOS CD comparison
+zeros bytes 8 through 63 in the receipt digest, where xorriso writes the
+El Torito boot information table. The manifest also records the final digest
+over all bytes. The AArch64 receipt hashes the patched optical CD image and
+the standalone EFI file separately.
+
+On AMD64 the builder compares the staged input files to the pinned upstream
+binary archive even when its extracted cache is already present. On AArch64
+it checks the original optical template against that archive. For a normal
+Vinix AArch64 loader build the receipt identifies the compatibility patch
+by digest and names the expected upstream sources. With
+`VINIX_AARCH64_ISO_EFI` it records the supplied loader's bytes as
+`external-loader`. The source build can use a cached source tree. The
+receipt records the source pin and patch, while the exact loader digest
+identifies the built binary. Boot sectors and installer partitions remain
+covered by the whole-ISO checksum. Earlier inventories without the Limine
+entry still verify.
+
+### Reassemble the same inputs
+
 The AMD64 and AArch64 assembly scripts honor `SOURCE_DATE_EPOCH` to reproduce
 ISO bytes from identical input files and tool versions. Independent production
 rebuilds still require reproducible kernel, userland, bootloader and installer

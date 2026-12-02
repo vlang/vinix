@@ -115,9 +115,40 @@ fn check_iso(iso string, arch string, source string) ! {
 	}
 }
 
+fn check_limine_inventory(tool string, repo string, iso string, arch string) ! {
+	path := os.dir(iso)
+	env := os.environ()
+	revision := checked(['git', '-C', repo, 'rev-parse', 'HEAD'], env, path + '/revision.log')!.trim_space()
+	architecture := if arch == 'amd64' { 'x86_64' } else { arch }
+	compiler := os.getenv_opt('VEXE') or { os.find_abs_path_of_executable('v')! }
+	inputs := [architecture, 'iso-2026-12-02', 'stable', 'vlang/vinix', repo, revision,
+		path + '/no-ui2', compiler]
+	first := checked([tool, 'record', iso, ...inputs], env, path + '/image-manifest.json')!
+	second := checked([tool, 'record', iso, ...inputs], env, path + '/image-manifest-repeat.json')!
+	origin := if arch == 'amd64' { 'upstream-binary' } else { 'external-loader' }
+	if first != second || !first.contains('"efi_origin":"${origin}"')
+		|| !first.contains('"/boot/limine-third-party.md"') || !first.contains('"iso_members":[') {
+		return error('Limine optical inventory was absent or inconsistent')
+	}
+	checked([tool, 'verify', iso, path + '/image-manifest.json'], env, path + '/manifest-verify.log')!
+
+	// The receipt is unchanged in this copy, so the verifier must refuse the
+	// notice itself, independently of any previously recorded whole-ISO hash.
+	notice := path + '/replacement-license.txt'
+	tampered := path + '/altered-license.iso'
+	os.write_file(notice, 'Different license bytes\n')!
+	checked(['xorriso', '-no_rc', '-indev', iso, '-outdev', tampered, '-map', notice,
+		'/boot/limine-license.txt'], env, path + '/altered-image.log')!
+	refusal := run([tool, 'record', tampered, ...inputs], env, path + '/altered-manifest.log')!
+	if refusal.exit_code == 0
+		|| !refusal.output.contains('Limine provenance member differs: /boot/limine-license.txt') {
+		return error('changed Limine notice was not rejected')
+	}
+}
+
 fn verify() ! {
-	if os.args.len != 4 {
-		return error('usage: iso-reproducibility NEW_STATE LIMINE_BINARY_ARCHIVE PATCHED_BOOTAA64_EFI')
+	if os.args.len !in [4, 5]! {
+		return error('usage: iso-reproducibility NEW_STATE LIMINE_BINARY_ARCHIVE PATCHED_BOOTAA64_EFI [IMAGE_MANIFEST_TOOL]')
 	}
 	repo := os.real_path(os.join_path(os.dir(@FILE), '..', '..'))
 	state := os.abs_path(os.args[1])
@@ -147,6 +178,9 @@ fn verify() ! {
 			return error('${arch} ISO assemblies are not byte-identical')
 		}
 		check_iso(first, arch, source)!
+		if os.args.len == 5 {
+			check_limine_inventory(os.abs_path(os.args[4]), repo, first, arch)!
+		}
 		println('${arch} reproducible ISO PASS ${bytes.len} bytes SHA-256 ${sha256.sum(bytes).hex()}')
 	}
 	build(repo, os.join_path(state, 'invalid-epoch'), 'amd64', invalid_date, 'UTC0', source_date, source)!

@@ -6,6 +6,7 @@
 # keep the two versions together.
 LIMINE_BINARY_VERSION=12.9.3
 LIMINE_BINARY_SHA256=9f42fe9ea2e84d71056529969b1d5c24ba9a2287ffcc01bcce58b0ef8aa98b1d
+LIMINE_SOURCE_SHA256=b28b9c9f614f4252cae79580d6cbbc09f4d764a541ec01d586b5c385e3776c99
 
 limine_binary_sha256() {
     if command -v sha256sum >/dev/null 2>&1; then
@@ -15,16 +16,8 @@ limine_binary_sha256() {
     fi
 }
 
-# limine_binary_dir CACHE_DIR: print the directory holding the release's
-# binaries (BOOTX64.EFI, limine-uefi-cd.bin, limine-bios-cd.bin,
-# limine-bios.sys, limine.c ...), downloading and checking it first if needed.
-limine_binary_dir() {
-    local cache="$1" archive dir actual
-    dir="$cache/limine-binary-$LIMINE_BINARY_VERSION"
-    if [ -f "$dir/.verified" ]; then
-        printf '%s\n' "$dir"
-        return 0
-    fi
+limine_binary_archive() {
+    local cache="$1" archive actual
     mkdir -p "$cache"
     archive="$cache/limine-binary-$LIMINE_BINARY_VERSION.tar.gz"
     if [ ! -s "$archive" ]; then
@@ -42,9 +35,22 @@ limine_binary_dir() {
         echo "ERROR: Limine $LIMINE_BINARY_VERSION archive checksum mismatch." >&2
         echo "Expected: $LIMINE_BINARY_SHA256" >&2
         echo "Actual:   $actual" >&2
-        rm -f "$archive"
         return 1
     fi
+    printf '%s\n' "$archive"
+}
+
+# limine_binary_dir CACHE_DIR: print the directory holding the release's
+# binaries (BOOTX64.EFI, limine-uefi-cd.bin, limine-bios-cd.bin,
+# limine-bios.sys, limine.c ...), downloading and checking it first if needed.
+limine_binary_dir() {
+    local cache="$1" archive dir
+    dir="$cache/limine-binary-$LIMINE_BINARY_VERSION"
+    if [ -f "$dir/.verified" ]; then
+        printf '%s\n' "$dir"
+        return 0
+    fi
+    archive="$(limine_binary_archive "$cache")" || return 1
     rm -rf "$dir" "$dir.tmp"
     mkdir -p "$dir.tmp"
     tar xzf "$archive" -C "$dir.tmp"

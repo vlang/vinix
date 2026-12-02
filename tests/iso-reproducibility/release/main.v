@@ -311,7 +311,13 @@ fn qualify() ! {
 		env, repo, proof + '/revision.log')!
 	env['SOURCE_DATE_EPOCH'] = command(['git', 'show', '-s', '--format=%ct', commit], env, repo,
 		proof + '/epoch.log')!
-	command(['git', 'archive', '-o', proof + '/source.tar', commit, ...build_inputs,
+	receipt_tool := 'build-support/limine-provenance.v'
+	mut inputs := build_inputs.clone()
+	if command(['git', 'ls-tree', '--name-only', commit, '--', receipt_tool], env, repo,
+		proof + '/provenance-source.log')! == receipt_tool {
+		inputs << [receipt_tool, 'build-support/limineprovenance']
+	}
+	command(['git', 'archive', '-o', proof + '/source.tar', commit, ...inputs,
 		'build-support/build-${arch}-iso.sh'], env, repo,
 		proof + '/source.log')!
 	for tool in ['v', 'cc', 'gzip', 'xorriso', 'tar', 'mformat'] {
