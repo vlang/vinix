@@ -23,6 +23,7 @@ const journal_limit = 256 * 1024
 const record_limit = 512
 const active_file = 'events.jsonl'
 const previous_file = 'events.previous.jsonl'
+const journal_busy_code = int(C.EWOULDBLOCK)
 
 pub struct Journal {
 	parent    string
@@ -85,6 +86,8 @@ fn (j Journal) open_directory(create bool) !int {
 struct File {
 	fd   int = -1
 	size i64
+	dev  u64
+	ino  u64
 }
 
 fn (f File) close() {
@@ -108,14 +111,18 @@ fn (j Journal) open_file(dir int, name string, flags int) !File {
 		C.close(fd)
 		return error('diagnostics file has unsafe ownership, links, permissions or size')
 	}
-	return File{fd, info.st_size}
+	return File{fd, info.st_size, u64(info.st_dev), u64(info.st_ino)}
 }
 
 fn (j Journal) lock(dir int, writing bool) !File {
 	flags := if writing { C.O_RDWR | C.O_CREAT } else { C.O_RDONLY }
 	held := j.open_file(dir, 'lock', flags)!
 	if held.fd >= 0 && C.flock(held.fd, (if writing { C.LOCK_EX } else { C.LOCK_SH }) | C.LOCK_NB) != 0 {
+		code := C.errno
 		held.close()
+		if code == journal_busy_code || code == C.EINTR {
+			return error_with_code('diagnostics journal is busy or unavailable', journal_busy_code)
+		}
 		return error('diagnostics journal is busy or unavailable')
 	}
 	return held
@@ -205,15 +212,74 @@ pub fn report_system(e Event) {
 	j.report(e)
 }
 
-fn read_file(file File, boot_id string, visit fn (Event)) ! {
-	if file.size == 0 {
+// Read the event kind as JSON text because the V enum decoder keeps a
+// temporary string per record in manual-free builds.
+struct StoredEvent {
+	version   int    @[required]
+	time_unix i64    @[required]
+	uptime_ms i64    @[required]
+	kind      string @[raw; required]
+	component string @[required]
+	pid       int    @[required]
+	value     int    @[required]
+	boot_id   string
+}
+
+fn stored_kind(raw string) ?Kind {
+	if raw.starts_with('"') {
+		name := json2.decode_standard[string](raw) or {
+			unsafe { err.free() }
+			return none
+		}
+		defer { unsafe { name.free() } }
+		$for kind in Kind.values {
+			if name == kind.name {
+				return kind.value
+			}
+		}
+	} else if raw.len > 0 && (raw[0] == `-` || (raw[0] >= `0` && raw[0] <= `9`)) {
+		value := json2.decode_standard[int](raw) or {
+			unsafe { err.free() }
+			return none
+		}
+		if value >= 0 && value < kind_count {
+			return unsafe { Kind(value) }
+		}
+	}
+	return none
+}
+
+fn visit_record(line string, boot_id string, visit fn (Event)) {
+	record := json2.decode_standard[StoredEvent](line) or {
+		unsafe { err.free() }
 		return
 	}
-	mut buffer := []u8{len: int(file.size)}
+	defer {
+		unsafe {
+			record.kind.free()
+			record.component.free()
+			record.boot_id.free()
+		}
+	}
+	if boot_id != '' && record.boot_id != boot_id {
+		return
+	}
+	kind := stored_kind(record.kind) or { return }
+	e := Event{record.version, record.time_unix, record.uptime_ms, kind, record.component,
+		record.pid, record.value, record.boot_id}
+	if e.valid() {
+		visit(e)
+	}
+}
+
+fn read_file(file File, beginning i64, boot_id string, visit fn (Event)) !i64 {
+	if beginning > file.size { return error('diagnostics journal was truncated during follow') }
+	if file.size == beginning { return beginning }
+	mut buffer := []u8{len: int(file.size - beginning)}
 	defer { unsafe { buffer.free() } }
 	mut offset := 0
 	for offset < buffer.len {
-		read := C.read(file.fd, unsafe { &buffer[offset] }, u32(buffer.len - offset))
+		read := C.pread(file.fd, unsafe { &buffer[offset] }, u32(buffer.len - offset), beginning + offset)
 		if read < 0 && C.errno == C.EINTR {
 			continue
 		}
@@ -229,19 +295,11 @@ fn read_file(file File, boot_id string, visit fn (Event)) ! {
 		}
 		length := i - start
 		if length > 0 && length < record_limit && buffer[i - 1] == `}` {
-			line := unsafe { tos(&buffer[start], length) }
-			e := json2.decode[Event](line) or {
-				unsafe { err.free() }
-				start = i + 1
-				continue
-			}
-			if (boot_id == '' || e.boot_id == boot_id) && e.valid() {
-				visit(e)
-			}
-			unsafe { e.component.free(); e.boot_id.free() }
+			visit_record(unsafe { tos(&buffer[start], length) }, boot_id, visit)
 		}
 		start = i + 1
 	}
+	return beginning + start
 }
 
 fn (j Journal) snapshot(dir int) ![2]File {
@@ -264,25 +322,30 @@ pub:
 	boot_id string
 }
 
-pub fn (j Journal) scan(visit fn (Event), options ScanOptions) ! {
+fn (options ScanOptions) validate() ! {
 	if options.boot_id != '' && !valid_boot_id(options.boot_id) {
 		return error('invalid diagnostics boot filter')
 	}
+}
+
+fn (j Journal) files() ![2]File {
 	dir := j.open_directory(false)!
 	if dir < 0 {
-		return
+		return [File{}, File{}]!
 	}
-	files := j.snapshot(dir) or {
-		C.close(dir)
-		return err
-	}
-	C.close(dir)
+	defer { C.close(dir) }
+	return j.snapshot(dir)
+}
+
+pub fn (j Journal) scan(visit fn (Event), options ScanOptions) ! {
+	options.validate()!
+	files := j.files()!
 	defer {
 		files[0].close()
 		files[1].close()
 	}
 	for file in files {
-		read_file(file, options.boot_id, visit)!
+		read_file(file, 0, options.boot_id, visit)!
 	}
 }
 

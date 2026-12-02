@@ -53,6 +53,36 @@ fn run(command string, args []string) os.Result {
 	return os.Result{ exit_code: child.code, output: combined }
 }
 
+fn check_live_follow(journal diagnosticlog.Journal, boot_id string, marker string, command string, args []string) ! {
+	mut child := os.new_process(command)
+	defer {
+		if child.is_alive() {
+			child.signal_term()
+			child.wait()
+		}
+		child.close()
+	}
+	child.set_args(args)
+	child.set_redirect_stdio()
+	child.run()
+	wait_for_diagnostics_sleep(mut child)!
+	journal.append(diagnosticlog.event(.service_started, marker, 1123, 0))!
+	mut streamed := ''
+	for _ in 0 .. 250 {
+		if !child.is_alive() { break }
+		streamed += child.stdout_read()
+		if streamed.contains('\n') { break }
+		C.usleep(4_000)
+	}
+	stdout := streamed + child.stdout_slurp()
+	stderr := child.stderr_slurp()
+	child.wait()
+	if !streamed.contains(marker) || child.code != 0 || stderr != '' || stdout.split_into_lines().len != 1
+		|| !stdout.contains('"boot_id":"${boot_id}"') {
+		return error('did not stream exactly one current-boot event before exit: ${stdout}${stderr}')
+	}
+}
+
 fn ordinary(boot_id string) bool {
 	if C.setgid(1000) != 0 || C.setuid(1000) != 0 || C.geteuid() != 1000 {
 		return false
@@ -66,6 +96,10 @@ fn ordinary(boot_id string) bool {
 	if denial.exit_code != 1 || !denial.output.contains('require root') {
 		return false
 	}
+	follow_denial := run(program, ['follow', '1', '--system'])
+	if follow_denial.exit_code != 1 || !follow_denial.output.contains('require root') {
+		return false
+	}
 	os.setenv('HOME', private_home, true)
 	journal := diagnosticlog.session(private_home) or { return false }
 	journal.append(diagnosticlog.event(.service_started, 'private-unit', 1122, 0)) or { return false }
@@ -74,6 +108,11 @@ fn ordinary(boot_id string) bool {
 	if show.exit_code != 0 || !show.output.contains('private-unit') || exported.exit_code != 0
 		|| !show.output.contains(boot_id) || !exported.output.contains('service_started')
 		|| exported.output.contains('private-unit') || exported.output.contains(boot_id) {
+		return false
+	}
+	check_live_follow(journal, boot_id, 'private-session-live', '/usr/bin/vinix-admin',
+		['diagnostics', 'follow', '2']) or {
+		report(err.msg())
 		return false
 	}
 	if os.exists(app_fixture) {
@@ -172,6 +211,14 @@ fn test_guest() ! {
 		|| exported.output.contains('process_failed') || exported.output.contains('desktop_timeout') {
 		return error('incorrect aggregate export: ${exported.output}')
 	}
+	check_live_follow(journal, boot_id, 'private-system-live', program,
+		['follow', '2', '--current-boot'])!
+	for value in ['0', '31', '999999999999999999999', '1.5', '-2'] {
+		invalid := run(program, ['follow', value])
+		if invalid.exit_code != 1 || !invalid.output.contains('duration must be 1 to 30 seconds') {
+			return error('invalid follow duration was accepted: ${value}')
+		}
+	}
 	os.chown(private_home, 1000, 1000)!
 	child := C.fork()
 	if child == 0 {
@@ -181,6 +228,7 @@ fn test_guest() ! {
 	if child < 0 || C.waitpid(child, &status, 0) != child || status != 0 {
 		return error('ordinary-user diagnostics scope failed')
 	}
+	report('HWTEST DIAGNOSTICS FOLLOW PASS system-and-session live JSON with boot filter and root-only system scope')
 	if os.exists(app_fixture) {
 		report('HWTEST APP DIAGNOSTICS PASS')
 	}

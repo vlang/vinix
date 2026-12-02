@@ -12,7 +12,7 @@ import time
 
 fn C.ioctl(int, u64, ...voidptr) int
 
-const help = 'Usage\n  vinix-diagnostics show [--system|--session] [--current-boot]\n  vinix-diagnostics export [--system|--session] [--current-boot]\n  vinix-diagnostics inspect PID [--thread TID]\n  vinix-diagnostics observe PID [--thread TID] SECONDS\n  vinix-diagnostics stack PID [--thread TID]\n  vinix-diagnostics failures\n  vinix-diagnostics crashes\n\nshow prints private JSON Lines records. export prints aggregate event counts.\nRoot reads the system journal by default. Other users read their session journal.\n--current-boot limits either journal command to records from this boot.\ninspect prints a read-only snapshot of an accessible task.\nobserve samples the same task once a second for 1 to 30 seconds.\nstack prints a bounded private sample of user instruction addresses.\nfailures lists accessible recent signal deaths and nonzero exits.\ncrashes prints accessible recent synchronous user crash stacks.'
+const help = 'Usage\n  vinix-diagnostics show [--system|--session] [--current-boot]\n  vinix-diagnostics export [--system|--session] [--current-boot]\n  vinix-diagnostics follow SECONDS [--system|--session] [--current-boot]\n  vinix-diagnostics inspect PID [--thread TID]\n  vinix-diagnostics observe PID [--thread TID] SECONDS\n  vinix-diagnostics stack PID [--thread TID]\n  vinix-diagnostics failures\n  vinix-diagnostics crashes\n\nshow prints private JSON Lines records. export prints aggregate event counts.\nfollow streams new private records for 1 to 30 seconds.\nRoot reads the system journal by default. Other users read their session journal.\n--current-boot limits journal commands to records from this boot.\ninspect prints a read-only snapshot of an accessible task.\nobserve samples the same task once a second for 1 to 30 seconds.\nstack prints a bounded private sample of user instruction addresses.\nfailures lists accessible recent signal deaths and nonzero exits.\ncrashes prints accessible recent synchronous user crash stacks.'
 
 // The desktop switches the console to KD_GRAPHICS on its first frame. The
 // existing ARM watchdog still sends its deeper thread dump to the console.
@@ -66,19 +66,37 @@ fn show_event(event diagnosticlog.Event) {
 	println(line)
 }
 
+fn show_followed_event(event diagnosticlog.Event) {
+	show_event(event)
+	flush_stdout()
+}
+
 fn view_journal(args []string) ! {
-	if args[0] !in ['show', 'export'] {
+	command := args[0]
+	if command !in ['show', 'export', 'follow'] {
 		return error('unknown diagnostics command. Run vinix-diagnostics --help.')
+	}
+	usage := if command == 'follow' { 'follow SECONDS' } else { command }
+	mut seconds := 0
+	mut option_start := 1
+	if command == 'follow' {
+		if args.len < 2 {
+			return error('usage: vinix-diagnostics follow SECONDS [--system|--session] [--current-boot]')
+		}
+		seconds = decimal(args[1]) or {
+			return error('diagnostics follow duration must be 1 to 30 seconds')
+		}
+		option_start++
 	}
 	mut scope := ''
 	mut current := false
-	for option in args[1..] {
+	for option in args[option_start..] {
 		if option == '--current-boot' && !current {
 			current = true
 		} else if option in ['--system', '--session'] && scope == '' {
 			scope = option
 		} else {
-			return error('usage: vinix-diagnostics ${args[0]} [--system|--session] [--current-boot]')
+			return error('usage: vinix-diagnostics ${usage} [--system|--session] [--current-boot]')
 		}
 	}
 	journal := if scope == '--system' || (scope == '' && C.getuid() == 0) {
@@ -88,7 +106,9 @@ fn view_journal(args []string) ! {
 	}
 	boot_id := if current { diagnosticlog.current_boot_id()! } else { '' }
 	defer { unsafe { boot_id.free() } }
-	if args[0] == 'export' {
+	if command == 'follow' {
+		journal.follow(seconds, show_followed_event, boot_id: boot_id)!
+	} else if command == 'export' {
 		println(json2.encode(journal.summary(boot_id: boot_id)!))
 	} else {
 		journal.scan(show_event, boot_id: boot_id)!

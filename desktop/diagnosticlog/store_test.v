@@ -89,6 +89,14 @@ fn test_boot_filter_keeps_legacy_rows_available_and_export_private() {
 	assert json_line(Event{ ...live, boot_id: 'forged' }) == ''
 }
 
+fn fill_for_rotation(active string) {
+	// Force the rotation edge without thousands of test-only sync calls.
+	fd := C.open(&char(active.str), C.O_RDWR | C.O_CLOEXEC, 0)
+	assert fd >= 0
+	assert C.ftruncate(fd, journal_limit - 2) == 0
+	assert C.close(fd) == 0
+}
+
 fn test_rotation_keeps_only_current_and_previous_files() {
 	home := private_home()!
 	defer { os.rmdir_all(home) or {} }
@@ -98,11 +106,7 @@ fn test_rotation_keeps_only_current_and_previous_files() {
 	active := os.join_path(dir, active_file)
 	previous := os.join_path(dir, previous_file)
 	for index in 0 .. 2 {
-		// Force both rotation edges without thousands of test-only sync calls.
-		fd := C.open(&char(active.str), C.O_RDWR | C.O_CLOEXEC, 0)
-		assert fd >= 0
-		assert C.ftruncate(fd, journal_limit - 2) == 0
-		assert C.close(fd) == 0
+		fill_for_rotation(active)
 		journal.append(event(.desktop_timeout, 'desktop', 0, index))!
 		assert os.file_size(active) < record_limit
 		assert os.file_size(previous) == journal_limit - 2
@@ -112,6 +116,85 @@ fn test_rotation_keeps_only_current_and_previous_files() {
 	assert contents == [active_file, previous_file, 'lock']
 	retained := journal.summary()!.events
 	assert retained == [Count{.desktop_timeout, 2}], '${retained}'
+}
+
+struct FollowEvents {
+mut:
+	components []string
+}
+
+fn test_follow_drains_rotation_in_order_and_detects_a_retention_gap() {
+	home := private_home()!
+	defer { os.rmdir_all(home) or {} }
+	journal := session(home)!
+	mut cursor := FollowCursor{}
+	defer { cursor.file.close() }
+	mut seen := &FollowEvents{}
+	visit := fn [mut seen] (e Event) {
+		seen.components << e.component.clone()
+	}
+	active := os.join_path(home, '.vinix-diagnostics', active_file)
+	journal.append(event(.boot_started, 'preexisting', 0, 0))!
+	mut file := os.open_append(active)!
+	file.write_string(json_line(event(.boot_started, 'old-interrupted', 0, 0)))!
+	file.close()
+	journal.follow_sample(mut cursor, true, '', visit)!
+	journal.append(event(.desktop_ready, 'new-before-rotate', 0, 0))!
+	dir := journal.open_directory(false)!
+	held := journal.lock(dir, true)!
+	mut busy := false
+	journal.follow_sample(mut cursor, false, '', visit) or {
+		busy = err.code() == journal_busy_code
+		unsafe { err.free() }
+	}
+	held.close()
+	C.close(dir)
+	assert busy && seen.components.len == 0
+	fill_for_rotation(active)
+	journal.append(event(.desktop_ready, 'new-after-rotate', 0, 0))!
+	journal.follow_sample(mut cursor, false, '', visit)!
+	journal.follow_sample(mut cursor, false, '', visit)!
+	assert seen.components == ['new-before-rotate', 'new-after-rotate']
+
+	for _ in 0 .. 2 {
+		fill_for_rotation(active)
+		journal.append(event(.desktop_ready, 'missed-rotation', 0, 0))!
+	}
+	journal.follow_sample(mut cursor, false, '', visit) or {
+		assert err.msg() == 'diagnostics journal rotated past the follow cursor'
+		return
+	}
+	assert false
+}
+
+fn test_follow_from_empty_ignores_torn_rows_and_other_boots() {
+	home := private_home()!
+	defer { os.rmdir_all(home) or {} }
+	journal := session(home)!
+	mut cursor := FollowCursor{}
+	defer { cursor.file.close() }
+	mut seen := &FollowEvents{}
+	visit := fn [mut seen] (e Event) {
+		seen.components << e.component.clone()
+	}
+	boot := '00112233-4455-4677-8899-aabbccddeeff'
+	journal.follow_sample(mut cursor, true, boot, visit)!
+	journal.follow_sample(mut cursor, false, boot, visit)!
+	journal.append(event(.boot_started, 'overwritten-fixture', 0, 0))!
+	active := os.join_path(home, '.vinix-diagnostics', active_file)
+	event := event(.boot_started, 'first-record', 0, 0)
+	prior := Event{ ...event, component: 'older-boot', boot_id: 'fedcba98-7654-4321-a234-56789abcdef0' }
+	live := Event{ ...event, boot_id: boot }
+	torn := Event{ ...live, component: 'interrupted' }
+	legacy_kind := json_line(live).replace('"boot_started"', '0')
+	os.write_file(active, '${json_line(prior)}\n${legacy_kind}\n${json_line(torn)}')!
+	journal.follow_sample(mut cursor, false, boot, visit)!
+	journal.follow_sample(mut cursor, false, boot, visit)!
+	mut file := os.open_append(active)!
+	file.write_string('!\n${json_line(Event{ ...live, component: 'next-record' })}\n')!
+	file.close()
+	journal.follow_sample(mut cursor, false, boot, visit)!
+	assert seen.components == ['first-record', 'next-record']
 }
 
 fn test_journal_refuses_symlink_hard_link_and_world_readable_file() {
@@ -166,5 +249,25 @@ fn test_repeated_supervisor_reports_release_allocations() {
 			journal.append(event(.service_exited, 'long-running-service', 2100, 256))!
 		}
 		assert C.vinix_heap_end() == 0
+	}
+}
+
+fn test_repeated_follow_samples_release_record_buffers() {
+	$if track_heap ? {
+		home := private_home()!
+		defer { os.rmdir_all(home) or {} }
+		journal := session(home)!
+		mut cursor := FollowCursor{}
+		defer { cursor.file.close() }
+		ignore_event := fn (_ Event) {}
+		journal.append(event(.service_started, 'boot', 1, 0))!
+		journal.follow_sample(mut cursor, true, '', ignore_event)!
+		C.vinix_heap_begin()
+		for _ in 0 .. 100 {
+			journal.append(event(.service_exited, 'long-running-service', 2100, 256))!
+			journal.follow_sample(mut cursor, false, '', ignore_event)!
+		}
+		// json2 uses a one-byte EOF marker in each of the two JSON parses.
+		assert C.vinix_heap_end() <= 2 * 100
 	}
 }

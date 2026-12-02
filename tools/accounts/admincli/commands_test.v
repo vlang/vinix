@@ -17,6 +17,7 @@ fn test_only_a_discoverable_command_with_the_right_arity_is_admitted() ! {
 	for args in [['users'], ['users', 'sudo', 'id'], ['services', 'list', 'service.enable'],
 		['storage', 'create', '/dev/vda'], ['network', 'hostname', 'a', 'b'],
 		['diagnostics', 'watch-boot'], ['diagnostics', 'inspect'], ['diagnostics', 'inspect', '1', '2'],
+		['diagnostics', 'follow'], ['diagnostics', 'follow', '1', '--system'],
 		['diagnostics', 'observe', '1'], ['diagnostics', 'observe', '1', '2', '3'],
 		['diagnostics', 'stack'], ['diagnostics', 'stack', '1', '--thread', '2'],
 		['diagnostics', 'failures', '--system'], ['diagnostics', 'crashes', '42'],
@@ -43,6 +44,12 @@ fn test_process_inspection_runs_with_the_callers_credentials() ! {
 		assert command.program == '/usr/bin/vinix-diagnostics'
 		assert command.argv([], false) == [verb]
 	}
+}
+
+fn test_journal_follow_runs_with_the_callers_credentials() ! {
+	command := find(['diagnostics', 'follow', '3'])!
+	assert command.program == '/usr/bin/vinix-diagnostics'
+	assert command.argv(['3'], false) == ['follow', '3']
 }
 
 fn test_service_lifecycle_uses_named_own_account_authentication_actions() ! {

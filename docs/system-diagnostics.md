@@ -11,6 +11,8 @@ vinix-diagnostics show --system
 vinix-diagnostics show --session
 vinix-diagnostics show --system --current-boot
 vinix-diagnostics export --current-boot
+vinix-diagnostics follow 15 --system --current-boot
+vinix-admin diagnostics follow 15
 ```
 
 `show` displays schema version 1 JSON Lines records, in journal order. Each
@@ -96,7 +98,16 @@ both files. The journal survives boots when its backing filesystem does.
 If the directory, file, or lock is unavailable, the producer reports the
 failure locally and continues.
 
-`--current-boot` limits `show` and `export` to records with the current
+`follow SECONDS` streams private JSON Lines records appended after the
+command opens the journal. Choose a duration from 1 to 30 seconds. Each
+record is flushed to standard output as it is read, including when piped
+over SSH. The reader continues in journal order across rotation. If the
+retention limit removes its place in the stream, the command exits with an
+error on standard error. Use `show` to read previously retained records.
+The `vinix-admin` form follows the caller's default scope. Use
+`vinix-diagnostics` for explicit scope selection or boot filtering.
+
+`--current-boot` limits `show`, `follow` and `export` to records with the current
 kernel UUID. Use unfiltered commands for older or untagged records. A kernel
 without a boot UUID can still write and read untagged records. The filter
 requires a readable boot UUID.

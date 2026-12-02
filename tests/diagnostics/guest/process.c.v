@@ -125,16 +125,16 @@ fn require_observation(executable string, pid int, tid int, threads int, args []
 	}
 }
 
-fn wait_for_observer_sleep(mut observer os.Process) ! {
-	path := '/proc/${observer.pid}/syscall'
+fn wait_for_diagnostics_sleep(mut child os.Process) ! {
+	path := '/proc/${child.pid}/syscall'
 	for _ in 0 .. 250 {
-		if !observer.is_alive() { break }
+		if !child.is_alive() { break }
 		call := os.read_file(path) or { '' }
 		number := call.all_before(' ').int()
 		if number == C.SYS_nanosleep || number == C.SYS_clock_nanosleep { return }
 		C.usleep(4_000)
 	}
-	return error('observer never entered the interval after its first snapshot')
+	return error('diagnostics command never slept after its first snapshot')
 }
 
 fn revoke_during_observation(pid int, gate int, ready int) ! {
@@ -146,7 +146,7 @@ fn revoke_during_observation(pid int, gate int, ready int) ! {
 	observer.set_redirect_stdio()
 	observer.set_args(['observe', pid.str(), '2'])
 	observer.run()
-	wait_for_observer_sleep(mut observer)!
+	wait_for_diagnostics_sleep(mut observer)!
 	release_wait(gate, `d`)!
 	awaiting_tid(ready)!
 	observer.wait()
@@ -280,6 +280,7 @@ fn ordinary_process_inspection(foreign int, foreign_crash int) !int {
 	help := run(admin, ['help', 'diagnostics'])
 	if help.exit_code != 0 || !help.output.contains('diagnostics inspect PID')
 		|| !help.output.contains('diagnostics observe PID SECONDS') || !help.output.contains('diagnostics stack PID')
+		|| !help.output.contains('diagnostics follow SECONDS')
 		|| !help.output.contains('diagnostics failures') {
 		return error('administrative help does not list task inspection')
 	}
