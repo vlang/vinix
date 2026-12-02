@@ -109,7 +109,12 @@ boot if it starts. On the next start, keep the same writable VARS copy attached
 and the VM boots the original from `BootOrder`. Reset the VM if the candidate
 hangs. [UEFI load option processing](https://uefi.org/specs/UEFI/2.11/03_Boot_Manager.html#load-option-processing)
 
+The signed installed-slot fixture can supervise a trial automatically. It
+requires a verified installed receipt by a deadline and resets its own QEMU
+guest on failure. After reset it verifies the original slot and its durable
+marker. [Supervised installed-slot trial](../tests/iso-alternate-install/README.md#supervised-installed-slot-trial)
+
 This procedure is qualified for the 528 KiB x86-64 QEMU/OVMF layout with an
-idle firmware write queue. It edits a new offline VM image file. Physical
-firmware, automatic health supervision, permanent promotion, and AArch64
-firmware layouts need separate support. [One-shot boot test](../tests/iso-alternate-install/README.md#one-shot-boot)
+idle firmware write queue. It edits a new offline VM image file. Automatic
+supervision of normal desktop guests, physical firmware, permanent promotion,
+and AArch64 firmware layouts need separate support. [One-shot boot test](../tests/iso-alternate-install/README.md#one-shot-boot)

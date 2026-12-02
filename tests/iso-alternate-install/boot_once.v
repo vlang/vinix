@@ -19,6 +19,20 @@ struct BootOnceReview {
 	fingerprint string            @[required]
 }
 
+struct BootOnceTrial {
+	host           hwhost.Host
+	tool           string
+	signing        Signing
+	reference      string
+	state          string
+	disk           string
+	backing        string
+	backing_digest string
+	source         string
+	staged         string
+	reviewed       BootOnceReview
+}
+
 fn retained_receipt(state string, name string) !trialboot.InstalledReceipt {
 	return json2.decode[trialboot.InstalledReceipt](os.read_file(os.join_path(state,
 		name + '.receipt.json'))!)!
@@ -37,14 +51,17 @@ fn verify_receipt(state string, name string, reference string, previous string, 
 	}
 }
 
-fn boot_retained(host hwhost.Host, state string, disk string, vars string, spec Boot) ! {
-	log := os.join_path(state, spec.name + '.log')
-	argv := ['-machine', 'q35,smm=off', ...host.accelerator(), '-m', '1536', '-drive',
+fn retained_argv(host hwhost.Host, disk string, vars string) []string {
+	return ['-machine', 'q35,smm=off', ...host.accelerator(), '-m', '1536', '-drive',
 		'if=pflash,format=raw,unit=0,readonly=on,file=${host.firmware.replace(',', ',,')}', '-drive',
 		'if=pflash,format=raw,unit=1,file=${vars.replace(',', ',,')}', '-drive',
 		'format=qcow2,file=${disk.replace(',', ',,')},cache=none', '-display', 'none', '-monitor',
-		'none', '-nic', 'none', '-no-reboot']
-	receive_receipt(host, state, log, argv, spec)!
+		'none', '-nic', 'none']
+}
+
+fn boot_retained(host hwhost.Host, state string, disk string, vars string, spec Boot) ! {
+	log := os.join_path(state, spec.name + '.log')
+	receive_receipt(host, state, log, [...retained_argv(host, disk, vars), '-no-reboot'], spec)!
 }
 
 fn review_once(tool string, state string, name string, vars string) !BootOnceReview {
@@ -60,10 +77,7 @@ fn refuse(args []string, expected string) ! {
 	}
 }
 
-fn boot_once(args []string) ! {
-	if args.len != 5 {
-		return error('usage: run --boot-once BOOT_ONCE SYSTEM_UPDATE SIGNED_QEMU_EVIDENCE_DIR OVMF_VARS NEW_STATE_DIR')
-	}
+fn prepare_boot_once(args []string) !BootOnceTrial {
 	tool, update, reference, template, state := os.abs_path(args[0]), os.abs_path(args[1]), os.abs_path(args[2]), os.abs_path(args[3]), os.abs_path(args[4])
 	os.mkdir(state, mode: 0o700)!
 	root := hwhost.find_root(@FILE)!
@@ -97,33 +111,46 @@ fn boot_once(args []string) ! {
 	refuse([tool, 'review', staged, old_guid, next_guid], 'pending BootNext')!
 	preboot := os.join_path(state, 'staged-before-boot.fd')
 	os.cp(staged, preboot)!
-	trial := signing.challenge(state, 'boot-candidate-once')!
-	boot_retained(host, state, disk, staged, Boot{
-		name:      'boot-candidate-once'
-		expect:    'VINIX SLOT EXISTING ${candidate_tag}'
-		challenge: trial
-	})!
-	verify_receipt(state, 'boot-candidate-once', reference, 'boot-alternate', trial)!
-	consumed := review_once(tool, state, 'review-after-candidate', staged)!
-	if consumed.selection.boot_order != reviewed.selection.boot_order {
-		return error('firmware BootOrder changed during the one-shot boot')
-	}
-	restored := signing.challenge(state, 'boot-restored-default')!
-	boot_retained(host, state, disk, staged, Boot{
-		name:      'boot-restored-default'
-		expect:    'VINIX SLOT EXISTING ${original_tag}'
-		challenge: restored
-	})!
-	verify_receipt(state, 'boot-restored-default', reference, 'rollback-original', restored)!
-	final_review := review_once(tool, state, 'review-after-restore', staged)!
-	if final_review.selection.boot_order != reviewed.selection.boot_order
-		|| pkgcore.hash_file(source)! != reviewed.selection.source_sha256
-		|| pkgcore.hash_file(backing)! != backing_digest {
+	return BootOnceTrial{host, tool, signing, reference, state, disk, backing, backing_digest,
+		source, staged, reviewed}
+}
+
+fn (t BootOnceTrial) check_firmware() ! {
+	final_review := review_once(t.tool, t.state, 'review-after-restore', t.staged)!
+	if final_review.selection.boot_order != t.reviewed.selection.boot_order
+		|| pkgcore.hash_file(t.source)! != t.reviewed.selection.source_sha256
+		|| pkgcore.hash_file(t.backing)! != t.backing_digest {
 		return error('firmware default, source image or backing disk changed')
 	}
-	os.write_file(os.join_path(state, 'input-sha256.txt'), [
-		backing_digest + '  target.qcow2',
-		reviewed.selection.source_sha256 + '  original-vars.fd',
+	os.write_file(os.join_path(t.state, 'input-sha256.txt'), [
+		t.backing_digest + '  target.qcow2',
+		t.reviewed.selection.source_sha256 + '  original-vars.fd',
 	].join('\n') + '\n')!
+}
+
+fn boot_once(args []string) ! {
+	if args.len != 5 {
+		return error('usage: run --boot-once BOOT_ONCE SYSTEM_UPDATE SIGNED_QEMU_EVIDENCE_DIR OVMF_VARS NEW_STATE_DIR')
+	}
+	t := prepare_boot_once(args)!
+	trial := t.signing.challenge(t.state, 'boot-candidate-once')!
+	boot_retained(t.host, t.state, t.disk, t.staged, Boot{
+		name: 'boot-candidate-once'
+		expect: 'VINIX SLOT EXISTING ${candidate_tag}'
+		challenge: trial
+	})!
+	verify_receipt(t.state, 'boot-candidate-once', t.reference, 'boot-alternate', trial)!
+	consumed := review_once(t.tool, t.state, 'review-after-candidate', t.staged)!
+	if consumed.selection.boot_order != t.reviewed.selection.boot_order {
+		return error('firmware BootOrder changed during the one-shot boot')
+	}
+	restored := t.signing.challenge(t.state, 'boot-restored-default')!
+	boot_retained(t.host, t.state, t.disk, t.staged, Boot{
+		name: 'boot-restored-default'
+		expect: 'VINIX SLOT EXISTING ${original_tag}'
+		challenge: restored
+	})!
+	verify_receipt(t.state, 'boot-restored-default', t.reference, 'rollback-original', restored)!
+	t.check_firmware()!
 	println('Verified signed installed slot receipts for the default, one-shot candidate and restored default. BootNext was consumed and BootOrder was preserved.')
 }

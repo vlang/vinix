@@ -190,6 +190,9 @@ fn run() ! {
 	if os.args.len > 1 && os.args[1] == '--boot-once' {
 		return boot_once(os.args[2..])
 	}
+	if os.args.len > 1 && os.args[1] == '--boot-health' {
+		return boot_health(os.args[2..])
+	}
 	signed := os.args.len == 9 && os.args[5] == '--signed'
 	if os.args.len != 5 && !signed {
 		return error('usage: run ORIGINAL_KERNEL CANDIDATE_KERNEL OVMF_VARS NEW_STATE_DIR [--signed SYSTEM_UPDATE IMAGE_MANIFEST RELEASE_SIGNATURE]')

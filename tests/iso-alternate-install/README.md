@@ -72,6 +72,44 @@ slot identities, and both guests must find their independent persistent
 markers. `BootOrder` remains identical and the input disk and reviewed VARS
 file retain their original SHA-256 digests. [One-boot procedure](../../docs/iso-partition-install.md#try-the-candidate-for-one-boot-in-x86-64-qemu)
 
+### Supervised installed-slot trial
+
+Use the original signed fixture workspace, whose `qemu` directory contains
+both approved image caches, approval receipts, trusted signers, and the
+prepared `target.qcow2`. Verify the workspace against the published signed
+installed-slot archive checksum below before running. Keep its inputs
+unchanged during the trial.
+
+```sh
+v -cc cc -path '@vlib|@vmodules|.|tests/hardware-platform' run \
+    tests/iso-alternate-install --boot-health /tmp/vinix-uefi-boot-once \
+    "$system_update" "$signed_qemu_evidence" "$ovmf_vars" "$new_state_dir" 100
+```
+
+The command uses a fresh overlay and private VARS copy for each run. It
+requires the expected persistent-file marker and a fresh installed receipt for
+the candidate before the deadline. The existing verifier checks the signed
+image, the EFI partition UUID and the challenge. The candidate result also
+matches the established disk and root identity. A missing or rejected
+candidate receipt triggers a QMP reset of the controller's own guest. The
+original then has up to four minutes to return its own verified persistent
+marker and receipt. The controller records `candidate-verified` or
+`original-restored` in `health-result.json` after checking that `BootNext`
+is consumed, `BootOrder` is unchanged, and the source disk and VARS digests
+still match.
+
+Repeat the command in a new state directory with
+`--withhold-candidate-probe` after the deadline argument to test recovery.
+Use a deadline long enough for OVMF and the candidate to reach the receipt
+prompt. The controller records the prompt, lets the guest wait for its
+challenge, and checks that the actual deadline triggered the reset. The
+original must answer a different challenge on the same QEMU process, VARS copy
+and overlay. The serial and QMP logs record the boundary between boots.
+
+The supervised mode depends on the signed test guest's private serial probe.
+An inaccessible QEMU monitor or a failed original-slot check leaves the run
+failed for inspection.
+
 ## Qualification
 
 On December 2, 2026, the x86-64 QEMU TCG fixture passed all seven boots
