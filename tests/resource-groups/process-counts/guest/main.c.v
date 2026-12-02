@@ -247,6 +247,47 @@ fn check_group_topology_limits() ! {
 	report('HWTEST CASE verified zero, finite and unlimited topology limits, with enforcement and bind refusal PASS')
 }
 
+fn expect_local_freeze(directory i32, device u64, buffer &u8, expected bool) ! {
+	local := activitygroupio.local_freeze(directory, device, buffer) or {
+		return error('could not read the verified local freezer setting')
+	}
+	if local != expected { return error('local freeze ${local}, expected ${expected}') }
+}
+
+fn check_group_local_freeze() ! {
+	ancestor := open_group(parent)!
+	defer { C.close(ancestor) }
+	descendant := open_group(leaf)!
+	defer { C.close(descendant) }
+	device := u64(os.stat(parent + counts_name)!.dev)
+	mut data := [3]u8{}
+	source := parent + '/cgroup.freeze'
+	target := leaf + '/cgroup.freeze'
+	expect_local_freeze(ancestor, device, &data[0], false)!
+	expect_local_freeze(descendant, device, &data[0], false)!
+	write_control(source, '1', 0)!
+	expect_local_freeze(ancestor, device, &data[0], true)!
+	expect_local_freeze(descendant, device, &data[0], false)!
+	if !os.read_file(leaf + '/cgroup.events')!.contains('\nfrozen 1\n') {
+		return error('the descendant did not inherit the effective freeze')
+	}
+	if C.mount(&char(source.str), &char(target.str), unsafe { nil }, u64(C.MS_BIND), unsafe { nil }) != 0 {
+		return error('bind cgroup.freeze: errno ${last_error()}')
+	}
+	mounted := activitygroupio.local_freeze(descendant, device, &data[0])
+	if C.umount2(&char(target.str), 0) != 0 {
+		return error('unmount cgroup.freeze: errno ${last_error()}')
+	}
+	if mounted != none { return error('accepted a same-device substitute for cgroup.freeze') }
+	write_control(target, '1', 0)!
+	write_control(source, '0', 0)!
+	expect_local_freeze(ancestor, device, &data[0], false)!
+	expect_local_freeze(descendant, device, &data[0], true)!
+	write_control(target, '0', 0)!
+	expect_local_freeze(descendant, device, &data[0], false)!
+	report('HWTEST CASE verified local freeze, inherited freeze and same-device bind refusal PASS')
+}
+
 fn group_pressure(directory i32, device u64, buffer &u8) !activitygroupio.PressureSummary {
 	snapshot := activitygroupio.pressure_snapshot(directory, device, buffer) or {
 		return error('could not read verified group pressure')
@@ -946,6 +987,7 @@ fn check_child_namespace(group_fd i32, ancestor_fd i32, outside_identity i32, pa
 	expect_group_tasks(parent, true, 2, activitygroupio.unlimited_tasks)!
 	expect_descendant_groups(directory, device, &data[0], 4)!
 	expect_topology_limits(directory, device, &data[0], 9, 4)!
+	expect_local_freeze(directory, device, &data[0], false)!
 	tasks := read_group_tasks(parent, true)!
 	peak := tasks.peak or { return error('ordinary namespace member could not read its task peak') }
 	denials := tasks.denials or { return error('ordinary namespace member could not read its task denials') }
@@ -1008,6 +1050,7 @@ fn check_namespaces(group_fd i32, ancestor_fd i32) ! {
 	report('HWTEST CASE ordinary UID read its namespace root task count, limit, peak and denials PASS')
 	report('HWTEST CASE ordinary UID read its namespace root descendant groups PASS')
 	report('HWTEST CASE ordinary UID read its namespace root topology limits PASS')
+	report('HWTEST CASE ordinary UID read its namespace root local freeze PASS')
 	report('HWTEST CASE caller PID and cgroup namespaces guard inherited count and identity descriptors PASS')
 }
 
@@ -1020,6 +1063,8 @@ fn check_retention(fd i32) ! {
 	defer { C.close(descendants_limit_fd) }
 	depth_limit_fd := open_read(parent + '/cgroup.max.depth')!
 	defer { C.close(depth_limit_fd) }
+	freeze_fd := open_read(parent + '/cgroup.freeze')!
+	defer { C.close(freeze_fd) }
 	disk_fd := open_read(parent + '/io.stat')!
 	defer { C.close(disk_fd) }
 	disk_limit_fd := open_read(parent + '/io.max')!
@@ -1050,6 +1095,7 @@ fn check_retention(fd i32) ! {
 			|| C.pread(topology_fd, unsafe { &buffer[0] }, 64, 0) <= 0
 			|| C.pread(descendants_limit_fd, unsafe { &buffer[0] }, 64, 0) != 4
 			|| C.pread(depth_limit_fd, unsafe { &buffer[0] }, 64, 0) != 4
+			|| C.pread(freeze_fd, unsafe { &buffer[0] }, 64, 0) != 2
 			|| C.pread(tasks_fd, unsafe { &buffer[0] }, 64, 0) != 2
 			|| C.pread(task_limit_fd, unsafe { &buffer[0] }, 64, 0) != 4
 			|| C.pread(task_peak_fd, unsafe { &buffer[0] }, 64, 0) < 2
@@ -1073,6 +1119,7 @@ fn check_retention(fd i32) ! {
 				|| C.pread(topology_fd, unsafe { &buffer[0] }, 64, 0) <= 0
 				|| C.pread(descendants_limit_fd, unsafe { &buffer[0] }, 64, 0) != 4
 				|| C.pread(depth_limit_fd, unsafe { &buffer[0] }, 64, 0) != 4
+				|| C.pread(freeze_fd, unsafe { &buffer[0] }, 64, 0) != 2
 				|| C.pread(tasks_fd, unsafe { &buffer[0] }, 64, 0) != 2
 				|| C.pread(task_limit_fd, unsafe { &buffer[0] }, 64, 0) != 4
 				|| C.pread(task_peak_fd, unsafe { &buffer[0] }, 64, 0) < 2
@@ -1093,6 +1140,7 @@ fn check_retention(fd i32) ! {
 				report('HWTEST CASE two consecutive batches of 1000 count, identity, task, OOM and disk-stat reads kept all slab classes flat PASS')
 				report('HWTEST CASE the repeated read batches included pressure snapshots with peak charged memory PASS')
 				report('HWTEST CASE the repeated read batches included cgroup topology and limits PASS')
+				report('HWTEST CASE the repeated read batches included cgroup local freeze PASS')
 				return
 			}
 		} else {
@@ -1115,6 +1163,7 @@ fn run() ! {
 	}
 	check_group_descendants()!
 	check_group_topology_limits()!
+	check_group_local_freeze()!
 	{
 		descendant := open_group(leaf)!
 		defer { C.close(descendant) }

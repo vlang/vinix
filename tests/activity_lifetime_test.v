@@ -116,6 +116,7 @@ fn test_activity_group_sampling_and_scrolled_frames_release_their_buffers() ! {
 		os.mkdir_all(counts_dir)!
 		count_file := counts_dir + '/' + activity_group_count_file
 		os.write_file(count_file, 'direct 2\nsubtree 4\n')!
+		os.write_file(counts_dir + '/cgroup.freeze', if pid % 2 == 0 { '1\n' } else { '0\n' })!
 		throttle := if pid % 2 == 0 { 1_750_000 } else { 7 }
 		os.write_file(counts_dir + '/cpu.stat', 'usage_usec 3250000\nuser_usec 3249993\nsystem_usec 7\nnr_periods 29\nthrottled_usec ${throttle}\n')!
 		os.write_file(counts_dir + '/cpu.max', if pid % 2 == 0 { '25000 100000\n' } else { 'max 75000\n' })!
@@ -143,6 +144,8 @@ fn test_activity_group_sampling_and_scrolled_frames_release_their_buffers() ! {
 	assert groups.rows[0].descendants_text == '0' && groups.rows[1].descendants_text == '1'
 	assert groups.rows[0].descendant_limit_text == '7' && groups.rows[0].depth_limit_text == '0'
 	assert groups.rows[1].live?.topology.max_descendants == ?u64(max_u64)
+	assert groups.rows[0].local_freeze_label() == tr('activity.groups.freeze_on')
+	assert groups.rows[1].local_freeze_label() == tr('activity.groups.freeze_off')
 	assert groups.rows[0].cpu_text == '3.25 s'
 	assert groups.rows[0].cpu_user_text == '3.24 s' && groups.rows[0].cpu_system_text == '7 µs'
 	assert groups.rows[0].live?.memory_bytes? == 4194304

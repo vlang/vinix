@@ -2381,6 +2381,15 @@ Descendant limit
 activity.groups.depth_limit
 Depth limit
 -----
+activity.groups.local_freeze
+Local freeze
+-----
+activity.groups.freeze_on
+On
+-----
+activity.groups.freeze_off
+Off
+-----
 activity.groups.cpu_quota
 CPU quota
 -----

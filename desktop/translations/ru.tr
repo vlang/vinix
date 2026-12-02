@@ -2381,6 +2381,15 @@ activity.groups.descendant_limit
 activity.groups.depth_limit
 Лимит глубины
 -----
+activity.groups.local_freeze
+Локальная пауза
+-----
+activity.groups.freeze_on
+Включено
+-----
+activity.groups.freeze_off
+Выключено
+-----
 activity.groups.cpu_quota
 Квота ЦП
 -----

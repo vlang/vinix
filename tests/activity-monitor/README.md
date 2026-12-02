@@ -147,6 +147,9 @@ when Activity Monitor can verify an accessible count file. A row labeled
 on the number of descendant groups and nesting levels below it. The view
 shows `0` for a zero limit, **Unlimited** for `max`, and a dash when a limit
 cannot be verified.
+**Local freeze** reports the group's own `cgroup.freeze` value as **On** or
+**Off**, with a dash when the control cannot be verified. An ancestor can
+still freeze a group whose local setting is off.
 **Group CPU time** reads the kernel's cumulative CPU time for the group and
 its descendants, including work retained after members exit. **Sampled CPU
 time** sums the cumulative time of currently sampled members when the kernel

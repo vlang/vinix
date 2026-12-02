@@ -30,6 +30,11 @@ relaxing the limit admits it. UID 1000 reads both settings at its group
 namespace root. A same-device bind over either control leaves the verified
 sibling readable, and repeated slab checks include both controls.
 
+The freezer check reads the local setting before freezing, while an
+ancestor freezes the group, after a direct freeze, and after thawing. It
+refuses a same-device bind over `cgroup.freeze`, verifies ordinary UID
+access at the namespace root, and includes the control in the slab checks.
+
 The Activity Monitor task reader follows hierarchical counts through migration
 and thread exit. The checks cover finite, zero and unlimited configured
 limits, peak retention after migration and exit, and quota denials charged

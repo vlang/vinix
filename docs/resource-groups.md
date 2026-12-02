@@ -37,6 +37,10 @@ creation below that group. **Unlimited** means there is no configured limit
 for that control at the displayed group. Ancestor settings and the absolute
 depth limit still apply. An unavailable value displays as a dash.
 
+Activity Monitor reads `cgroup.freeze` for **Local freeze**. The local
+setting can be off while an ancestor freezes the group. `cgroup.events`
+reports inherited freezing and whether the subtree is populated.
+
 | Control | Enforcement and accounting |
 | --- | --- |
 | `pids.max` | Atomic admission counts threads, including concurrent clones and `CLONE_INTO_CGROUP`, through every ancestor. Exec transfers its task reservation, so it succeeds at the ceiling. Exit releases the task reservation. |

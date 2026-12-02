@@ -28,3 +28,14 @@ pub fn topology_limits(directory int, device u64, buffer &u8) TopologyLimits {
 		max_depth: topology_limit(directory, c'cgroup.max.depth', device, buffer)
 	}
 }
+
+// cgroup.freeze reports the group's own setting. Reading cgroup.events for
+// the inherited state would also walk the process table for populated.
+pub fn local_freeze(directory int, device u64, buffer &u8) ?bool {
+	data := verified_control_text(directory, c'cgroup.freeze', device, buffer, 3)?
+	return match data {
+		'0\n' { false }
+		'1\n' { true }
+		else { none }
+	}
+}

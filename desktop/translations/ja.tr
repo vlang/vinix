@@ -2380,6 +2380,15 @@ activity.groups.descendant_limit
 activity.groups.depth_limit
 階層の深さ上限
 -----
+activity.groups.local_freeze
+個別の一時停止
+-----
+activity.groups.freeze_on
+有効
+-----
+activity.groups.freeze_off
+無効
+-----
 activity.groups.cpu_quota
 CPU 使用上限
 -----

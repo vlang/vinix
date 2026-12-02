@@ -5,7 +5,7 @@ import desktop.activitygroupio
 import ui2
 
 const activity_group_top = 38
-const activity_group_height = 712
+const activity_group_height = 752
 const activity_group_empty_height = 22
 const activity_group_read_limit = 4096
 const activity_group_mount_limit = 32768
@@ -25,6 +25,7 @@ struct ActivityGroupAccounting {
 	counts       ActivityGroupCounts
 	descendants  ?u64
 	topology     activitygroupio.TopologyLimits
+	local_freeze ?bool
 	cpu_ns       ?u64
 	cpu_user_ns  ?u64
 	cpu_system_ns ?u64
@@ -243,6 +244,7 @@ fn activity_group_read_accounting(path string, identity ActivityGroupIdentity, r
 		counts: counts
 		descendants: if siblings_verified { activitygroupio.descendant_groups(directory, identity.device, buffer) } else { none }
 		topology: if siblings_verified { activitygroupio.topology_limits(directory, identity.device, buffer) } else { activitygroupio.TopologyLimits{} }
+		local_freeze: if siblings_verified { activitygroupio.local_freeze(directory, identity.device, buffer) } else { none }
 		cpu_ns: cpu.usage_ns
 		cpu_user_ns: cpu.user_ns
 		cpu_system_ns: cpu.system_ns
@@ -511,6 +513,12 @@ fn activity_group_u64_limit_label(value ?u64, formatted string) string {
 	return if limit == max_u64 { tr('activity.groups.unlimited') } else { formatted }
 }
 
+fn (row &ActivityGroupRow) local_freeze_label() string {
+	live := row.live or { return '—' }
+	local_freeze := live.local_freeze or { return '—' }
+	return if local_freeze { tr('activity.groups.freeze_on') } else { tr('activity.groups.freeze_off') }
+}
+
 fn (row &ActivityGroupRow) memory_oom_policy_label() string {
 	live := row.live or { return '—' }
 	policy := live.oom_policy or { return '—' }
@@ -530,7 +538,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 	}
 	last := (scroll + viewport - activity_group_top) / activity_group_height + 1
 	end := if last < groups.rows.len { last } else { groups.rows.len }
-	mut children := frame_elements(2 + if end > first { (end - first) * 74 } else { 0 })
+	mut children := frame_elements(2 + if end > first { (end - first) * 76 } else { 0 })
 	if scroll < activity_group_top {
 		if groups.skipped > 0 {
 			count := groups.skipped.str()
@@ -614,7 +622,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 			activity_group_u64_limit_label(swap_limit, row.swap_limit_text), row.swap_limit_events_text,
 			row.tasks_text, row.task_limit_label(), row.task_peak_text, row.task_denials_text,
 			activity_group_u64_limit_label(topology.max_descendants, row.descendant_limit_text),
-			activity_group_u64_limit_label(topology.max_depth, row.depth_limit_text)]!
+			activity_group_u64_limit_label(topology.max_depth, row.depth_limit_text), row.local_freeze_label()]!
 		for metric, title in ['activity.groups.cpu_quota', 'activity.groups.cpu_period',
 			'activity.groups.memory_high', 'activity.groups.memory_limit',
 			'activity.groups.memory_high_events', 'activity.groups.memory_limit_events',
@@ -623,7 +631,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 			'activity.groups.swap_limit', 'activity.groups.swap_limit_events',
 			'activity.groups.tasks', 'activity.groups.task_limit',
 			'activity.groups.task_peak', 'activity.groups.task_denials',
-			'activity.groups.descendant_limit', 'activity.groups.depth_limit']! {
+			'activity.groups.descendant_limit', 'activity.groups.depth_limit', 'activity.groups.local_freeze']! {
 			span := inner / 2
 			x := pad + (metric % 2) * span
 			top := y + 340 + (metric / 2) * 40

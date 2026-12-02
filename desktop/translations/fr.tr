@@ -2380,6 +2380,15 @@ Limite de sous-groupes
 activity.groups.depth_limit
 Profondeur maximale
 -----
+activity.groups.local_freeze
+Pause locale
+-----
+activity.groups.freeze_on
+Activée
+-----
+activity.groups.freeze_off
+Désactivée
+-----
 activity.groups.cpu_quota
 Quota CPU
 -----
