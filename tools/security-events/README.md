@@ -123,3 +123,21 @@ what it refuses. It also checks aggregate status, concurrent flushes, and
 watermark recovery after an interrupted rotation. The `audit` scenario of
 [`tests/accounts`](../../tests/accounts/README.md) boots a kernel and checks
 the real stream, collector and authenticated administrator commands.
+
+## Qualification
+
+The operator commands landed in `9722d4915`. The `audit` and `admin` scenarios
+passed on AArch64 and x86-64 QEMU, including the final lock change in
+`4cf91a4c9`. The guests checked help, privilege refusal at the CLI and daemon,
+aggregate output, record retention and caller attribution. The account
+stager produced a static collector for each architecture.
+
+The native collector tests covered concurrent flushes, interrupted rotation
+and refusal of an accessible lock directory. The authentication log test
+passed 35 runs with eight writers and 800 records per run after moving its
+lock to the private directory.
+
+The source patches, host tests, staged tools and QEMU workspaces are archived
+at `~/.local/state/vinix/section18-audit-control.NDFCWx/audit-control.tar.zst`.
+SHA-256 `c6f935be65b6911128e9718fa778449ef8d35bf999f0932e4c2ce46172796ab5`. A full comparison of decoded bytes and entry metadata
+against the source workspace passed.
