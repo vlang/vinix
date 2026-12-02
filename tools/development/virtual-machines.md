@@ -508,3 +508,12 @@ v -enable-globals -cc cc run tools/development/qualify-vinix-share.v \
 The runner verifies the kernel embedded in the fixture ISO, the serial
 verdict, the host file's identity and contents, and the manager exit status.
 It retains the VM configuration, serial log and qualification receipt.
+
+On 2 December 2026, source `6539bb114` passed in macOS-hosted QEMU 11.1.3
+with ARM64 HVF and x86-64 TCG. The ARM64 guest used legacy virtio MMIO and
+the x86-64 guest used transitional PCI. All seven VM manager test files and
+the production 9p protocol and transport host suite passed. The fixture
+images, VM state, source pin, tool versions and logs are retained under
+`/Users/alex/.local/state/vinix/managed-9p.sBWx5p`. All 94 files matched
+`SHA256SUMS`, whose SHA-256 is
+`e916f314a1d7694d1bad844e35f4a1656fd250448278f3d36fe8e1aa39074cd9`.

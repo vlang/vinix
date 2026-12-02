@@ -2978,6 +2978,8 @@ records the native workflows and the remaining acceptance gates.
   [blocked-syscall snapshots](tests/process-inspection/README.md#blocked-syscall-snapshots)
   and [blocked user-stack samples](tests/process-inspection/README.md#blocked-user-stack-samples)
   for processes and individual threads.
+  [Offline symbolization](docs/user-stack-symbolization.md#qualification) resolved
+  saved instruction addresses to function names for PIE fixtures on both architectures.
 - [ ] Finish namespaces, resource groups, overlay storage and security semantics
   needed by OCI containers; qualify a mainstream runtime and rootless workflows.
   Both native architectures passed
@@ -2998,7 +3000,10 @@ records the native workflows and the remaining acceptance gates.
   across two cold boots from the managed qcow2 disk. The
   [Alpine guest integration check](tools/development/virtual-machines.md#alpine-guest-integration-check)
   passed read-only 9p, guest-agent queries and authenticated loopback SSH on
-  both guest architectures in macOS-hosted QEMU.
+  both guest architectures in macOS-hosted QEMU. The
+  [Vinix guest share check](tools/development/virtual-machines.md#vinix-guest-share-check)
+  verified read-only enforcement and in-place host edits through a retained
+  descriptor with the native 9p driver on both architectures.
 - [ ] Qualify local databases, web/server workloads, SSH development and CI;
   provide automation/scheduled jobs with credentials and permissions under control.
   [Git over SSH](tests/network/development.md) passed as an ordinary account
