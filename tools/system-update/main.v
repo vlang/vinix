@@ -10,7 +10,7 @@ import tools.packages.pkgcore
 import tools.releasesignature
 
 const repository = 'vlang/vinix'
-const usage = 'Usage\n  vinix-system-update review DIRECTORY ALLOWED_SIGNERS ARCH INSTALLED_TAG EXPECTED_TAG EXPECTED_COMMIT\n  vinix-system-update check FINGERPRINT DIRECTORY ALLOWED_SIGNERS ARCH INSTALLED_TAG EXPECTED_TAG EXPECTED_COMMIT\n  vinix-system-update stage FINGERPRINT DIRECTORY ALLOWED_SIGNERS ARCH INSTALLED_TAG EXPECTED_TAG EXPECTED_COMMIT NEW_CACHE_DIR\n'
+const usage = 'Usage\n  vinix-system-update review DIRECTORY ALLOWED_SIGNERS ARCH INSTALLED_TAG EXPECTED_TAG EXPECTED_COMMIT\n  vinix-system-update check FINGERPRINT DIRECTORY ALLOWED_SIGNERS ARCH INSTALLED_TAG EXPECTED_TAG EXPECTED_COMMIT\n  vinix-system-update stage FINGERPRINT DIRECTORY ALLOWED_SIGNERS ARCH INSTALLED_TAG EXPECTED_TAG EXPECTED_COMMIT NEW_CACHE_DIR\n  vinix-system-update select-media FINGERPRINT MEDIA_DIR ALLOWED_SIGNERS ARCH REVIEW_BASE_TAG EXPECTED_TAG EXPECTED_COMMIT\n'
 
 struct Request {
 	directory     string
@@ -213,7 +213,7 @@ fn run(args []string) ! {
 	}
 	count := match args[0] {
 		'review' { 7 }
-		'check' { 8 }
+		'check', 'select-media' { 8 }
 		'stage' { 9 }
 		else { return error(usage) }
 	}
@@ -224,6 +224,12 @@ fn run(args []string) ! {
 	}
 	values := args[if approving { 2 } else { 1 }..]
 	request := Request{values[0], values[1], values[2], values[3], values[4], values[5]}
+	if args[0] == 'select-media' {
+		os.signal_opt(.int, stop_update_stage)!
+		os.signal_opt(.term, stop_update_stage)!
+		println(json2.encode(select_media(request, args[1], update_stage_stopped)!))
+		return
+	}
 	if args[0] == 'stage' {
 		os.signal_opt(.int, stop_update_stage)!
 		os.signal_opt(.term, stop_update_stage)!

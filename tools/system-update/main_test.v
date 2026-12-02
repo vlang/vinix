@@ -71,6 +71,99 @@ fn staged_iso_started(parent string, image string) bool {
 	return false
 }
 
+fn trial_media_refused(request Request, fingerprint string, cancel fn () bool, reason string) ! {
+	select_media(request, fingerprint, cancel) or {
+		assert err.msg().contains(reason), err.msg()
+		return
+	}
+	return error('trial media accepted an invalid generation or selector')
+}
+
+fn exercise_trial_media(source Request, plan Review, inventory Inventory, key string, work string) ! {
+	bank := os.join_path(work, 'trial-${source.architecture}')
+	os.mkdir(bank, mode: 0o700)!
+	old_generation := os.join_path(bank, media_generation_prefix + plan.fingerprint)
+	assert stage(source, plan.fingerprint, old_generation, update_stage_stopped)! == plan
+	request := Request{...source, directory: bank}
+	boot := os.join_path(bank, media_name)
+	old_image := os.join_path(old_generation, plan.candidate.image.name)
+
+	os.write_file(boot, 'unrelated file')!
+	trial_media_refused(request, plan.fingerprint, update_stage_stopped, 'is not a trial media link')!
+	assert os.read_file(boot)! == 'unrelated file'
+	os.rm(boot)!
+	os.symlink('./' + media_generation_prefix + plan.fingerprint + '/' + plan.candidate.image.name, boot)!
+	trial_media_refused(request, plan.fingerprint, update_stage_stopped, 'does not select a generation')!
+	assert os.real_path(boot) == os.real_path(old_image)
+	os.rm(boot)!
+
+	first := select_media(request, plan.fingerprint, update_stage_stopped)!
+	assert first.previous_target == '' && first.review == plan
+	assert first.path == os.real_path(bank) + '/boot.iso'
+	assert os.real_path(boot) == os.real_path(old_image)
+
+	upgraded := os.join_path(work, 'trial-next-${source.architecture}')
+	root := os.join_path(upgraded, 'root')
+	os.mkdir_all(root)!
+	new_tag := 'iso-2026-12-02'
+	os.write_file(os.join_path(root, 'vinix-release'), new_tag + '\n')!
+	iso := plan.candidate.image.name
+	manifest := plan.candidate.inventory.name
+	run_fixture_tool(['xorriso', '-as', 'mkisofs', '-quiet', '-o', os.join_path(upgraded, iso), root])!
+	os.write_file(os.join_path(upgraded, manifest), json2.encode(Inventory{
+		...inventory
+		tag: new_tag
+		image: Image{iso: fixture_asset(upgraded, iso)!, installed_release: new_tag}
+	}) + '\n')!
+	next_source := Request{...source, directory: upgraded, expected_tag: new_tag}
+	fixture_sign(next_source, key, [iso, manifest])!
+	next := review(next_source)!
+	next_cache := os.join_path(bank, media_generation_prefix + next.fingerprint)
+	assert stage(next_source, next.fingerprint, next_cache, update_stage_stopped)! == next
+	next_request := Request{...next_source, directory: bank}
+	next_image := os.join_path(next_cache, iso)
+
+	cancel_after_preparation := fn [bank] () bool {
+		names := os.ls(bank) or { panic(err) }
+		return names.any(it.starts_with(media_temporary_prefix))
+	}
+	trial_media_refused(next_request, next.fingerprint, cancel_after_preparation, 'cancelled')!
+	assert os.real_path(boot) == os.real_path(old_image)
+	assert !os.ls(bank)!.any(it.starts_with(media_temporary_prefix))
+
+	original := os.read_bytes(next_image)!
+	mut damaged := original.clone()
+	damaged[0] ^= 1
+	os.write_file_array(next_image, damaged)!
+	trial_media_refused(next_request, next.fingerprint, update_stage_stopped, 'match the signed image inventory')!
+	assert os.real_path(boot) == os.real_path(old_image)
+	os.write_file_array(next_image, original)!
+	change_after_verification := fn [bank, next_image, damaged] () bool {
+		names := os.ls(bank) or { panic(err) }
+		if names.any(it.starts_with(media_temporary_prefix)) {
+			os.write_file_array(next_image, damaged) or { panic(err) }
+		}
+		return false
+	}
+	trial_media_refused(next_request, next.fingerprint, change_after_verification, 'trial media changed')!
+	assert os.real_path(boot) == os.real_path(old_image)
+	assert !os.ls(bank)!.any(it.starts_with(media_temporary_prefix))
+	os.write_file_array(next_image, original)!
+	promoted := select_media(next_request, next.fingerprint, update_stage_stopped)!
+	assert promoted.previous_target == first.target && promoted.review == next
+	assert os.real_path(boot) == os.real_path(next_image)
+	assert pkgcore.hash_file(os.real_path(boot))! == next.candidate.image.sha256
+
+	rolled_back := select_media(request, plan.fingerprint, update_stage_stopped)!
+	assert rolled_back.previous_target == promoted.target && rolled_back == MediaSelection{
+		...first
+		previous_target: promoted.target
+	}
+	assert os.real_path(boot) == os.real_path(old_image)
+	assert pkgcore.hash_file(old_image)! == plan.candidate.image.sha256
+	assert pkgcore.hash_file(next_image)! == next.candidate.image.sha256
+}
+
 fn exercise_update_cache(request Request, plan Review, work string, receipt ?Asset) ! {
 	target := os.join_path(work, 'cache-${request.architecture}-${receipt != none}')
 	staged := stage(request, plan.fingerprint, target, update_stage_stopped)!
@@ -179,6 +272,7 @@ fn test_real_ssh_signature_is_bound_to_the_target_and_complete_assets() ! {
 			return error('accepted the wrong approved fingerprint')
 		}
 		exercise_update_cache(request, plan, work, none)!
+		exercise_trial_media(request, plan, inventory, key, work)!
 		if architecture == 'x86_64' {
 			exercise_update_cache_capacity(request, inventory, key, work)!
 			target := os.join_path(work, 'new-cache')

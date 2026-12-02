@@ -1,4 +1,4 @@
-# Review and stage a signed system image candidate
+# Review, stage and select a signed system image candidate
 
 `vinix-system-update` reviews a local release directory on a workstation and
 can stage the approved assets for maintenance.
@@ -85,6 +85,48 @@ Use the verified cache to prepare installation media. Follow the installed
 system maintenance guidance for live testing, backups, and recovery.
 [Installed system maintenance](release-management.md#maintain-an-installed-system)
 
+## Select and restore separate trial media
+
+Keep a trial media directory of mode `0700` owned by the workstation user.
+Use one directory per target architecture. Stage each approved image under
+the name `generation-FINGERPRINT` inside that directory.
+
+```sh
+mkdir -m 700 "$media_dir"
+/tmp/vinix-system-update stage "$approved_fingerprint" \
+    "$release_directory" "$allowed_signers" \
+    x86_64 "$review_base_tag" "$expected_tag" "$expected_commit" \
+    "$media_dir/generation-$approved_fingerprint"
+```
+
+Select the staged generation with its original review arguments.
+
+```sh
+/tmp/vinix-system-update select-media "$approved_fingerprint" \
+    "$media_dir" "$allowed_signers" \
+    x86_64 "$review_base_tag" "$expected_tag" "$expected_commit"
+```
+
+The command verifies the staged signature, assets and review fingerprint
+before replacing the relative `boot.iso` link in one rename and flushing
+its directory. It preserves both the selected image and the earlier caches.
+Cancellation before publication preserves the previous selection. The JSON
+includes the stable path, selected target and previous target so the operator
+can record which image was selected. After an abrupt interruption, a private
+`.vinix-media-*` sibling may remain and can be removed after the process exits.
+If the final directory flush fails, inspect the selector and reselect an
+approved generation.
+
+Attach `boot.iso` as read-only optical media to a fresh virtual machine with
+firmware for the target architecture. Expose only the trial media and choose
+**Try Vinix** for the live boot. Preserve the previous generation and its
+review arguments. To restore it for the next boot, repeat `select-media`
+with that generation's approved fingerprint, original review base, tag and
+commit. Each selection checks the retained bytes again. Keep the staged
+generations intact while using their media. This workflow switches separate
+boot media. Installed-system recovery still uses the previous boot media and a
+restorable data backup.
+
 ## Qualification
 
 The focused test requires `ssh-keygen` and `xorriso`. It signs disposable ISO
@@ -110,6 +152,16 @@ manifest and signature tools and pass their executable paths to the fixture.
 v -cc cc -path '@vlib|@vmodules|.|tools/accounts|build-support' run \
     tests/system-update-review "$image_manifest" "$release_signature" \
     /tmp/vinix-system-update "$new_fixture_directory"
+```
+
+The trial media fixture uses the same release tools and a built x86-64 Vinix
+kernel. It builds production-shaped optical images, runs select and restore,
+and starts each fresh UEFI guest from the same read-only optical path.
+
+```sh
+v -cc cc -path '@vlib|@vmodules|.|tools/accounts|tests/hardware-platform' run \
+    tests/system-update-media /tmp/vinix-system-update "$image_manifest" \
+    "$release_signature" "$x86_64_kernel" "$new_media_fixture_directory"
 ```
 
 Revision `98dd8f17a` passed the two review cases and the existing release
