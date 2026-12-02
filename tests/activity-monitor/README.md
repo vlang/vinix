@@ -497,6 +497,32 @@ app are in `~/.local/state/vinix/section18-group-oom.e3gE9k`. The verified
 sibling `.inventory.json` has SHA-256
 `a40d012a87e1afa8af257bb46ae99a6670482383dae18eec8cb6410caca23ef6`.
 
+### Group OOM policy qualification
+
+Revision `8cc198f99` passed on AArch64 HVF and x86-64 TCG with the retained
+`ad2b8822b` cgroup kernels. Both guests read the default `0` policy and
+confirmed an invalid write preserved it. The default policy recorded one
+event and one target for the leaf workload. With policy `1`, one event
+selected both processes. Restoring `0` kept those counters. The reader
+refused same-device binds over either OOM control while the other remained
+readable. The global root had no setting and UID 1000 read policy `1` at its
+real namespace root. Two consecutive 1,000-read batches including both OOM
+controls kept slab classes flat. Both guests initiated their shutdown.
+
+All nine group reader cases, 81 Activity integration cases and 16 heap and
+lifetime cases passed. The tests covered the label and both values in six
+desktop languages, narrow and empty Groups layouts, and zero retained
+bytes over 24 Groups refreshes. The standard hook published the static
+AArch64 app from the feature revision. The host package store's version
+marker `1447360500 18433448` matched the served executable, with SHA-256
+`e6fbf2176d82a4bd7406d58bf6cc0e7b2b7193ed94ea50c1280b2c3d6781b378`.
+Publication verification ended at the host sync endpoint.
+
+The source patch, kernel pins, guest workspaces, native logs and published
+app are in `~/.local/state/vinix/section18-group-oom-policy.NcLeOl`. The
+verified sibling `.inventory.json` has SHA-256
+`45a91503750c985beaf2c849b284ea897b456781029bedbe59ad8f0bd81d793a`.
+
 ### Group swap qualification
 
 Revision `c8e262fc1` passed the `process-counts` fixture on AArch64 HVF
