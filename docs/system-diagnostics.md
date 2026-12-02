@@ -722,3 +722,22 @@ The guest workspaces, source patch, kernel pins and logs are retained in
 `~/.local/state/vinix/section18-journal-replay.iSkFrX/proof`. The verified
 `proof.inventory.json` beside it has SHA-256
 `30d03cbd340bbc3bc725a3870ca884bac5b3eefc6fa4cf8353195c2d952f0696`.
+
+### Retained journal tail qualification
+
+Revision `c316ea6ef` passed on native AArch64 macOS. The compiled command,
+run as an ordinary account, returned the exact two retained records selected
+across the rotated and active files. It applied boot, uptime, component and
+kind filters before taking the tail, preserved journal order with decreasing
+uptime, and denied access to the root-owned system scope.
+
+All 13 native manual-free journal tests and the four diagnostics test files
+passed. The journal fixture checked invalid and interrupted rows, limits,
+and 100 repeated tail reads under heap accounting. The Vinix guest fixture
+and its runner passed source checks. The execution evidence covers native
+tests.
+
+The executable, source patch, test logs and tool identity are retained in
+`~/.local/state/vinix/section18-journal-tail.KoOa0B`. The verified sibling
+`.inventory.json` has SHA-256
+`18deb1025dfd41e6da10c5686730635c233498b510808c5b195233beaf89affb`.
