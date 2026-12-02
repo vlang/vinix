@@ -333,6 +333,28 @@ with SHA-256 `44e1fc48a044d7e4403b709fd584c465702849580719dfe87d248e3cb3958600`.
 The decoded archive matched the original bytes, paths, modes, types and
 link targets.
 
+### Group disk operation count qualification
+
+Revision `a733a3ce5` passed the `process-counts` fixture on AArch64 HVF and
+x86-64 TCG with the retained `ad2b8822b` kernels. The descendant and ancestor
+each retained 4 KiB read, 4 KiB written, one completed read and one completed
+write after the descendant exited. UID 1000 read the totals at its group
+namespace root. Both guests also checked idle zeroes and same-device bind
+refusal, and initiated their own shutdown.
+
+The three native reader tests, 81 Activity integration cases and 16 heap
+and lifetime cases passed. The Groups tests checked translated labels in
+all six desktop languages and zero retained bytes across 24 live refreshes.
+The standard post-commit publisher installed the static AArch64 build in
+the host sync store. Its version marker `3500008717 18429608` matched the
+read-back executable with SHA-256
+`a14dff7f70482684a64f703fc06b2c4306fe81e74c870702b75ae32e23a9b192`.
+
+The source patch, full guest workspaces, native logs and published app are
+in `~/.local/state/vinix/section18-group-io-ops.GIDBVb`. The verified sibling
+`.inventory.json` has SHA-256
+`61ce4b224fec03ccdc958155a12e46a7b96f2603b1c4ff2d2fb51cc55d548870`.
+
 ### Group pressure qualification
 
 Revision `e8c865f6e` passed on AArch64 HVF and x86-64 TCG with the retained
