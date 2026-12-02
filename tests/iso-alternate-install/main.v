@@ -221,6 +221,9 @@ fn run() ! {
 	if os.args.len > 1 && os.args[1] == '--boot-health-ssh' {
 		return boot_ssh_health(os.args[2..])
 	}
+	if os.args.len > 1 && os.args[1] == '--managed-template' {
+		return boot_managed_template(os.args[2..])
+	}
 	signed_ssh := os.args.len == 10 && os.args[5] == '--signed-ssh'
 	signed := signed_ssh || (os.args.len == 9 && os.args[5] in ['--signed', '--signed-live'])
 	if os.args.len != 5 && !signed {

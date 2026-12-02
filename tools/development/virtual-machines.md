@@ -31,7 +31,7 @@ existing monitor to stop a surviving VM; an unresponsive monitor requires
 manual inspection. The agent and serial endpoint checks also run if the monitor
 path is absent.
 
-Startup takes the VM lease and then the agent-query lease before checking or
+Startup takes the agent-query lease and then the VM lease before checking or
 replacing endpoints. An active query refuses startup before sockets or
 execution logs are changed. Queries are refused while QEMU initializes its
 channels. After a successful QMP status check, startup verifies that enabled
@@ -39,6 +39,35 @@ agent and serial sockets exist and belong to the caller. It then releases the
 query lease while retaining the VM lease. Cancellation, child failure and spawn
 errors also release the query lease. Startup can remove an abandoned socket
 after an explicit connection refusal.
+
+### Activate a reviewed OVMF template
+
+For an x86-64 VM with a [reviewed template selection](../../docs/iso-partition-install.md#verify-health-and-select-the-next-template),
+pass the per-VM bank and the approved `template.selected.sha256`. Use
+`start-template` when the VM is stopped and `restart-template` when it is running.
+Set `"disk_bus": "sata"` in the configuration of a managed x86-64 Vinix
+installation so its kernel can discover the installed disk. The default bus
+for configurations that omit `disk_bus` is VirtIO.
+
+```sh
+./vinix-vm start-template "$vm_state" "$template_bank" "$selected_sha256"
+./vinix-vm restart-template "$vm_state" "$template_bank" "$selected_sha256"
+```
+
+`restart-template` checks the selected bytes before sending a virtual power
+button press. It waits up to 30 seconds for a guest shutdown event and the
+previous manager to release the VM lease. A reset, host stop, or timeout ends
+the command with an error. The guest may complete the requested shutdown after
+a timeout. The command checks the selection again before launching.
+
+Both commands prepare a private writable `vars.fd` and keep the replaced working
+file at `vars.previous.fd`. If QEMU fails before its monitor and configured
+channels are ready, the manager restores the replaced working file. The new
+manager runs in the foreground. Once it starts, ordinary `start` reuses its
+writable variables. The template bank keeps the approved copies for later
+recovery. Verify the new guest boot using a fresh signed readiness receipt.
+
+### Configure a VM
 
 Example configuration (supply actual hashes from `vinix-build hash`):
 

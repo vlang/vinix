@@ -81,3 +81,44 @@ fn test_checked_connection_rejects_a_non_qmp_service() {
 	}
 	assert false
 }
+
+fn powerdown_server(mut listener unix.StreamListener, scenario string) ! {
+	mut connection := listener.accept()!
+	defer { connection.close() or {} }
+	connection.write_string('{"QMP":{"version":{},"capabilities":[]}}\n')!
+	assert read_request(mut connection)!['execute']!.str() == 'qmp_capabilities'
+	connection.write_string('{"return":{}}\n')!
+	request := read_request(mut connection)!
+	assert request['execute']!.str() == 'system_powerdown'
+	ack := json2.encode({'return': json2.Any(map[string]json2.Any{}), 'id': request['id']!}) + '\n'
+	guest := '{"event":"SHUTDOWN","data":{"guest":true,"reason":"guest-shutdown"}}\n'
+	reply := match scenario {
+		'early' { guest + ack }
+		'late' { ack + '{"event":"POWERDOWN"}\n' + guest }
+		'forced' { ack + '{"event":"SHUTDOWN","data":{"guest":false,"reason":"host-qmp-quit"}}\n' }
+		'reboot' { ack + '{"event":"SHUTDOWN","data":{"guest":true,"reason":"guest-reset"}}\n' }
+		else { ack }
+	}
+	connection.write_string(reply)!
+}
+
+fn test_powerdown_requires_guest_shutdown_in_addition_to_acknowledgment() {
+	for scenario in ['early', 'late', 'forced', 'reboot', 'closed'] {
+		root := hosttest.work_dir('', 'qmp-powerdown-')!
+		defer { hosttest.remove_work_dir(root) or {} }
+		mut listener := unix.listen_stream(root + '/qmp')!
+		defer { listener.close() or {} }
+		server := spawn powerdown_server(mut listener, scenario)
+		mut monitor := connect_checked(root + '/qmp', time.sys_mono_now() + u64(time.second),
+			unsafe { nil })!
+		defer { monitor.close() }
+		mut failure := ''
+		monitor.powerdown() or { failure = err.msg() }
+		server.wait()!
+		match scenario {
+			'early', 'late' { assert failure == '' }
+			'forced', 'reboot' { assert failure.contains('guest-initiated shutdown') }
+			else { assert failure.contains('QMP closed') }
+		}
+	}
+}

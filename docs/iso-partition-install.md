@@ -253,4 +253,5 @@ samples, firmware review, and previous and selected digests.
 
 Use `template.selected.sha256` with `prepare-template` for the next
 launch. The previous template remains available for reviewed recovery.
+[Managed QEMU template activation](../tools/development/virtual-machines.md#activate-a-reviewed-ovmf-template)
 [Combined health and template qualification](../tests/installed-health-ssh/README.md#combined-health-and-template-qualification)

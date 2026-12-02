@@ -29,6 +29,20 @@ fn test_vm_arguments_keep_acceleration_and_permissions_explicit() {
 	assert false
 }
 
+fn test_vm_disk_bus_defaults_to_virtio_and_supports_x86_sata() ! {
+	legacy := json2.decode[Config]('{"architecture":"x86_64"}', strict: true)!
+	assert legacy.disk_bus == 'virtio'
+	assert arguments(legacy, '/tmp/vinix-vm')!.contains('virtio-blk-pci,drive=disk')
+	sata := Config{...legacy, disk_bus: 'sata'}
+	validate_settings(sata)!
+	assert arguments(sata, '/tmp/vinix-vm')!.contains('ide-hd,bus=ide.0,drive=disk')
+	validate_settings(Config{...sata, architecture: 'aarch64'}) or {
+		assert err.msg().contains('disk bus')
+		return
+	}
+	assert false, 'AArch64 VM accepted a Q35 SATA device'
+}
+
 fn pin(path string) !devcore.Pin {
 	return devcore.Pin{os.real_path(path), devcore.file_hash(path)!}
 }

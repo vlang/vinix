@@ -17,6 +17,7 @@ pub:
 	qemu_img      devcore.Pin
 	disk          devcore.Pin
 	disk_size_mib int
+	disk_bus      string = 'virtio'
 	installer_iso devcore.Pin
 	firmware_code devcore.Pin
 	firmware_vars devcore.Pin
@@ -66,6 +67,9 @@ fn validate_settings(config Config) ! {
 		|| config.ssh_port < 0 || config.ssh_port > 65535 || config.ssh_port != 0 && !config.network
 		|| config.jit && config.accelerator != 'tcg' {
 		return error('invalid VM configuration')
+	}
+	if config.disk_bus != 'virtio' && (config.disk_bus != 'sata' || config.architecture != 'x86_64') {
+		return error('disk bus must be virtio or x86_64 SATA')
 	}
 	if (config.installer_iso.path == '') != (config.installer_iso.sha256 == '') {
 		return error('configure an installer ISO with both a path and SHA-256')
@@ -143,7 +147,13 @@ pub fn arguments(config Config, state string) ![]string {
 fn boot_arguments(config Config, state string, install bool) ![]string {
 	option_path(state)!
 	serial_log := state + '/serial.log'
-	disk_device := if config.architecture == 'aarch64' { 'virtio-blk-device' } else { 'virtio-blk-pci' }
+	disk_device := if config.disk_bus == 'sata' {
+		'ide-hd,bus=ide.0'
+	} else if config.architecture == 'aarch64' {
+		'virtio-blk-device'
+	} else {
+		'virtio-blk-pci'
+	}
 	mut result := [config.qemu.path, '-name', 'vinix-managed', '-accel', config.accelerator, '-machine',
 		if config.architecture == 'aarch64' { 'virt,gic-version=3' } else { 'q35,smm=off' }, '-cpu',
 		if config.accelerator == 'tcg' { 'max' } else { 'host' }, '-m', config.memory_mib.str(),

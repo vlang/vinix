@@ -29,6 +29,7 @@ struct StartContext {
 	serial_console bool
 mut:
 	agent_guard filelock.FileLock
+	ready bool
 }
 
 fn monitor_child(pid int, raw voidptr) ! {
@@ -58,6 +59,7 @@ fn monitor_child(pid int, raw voidptr) ! {
 	if !ready { return error('QEMU exited before its monitor was ready') }
 	if context.guest_agent { owned_channel(context.state + '/agent.sock', 'guest agent channel')! }
 	if context.serial_console { owned_channel(context.state + '/serial.sock', 'serial console')! }
+	context.ready = true
 	// Start owns channel replacement until QEMU has initialized its endpoints.
 	// Release only this startup lease; run.lock still protects the live VM.
 	context.agent_guard.release()
@@ -77,29 +79,35 @@ fn monitor_child(pid int, raw voidptr) ! {
 }
 
 pub fn start(path string) !int {
-	return start_vm(path, false)!
+	return start_vm(path, false, none)!
 }
 
 pub fn start_install(path string) !int {
-	return start_vm(path, true)!
+	return start_vm(path, true, none)!
 }
 
-fn start_vm(path string, install bool) !int {
+pub fn start_template(path string, bank string, sha256 string, restart bool) !int {
+	return start_vm(path, false, TemplateLaunch{bank: bank, sha256: sha256, restart: restart})!
+}
+
+fn start_vm(path string, install bool, template ?TemplateLaunch) !int {
 	state, config := load(path)!
 	devcore.verify(config.qemu)!
 	devcore.verify(devcore.Pin{state + '/code.fd', config.firmware_code.sha256})!
-	mut guard := lease(state)!
-	defer { guard.release() }
 	mut context := StartContext{state: state, guest_agent: config.guest_agent,
 		serial_console: config.serial_console,
 		agent_guard: guest_lease(state)!}
 	// Also releases the lease after spawn failure, cancellation or an invalid
 	// startup channel. The monitor clears it on successful startup.
 	defer { context.agent_guard.release() }
+	staged := if launch := template { launch.prepare(state, config)! } else { '' }
+	defer { if staged != '' { os.rm(staged) or {} } }
+	mut guard := if launch := template {
+		if launch.restart { shutdown_for_template(state)! } else { lease(state)! }
+	} else { lease(state)! }
+	defer { guard.release() }
 	ensure_stopped(state)!
-	if os.exists(state + '/snapshot.pending.json') {
-		return error('incomplete snapshot operation; recover it before starting')
-	}
+	check_start_snapshot(state)!
 	if install {
 		if config.installer_iso.path == '' { return error('VM has no configured installer ISO') }
 		verify_installer(devcore.Pin{state + '/installer.iso', config.installer_iso.sha256})!
@@ -109,10 +117,17 @@ fn start_vm(path string, install bool) !int {
 	for name in ['qmp.sock', 'agent.sock', 'serial.sock'] {
 		if os.exists(state + '/' + name) { os.rm(state + '/' + name)! }
 	}
+	argv := boot_arguments(config, state, install)!
+	if launch := template { launch.install(state, staged)! }
 	mut env := devcore.environment(0)
 	if config.jit { env['VINIX_ALLOW_WX'] = '1' }
-	result := sourcecommand.run_logged_owned(boot_arguments(config, state, install)!, env,
+	result := sourcecommand.run_logged_owned(argv, env,
 		cancelled, state + '/qemu.log', false, state, monitor_child, unsafe { &context }, 2) or {
+		if staged != '' && !context.ready {
+			restore_working_vars(state) or {
+				return error('VM startup failed and prior firmware could not be restored: ${err.msg()}')
+			}
+		}
 		os.write_file(state + '/exit.json', json2.encode({
 			'error': err.msg()
 		}) + '\n')!
@@ -122,6 +137,12 @@ fn start_vm(path string, install bool) !int {
 		'exit_code': result.status
 	}) + '\n')!
 	return result.status
+}
+
+fn check_start_snapshot(state string) ! {
+	if os.exists(state + '/snapshot.pending.json') {
+		return error('incomplete snapshot operation; recover it before starting')
+	}
 }
 
 fn owned_channel(path string, label string) ! {

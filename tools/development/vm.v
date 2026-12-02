@@ -8,7 +8,7 @@ import vmcore
 fn dispatch() ! {
 	args := os.args[1..]
 	if args.len == 0 || args == ['--help'] {
-		println('Usage: vinix-vm init CONFIG.json FRESH-STATE | start|start-install|status|pause|resume|reset|shutdown|stop|snapshot-recover STATE | guest-ping|guest-info|guest-osinfo|guest-network STATE | snapshot-create|snapshot-restore|snapshot-delete STATE NAME')
+		println('Usage: vinix-vm init CONFIG.json FRESH-STATE | start|start-install|status|pause|resume|reset|shutdown|stop|snapshot-recover STATE | guest-ping|guest-info|guest-osinfo|guest-network STATE | snapshot-create|snapshot-restore|snapshot-delete STATE NAME | start-template|restart-template STATE BANK EXPECTED_SHA256')
 		return
 	}
 	if args.len == 3 && args[0] == 'init' {
@@ -18,6 +18,11 @@ fn dispatch() ! {
 	if args.len == 3 && args[0].starts_with('snapshot-') {
 		vmcore.snapshot(args[0], args[1], args[2])!
 		return
+	}
+	if args.len == 4 && args[0] in ['start-template', 'restart-template'] {
+		os.signal_opt(.int, vmcore.request_stop)!
+		os.signal_opt(.term, vmcore.request_stop)!
+		exit(vmcore.start_template(args[1], args[2], args[3], args[0] == 'restart-template')!)
 	}
 	if args.len != 2 { return error('invalid arguments; use --help') }
 	if args[0].starts_with('guest-') {
