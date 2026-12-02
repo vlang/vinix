@@ -2407,6 +2407,21 @@ activity.groups.disk_write_ops
 activity.groups.disk_limit_devices
 ローカル I/O 制限のあるデバイス
 -----
+activity.groups.disk_limit_types
+ローカル I/O 制限の種類
+-----
+activity.groups.disk_limit_byte_rate
+バイト/秒
+-----
+activity.groups.disk_limit_operation_rate
+操作数/秒
+-----
+activity.groups.disk_limit_both_rates
+バイトと操作数/秒
+-----
+activity.groups.disk_limit_none
+なし
+-----
 activity.groups.io_throttles
 ディスク制限回数
 -----

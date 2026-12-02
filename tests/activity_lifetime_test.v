@@ -154,6 +154,8 @@ fn test_activity_group_sampling_and_scrolled_frames_release_their_buffers() ! {
 	assert groups.rows[0].live?.disk_io?.write_bytes == 16384
 	assert groups.rows[0].disk_read_ops_text == '1' && groups.rows[0].disk_write_ops_text == '4'
 	assert groups.rows[0].disk_limit_devices_text == '1' && groups.rows[1].disk_limit_devices_text == '0'
+	assert groups.rows[0].disk_limit_types_label() == tr('activity.groups.disk_limit_operation_rate')
+	assert groups.rows[1].disk_limit_types_label() == tr('activity.groups.disk_limit_none')
 	assert groups.rows[0].pressure_text() == tr('activity.resources.pressure.normal')
 	assert groups.rows[0].memory_high_text == human_size(8388608)
 	assert groups.rows[0].memory_limit_text == human_size(16777216)

@@ -71,11 +71,11 @@ fn transfer_group_disk(first_device string, second_device string) ! {
 	}
 }
 
-fn expect_disk_limit_devices(directory i32, device u64, data &u8, capacity int, expected int) ! {
-	count := activitygroupio.disk_limit_devices(directory, device, data, capacity) or {
-		return error('verified disk limit device count is unavailable')
+fn expect_disk_limits(directory i32, device u64, data &u8, capacity int, expected activitygroupio.DiskLimits) ! {
+	limits := activitygroupio.disk_limits(directory, device, data, capacity) or {
+		return error('verified disk limits are unavailable')
 	}
-	if count != expected { return error('read ${count} devices with disk limits, expected ${expected}') }
+	if limits != expected { return error('read disk limits ${limits}, expected ${expected}') }
 }
 
 fn check_group_disk_io() ! {
@@ -88,7 +88,7 @@ fn check_group_disk_io() ! {
 	device := u64(os.stat(parent + counts_name)!.dev)
 	mut data := [activitygroupio.disk_stat_read_limit]u8{}
 	if activitygroupio.disk_io(root, device, true, &data[0], data.len) != none
-		|| activitygroupio.disk_limit_devices(root, device, &data[0], data.len) != none {
+		|| activitygroupio.disk_limits(root, device, &data[0], data.len) != none {
 		return error('global root unexpectedly showed disk usage or limits')
 	}
 	idle := activitygroupio.disk_io(descendant, device, false, &data[0], data.len) or {
@@ -97,9 +97,14 @@ fn check_group_disk_io() ! {
 	if idle != activitygroupio.DiskIo{} {
 		return error('real idle group did not show measured zero bytes and operations')
 	}
-	expect_disk_limit_devices(descendant, device, &data[0], data.len, 0)!
+	expect_disk_limits(descendant, device, &data[0], data.len, activitygroupio.DiskLimits{})!
 	first_device := $if arm64 { '/dev/vda' } $else { '/dev/sd0' }
 	second_device := $if arm64 { '/dev/vdb' } $else { '/dev/sd1' }
+	first_id := group_disk_id(first_device)!
+	second_id := group_disk_id(second_device)!
+	write_control(leaf + '/io.max', '${first_id} wbps=262144', 0)!
+	expect_disk_limits(descendant, device, &data[0], data.len, activitygroupio.DiskLimits{1, true, false})!
+	write_control(leaf + '/io.max', '${first_id} wbps=max', 0)!
 	pressure_before := group_pressure(descendant, device, &data[0])!
 	pid := i32(C.fork())
 	if pid == 0 {
@@ -130,13 +135,13 @@ fn check_group_disk_io() ! {
 	if raw.split_into_lines().len != 2 {
 		return error('the descendant did not accrue I/O on both disks: ${raw}')
 	}
-	expect_disk_limit_devices(descendant, device, &data[0], data.len, 1)!
-	expect_disk_limit_devices(workload, device, &data[0], data.len, 0)!
-	first_id := group_disk_id(first_device)!
-	second_id := group_disk_id(second_device)!
-	write_control(leaf + '/io.max', '${first_id} wbps=262144', 0)!
-	write_control(leaf + '/io.max', '${second_id} wiops=1024', 0)!
-	expect_disk_limit_devices(descendant, device, &data[0], data.len, 2)!
+	expect_disk_limits(descendant, device, &data[0], data.len, activitygroupio.DiskLimits{1, true, true})!
+	expect_disk_limits(workload, device, &data[0], data.len, activitygroupio.DiskLimits{})!
+	// The worker's read limit can be on either device. Set both rows explicitly.
+	write_control(leaf + '/io.max', '${first_id} rbps=max wbps=262144 riops=max wiops=max', 0)!
+	write_control(leaf + '/io.max', '${second_id} rbps=max wbps=max riops=max wiops=1024', 0)!
+	both_rates := activitygroupio.DiskLimits{2, true, true}
+	expect_disk_limits(descendant, device, &data[0], data.len, both_rates)!
 	for name in ['io.stat', 'io.max']! {
 		source := sibling + '/' + name
 		target := leaf + '/' + name
@@ -145,11 +150,11 @@ fn check_group_disk_io() ! {
 		}
 		// Exercise the namespace-root safeguards on this real group too.
 		io := activitygroupio.disk_io(descendant, device, true, &data[0], data.len)
-		limits := activitygroupio.disk_limit_devices(descendant, device, &data[0], data.len)
+		limits := activitygroupio.disk_limits(descendant, device, &data[0], data.len)
 		if C.umount2(&char(target.str), 0) != 0 {
 			return error('unmount ${name}: errno ${last_error()}')
 		}
-		if name == 'io.stat' && (io != none || limits != ?int(2)) {
+		if name == 'io.stat' && (io != none || limits != ?activitygroupio.DiskLimits(both_rates)) {
 			return error('accepted substituted disk usage or lost verified disk limits')
 		}
 		if name == 'io.max' && (io != ?activitygroupio.DiskIo(child) || limits != none) {
@@ -158,14 +163,16 @@ fn check_group_disk_io() ! {
 	}
 	write_control(parent + '/io.max', '${first_id} riops=1024', 0)!
 	write_control(leaf + '/io.max', '${first_id} rbps=max wbps=max riops=max wiops=max', 0)!
-	expect_disk_limit_devices(descendant, device, &data[0], data.len, 1)!
+	operation_rate := activitygroupio.DiskLimits{1, false, true}
+	expect_disk_limits(descendant, device, &data[0], data.len, operation_rate)!
 	write_control(leaf + '/io.max', '${second_id} rbps=max wbps=max riops=max wiops=max', 0)!
-	expect_disk_limit_devices(descendant, device, &data[0], data.len, 0)!
-	expect_disk_limit_devices(workload, device, &data[0], data.len, 1)!
+	expect_disk_limits(descendant, device, &data[0], data.len, activitygroupio.DiskLimits{})!
+	expect_disk_limits(workload, device, &data[0], data.len, operation_rate)!
 	remaining := activitygroupio.disk_io(descendant, device, false, &data[0], data.len) or {
 		return error('clearing limits hid the disk totals')
 	}
 	if remaining != child { return error('clearing disk limits changed its cumulative totals') }
 	report('HWTEST CASE verified local disk limit devices 0 -> 1 -> 2 -> 1 -> 0, independent usage and same-device bind refusal PASS')
+	report('HWTEST CASE verified local byte rates, operation rates, both and no disk limits PASS')
 	report('HWTEST GROUP DISK I/O PASS inclusive bytes and operations after exit, 2 devices, read=${child.read_bytes} write=${child.write_bytes} rios=${child.read_ops} wios=${child.write_ops}, same-device bind refused')
 }

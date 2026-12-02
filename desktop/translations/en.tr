@@ -2408,6 +2408,21 @@ Disk write operations
 activity.groups.disk_limit_devices
 Devices with local I/O limits
 -----
+activity.groups.disk_limit_types
+Local I/O limit types
+-----
+activity.groups.disk_limit_byte_rate
+Byte rate
+-----
+activity.groups.disk_limit_operation_rate
+Operation rate
+-----
+activity.groups.disk_limit_both_rates
+Byte and operation rates
+-----
+activity.groups.disk_limit_none
+None
+-----
 activity.groups.io_throttles
 Disk throttle events
 -----

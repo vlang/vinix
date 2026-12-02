@@ -2407,6 +2407,21 @@ activity.groups.disk_write_ops
 activity.groups.disk_limit_devices
 本组 I/O 限速设备
 -----
+activity.groups.disk_limit_types
+本组 I/O 限速类型
+-----
+activity.groups.disk_limit_byte_rate
+字节速率
+-----
+activity.groups.disk_limit_operation_rate
+操作速率
+-----
+activity.groups.disk_limit_both_rates
+字节和操作速率
+-----
+activity.groups.disk_limit_none
+无
+-----
 activity.groups.io_throttles
 磁盘限流次数
 -----

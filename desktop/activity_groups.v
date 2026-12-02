@@ -40,7 +40,7 @@ struct ActivityGroupAccounting {
 	swap         activitygroupio.SwapSnapshot
 	swap_limit_events ?u64
 	disk_io      ?activitygroupio.DiskIo
-	disk_limit_devices ?int
+	disk_limits  ?activitygroupio.DiskLimits
 	pressure     ?activitygroupio.PressureSummary
 	tasks        activitygroupio.TaskSnapshot
 }
@@ -259,7 +259,7 @@ fn activity_group_read_accounting(path string, identity ActivityGroupIdentity, r
 		swap: if siblings_verified { activitygroupio.swap_snapshot(directory, identity.device, root_path, buffer) } else { activitygroupio.SwapSnapshot{} }
 		swap_limit_events: pressure.swap_limit_events
 		disk_io: if siblings_verified { activitygroupio.disk_io(directory, identity.device, root_path, buffer, activity_group_read_limit) } else { none }
-		disk_limit_devices: if siblings_verified { activitygroupio.disk_limit_devices(directory, identity.device, buffer, activity_group_read_limit) } else { none }
+		disk_limits: if siblings_verified { activitygroupio.disk_limits(directory, identity.device, buffer, activity_group_read_limit) } else { none }
 		pressure: pressure.summary
 		tasks: if siblings_verified { activitygroupio.task_snapshot(directory, identity.device, root_path, buffer) } else { activitygroupio.TaskSnapshot{} }
 	}
@@ -405,7 +405,7 @@ fn (mut groups ActivityGroups) sample(monitor &ActivityMonitor, proc_root string
 				row.disk_read_ops_text = io.read_ops.str()
 				row.disk_write_ops_text = io.write_ops.str()
 			}
-			if devices := live.disk_limit_devices { row.disk_limit_devices_text = devices.str() }
+			if limits := live.disk_limits { row.disk_limit_devices_text = limits.devices.str() }
 			if pressure := live.pressure {
 				row.cpu_throttles_text = pressure.cpu_throttles.str()
 				row.io_throttles_text = pressure.io_throttles.str()
@@ -519,6 +519,21 @@ fn (row &ActivityGroupRow) local_freeze_label() string {
 	return if local_freeze { tr('activity.groups.freeze_on') } else { tr('activity.groups.freeze_off') }
 }
 
+fn (row &ActivityGroupRow) disk_limit_types_label() string {
+	live := row.live or { return '—' }
+	limits := live.disk_limits or { return '—' }
+	key := if limits.byte_rate && limits.operation_rate {
+		'activity.groups.disk_limit_both_rates'
+	} else if limits.byte_rate {
+		'activity.groups.disk_limit_byte_rate'
+	} else if limits.operation_rate {
+		'activity.groups.disk_limit_operation_rate'
+	} else {
+		'activity.groups.disk_limit_none'
+	}
+	return tr(key)
+}
+
 fn (row &ActivityGroupRow) memory_oom_policy_label() string {
 	live := row.live or { return '—' }
 	policy := live.oom_policy or { return '—' }
@@ -538,7 +553,7 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 	}
 	last := (scroll + viewport - activity_group_top) / activity_group_height + 1
 	end := if last < groups.rows.len { last } else { groups.rows.len }
-	mut children := frame_elements(2 + if end > first { (end - first) * 76 } else { 0 })
+	mut children := frame_elements(2 + if end > first { (end - first) * 78 } else { 0 })
 	if scroll < activity_group_top {
 		if groups.skipped > 0 {
 			count := groups.skipped.str()
@@ -622,7 +637,8 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 			activity_group_u64_limit_label(swap_limit, row.swap_limit_text), row.swap_limit_events_text,
 			row.tasks_text, row.task_limit_label(), row.task_peak_text, row.task_denials_text,
 			activity_group_u64_limit_label(topology.max_descendants, row.descendant_limit_text),
-			activity_group_u64_limit_label(topology.max_depth, row.depth_limit_text), row.local_freeze_label()]!
+			activity_group_u64_limit_label(topology.max_depth, row.depth_limit_text),
+			row.local_freeze_label(), row.disk_limit_types_label()]!
 		for metric, title in ['activity.groups.cpu_quota', 'activity.groups.cpu_period',
 			'activity.groups.memory_high', 'activity.groups.memory_limit',
 			'activity.groups.memory_high_events', 'activity.groups.memory_limit_events',
@@ -631,7 +647,8 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 			'activity.groups.swap_limit', 'activity.groups.swap_limit_events',
 			'activity.groups.tasks', 'activity.groups.task_limit',
 			'activity.groups.task_peak', 'activity.groups.task_denials',
-			'activity.groups.descendant_limit', 'activity.groups.depth_limit', 'activity.groups.local_freeze']! {
+			'activity.groups.descendant_limit', 'activity.groups.depth_limit', 'activity.groups.local_freeze',
+			'activity.groups.disk_limit_types']! {
 			span := inner / 2
 			x := pad + (metric % 2) * span
 			top := y + 340 + (metric / 2) * 40

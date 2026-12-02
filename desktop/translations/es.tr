@@ -2408,6 +2408,21 @@ Operaciones de escritura
 activity.groups.disk_limit_devices
 Discos con límites de E/S locales
 -----
+activity.groups.disk_limit_types
+Tipos de límite de E/S local
+-----
+activity.groups.disk_limit_byte_rate
+Tasa de bytes
+-----
+activity.groups.disk_limit_operation_rate
+Tasa de operaciones
+-----
+activity.groups.disk_limit_both_rates
+Bytes y operaciones
+-----
+activity.groups.disk_limit_none
+Ninguno
+-----
 activity.groups.io_throttles
 Límites de disco
 -----

@@ -1000,7 +1000,7 @@ fn check_child_namespace(group_fd i32, ancestor_fd i32, outside_identity i32, pa
 		|| io.read_ops == 0 || io.write_ops == 0 {
 		return error('group namespace root lost the disk activity of its exited descendant')
 	}
-	expect_disk_limit_devices(directory, device, &disk_data[0], disk_data.len, 1)!
+	expect_disk_limits(directory, device, &disk_data[0], disk_data.len, activitygroupio.DiskLimits{1, false, true})!
 }
 
 fn check_namespaces(group_fd i32, ancestor_fd i32) ! {
@@ -1046,7 +1046,7 @@ fn check_namespaces(group_fd i32, ancestor_fd i32) ! {
 	report('HWTEST CASE ordinary UID read its namespace root swap usage and limit PASS')
 	report('HWTEST CASE ordinary UID read its namespace root swap limit denials PASS')
 	report('HWTEST CASE ordinary UID read its namespace root disk totals PASS')
-	report('HWTEST CASE ordinary UID read its namespace root configured disk limit devices PASS')
+	report('HWTEST CASE ordinary UID read its namespace root configured disk limit devices and rate types PASS')
 	report('HWTEST CASE ordinary UID read its namespace root task count, limit, peak and denials PASS')
 	report('HWTEST CASE ordinary UID read its namespace root descendant groups PASS')
 	report('HWTEST CASE ordinary UID read its namespace root topology limits PASS')

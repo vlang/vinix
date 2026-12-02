@@ -2408,6 +2408,21 @@ activity.groups.disk_write_ops
 activity.groups.disk_limit_devices
 Диски с локальными лимитами
 -----
+activity.groups.disk_limit_types
+Типы локальных лимитов диска
+-----
+activity.groups.disk_limit_byte_rate
+Скорость в байтах
+-----
+activity.groups.disk_limit_operation_rate
+Частота операций
+-----
+activity.groups.disk_limit_both_rates
+Байты и операции
+-----
+activity.groups.disk_limit_none
+Нет
+-----
 activity.groups.io_throttles
 Ограничения диска
 -----

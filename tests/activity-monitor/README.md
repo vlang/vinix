@@ -170,10 +170,12 @@ snapshot. An unsupported or unverifiable group displays a dash. A verified
 idle group reports zero.
 
 **Devices with local I/O limits** counts the device IDs with any finite
-byte or operation rate in the group's verified `io.max`. A group with no
-configured limits shows zero, and an unavailable setting shows a dash.
-An ancestor can still impose its own disk limits. Disk usage and local
-limits are sampled independently.
+byte or operation rate in the group's verified `io.max`. **Local I/O limit
+types** uses the same snapshot to show the rates configured locally, in bytes
+per second, operations per second, or both. A group with no configured
+limits shows zero devices and **None**. An unavailable control shows a dash
+for both fields. An ancestor can still impose its own disk limits. Disk usage
+and local limits are sampled independently.
 
 **Subtree tasks** counts threads in the group and its descendants. **Group
 task limit** shows the configured limit, including zero or **Unlimited**.
