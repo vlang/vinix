@@ -394,3 +394,44 @@ compressed target disks are retained under
 Both decoded disk streams matched the original disk checksums. All 138 files
 passed verification against `SHA256SUMS` with manifest SHA-256
 `accd9364db103ca86ff3f122686d58c6bfaeea84b14ca30fe8099eb518d73ee3`.
+
+## x86-64 installed userland qualification on 2 December 2026
+
+QEMU 11.1.3 with TCG installed a fresh VJFS system. The first disk-only
+boot used the retained x86-64 SDK's native V compiler from source pin
+`0a4108c8ff538f4a998e9db9b935c1b3e45a6196` and Alpine GCC 14.2.0.
+UID/GID 1000 rebuilt `chsh`, `fetch`, `mount`, `lscpu`, `init` and
+`vinix-package` from Vinix revision `fd618d0c21d2e03e63525b4808e5cb5f9ae28a52`.
+All 17 plan steps passed. The rebuilt `vinix-package` packed the rebuilt
+`lscpu` into a local unsigned package.
+
+The second disk-only boot ran the same six musl-linked x86-64 ELFs as
+UID/GID 1000. Both boots verified the version and package capabilities
+outputs, and `lscpu` reported two x86-64 CPUs. The host read the receipt,
+ELFs, package manifest, repository object and archived payload directly
+from VJFS and matched their hashes to the cold-boot manifest. The rebuilt
+`init` ran `--version`. Booting that ELF as PID 1 remains open.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Native V compiler | `5cd454970b077d95d7eca37d03c92e3ae87527b1d0e1041e08fec30a791ce0fb` |
+| Exported source tree | `b4bdc1f55ba400e49c4da7cf313a463d1baf6276e5c63c22160bbdaeb467f33a` |
+| Installed build plan | `ec0120b97193719bf20c9fef2180e3b08ecac70018d18ae11735a3adf360f367` |
+| Rebuilt `vinix-package` | `4fdc7f6750111593a0a3394d5a22eeac671268a712b57ff2374fe3dd5a1106a8` |
+| Rebuilt `lscpu` and payload object | `092bec4ed26ef494dbf8ffa55e5f9d3caf59667cf341aa93b636f61bb31001ac` |
+| Local package archive | `84a72feb96441bf837d64e2c0a0397bbb16b5718b28d30edf871b9dd61b7657a` |
+| Fixture installer ISO | `6ccd0ca47100bf936aa52674a934aeb4588a2e604fd916c8b89e2f14d28b81fd` |
+| Installed disk, 6 GiB raw | `b3e012099b4cc5851cf4f2d05d55c4c8e84f36eb9a0605f4f34c7f8294b252b5` |
+
+The initial fresh-disk run hit the 600-second deadline while compiling
+`vinix-package`. The retry allowed 2,400 seconds per step and reproduced
+the first run's five completed ELF hashes. All five devcore and sourcecore
+host test files passed.
+
+The external audit at
+`/Users/alex/.local/state/vinix/section17-installed-userland-x86-20261202/audit`
+retains both runs' exact installer ISOs, disk images, receipts, native
+transcripts, and independent readback of the passing disk. Both decoded
+disk streams matched their original checksums. All 159 files passed
+verification against `SHA256SUMS` with manifest SHA-256
+`88ec4d88df8fbc229bd6e1a3a560fbe87435288ec4cc1cf04c3ec278daa39e60`.
