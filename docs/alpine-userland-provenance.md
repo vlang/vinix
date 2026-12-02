@@ -199,6 +199,37 @@ Use `x86_64` and `build-amd64-firefox/staging` for x86-64. The fixture
 compares the staged Firefox executable and application configuration to
 the APK, then verifies an ISO with a replacement configuration.
 
+## Python runtime
+
+The shared Python stage records the Alpine APKs selected for CPython,
+its standard library and the libraries staged alongside it. The receipt at
+`/usr/share/vinix/provenance/alpine-python.json` gives each archive's digest,
+declared license, available Alpine recipe metadata and regular file digests.
+The stage keeps the selected repository and archive names in
+`resolved-packages.txt` beside its downloads for receipt replay.
+
+The optional `alpine_python` image manifest field binds the receipt and
+lists files that still match an APK at the original path. The unversioned
+interpreter aliases and the generated V smoke controller have separate
+origins. Rebuild the stage before using `--with-python` on either desktop
+builder. Rebuild the full AArch64 userland too when the desktop gets Python
+from the base archive. Earlier inventories still verify with the field
+absent.
+
+```sh
+v -cc cc -path '@vlib|@vmodules|.|build-support|tools/accounts' \
+  -o /tmp/vinix-image-manifest build-support/isoboot/imagemanifest/main.v
+v -cc cc -path '@vlib|@vmodules|build-support' \
+  run tests/iso-python-provenance /tmp/vinix-image-manifest \
+  aarch64 build-aarch64-python/staging /path/to/new-state
+```
+
+Use `x86_64` and `build-amd64-python/staging` for x86-64. The fixture checks
+the ELF architecture and hashes of the staged interpreter and its library,
+then builds an ISO with the interpreter and a deliberately replaced library.
+It verifies the matching-file list and repeats capture to check identical
+manifest output.
+
 ## Verification
 
 Both userland build scripts completed with development tools enabled. The

@@ -20,11 +20,15 @@ esac
 BUILD_DIR="${VINIX_PYTHON_BUILD_DIR:-$SCRIPT_DIR/build-$ARCH_DIR-python}"
 DOWNLOADS="$BUILD_DIR/downloads"
 STAGING="$BUILD_DIR/staging"
+RESOLVED="$BUILD_DIR/resolved-packages.txt"
 
 ALPINE_MIRROR="${ALPINE_MIRROR:-https://dl-cdn.alpinelinux.org/alpine/v3.21}"
 ALPINE_ARCH="$VINIX_ARCH"
 
 mkdir -p "$DOWNLOADS" "$STAGING"
+RESOLVED_TMP="$(mktemp "$BUILD_DIR/.python-packages.XXXXXX")"
+trap 'rm -f "$RESOLVED_TMP"' EXIT
+rm -f "$STAGING/usr/share/vinix/provenance/alpine-python.json"
 
 download_apk() {
     local repo="$1" pkg="$2"
@@ -32,9 +36,9 @@ download_apk() {
 
     if [ ! -f "$index_file" ]; then
         echo "  fetching ${repo} index"
-        curl -sL "${ALPINE_MIRROR}/${repo}/${ALPINE_ARCH}/APKINDEX.tar.gz" \
-            | tar xz -C "$DOWNLOADS" APKINDEX
-        mv "$DOWNLOADS/APKINDEX" "$index_file"
+        curl -fsSL --retry 3 "${ALPINE_MIRROR}/${repo}/${ALPINE_ARCH}/APKINDEX.tar.gz" \
+            | tar xz -C "$DOWNLOADS" APKINDEX || exit 1
+        mv "$DOWNLOADS/APKINDEX" "$index_file" || exit 1
     fi
 
     local filename
@@ -52,14 +56,20 @@ download_apk() {
     local local_file="$DOWNLOADS/${filename}"
     if [ ! -f "$local_file" ]; then
         echo "  downloading ${filename}"
-        curl -sL -o "$local_file" "${ALPINE_MIRROR}/${repo}/${ALPINE_ARCH}/${filename}"
+        if ! curl -fL --retry 3 -o "$local_file.tmp" \
+            "${ALPINE_MIRROR}/${repo}/${ALPINE_ARCH}/${filename}"; then
+            rm -f "$local_file.tmp"
+            exit 1
+        fi
+        mv "$local_file.tmp" "$local_file" || exit 1
     fi
 
     echo "  extracting ${filename}"
     # An apk is concatenated tar streams; take the payload after the
     # signature and metadata. BSD tar's -i does not, so spell it out.
     tar --ignore-zeros -xzf "$local_file" -C "$STAGING" 2>/dev/null || true
-    rm -f "$STAGING/.PKGINFO" "$STAGING/.SIGN"* "$STAGING/.trigger"*
+    rm -f "$STAGING/.PKGINFO" "$STAGING/.SIGN"* "$STAGING/.trigger"* || exit 1
+    printf '%s\t%s\n' "$repo" "$filename" >> "$RESOLVED_TMP" || exit 1
 }
 
 # python3 itself, then everything its extension modules dlopen or link against.
@@ -105,6 +115,10 @@ find "$STAGING" -type l | while IFS= read -r link; do
         cp "$real" "$link"
     fi
 done
+
+"$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/alpine-provenance.v" \
+    stage python "$STAGING" "$ALPINE_ARCH" "$ALPINE_MIRROR" "$RESOLVED_TMP" "$DOWNLOADS"
+mv "$RESOLVED_TMP" "$RESOLVED"
 
 echo
 echo "staged: $(du -sh "$STAGING" | cut -f1)"
