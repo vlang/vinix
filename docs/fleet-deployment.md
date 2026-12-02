@@ -256,3 +256,25 @@ The build logs, source patch, input receipts and replay results are retained
 in `~/.local/state/vinix/section18-fleet-compare.NFVgb4`. Its verified sibling
 `.inventory.json` has SHA-256
 `010adfdc15b4613a85d50ada01864e62b2769a8e28d8fb467090526a369c20f5`.
+
+### Ordered rollout verification
+
+Revision `6d54d381c` passed a local PTY fixture and two packaged OpenSSH
+rollouts under QEMU 11.1.3, one on AArch64 HVF and one on x86-64 TCG. A
+rejected first password left the second guest skipped. A changed deployment
+lock on the second guest stopped a later rollout after the first guest
+confirmed. The audit then showed one match and one missing deployment. After
+restoring the lock and approving a new review, both guests confirmed. Each
+guest verified the requested package, its locked dependency, the unrelated
+baseline package and the administrator audit for UID 1000.
+
+The local fixture also checked ordering with reversed receipt and inventory
+rows, an additional unreviewed alias, and refusal of a missing or changed
+later inventory entry before the first SSH call. The CLI linked statically
+for both Linux architectures. The guest pairs used loopback on one
+hypervisor. Physical fleet qualification remains open.
+
+The source patch, binaries, command transcripts and guest workspaces are
+retained in `~/.local/state/vinix/section18-fleet-rollout.vjqwDl`. Its
+verified sibling `.inventory.json` has SHA-256
+`19f38ee43db5356645b93d2746fc8d593543da5a527daaa48b8f6f198b332cee`.
