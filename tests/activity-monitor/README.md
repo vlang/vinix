@@ -362,6 +362,34 @@ Its SHA-256 is `cbbbaf1ece98233bbde1dfee78bc60830cbbc6b39a18fce1cc860ec899e5c11e
 The decoded archive matched the original bytes, paths, modes, types and
 link targets.
 
+### Group peak charged memory qualification
+
+Revision `c4d4bae2f` passed `process-counts` on AArch64 HVF and x86-64 TCG
+with fresh isolated kernels. On each guest a descendant committed 4 MiB
+of anonymous memory. The leaf and ancestor peaks rose and stayed readable
+after the current charge dropped on exit. The global root had no pressure
+snapshot. UID 1000 could read its real namespace root peak. A same-device
+bind over `resource.pressure` was refused, and two consecutive batches of
+1,000 reads including pressure snapshots kept all slab classes flat. Both
+architectures also passed the existing `pollasync` readiness regression.
+
+All 14 reader, 81 Activity integration and 16 lifetime cases passed. The
+desktop checks covered zero, older kernels, invalid values, verified identity,
+all six desktop languages and zero retained bytes over 24 live refreshes.
+
+The post-commit hook built and published the AArch64 application from
+`c4d4bae2f`. The host package endpoint returned the exact binary and gave
+version `3885143696 18442352`. The binary SHA-256 is
+`24873d42297785c155fe8fa281e628adf7ac9d7e7abaa194eb7d5f619eb6afbf`.
+The graphical guest also installed these exact bytes through the normal
+sync service. [Live installation qualification](live-sync/README.md)
+
+The source patch, kernel binaries, guest workspaces, native logs and
+published application are in
+`~/.local/state/vinix/section18-group-memory-peak.47dDdq`. The verified
+sibling `.inventory.json` has SHA-256
+`6b7a69d24eccc370590f2e0e98551eb5edd9b91b33595711554b7b6e6cf53cb4`.
+
 ### Group disk I/O qualification
 
 Revision `b727dd448` passed on AArch64 HVF and x86-64 TCG with the retained
