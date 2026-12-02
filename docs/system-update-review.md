@@ -246,3 +246,20 @@ read-only optical media and firmware.
 The complete fixture workspace was verified against the archive at
 `~/.local/state/vinix/section18-trial-media/trial-media.tar.zst`. The archive
 has SHA-256 `87a6aee0b1deb4fee01d2fe19ab9f185235a2eb6548c9a1796e790aeba9c6fcd`.
+
+Revision `d28746c95` passed the focused update, administration CLI and signature
+suites. The signed review and staging integration passed for x86-64 and
+AArch64. The x86-64 Linux workstation tool and AArch64 guest CLI linked
+statically.
+
+Three fresh x86-64 UEFI guests booted the original, candidate and restored
+original images through the same read-only optical path. Each boot ran
+`vinix-admin updates trial-receipt` as UID and GID 1000. The workstation
+verified all three receipts and refused stale challenges, a receipt for an
+unselected generation, and a stale image-ID hash paired with the correct
+candidate challenge. The test also rechecked both retained ISO hashes.
+
+The complete fixture workspace, tool builds and logs were verified against
+`~/.local/state/vinix/section18-trial-boot-receipt/trial-boot-receipt.tar.zst`.
+The archive has SHA-256
+`4597ad3fd378286a3e428df3e0611ffa322779f44a99c3c5bc761f681173d60d`.
