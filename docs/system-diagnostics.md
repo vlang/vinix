@@ -89,9 +89,11 @@ records `service_start_failed` with zero for the PID and detail. Reload records
 carry the listener PID. `service_reload_requested` means the kernel accepted
 the supervisor's SIGHUP.
 `service_reload_failed` has detail 1 for failed configuration or key validation
-and 2 when the supervisor could not signal its listener. The existing authorization
-audit records the actor and outcome separately. System export includes only the
-aggregate event counts.
+and 2 when the supervisor could not signal its listener. An explicit authorized
+`vinix-admin services ssh-check` records `service_check_passed` or
+`service_check_failed` with zero for the PID and detail. Startup and reload
+continue to report their lifecycle outcomes. The authorization audit records
+the actor and outcome. System export includes only the aggregate event counts.
 [Managed OpenSSH verification](../tests/network/managed-ssh/README.md)
 
 The compositor records a signal or nonzero exit when it has the child's

@@ -50,7 +50,12 @@ Run `ssh-keygen -A` as root once to prepare host keys. Use
 `vinix-admin services ssh-check` to validate the current files before
 starting or reloading OpenSSH. The read-only check works with the listener
 stopped or active. It uses a five-second deadline and prints a fixed result.
-The authorization service records the caller and exit status.
+The authorization service records the caller and exit status. To review
+checks that failed, run the following command as root.
+
+```sh
+vinix-diagnostics tail 20 --system --component sshd --kind service_check_failed
+```
 
 Use `vinix-admin services ssh-start` to start the managed listener on the addresses
 and ports in `/etc/ssh/sshd_config`. Start checks the configuration and host keys
