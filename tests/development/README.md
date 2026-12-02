@@ -413,8 +413,10 @@ loopback/port restrictions, executable/CGI pins, empty JIT overrides, response
 cases, owner, request count and retirement. Each native case record must match
 its build artifact hash, and helper/content/case/data artifacts must match in
 both fresh workspaces. Credential files, ephemeral ports and PIDs are excluded
-from those reproducible public artifacts. This remains a local HTTP/CGI gate;
-TLS, remote exposure, production load and SSH/CI have separate acceptance work.
+from those reproducible public artifacts. This is a local HTTP/CGI gate. The
+separate [native HTTPS gate](tls.md) checks TLS 1.2 and 1.3 with certificate and
+hostname verification. Remote exposure, production load and SSH/CI have separate
+acceptance work.
 
 On 13 October 2026 AArch64 HVF and x86_64 TCG passed the complete HTTP
 workflow as UID/GID 1000 in two fresh native workspaces each. Final receipts
