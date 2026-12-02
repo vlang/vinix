@@ -88,6 +88,11 @@ followed its session through `vinix-admin`. The ordinary account was denied
 system scope. Native tests verified journal rotation and retention-gap
 handling. [Live journal qualification](system-diagnostics.md#live-journal-qualification)
 
+Kind and component selection passed on each guest architecture. The
+filters combined with the boot UUID in snapshots and live follow, while
+aggregate export kept its count-only schema and existing permissions.
+[Journal filter qualification](system-diagnostics.md#journal-filter-qualification)
+
 Both guest architectures also observed a blocked process and thread over
 time. They rejected a foreign-owned process and returned no partial report
 when the target disabled dumpability after the first sample. Journal export

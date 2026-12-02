@@ -505,3 +505,24 @@ Both scenarios also passed on the paired live IPv4 profile kernels from
 digests and complete guest workspaces are in `ipv4-kernel-integration.tar.zst`
 beside the original archive. Its verified SHA-256 is
 `d3b0242f81aeaa1c931747f84b4cd96145cf9e34dbedbddce63082d0394048a9`.
+
+### Journal filter qualification
+
+The scoped `57c894dec` change on `93894a9f3` passed the native journal and
+diagnostics suites, the manual-free heap check and static production builds
+for both architectures. The journal fixtures checked that kind selection
+still drains matching records in order across rotation.
+
+AArch64 and x86-64 QEMU verified exact component and kind matching against
+current and previous boot records. During a follow, the fixture appended
+records that matched only one filter and one record that matched both.
+Only the last record reached the pipe. Export retained the same aggregate
+JSON schema, and UID 1000 could filter its session journal while system
+access was denied.
+
+The scoped patch, binaries, guest build and serial logs and host checks
+are in `~/.local/state/vinix/section18-journal-filters/journal-filters.tar.zst`.
+The guest runner retained generated media only on failure.
+The decoded archive matched all retained paths, bytes, modes, types and
+link targets. Its SHA-256 is
+`1294a33c6ab0799ddc8e5975b1f5af4215fa922f5113560372b7246c3c9f5652`.
