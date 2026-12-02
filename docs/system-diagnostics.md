@@ -847,3 +847,23 @@ The scoped source patch, linked guest workspaces, commands and logs are in
 `~/.local/state/vinix/section18-retained-boots.mbMfRH`. The verified sibling
 `.inventory.json` has SHA-256
 `5577530d5ee9e8db21091e3e2117227420a574355ad1d62349c31691366d554e`.
+
+### Filtered boot inventory qualification
+
+Revision `8aa854028` passed 15 native journal cases, including the repeated
+inventory heap check, and all five diagnostics and administration CLI test
+files. The journal tests covered filtered tagged and untagged counts across
+rotation, combined filters and empty results.
+
+The packaged `diagnostics` scenario passed on AArch64 HVF and x86-64 TCG
+with the retained `14021c7db` kernels. Both guests checked exact counts,
+the administrative help entry and the matching system and session defaults
+for root and UID 1000. They refused a scope override through the alias
+and denied an ordinary account's direct system read. Both guests powered
+off after the assertions. The compiled diagnostic schema includes the
+companion managed SSH check kinds in `concurrent-journal-schema.patch`.
+
+The source patch, compiled guest workspaces, commands and serial and QMP
+logs are in `~/.local/state/vinix/section18-filtered-boots.Z0UBgn`. The
+verified sibling `.inventory.json` has SHA-256
+`56684910bbcb1e41824233150f8d42e59c576ab6339ae6fb0f53dd7f6512b397`.
