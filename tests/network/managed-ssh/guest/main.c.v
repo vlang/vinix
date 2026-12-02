@@ -34,6 +34,7 @@ const listener_config = 'ListenAddress 127.0.0.1\nPerSourcePenalties no\nInclude
 const ssh_dropin = '/etc/ssh/sshd_config.d/90-vinix.conf'
 const host_key = '/etc/ssh/ssh_host_ed25519_key'
 const ssh_profile = '/root/.vinix-ssh.json'
+const journal_path = '/var/log/vinix-diagnostics/events.jsonl'
 const check_ok = 'OpenSSH configuration and host keys passed validation'
 const check_refused = 'vinix-system: OpenSSH configuration or host keys failed validation'
 
@@ -180,6 +181,21 @@ fn check_configuration() ! {
 	if result.trim_space() != check_ok { return error('unexpected OpenSSH preflight output: ${result}') }
 }
 
+fn check_configuration_records(expected []diagnosticlog.Kind) ! {
+	mut outcomes := []diagnosticlog.Kind{}
+	for line in os.read_file(journal_path)!.split_into_lines() {
+		record := json2.decode[diagnosticlog.Event](line)!
+		if record.kind in [.service_check_passed, .service_check_failed] {
+			if record.component != 'sshd' || record.pid != 0 || record.value != 0
+				|| line != diagnosticlog.json_line(record) {
+				return error('preflight record contains unexpected fields or details')
+			}
+			outcomes << record.kind
+		}
+	}
+	if outcomes != expected { return error('unexpected preflight journal outcomes: ${outcomes}') }
+}
+
 fn check_reload() ! {
 	pid := live_listener_pid(1)!
 	identity := '/root/managed-client-key'
@@ -278,19 +294,25 @@ fn check_lifecycle_records() ! {
 		|| reloads[0].pid != starts[0].pid || reloads[0].value != 0 {
 		return error('missing or incorrect managed reload journal outcomes')
 	}
+}
+
+fn check_export() ! {
 	exported := checked([diagnostics, 'export', '--system'])!
 	if exported.contains('sshd') || exported.contains('time_unix') || exported.contains('pid')
-		|| exported.contains('127.0.0.1') {
+		|| exported.contains('127.0.0.1') || exported.contains('component') || exported.contains('value')
+		|| exported.contains('uptime_ms') || exported.contains('boot_id') {
 		return error('aggregate export exposed private listener details')
 	}
 	summary := json2.decode[diagnosticlog.Summary](exported)!
-	if summary.version != 1 || summary.events.len != 6
+	if summary.version != 1 || summary.events.len != 8
 		|| !summary.events.any(it.kind == .service_started && it.count == 3)
 		|| !summary.events.any(it.kind == .service_exited && it.count == 3)
 		|| !summary.events.any(it.kind == .service_start_failed && it.count == 2)
 		|| !summary.events.any(it.kind == .service_stop_timeout && it.count == 1)
 		|| !summary.events.any(it.kind == .service_reload_requested && it.count == 1)
-		|| !summary.events.any(it.kind == .service_reload_failed && it.count == 2) {
+		|| !summary.events.any(it.kind == .service_reload_failed && it.count == 2)
+		|| !summary.events.any(it.kind == .service_check_passed && it.count == 3)
+		|| !summary.events.any(it.kind == .service_check_failed && it.count == 3) {
 		return error('aggregate export did not count the private lifecycle outcomes')
 	}
 }
@@ -341,7 +363,10 @@ fn exercise() ! {
 	defer { capture([admin, 'services', 'ssh-stop']) }
 	state('start', 'running')!
 	state('status', 'running')!
+	initial_checks := [diagnosticlog.Kind.service_check_failed, .service_check_passed]
+	check_configuration_records(initial_checks)!
 	check_ordinary_denial()!
+	check_configuration_records(initial_checks)!
 	require_openssh(endpoint)!
 	check_reload()!
 	state('stop', 'stopped')!
@@ -371,6 +396,10 @@ fn exercise() ! {
 	if os.lstat(ssh_profile)!.inode != profile.inode || os.read_file(ssh_profile)! != profile_bytes {
 		return error('standalone validation rewrote the saved SSH profile')
 	}
+	check_configuration_records([.service_check_failed, .service_check_passed, .service_check_failed,
+		.service_check_failed, .service_check_passed, .service_check_passed])!
+	check_export()!
+	println('SSH preflight journal recorded fixed outcomes and aggregate counts')
 	println('SSH preflight verified without changing listener or profile')
 	os.write_file('/root/ssh-expected-host.pub', os.read_file(host_key + '.pub')!)!
 	println('SSH persistence saved before reboot')
@@ -428,6 +457,7 @@ fn check_after_reboot() ! {
 	require_closed(reloaded_endpoint)!
 	checked([system, 'ssh', 'disable'])!
 	if os.exists('/root/.vinix-ssh.json') { return error('ssh-disable retained the saved profile') }
+	check_configuration_records([])!
 	println('SSH persistence kept the identity and settings after reboot')
 }
 

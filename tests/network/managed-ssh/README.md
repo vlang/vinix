@@ -30,6 +30,13 @@ wait status, validation refusal, and signal delivery with the listener PID in
 the system journal. It also verifies ordinary-account denial and redaction of
 identifiers in the exported counts.
 
+Each authorized `ssh-check` writes one `service_check_passed` or
+`service_check_failed` record under the `sshd` component. The fixture checks
+the outcome sequence and exported counts. It checks the stored rows for zero
+PID and value and confines the payload to the journal schema. Denied checks
+and internal validation during startup or reload add no standalone check
+records.
+
 Run with a built Vinix kernel and a staged root containing the packaged OpenSSH
 client, PAM server and the PAM runtime modules shipped with Vinix. The mode and
 toolchain variables are shared with the hardware-platform tests.

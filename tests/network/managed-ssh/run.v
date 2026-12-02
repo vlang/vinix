@@ -60,6 +60,7 @@ fn run() ! {
 			'-device', 'virtio-blk-device,drive=state']
 		qemu_x86_64: ['-drive', 'if=ide,format=raw,file={state}/ssh-state.img']
 		required:  ['HWTEST START managed-ssh', 'SSH preflight verified without changing listener or profile',
+			'SSH preflight journal recorded fixed outcomes and aggregate counts',
 			'SSH reload preserved an authenticated session',
 			'SSH persistence saved before reboot', 'SSH persistence kept the identity and settings after reboot',
 			'HWTEST PASS managed-ssh']

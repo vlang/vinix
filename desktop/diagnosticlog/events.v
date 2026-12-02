@@ -36,9 +36,11 @@ pub enum Kind {
 	screen_share_file_send_approved
 	screen_share_file_receive_approved
 	screen_share_audio_receive_approved
+	service_check_passed
+	service_check_failed
 }
 
-const kind_count = int(Kind.screen_share_audio_receive_approved) + 1
+const kind_count = int(Kind.service_check_failed) + 1
 
 pub fn kind_named(name string) ?Kind {
 	$for kind in Kind.values {

@@ -330,7 +330,11 @@ pub fn run(args []string) ! {
 		return error('usage: vinix-system ssh status|check|start|stop|reload|enable|disable|boot')
 	}
 	if args[0] == 'check' {
-		verify_configuration(true)!
+		verify_configuration(true) or {
+			report_lifecycle(.service_check_failed, 0, 0)
+			return err
+		}
+		report_lifecycle(.service_check_passed, 0, 0)
 		println('OpenSSH configuration and host keys passed validation')
 		return
 	}
