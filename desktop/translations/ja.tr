@@ -2327,7 +2327,7 @@ activity.view.groups
 グループ
 -----
 activity.groups.scope
-計測したメンバーの GPU と物理メモリ
+GPU 時間は計測したメンバーの値
 -----
 activity.groups.skipped
 除外したプロセス: {0}
@@ -2339,7 +2339,10 @@ activity.groups.sampled_count
 計測したプロセス
 -----
 activity.groups.rss
-物理メモリ
+計測した RSS
+-----
+activity.groups.live_memory
+計上メモリ
 -----
 activity.groups.live_cpu
 グループの CPU 時間

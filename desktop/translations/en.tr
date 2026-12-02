@@ -2328,7 +2328,7 @@ activity.view.groups
 Groups
 -----
 activity.groups.scope
-GPU and resident memory use sampled members
+GPU time uses sampled members
 -----
 activity.groups.skipped
 Skipped processes: {0}
@@ -2340,7 +2340,10 @@ activity.groups.sampled_count
 Sampled processes
 -----
 activity.groups.rss
-Resident memory
+Sampled RSS
+-----
+activity.groups.live_memory
+Charged memory
 -----
 activity.groups.live_cpu
 Group CPU time

@@ -36,6 +36,18 @@ pub fn open_control(directory int, name &char) int {
 	}
 }
 
+fn verified_control_text(directory int, name &char, device u64, buffer &u8, capacity int) ?string {
+	fd := open_control(directory, name)
+	if fd < 0 { return none }
+	defer { C.close(fd) }
+	mut stat := C.stat{}
+	if C.fstat(fd, unsafe { &stat }) != 0 || u64(stat.st_dev) != device
+		|| stat.st_mode & C.S_IFMT != C.S_IFREG { return none }
+	length := C.read(fd, buffer, u32(capacity))
+	if length <= 0 || length >= capacity { return none }
+	return unsafe { tos(buffer, length) }
+}
+
 pub fn cpu_usage_ns(directory int, device u64, root_path bool, buffer &u8) ?u64 {
 	if root_path {
 		// Vinix's global cgroup root publishes placeholder cpu.stat and has
@@ -44,15 +56,7 @@ pub fn cpu_usage_ns(directory int, device u64, root_path bool, buffer &u8) ?u64 
 		if limit < 0 { return none }
 		C.close(limit)
 	}
-	fd := open_control(directory, c'cpu.stat')
-	if fd < 0 { return none }
-	defer { C.close(fd) }
-	mut stat := C.stat{}
-	if C.fstat(fd, unsafe { &stat }) != 0 || u64(stat.st_dev) != device
-		|| stat.st_mode & C.S_IFMT != C.S_IFREG { return none }
-	length := C.read(fd, buffer, 256)
-	if length <= 0 || length >= 256 { return none }
-	data := unsafe { tos(buffer, length) }
+	data := verified_control_text(directory, c'cpu.stat', device, buffer, 256)?
 	if !data.starts_with('usage_usec ') { return none }
 	microseconds, end := activityhistory.number(data, 11)?
 	if end >= data.len || data[end] != `\n` || microseconds > max_u64 / 1000 { return none }

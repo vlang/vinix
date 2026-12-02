@@ -2328,7 +2328,7 @@ activity.view.groups
 Grupos
 -----
 activity.groups.scope
-GPU y memoria residente de los miembros muestreados
+Tiempo de GPU de los miembros muestreados
 -----
 activity.groups.skipped
 Procesos omitidos: {0}
@@ -2340,7 +2340,10 @@ activity.groups.sampled_count
 Procesos muestreados
 -----
 activity.groups.rss
-Memoria residente
+RSS muestreada
+-----
+activity.groups.live_memory
+Memoria imputada
 -----
 activity.groups.live_cpu
 CPU del grupo

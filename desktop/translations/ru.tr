@@ -2328,7 +2328,7 @@ activity.view.groups
 Группы
 -----
 activity.groups.scope
-ГП и резидентная память по выборке процессов
+Время ГП по выборке процессов
 -----
 activity.groups.skipped
 Пропущено процессов: {0}
@@ -2340,7 +2340,10 @@ activity.groups.sampled_count
 В выборке
 -----
 activity.groups.rss
-Резидентная память
+RSS по выборке
+-----
+activity.groups.live_memory
+Учтённая память
 -----
 activity.groups.live_cpu
 ЦП группы

@@ -1,4 +1,4 @@
-# Live cgroup process counts and CPU time
+# Live cgroup process counts, CPU time and memory charges
 
 Build both production kernels in isolated worktrees. From the checkout root,
 run the guest with a fresh state directory for each architecture.
@@ -23,6 +23,12 @@ controller files. A workload in a descendant runs and exits. Its measured CPU
 time remains in the ancestor and descendant counters. A cgroup namespace root
 can read its group's CPU time. The global root's placeholder and a same-device
 bind over `cpu.stat` are refused.
+
+The memory check commits 4 MiB of anonymous memory in a descendant and reads
+Activity Monitor's pressure snapshot from the descendant and its ancestor.
+It checks growth and reclamation after exit, reuse of closed pressure
+subscriptions, refusal of a same-device bind over `resource.pressure` and
+ordinary-UID read access at a real cgroup namespace root.
 
 After warming the read path and waiting for the reader grace period, it requires
 unchanged `/proc/slabinfo` across two consecutive batches of 1,000 count and

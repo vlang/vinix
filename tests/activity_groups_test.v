@@ -89,27 +89,36 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	activity_groups_test_process(proc_root, '22', '6', '0::/batch\n')!
 	count_file := hierarchy + '/batch/' + activity_group_count_file
 	cpu_file := hierarchy + '/batch/cpu.stat'
+	memory_file := hierarchy + '/batch/resource.pressure'
 	os.write_file(count_file, 'direct 12\nsubtree 16\n')!
 	os.write_file(cpu_file, 'usage_usec 9250000\nuser_usec 9000000\nsystem_usec 250000\n')!
+	os.write_file(memory_file, 'level normal\ngeneration 4\nmemory_current 4194304\nmemory_max 0\n')!
 	os.write_file(misleading + '/batch/' + activity_group_count_file, 'direct 88\nsubtree 99\n')!
 	os.write_file(misleading + '/batch/cpu.stat', 'usage_usec 222\n')!
+	os.write_file(misleading + '/batch/resource.pressure', 'memory_current 123456\n')!
 	info := os.stat(count_file)!
 	source := proc_root + '/22/cgroup_identity'
 	os.write_file(source, '6 ${info.dev} ${info.inode}\n0::/batch\n')!
 	mut app := ActivityApp{ view: .groups }
 	defer { app.close_app() }
-	app.monitor.rows = [ActivityRow{ pid: 22, pid_text: '22', accounting_id: 6, cpu_time_ns: 2_500_000_000, gpu_time_ns: 0 }]
+	app.monitor.rows = [ActivityRow{
+		pid: 22, pid_text: '22', accounting_id: 6, cpu_time_ns: 2_500_000_000, gpu_time_ns: 0,
+		memory_bytes: 8192,
+	}]
 	app.groups.sample(&app.monitor, proc_root)
 	live := app.groups.rows[0].live?
 	assert live.counts == ActivityGroupCounts{12, 16}
 	assert live.cpu_ns? == 9_250_000_000
+	assert live.memory_bytes? == 4194304
 	assert app.groups.rows[0].count_text == '12 / 16'
 	assert app.groups.rows[0].cpu_text == '9.25 s'
+	assert app.groups.rows[0].memory_text == human_size(4194304)
 	begin_frame_elements()
 	tree := app.build(ui2.rect(0, 0, 900, 460))!
 	body := activity_views_element(tree, 'activity.groups') or { panic('missing group summary') }
 	assert body.children.any(it.text == tr('activity.groups.live_count'))
 	assert body.children.any(it.text == tr('activity.groups.live_cpu'))
+	assert body.children.any(it.text == tr('activity.groups.live_memory'))
 	assert body.children.any(it.text == '12 / 16')
 	free_tree(tree)
 
@@ -123,6 +132,23 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	os.write_file(cpu_file, 'usage_usec 0\n')!
 	app.groups.sample(&app.monitor, proc_root)
 	assert app.groups.rows[0].live?.cpu_ns? == 0
+	for invalid in ['memory_max 7\n', 'memory_current -5\n', 'memory_current 7',
+		'memory_current 7 extra\n', 'memory_current 7\nmemory_current 8\n',
+		'memory_current 18446744073709551616\n', 'memory_current 7\n' + 'x'.repeat(768)] {
+		os.write_file(memory_file, invalid)!
+		app.groups.sample(&app.monitor, proc_root)
+		assert app.groups.rows[0].live?.memory_bytes == none
+		assert app.groups.rows[0].live?.cpu_ns? == 0
+		assert app.groups.rows[0].memory_text == human_size(8192)
+	}
+	os.write_file(memory_file, 'memory_current 0\n')!
+	app.groups.sample(&app.monitor, proc_root)
+	assert app.groups.rows[0].live?.memory_bytes? == 0
+	os.rename(memory_file, memory_file + '.moved')!
+	os.symlink(memory_file + '.moved', memory_file)!
+	app.groups.sample(&app.monitor, proc_root)
+	assert app.groups.rows[0].live?.memory_bytes == none
+	assert app.groups.rows[0].count_text == '12 / 16'
 	os.rename(cpu_file, cpu_file + '.moved')!
 	os.symlink(cpu_file + '.moved', cpu_file)!
 	app.groups.sample(&app.monitor, proc_root)
@@ -132,6 +158,7 @@ fn test_activity_groups_only_use_counters_from_the_bound_directory() ! {
 	sampled_tree := app.build(ui2.rect(0, 0, 900, 460))!
 	sampled := activity_views_element(sampled_tree, 'activity.groups') or { panic('missing group summary') }
 	assert sampled.children.any(it.text == tr('activity.groups.sampled_cpu'))
+	assert sampled.children.any(it.text == tr('activity.groups.rss'))
 	free_tree(sampled_tree)
 
 	os.write_file(source, '7 ${info.dev} ${info.inode}\n0::/batch\n')!
@@ -178,7 +205,7 @@ fn test_activity_group_labels_are_available_in_each_desktop_language() {
 		table := desktop_translations[language.code()]
 		for key in ['activity.view.groups', 'activity.groups.scope', 'activity.groups.skipped',
 			'activity.groups.rss', 'activity.groups.live_count', 'activity.groups.sampled_count',
-			'activity.groups.live_cpu', 'activity.groups.sampled_cpu']! {
+			'activity.groups.live_cpu', 'activity.groups.sampled_cpu', 'activity.groups.live_memory']! {
 			text := table[key]
 			assert text != ''
 			assert text.contains('{0}') == (key == 'activity.groups.skipped')

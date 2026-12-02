@@ -146,10 +146,13 @@ when Activity Monitor can verify an accessible count file. A row labeled
 **Group CPU time** reads the kernel's cumulative CPU time for the group and
 its descendants, including work retained after members exit. **Sampled CPU
 time** sums the cumulative time of currently sampled members when the kernel
-group total is unavailable. GPU time and resident memory always use sampled
-members. Sampled CPU and GPU times include work done before a member joined
-and can fall as members leave. Shared pages can contribute to multiple
-members' resident sets.
+group total is unavailable. **Charged memory** shows the group's hierarchical
+anonymous commitment and kernel reservations from the controller's latest
+snapshot. The kernel refreshes charges about once a second. **Sampled RSS**
+adds the current sampled members' resident memory when a verified controller
+snapshot is unavailable. Shared pages can contribute to multiple members'
+resident sets. GPU time uses sampled members. Sampled CPU and GPU times
+include work done before a member joined and can fall as members leave.
 
 Group sampling runs while the view is active. It requires the process table
 and the procfs status before and after a membership read to agree on a nonzero
@@ -161,12 +164,12 @@ and checks the device and inode on the actual count descriptor against
 accounting ID and the group's path. Older kernels and inaccessible or
 unverified cgroup mounts use sampled counts.
 
-Activity Monitor opens `cpu.stat` relative to the same pinned directory as
-the verified process-count file. Both lookups for group CPU time refuse
-links and nested mounts. The global cgroup root reports sampled CPU time
-because it lacks a kernel group counter. A cgroup namespace rooted in a
-real group can display its CPU time. The view lists groups represented in
-the process snapshot.
+Activity Monitor opens `cpu.stat` and `resource.pressure` relative to the
+same pinned directory as the verified process-count file. Live lookups refuse
+links and nested mounts. Reading the pressure snapshot avoids a fresh walk of
+process page tables. The global cgroup root uses sampled CPU and resident
+memory. A cgroup namespace rooted in a real group can display its verified
+counters. The view lists groups represented in the process snapshot.
 
 The Activity host test runner includes `tests/activity_groups_test.v` for
 grouping, unavailable data, PID reuse, rendering and view navigation. The

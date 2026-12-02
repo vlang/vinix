@@ -21,23 +21,24 @@ struct ActivityGroupCounts {
 }
 
 struct ActivityGroupAccounting {
-	counts ActivityGroupCounts
-	cpu_ns ?u64
+	counts       ActivityGroupCounts
+	cpu_ns       ?u64
+	memory_bytes ?u64
 }
 
 struct ActivityGroupRow {
 mut:
-	path       string
-	count      int
-	member     int
-	live       ?ActivityGroupAccounting
-	cpu_ns     ?u64 = u64(0)
-	gpu_ns     ?u64 = u64(0)
-	rss_bytes  ?u64 = u64(0)
-	count_text string
-	cpu_text   string
-	gpu_text   string
-	rss_text   string
+	path        string
+	count       int
+	member      int
+	live        ?ActivityGroupAccounting
+	cpu_ns      ?u64 = u64(0)
+	gpu_ns      ?u64 = u64(0)
+	rss_bytes   ?u64 = u64(0)
+	count_text  string
+	cpu_text    string
+	gpu_text    string
+	memory_text string
 }
 
 struct ActivityGroups {
@@ -183,6 +184,7 @@ fn activity_group_read_accounting(path string, identity ActivityGroupIdentity, r
 	return ActivityGroupAccounting{
 		counts: counts
 		cpu_ns: if siblings_verified { activitygroupio.cpu_usage_ns(directory, identity.device, root_path, buffer) } else { none }
+		memory_bytes: if siblings_verified { activitygroupio.charged_memory_bytes(directory, identity.device, buffer) } else { none }
 	}
 }
 
@@ -275,11 +277,13 @@ fn (mut groups ActivityGroups) sample(monitor &ActivityMonitor, proc_root string
 		row.live = activity_group_live_accounting(proc_root, &monitor.rows[row.member], row.path, mounts,
 			groups.buffer.data, activity_group_read_limit)
 		mut cpu_time := row.cpu_ns
+		mut memory_bytes := row.rss_bytes
 		if live := row.live {
 			direct := live.counts.direct.str()
 			subtree := live.counts.subtree.str()
 			row.count_text = '${direct} / ${subtree}'
 			if cpu_ns := live.cpu_ns { cpu_time = cpu_ns }
+			if charged := live.memory_bytes { memory_bytes = charged }
 			unsafe {
 				direct.free()
 				subtree.free()
@@ -289,7 +293,7 @@ fn (mut groups ActivityGroups) sample(monitor &ActivityMonitor, proc_root string
 		}
 		row.cpu_text = activity_group_time(cpu_time)
 		row.gpu_text = activity_group_time(row.gpu_ns)
-		row.rss_text = if bytes := row.rss_bytes { human_size(bytes) } else { '—' }
+		row.memory_text = if bytes := memory_bytes { human_size(bytes) } else { '—' }
 	}
 }
 
@@ -300,7 +304,7 @@ fn (mut groups ActivityGroups) clear() {
 			row.count_text.free()
 			row.cpu_text.free()
 			row.gpu_text.free()
-			row.rss_text.free()
+			row.memory_text.free()
 		}
 	}
 	groups.skipped = 0
@@ -360,14 +364,15 @@ fn (groups &ActivityGroups) build(width int, height int, scroll int, viewport in
 			})
 			tooltip: row.path
 		}
-		values := [row.count_text, row.cpu_text, row.gpu_text, row.rss_text]!
+		values := [row.count_text, row.cpu_text, row.gpu_text, row.memory_text]!
 		mut cpu_title := 'activity.groups.sampled_cpu'
+		mut memory_title := 'activity.groups.rss'
 		if live := row.live {
 			if live.cpu_ns != none { cpu_title = 'activity.groups.live_cpu' }
+			if live.memory_bytes != none { memory_title = 'activity.groups.live_memory' }
 		}
 		labels := [if row.live != none { 'activity.groups.live_count' } else { 'activity.groups.sampled_count' },
-			cpu_title, 'activity.column.gpu_time',
-			'activity.groups.rss']!
+			cpu_title, 'activity.column.gpu_time', memory_title]!
 		for metric, title in labels {
 			x := pad + metric * inner / labels.len
 			span := inner / labels.len

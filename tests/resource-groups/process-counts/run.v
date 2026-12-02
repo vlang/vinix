@@ -12,7 +12,7 @@ fn main() {
 		scenarios: [
 			hwhost.Scenario{
 				name:     'process-counts'
-				about:    'namespace-filtered process counts and verified group CPU totals'
+				about:    'namespace-filtered process counts and verified group CPU and memory totals'
 				arches:   ['aarch64', 'x86_64']
 				qemu:     ['-smp', '1']
 				required: ['HWTEST START process-counts', 'HWTEST PASS process-counts']

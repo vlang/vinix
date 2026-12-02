@@ -2327,7 +2327,7 @@ activity.view.groups
 分组
 -----
 activity.groups.scope
-GPU 和物理内存按采样成员统计
+GPU 时间按采样成员统计
 -----
 activity.groups.skipped
 跳过的进程：{0}
@@ -2339,7 +2339,10 @@ activity.groups.sampled_count
 采样进程
 -----
 activity.groups.rss
-物理内存
+采样 RSS
+-----
+activity.groups.live_memory
+已计量内存
 -----
 activity.groups.live_cpu
 组 CPU 时间

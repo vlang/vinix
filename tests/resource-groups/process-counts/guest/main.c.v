@@ -9,6 +9,7 @@ import os
 #include <pthread.h>
 #include <sched.h>
 #include <signal.h>
+#include <sys/mman.h>
 #include <sys/mount.h>
 #include <sys/reboot.h>
 #include <sys/wait.h>
@@ -24,15 +25,19 @@ fn C.__errno_location() &i32
 fn C._exit(i32)
 fn C.kill(i32, i32) i32
 fn C.memcmp(voidptr, voidptr, usize) i32
+fn C.mmap(voidptr, usize, i32, i32, i32, i64) voidptr
 fn C.mount(&char, &char, &char, u64, voidptr) i32
 fn C.pause() i32
 fn C.pread(i32, voidptr, usize, i64) isize
 fn C.pthread_create(&C.pthread_t, voidptr, fn (voidptr) voidptr, voidptr) i32
 fn C.pthread_join(C.pthread_t, voidptr) i32
 fn C.reboot(i32) i32
+fn C.setgid(u32) i32
+fn C.setuid(u32) i32
 fn C.sleep(u32) u32
 fn C.umount2(&char, i32) i32
 fn C.unshare(i32) i32
+fn C.usleep(u32) i32
 fn C.waitid(i32, u32, &C.siginfo_t, i32) i32
 fn C.waitpid(i32, &i32, i32) i32
 
@@ -44,6 +49,7 @@ const leaf = branch + '/leaf'
 const sibling = parent + '/sibling'
 const blocked = parent + '/blocked'
 const counts_name = '/cgroup.vinix.processes'
+const memory_workload = 4 * 1024 * 1024
 
 fn report(line string) {
 	fd := C.open(serial_device, C.O_WRONLY | C.O_CLOEXEC, 0)
@@ -177,6 +183,91 @@ fn check_group_cpu() ! {
 	report('HWTEST CASE inclusive CPU time after exit and same-device bind refusal PASS')
 }
 
+fn hold_group_memory(ready i32) ! {
+	write_control(leaf + '/cgroup.procs', '0', 0)!
+	region := C.mmap(unsafe { nil }, memory_workload, C.PROT_READ | C.PROT_WRITE,
+		C.MAP_PRIVATE | C.MAP_ANONYMOUS, -1, 0)
+	if region == voidptr(-1) { return error('mmap: errno ${last_error()}') }
+	unsafe { C.memset(region, 0xa5, memory_workload) }
+	if C.write(ready, region, 1) != 1 { return error('could not report the committed mapping') }
+	for { C.pause() }
+}
+
+fn await_memory_charge(directory i32, device u64, minimum u64, maximum u64, buffer &u8) !u64 {
+	mut charge := u64(0)
+	for _ in 0 .. 50 {
+		charge = activitygroupio.charged_memory_bytes(directory, device, buffer) or {
+			return error('missing charged memory snapshot')
+		}
+		if charge >= minimum && charge <= maximum { return charge }
+		C.usleep(100000)
+	}
+	return error('charged memory ${charge} did not reach ${minimum}–${maximum}')
+}
+
+fn check_group_memory() ! {
+	root := open_group(hierarchy)!
+	defer { C.close(root) }
+	ancestor := open_group(parent)!
+	defer { C.close(ancestor) }
+	descendant := open_group(leaf)!
+	defer { C.close(descendant) }
+	device := u64(os.stat(parent + counts_name)!.dev)
+	mut data := [768]u8{}
+	if activitygroupio.charged_memory_bytes(root, device, &data[0]) != none {
+		return error('global root unexpectedly has a group pressure snapshot')
+	}
+	parent_before := await_memory_charge(ancestor, device, 0, max_u64, &data[0])!
+	leaf_before := await_memory_charge(descendant, device, 0, max_u64, &data[0])!
+	mut pipe := [2]i32{}
+	if unsafe { C.pipe(&pipe[0]) } != 0 { return error('could not create memory worker pipe') }
+	pid := i32(C.fork())
+	if pid == 0 {
+		C.close(pipe[0])
+		hold_group_memory(pipe[1]) or { report('memory worker: ${err}'); C._exit(1) }
+		C._exit(1)
+	}
+	C.close(pipe[1])
+	defer { C.close(pipe[0]) }
+	if pid < 0 { return error('could not start the memory worker') }
+	mut reaped := false
+	defer {
+		if !reaped { C.kill(pid, C.SIGKILL); reap(pid, C.SIGKILL) or {} }
+	}
+	mut ready := u8(0)
+	if C.read(pipe[0], &ready, 1) != 1 || ready != 0xa5 {
+		return error('memory worker did not commit its mapping')
+	}
+	leaf_active := await_memory_charge(descendant, device, leaf_before + memory_workload, max_u64, &data[0])!
+	parent_active := await_memory_charge(ancestor, device, parent_before + memory_workload, max_u64, &data[0])!
+	if C.kill(pid, C.SIGKILL) != 0 { return error('could not stop the memory worker') }
+	mut status := i32(0)
+	reaped = C.waitpid(pid, &status, 0) == pid
+	if !reaped || status != C.SIGKILL { return error('memory worker exited unexpectedly') }
+	expect_counts(leaf, 0, 0)!
+	leaf_after := await_memory_charge(descendant, device, 0, leaf_active - memory_workload, &data[0])!
+	parent_after := await_memory_charge(ancestor, device, 0, parent_active - memory_workload, &data[0])!
+	report('HWTEST CASE descendant charged memory ${leaf_before} -> ${leaf_active} -> ${leaf_after}, ancestor ${parent_before} -> ${parent_active} -> ${parent_after} PASS')
+
+	// The kernel has 128 shared subscription slots. Sequential snapshots
+	// must release their descriptor and make its slot available again.
+	for _ in 0 .. 129 {
+		if activitygroupio.charged_memory_bytes(descendant, device, &data[0]) == none {
+			return error('a closed pressure snapshot did not release its subscription slot')
+		}
+	}
+	source := sibling + '/resource.pressure'
+	target := leaf + '/resource.pressure'
+	if C.mount(&char(source.str), &char(target.str), unsafe { nil }, C.MS_BIND, unsafe { nil }) != 0 {
+		return error('bind pressure snapshot: errno ${last_error()}')
+	}
+	defer { C.umount2(&char(target.str), 0) }
+	if activitygroupio.charged_memory_bytes(descendant, device, &data[0]) != none {
+		return error('accepted charged memory through a same-device bind mount')
+	}
+	report('HWTEST CASE charged memory subscription reuse and same-device bind refusal PASS')
+}
+
 fn check_migration() ! {
 	pid := i32(C.fork())
 	if pid < 0 { return error('fork failed') }
@@ -248,9 +339,13 @@ fn check_child_namespace(group_fd i32, ancestor_fd i32, outside_identity i32, pa
 	check_identity('/proc/self', parent, '/')!
 	directory := open_group(parent)!
 	defer { C.close(directory) }
-	mut data := [256]u8{}
-	if activitygroupio.cpu_usage_ns(directory, u64(os.stat(parent + counts_name)!.dev), true, &data[0]) == none {
+	mut data := [768]u8{}
+	device := u64(os.stat(parent + counts_name)!.dev)
+	if activitygroupio.cpu_usage_ns(directory, device, true, &data[0]) == none {
 		return error('namespace root hid the real group CPU time')
+	}
+	if activitygroupio.charged_memory_bytes(directory, device, &data[0]) == none {
+		return error('namespace root hid the real group memory charge')
 	}
 	if read_at(outside_identity, 0, 256)! != '' {
 		return error('cgroup namespace could identify an outside process count file')
@@ -276,6 +371,14 @@ fn check_child_namespace(group_fd i32, ancestor_fd i32, outside_identity i32, pa
 		C._exit(if os.getpid() == 1 && members == '1\n' { 0 } else { 1 })
 	}
 	reap(pid, 0)!
+	if C.setgid(1000) != 0 || C.setuid(1000) != 0 || C.geteuid() != 1000 {
+		return error('could not become the ordinary group reader')
+	}
+	check_identity('/proc/self', parent, '/')!
+	if activitygroupio.charged_memory_bytes(directory, device, &data[0]) == none {
+		return error('ordinary namespace member could not read its group charge')
+	}
+	report('HWTEST CASE ordinary UID read its namespace root memory charge PASS')
 }
 
 fn check_namespaces(group_fd i32, ancestor_fd i32) ! {
@@ -378,6 +481,7 @@ fn run() ! {
 	check_migration()!
 	check_threads()!
 	check_group_cpu()!
+	check_group_memory()!
 	check_namespaces(group_fd, ancestor_fd)!
 }
 
