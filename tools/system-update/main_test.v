@@ -216,16 +216,6 @@ fn exercise_update_cache_capacity(request Request, inventory Inventory, key stri
 	assert !os.ls(work)!.any(it.starts_with(pending_prefix))
 }
 
-fn test_release_tags_use_real_dates_and_numeric_suffixes() ! {
-	assert release_version('iso-2024-02-29')! == ReleaseVersion{'stable', '2024-02-29', 1}
-	assert release_version('iso-preview-2026-12-01-10')! == ReleaseVersion{'preview', '2026-12-01', 10}
-	for tag in ['iso-2026-02-29', 'iso-2026-13-01', 'iso-2026-12-00', 'iso-0000-01-01',
-		'iso-2026-12-01-', 'iso-2026-12-01-02', 'iso-2026-12-01-1', 'iso-2026-12-01-4294967296',
-		'iso-2026-1-01', 'iso-preview-2026-12-01-2x', 'nightly-2026-12-01', 'development'] {
-		if _ := release_version(tag) { return error('accepted malformed release tag ${tag}') }
-	}
-}
-
 fn test_real_ssh_signature_is_bound_to_the_target_and_complete_assets() ! {
 	work := sourcecommand.temporary('vinix-system-update-test')!
 	defer { os.rmdir_all(work) or {} }

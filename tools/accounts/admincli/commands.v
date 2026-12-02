@@ -83,6 +83,7 @@ pub const commands = [
 	Command{'network', 'hosts-apply-remove', ['FINGERPRINT', 'HOST'], auth, ['run',
 		'network-hosts-remove'], false},
 	Command{'updates', 'status', [], '', [], false},
+	Command{'updates', 'status-json', [], '', [], false},
 	Command{'updates', 'trial-receipt', ['CHALLENGE'], '', [], false},
 	Command{'updates', 'installed-receipt', ['CHALLENGE'], '', [], false},
 	Command{'updates', 'installed-ready', ['CHALLENGE'], '', [], false},

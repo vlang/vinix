@@ -23,6 +23,7 @@ fn build_input_paths(repository string, v string, compiler string, include_secur
 	}
 	source_inputs(repository + '/tools/accounts', 'accounts/', mut paths)!
 	source_inputs(repository + '/tools/packages', 'packages/', mut paths)!
+	source_inputs(repository + '/tools/releaseversion', 'releaseversion/', mut paths)!
 	if include_security_events {
 		source_inputs(repository + '/tools/security-events', 'security-events/', mut paths)!
 	}

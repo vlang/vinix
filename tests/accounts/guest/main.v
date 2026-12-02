@@ -84,6 +84,7 @@ fn main() {
 	match name {
 		'accounts' { scenario_accounts(mut t) }
 		'admin' { scenario_admin(mut t) }
+		'update-status' { scenario_update_status(mut t) }
 		'service-admin' { scenario_service_admin(mut t) }
 		'managed-hosts' { scenario_managed_hosts(mut t) }
 		'managed-dns' { scenario_managed_dns(mut t) }

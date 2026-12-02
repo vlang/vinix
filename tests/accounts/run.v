@@ -160,6 +160,7 @@ scrypt_ln = 10
 		scenarios:   [
 			scenario('accounts', 'the account database, homes nobody else can read, and sessions that are not root'),
 			scenario('admin', 'administrative CLI routing, account and hostname changes, and authenticated audit records'),
+			scenario('update-status', 'machine-readable read-only release status under ordinary and root credentials'),
 			scenario('service-admin', 'ordinary account service lifecycle, durable policy and authorization logs'),
 			scenario('managed-hosts', 'local hostname mappings, stale review refusal, resolver behavior and authenticated audit records'),
 			hwhost.Scenario{

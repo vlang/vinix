@@ -208,6 +208,17 @@ and distribute its trusted public key.
 Check your exact platform, boot mode and storage requirements before installing.
 [Hardware qualification matrix](hardware-qualification.md) · [Disk installation guide](../README.md#install-vinix-on-a-disk)
 
+Run `vinix-admin updates status-json` locally or over SSH to read the
+installed release and the cached release notice. Version 1 reports
+`installed` and `cached_latest` as objects with `tag` and `channel`. Each
+is `null` when the file is missing, unreadable or lacks a valid stable or
+preview release tag. The desktop may consume the cache during startup.
+
+`comparison` reports `cached_newer`, `same_release` or `installed_newer`
+for two releases in the same channel. It reports `different_channel` for
+stable and preview tags, or `unknown` when either tag is unavailable. The
+comparison uses the calendar date and the numeric same-day release number.
+
 Review a downloaded signed release against the target architecture and installed
 tag before preparing installation media. [Signed system image review](system-update-review.md)
 

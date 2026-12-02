@@ -2,6 +2,7 @@
 module main
 
 import admincli
+import json2
 import os
 import trialboot
 
@@ -53,9 +54,15 @@ fn release_tag(path string) ?string {
 	return value
 }
 
-fn release_status() {
-	installed := release_tag('/etc/vinix-release') or { 'development' }
-	latest := release_tag('/run/vinix-latest-release') or { 'unavailable' }
+fn release_status(machine_readable bool) {
+	installed_tag := release_tag('/etc/vinix-release')
+	cached_tag := release_tag('/run/vinix-latest-release')
+	if machine_readable {
+		println(json2.encode(admincli.release_status(installed_tag, cached_tag)))
+		return
+	}
+	installed := installed_tag or { 'development' }
+	latest := cached_tag or { 'unavailable' }
 	println('Installed image: ${installed}\nCached release check: ${latest}')
 }
 
@@ -74,7 +81,7 @@ fn execute(command admincli.Command, args []string) ! {
 	}
 	if command.program == '' {
 		if command.arguments.len == 0 {
-			release_status()
+			release_status(command.verb == 'status-json')
 			return
 		}
 		show_snapshot(command.arguments[0])!

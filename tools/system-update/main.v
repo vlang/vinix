@@ -4,10 +4,9 @@ module main
 import crypto.sha256
 import json2
 import os
-import strconv
-import time
 import tools.packages.pkgcore
 import tools.releasesignature
+import tools.releaseversion
 
 const repository = 'vlang/vinix'
 const usage = 'Usage\n  vinix-system-update review DIRECTORY ALLOWED_SIGNERS ARCH INSTALLED_TAG EXPECTED_TAG EXPECTED_COMMIT\n  vinix-system-update check FINGERPRINT DIRECTORY ALLOWED_SIGNERS ARCH INSTALLED_TAG EXPECTED_TAG EXPECTED_COMMIT\n  vinix-system-update stage FINGERPRINT DIRECTORY ALLOWED_SIGNERS ARCH INSTALLED_TAG EXPECTED_TAG EXPECTED_COMMIT NEW_CACHE_DIR\n  vinix-system-update select-media FINGERPRINT MEDIA_DIR ALLOWED_SIGNERS ARCH REVIEW_BASE_TAG EXPECTED_TAG EXPECTED_COMMIT\n  vinix-system-update boot-challenge\n  vinix-system-update check-boot FINGERPRINT MEDIA_DIR ALLOWED_SIGNERS ARCH REVIEW_BASE_TAG EXPECTED_TAG EXPECTED_COMMIT CHALLENGE RECEIPT\n  vinix-system-update check-installed FINGERPRINT CACHE_DIR ALLOWED_SIGNERS ARCH REVIEW_BASE_TAG EXPECTED_TAG EXPECTED_COMMIT CHALLENGE ESP_PARTUUID RECEIPT\n  vinix-system-update check-installed-ready FINGERPRINT CACHE_DIR ALLOWED_SIGNERS ARCH REVIEW_BASE_TAG EXPECTED_TAG EXPECTED_COMMIT CHALLENGE ESP_PARTUUID PREVIOUS_BOOT_ID RECEIPT\n  vinix-system-update check-installed-health FINGERPRINT CACHE_DIR ALLOWED_SIGNERS ARCH REVIEW_BASE_TAG EXPECTED_TAG EXPECTED_COMMIT BOOT_CHALLENGE ESP_PARTUUID PREVIOUS_BOOT_ID READY_RECEIPT HEALTH_CHALLENGE HEALTH_RECEIPT\n  vinix-system-update observe-installed-health FINGERPRINT CACHE_DIR ALLOWED_SIGNERS ARCH REVIEW_BASE_TAG EXPECTED_TAG EXPECTED_COMMIT BOOT_CHALLENGE ESP_PARTUUID PREVIOUS_BOOT_ID READY_RECEIPT FLEET_INVENTORY HOST\n  vinix-system-update observe-installed-health-ssh FINGERPRINT CACHE_DIR ALLOWED_SIGNERS ARCH REVIEW_BASE_TAG EXPECTED_TAG EXPECTED_COMMIT BOOT_CHALLENGE ESP_PARTUUID PREVIOUS_BOOT_ID FLEET_INVENTORY HOST READINESS_SECONDS\n  vinix-system-update confirm-managed-trial FINGERPRINT CACHE_DIR ALLOWED_SIGNERS x86_64 REVIEW_BASE_TAG EXPECTED_TAG EXPECTED_COMMIT VM_STATE READY_RECEIPT FLEET_INVENTORY HOST\n  vinix-system-update confirm-managed-trial-ssh FINGERPRINT CACHE_DIR ALLOWED_SIGNERS x86_64 REVIEW_BASE_TAG EXPECTED_TAG EXPECTED_COMMIT VM_STATE FLEET_INVENTORY HOST\n  vinix-system-update stage-healthy-promotion FINGERPRINT CACHE_DIR ALLOWED_SIGNERS x86_64 REVIEW_BASE_TAG EXPECTED_TAG EXPECTED_COMMIT BOOT_CHALLENGE ESP_PARTUUID PREVIOUS_BOOT_ID READY_RECEIPT FLEET_INVENTORY HOST PROMOTION_FINGERPRINT OVMF_VARS CURRENT_ESP NEW_VARS\n  vinix-system-update select-healthy-promotion FINGERPRINT CACHE_DIR ALLOWED_SIGNERS x86_64 REVIEW_BASE_TAG EXPECTED_TAG EXPECTED_COMMIT BOOT_CHALLENGE ESP_PARTUUID PREVIOUS_BOOT_ID READY_RECEIPT FLEET_INVENTORY HOST PROMOTION_FINGERPRINT TEMPLATE_BANK EXPECTED_TEMPLATE_SHA256 CURRENT_ESP\n'
@@ -19,12 +18,6 @@ struct Request {
 	installed_tag string
 	expected_tag  string
 	commit        string
-}
-
-struct ReleaseVersion {
-	channel string
-	date    string
-	serial  u64
 }
 
 struct Asset {
@@ -75,38 +68,6 @@ struct Review {
 	fingerprint string
 }
 
-fn decimal(text string) bool {
-	return text.len > 0 && text.bytes().all(it >= `0` && it <= `9`)
-}
-
-fn release_version(tag string) !ReleaseVersion {
-	channel, rest := if tag.starts_with('iso-preview-') {
-		'preview', tag['iso-preview-'.len..]
-	} else if tag.starts_with('iso-') {
-		'stable', tag['iso-'.len..]
-	} else {
-		return error('expected a dated stable or preview ISO release tag')
-	}
-	if rest.len < 10 || rest.len > 21 || rest[4] != `-` || rest[7] != `-`
-		|| !decimal(rest[..4]) || !decimal(rest[5..7]) || !decimal(rest[8..10]) {
-		return error('expected a dated stable or preview ISO release tag')
-	}
-	year := rest[..4].int()
-	month := rest[5..7].int()
-	day := rest[8..10].int()
-	last_day := time.days_in_month(month, year) or { return error('invalid release date') }
-	if year == 0 || day < 1 || day > last_day { return error('invalid release date') }
-	mut serial := u64(1)
-	if rest.len > 10 {
-		if rest.len == 11 || rest[10] != `-` || rest[11] == `0` || !decimal(rest[11..]) {
-			return error('invalid same-day release number')
-		}
-		serial = strconv.parse_uint(rest[11..], 10, 32) or { return error('invalid same-day release number') }
-		if serial < 2 { return error('invalid same-day release number') }
-	}
-	return ReleaseVersion{channel, rest[..10], serial}
-}
-
 fn target_suffix(architecture string) !string {
 	return match architecture {
 		'x86_64' { 'amd64' }
@@ -139,12 +100,12 @@ fn verify_package_receipt(request Request, name string, declared Asset, iso Asse
 
 fn review_candidate_inventory(request Request) !(Review, string) {
 	suffix := target_suffix(request.architecture)!
-	installed := release_version(request.installed_tag)!
-	version := release_version(request.expected_tag)!
+	installed := releaseversion.parse(request.installed_tag)!
+	version := releaseversion.parse(request.expected_tag)!
 	if version.channel != installed.channel {
 		return error('the candidate belongs to a different release channel')
 	}
-	if version.date < installed.date || (version.date == installed.date && version.serial <= installed.serial) {
+	if !version.newer_than(installed) {
 		return error('the candidate must be newer than the installed release')
 	}
 	checksums := releasesignature.verify_checksums(repository, request.expected_tag, request.commit,
