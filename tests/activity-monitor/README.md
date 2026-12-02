@@ -162,8 +162,8 @@ unsupported or unverifiable group displays a dash. A verified idle group
 reports zero.
 
 **Subtree tasks** counts threads in the group and its descendants. **Group
-task limit** shows the limit configured for that group, a measured zero or
-**Unlimited**. Ancestors can impose their own limits. Unavailable or invalid
+task limit** shows the configured limit, including zero or **Unlimited**.
+Ancestors can impose their own limits. Unavailable or invalid
 controls display a dash. These fields describe the controller and can
 include tasks outside the current process snapshot.
 
@@ -326,6 +326,29 @@ published application are retained in
 `~/.local/state/vinix/section18-activity-group-pressure.hAq32a`. The verified
 sibling `.inventory.json` has SHA-256
 `6101347352b0265016eeb2ed9cf28495f020b8ff7da86709be10a4615ec0b6a3`.
+
+### Group task and limit qualification
+
+Revision `d1e72787d` passed with the retained cgroup kernels from
+`ad2b8822b` in AArch64 HVF and x86-64 TCG guests. Both guests measured
+hierarchical task counts through migration and thread exit, read finite,
+zero and unlimited limits, and refused separate same-device binds over
+the task and limit files. UID 1000 read the controls at a real group
+namespace root. Two consecutive 1,000-read batches kept all kernel slab
+classes flat on each architecture.
+
+The native desktop runner passed all 81 integration and 16 lifetime
+cases. It checked missing, malformed and replaced controls, all six
+desktop languages, and zero retained bytes across 24 Groups refreshes.
+The standard hook published the static AArch64 Activity Monitor binary
+with SHA-256
+`bec7376a1cc8cc588c1e2576577ac74505a8ef68cb57a6e42bf747be9dd5c80b`.
+
+The source patch, tested kernels, guest workspaces, native logs and
+published binary are retained in
+`~/.local/state/vinix/section18-activity-group-tasks.ws6QQx`.
+The verified sibling `.inventory.json` has SHA-256
+`36f599148659202d741c1e6ea3be81348f3a906385494db1ac8b983175fe2787`.
 
 ### Activity heap fixtures
 
