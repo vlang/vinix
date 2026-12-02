@@ -179,3 +179,32 @@ serial logs, receipts, and VARS snapshots are preserved in
 The archive SHA-256 is `b5d1f0810a5608d86675bed881b386b6e368394868e69df26124ad94f889f2ae`.
 The decoded archive matched the retained paths, bytes, types, modes and
 link targets.
+
+### Supervised rollback qualification
+
+Revision `8fbad9e4e` passed healthy and stalled trials on x86-64 QEMU
+11.1.3 TCG with OVMF, using the verified signed installed-slot archive.
+The healthy candidate returned a fresh receipt that matched its signed
+image in 4.761 seconds under a 100-second deadline. It verified the
+candidate's durable marker and left the original first in the persistent
+boot order.
+
+The second trial withheld the challenge after the candidate reached its
+serial receipt prompt. The configured 35-second deadline expired
+35.009 seconds after guest start. QMP acknowledged one host reset and
+firmware started `Boot0001` after `Boot0002` in the same QEMU process,
+on the same VARS copy and overlay. The original verified its durable marker
+and returned a new receipt matching the signed original image, challenge,
+disk UUID and both partition UUIDs. Firmware consumed `BootNext` and kept
+`BootOrder`. The backing image and reviewed VARS digests remained intact.
+The manual one-shot regression passed. A substituted candidate approval
+failed the preflight verifier before candidate launch, and an invalid
+deadline failed before creating state.
+
+The complete inputs, source patch, binary digests, boot workspaces,
+verification output and serial and QMP traces are archived at
+`~/.local/state/vinix/section18-slot-health/slot-health.tar.zst`.
+The verified SHA-256 is
+`1485956fb5b64c8ec492b7dddc30be395f56d41199e4c1fa1bf56c4395262431`.
+The decoded archive matched its retained original bytes, paths, modes,
+types, and link targets.
