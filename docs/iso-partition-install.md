@@ -211,8 +211,9 @@ atomically switching `boot-vars.fd` to the new retained template.
 
 The directory holds read-only templates named by their SHA-256. Attach
 the new private writable copy as the VARS drive when launching the VM.
-Use a fresh output name for every prepared copy. An outdated selection
-approval or a missing or modified template produces an error.
+Firmware changes during a VM run stay in that writable copy. Use a fresh
+output name for every prepared copy. An outdated selection approval or
+a missing or modified template produces an error.
 
 To restore the old order after a failed trial, select the retained
 original with the promoted digest as the expected current selection.

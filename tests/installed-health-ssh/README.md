@@ -97,3 +97,24 @@ The verified sibling inventory has SHA-256
 `5654b2a18bb1f02bd4e45569607c384e7746046bddec3dcab50206274c062059`.
 The backing disk and signed cache remain in the pinned prior workspace at
 `~/.local/state/vinix/section18-installed-health.f8DEBY`.
+
+### Template selection and recovery qualification
+
+Revision `5ae0fafed` passed the native OVMF and update tests. The selector
+refused stale digests, unsafe selector targets, a locked directory and a
+modified template. The working-copy command refused an existing output
+path. The loopback health promotion replay produced the same promoted
+bytes as the earlier qualified run.
+
+The x86-64 TCG fixture seeded the original, selected the promoted digest,
+and booted its writable copy twice. It restored the original selection,
+prepared a fresh copy, and booted the original slot. Each boot returned a
+new UUID and passed signed readiness verification. Both retained
+templates and the signed backing disk matched their input digests.
+
+The source patch, tool pins, boot transcripts and selector states are in
+`~/.local/state/vinix/section18-ovmf-template.JgyowT`. The verified sibling
+inventory has SHA-256
+`d8c32dca1c360e5901ea84914a4e2d66259fcbd4c633114e2fe488861787fbda`.
+The signed backing disk and promotion receipt remain in the prior
+workspaces named by the retained input pins.
