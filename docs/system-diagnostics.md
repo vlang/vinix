@@ -446,3 +446,9 @@ native and production build logs are in
 Its SHA-256 is `b580c55cf89accfd25ff6023cec4fe1aa6205b12b6faad090b5f4ebdba9ae8cc`.
 The decoded archive matched the original paths, bytes, modes, types and
 link targets.
+
+The service builder at `c1762fe58` also staged both static binaries with
+`SOURCE_DATE_EPOCH=1796198610` using the updated desktop build tools.
+The binaries and build logs are in `fixed-epoch-service-build.tar.zst`
+beside the guest archive. Its verified SHA-256 is
+`f7267364b1e757a0fbf714be027b61252cb15b67e68d5b613281831d475ff6e2`.
