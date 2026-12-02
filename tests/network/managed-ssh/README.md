@@ -142,3 +142,23 @@ mode and link target in the retained workspace.
 The archive is
 `~/.local/state/vinix/section18-ssh-check-journal.fLUK6j/managed-ssh-check-journal.tar.gz`.
 Its SHA-256 is `9a3183ec56690b049811b1c6c150ef9ca234e4c057608b967569fff3830ecda8`.
+
+### Startup readiness qualification
+
+The baseline supervisor at `7c8200961` reported a successful start with an
+occupied port when the packaged daemon was delayed for one second. The
+updated supervisor in `e0d65a239` waited for the real daemon, ignored a
+readiness datagram from a different root PID, and reported the exit status
+after removing both control sockets.
+
+The updated two-boot fixture passed on AArch64 HVF and x86-64 TCG with packaged
+OpenSSH 9.9p2 and kernels from `14021c7db`. It verified both address families
+at startup, reload and boot, an authenticated session across reload, and
+the saved configuration and host identity across reboot. All four native
+administrator CLI and authorization test files passed.
+
+The retained baseline and two passing guest workspaces include staged packages,
+input hashes, generated C, executables, and serial and QMP logs. The verified
+archive matched all bytes, paths, types, modes and link targets. The archive
+is `~/.local/state/vinix/section18-ssh-readiness.3mXgf7/managed-ssh-readiness.tar.gz`.
+Its SHA-256 is `65fe5419ce3bac7f53b92a57d00ef441d8918c062819575cb37c55baf8e49695`.
