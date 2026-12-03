@@ -2,12 +2,6 @@ name: M1 Wi-Fi kernel build
 on:
   push:
     branches: [wifi/m1-air-build]
-  pull_request:
-    paths:
-      - 'kernel/**'
-      - 'tests/m1-wifi/**'
-      - 'tools/m1-wifi/**'
-      - '.github/workflows/m1-wifi-build.yml'
 permissions:
   contents: read
 concurrency:

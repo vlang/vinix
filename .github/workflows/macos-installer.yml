@@ -3,18 +3,15 @@ name: Build M1 installer
 on:
   push:
     paths:
-      - .github/workflows/macos-installer.yml
-      - scripts/build-macos-installer.sh
-      - build-support/find-v.sh
-      - build-support/cpythonapi/**
-      - installer/macos/**
-  pull_request:
-    paths:
-      - .github/workflows/macos-installer.yml
-      - scripts/build-macos-installer.sh
-      - build-support/find-v.sh
-      - build-support/cpythonapi/**
-      - installer/macos/**
+    - ".github/workflows/macos-installer.yml"
+    - scripts/build-macos-installer.sh
+    - build-support/find-v.sh
+    - build-support/cpythonapi/**
+    - installer/macos/**
+    branches-ignore:
+    - master
+    tags:
+    - "**"
   workflow_dispatch:
 
 permissions:

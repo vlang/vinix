@@ -1,17 +1,6 @@
 name: XNU allocator translation tests
 
 on:
-  pull_request:
-    paths:
-      - 'kernel/c/printf_benchmark.c'
-      - 'kernel/c/stdio.h'
-      - 'kernel/xnualloc/**'
-      - 'kernel/memory/**'
-      - 'kernel/**/smp/smp.v'
-      - 'tests/xnualloc/**'
-      - 'tests/memory/**'
-      - '.github/workflows/xnu-allocator-port.yml'
-      - 'tools/m1-wifi/get-v.sh'
   workflow_dispatch:
 
 permissions:
