@@ -5,6 +5,7 @@ import os
 import time
 import json2
 import screenshotcore
+import strconv
 
 #include <stdlib.h>
 
@@ -76,8 +77,8 @@ fn changed_region(a screenshotcore.Image, b screenshotcore.Image, x int, y int, 
 	return changed
 }
 
-fn (mut t Test) desktop() ! {
-	t.expect('Vinix: starting the desktop', 180)!
+fn (mut t Test) desktop(boot_timeout int) ! {
+	t.expect('Vinix: starting the desktop', boot_timeout)!
 	deadline := time.sys_mono_now() + 120 * time.second
 	for {
 		time.sleep(time.second)
@@ -217,7 +218,16 @@ fn run() ! {
 	os.write_file(state + '/command.txt', qemu + '\n' + args.join('\n') + '\n')!
 	machine.set_args(args)
 	machine.run()
-	if desktop { t.desktop()! } else { t.exercise()! }
+	if desktop {
+		timeout := os.getenv('VINIX_DEFAULT_QEMU_BOOT_TIMEOUT')
+		boot_timeout := if timeout == '' { 180 } else { strconv.atoi(timeout)! }
+		if boot_timeout <= 0 {
+			return error('VINIX_DEFAULT_QEMU_BOOT_TIMEOUT must be positive')
+		}
+		t.desktop(boot_timeout)!
+	} else {
+		t.exercise()!
+	}
 	println('PASS: default QEMU input (2 GiB); evidence: ${state}')
 }
 

@@ -10,6 +10,9 @@ The V runner adds only headless display, serial logging and a QMP socket. It
 checks the first-run desktop, the cursor at both ends of a movement and its
 return, and typing into the name field. Cursor checks examine the two cursor
 rectangles so a blinking caret or clock cannot make a stuck pointer pass.
+The release gate applies its per-boot timeout to the wait for desktop startup.
+The standalone runner waits 180 seconds by default. Set
+`VINIX_DEFAULT_QEMU_BOOT_TIMEOUT` in seconds for a slower host.
 
 Run that check independently with a current V compiler:
 

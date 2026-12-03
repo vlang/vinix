@@ -512,6 +512,10 @@ if [ "$WITH_VENDETTA" -eq 1 ]; then
     "$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/build-support/vendetta" \
         x86_64 "$V" "$CLANG" "$SYSROOT" \
         "${VINIX_VENDETTA_CACHE:-$BUILD_DIR/vendetta-cache}" "$STAGING"
+    # One copy of identical private libraries keeps the compressed and inflated
+    # initramfs within the memory budget of the plain 2 GiB QEMU boot.
+    "$SCRIPT_DIR/build-support/run-v-tool.sh" \
+        "$SCRIPT_DIR/build-support/share-desktop-runtime-libraries.v" "$STAGING"
 fi
 if [ -n "${VINIX_AMD64_NATIVE_DESKTOP_RECEIPT:-}" ]; then
     mkdir -p "$STAGING/usr/share/vinix/provenance"

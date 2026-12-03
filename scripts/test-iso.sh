@@ -355,7 +355,8 @@ qemu_amd64() {
         FAILED+=("qemu-amd64 ($qemu_bin not installed)")
         return
     fi
-    if "$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/tests/default-qemu/run.v" \
+    if VINIX_DEFAULT_QEMU_BOOT_TIMEOUT="$TIMEOUT" \
+        "$SCRIPT_DIR/build-support/run-v-tool.sh" "$SCRIPT_DIR/tests/default-qemu/run.v" \
         --desktop --state-parent "$iso" "$OUT/qemu-amd64-default" "$QMP_TOOL"; then
         PASSED+=("qemu-amd64-default")
     else
