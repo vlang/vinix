@@ -1,0 +1,292 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Compile the unchanged, pinned Intel e1000e driver against Vinix LinuxKPI.
+// This is an ABI inventory, not a claim that the driver links into or runs on Vinix.
+module main
+
+import crypto.sha256
+import hosttest
+import json2
+import os
+
+const driver = 'drivers/net/ethernet/intel/e1000e/'
+const units = ['82571.c', 'ich8lan.c', '80003es2lan.c', 'mac.c', 'manage.c',
+	'nvm.c', 'phy.c', 'param.c', 'ethtool.c', 'netdev.c', 'ptp.c']
+const local_headers = ['80003es2lan.h', '82571.h', 'defines.h', 'e1000.h',
+	'e1000e_trace.h', 'hw.h', 'ich8lan.h', 'mac.h', 'manage.h', 'nvm.h',
+	'phy.h', 'regs.h']
+
+// These are Kbuild's genuine generic forwarding headers, not substitute types.
+fn generate_ipc_headers(linux string, include string) ! {
+	kbuild := (os.read_file(linux + '/include/uapi/asm-generic/Kbuild')!).split_into_lines()
+	os.mkdir_all(include + '/asm')!
+	for name in ['ipcbuf.h', 'msgbuf.h', 'sembuf.h', 'shmbuf.h'] {
+		if os.is_file(linux + '/arch/x86/include/uapi/asm/' + name)
+			|| os.is_file(linux + '/arch/x86/include/asm/' + name) {
+			continue
+		}
+		if 'mandatory-y += ${name}' !in kbuild {
+			return error('Pinned x86 Kbuild selection changed for ${name}')
+		}
+		os.write_file(include + '/asm/' + name, '#include <asm-generic/${name}>\n')!
+	}
+}
+
+fn check_kbuild(text string) ! {
+	marker := 'e1000e-objs :='
+	if !text.contains(marker) {
+		return error('Pinned e1000e Makefile has no object declaration')
+	}
+	objects := text.all_after(marker).replace('\\\n', ' ').trim_space().all_before('\n').fields()
+	expected := units.map(it.all_before_last('.') + '.o')
+	if objects != expected {
+		return error('Pinned e1000e Kbuild object list differs from the audited 11 units')
+	}
+	if !text.contains('ccflags-y += -I$(src)') {
+		return error('Pinned e1000e local include contract changed')
+	}
+}
+
+// Preserve binding as well as name: lower-case w/v are optional weak imports.
+// Per-object imports may resolve in another driver object; only the combined
+// object removes those internal references. Neither list proves a missing
+// Vinix implementation until compared with an actual complete kernel link.
+fn imported_symbols(output string) []string {
+	mut seen := map[string]bool{}
+	mut imports := []string{}
+	for line in output.split_into_lines() {
+		fields := line.fields()
+		if fields.len < 2 {
+			continue
+		}
+		binding := fields[fields.len - 2]
+		if binding !in ['U', 'w', 'v'] {
+			continue
+		}
+		entry := binding + ' ' + fields.last()
+		if entry !in seen {
+			seen[entry] = true
+			imports << entry
+		}
+	}
+	imports.sort()
+	return imports
+}
+
+fn run(keep string) !int {
+	pin := hosttest.upstream_pin()!
+	release := 'linux-' + pin['version']!.str()
+	linux := hosttest.resolve_path(hosttest.env_default('LINUXKPI_SOURCE_DIR',
+		os.join_path(hosttest.upstream_default(), release)))!
+	archive := os.join_path(os.dir(linux), release + '.tar.xz')
+	if hosttest.file_digest(archive)! != pin['sha256']!.str() {
+		return error('Linux archive differs from upstream.json')
+	}
+	hosttest.verify_upstream(linux, pin)!
+	state := hosttest.work_dir(keep, 'vinix-e1000e-audit-')!
+	println('Retaining compiler inputs and logs in ${state}')
+	revision := hosttest.run(['git', '-C', hosttest.root(), 'rev-parse', 'HEAD'],
+		os.join_path(state, 'revision.log'))!.stdout.trim_space()
+	hosttest.run(['git', '-C', hosttest.root(), 'status', '--porcelain'],
+		os.join_path(state, 'worktree.log'))!
+
+	prefix := release + '/'
+	mut files := [driver + 'Makefile', 'drivers/net/ethernet/intel/Kconfig']
+	files << units.map(driver + it)
+	files << local_headers.map(driver + it)
+	members := hosttest.archive_members(archive, files.map(prefix + it))!
+	mut input_hashes := map[string]string{}
+	for file in files {
+		bytes := members[prefix + file] or { return error('Missing upstream file ${file}') }
+		path := os.join_path(state, file)
+		os.mkdir_all(os.dir(path))!
+		os.write_file_array(path, bytes)!
+		input_hashes[file] = sha256.sum(bytes).hex()
+	}
+	check_kbuild(os.read_file(os.join_path(state, driver, 'Makefile'))!)!
+
+	// The shared i915 import deliberately omits this UAPI directory. Supply
+	// its exact authenticated bytes privately; never extend or modify the
+	// verified import or its manifest merely to audit a networking driver.
+	uapi_prefix := prefix + 'include/uapi/linux/netfilter/'
+	uapi := hosttest.archive_ascii_members(archive, [uapi_prefix], [])!
+	if uapi.len == 0 {
+		return error('Pinned archive has no netfilter UAPI headers')
+	}
+	for member, bytes in uapi {
+		if !member.starts_with(uapi_prefix) {
+			return error('Unexpected UAPI archive member')
+		}
+		file := member[prefix.len..]
+		if file.split('/').any(it == '..' || it == '.' || it == '') {
+			return error('Unexpected UAPI archive pathname')
+		}
+		path := os.join_path(state, file)
+		os.mkdir_all(os.dir(path))!
+		os.write_file_array(path, bytes)!
+		input_hashes[file] = sha256.sum(bytes).hex()
+	}
+
+	include := os.join_path(state, 'include')
+	kernel := os.join_path(hosttest.root(), 'kernel')
+	hosttest.audit_headers_from_source(include, linux)!
+	generate_ipc_headers(linux, include)!
+	compiler_text := hosttest.env_default('CC', 'clang')
+	compiler := hosttest.shell_split(compiler_text)!
+	nm := hosttest.shell_split(hosttest.env_default('NM', 'llvm-nm'))!
+	linker := hosttest.shell_split(hosttest.env_default('LD', 'ld.lld'))!
+	hosttest.run([...compiler, '--version'], os.join_path(state, 'compiler.log'))!
+	hosttest.run([...nm, '--version'], os.join_path(state, 'nm.log'))!
+	hosttest.run([...linker, '--version'], os.join_path(state, 'linker.log'))!
+
+	// Built-in x86-64 driver profile. Enable ordinary PCI/MSI, networking,
+	// power-management and PTP paths explicitly; a successful audit must not
+	// be obtained by compiling those service users out of the driver.
+	flags := ['--target=x86_64-unknown-none', '-std=gnu11', '-O2', '-ffreestanding',
+		'-fwrapv', '-fno-strict-aliasing', '-fno-common', '-fno-pic', '-mno-red-zone',
+		'-mno-mmx', '-mno-sse', '-mno-sse2', '-mcmodel=kernel', '-nostdinc',
+		'-Werror=implicit-function-declaration', '-Werror=incompatible-pointer-types',
+		'-D__KERNEL__', '-DCONFIG_PCI=1', '-DCONFIG_PCI_MSI=1', '-DCONFIG_NET=1',
+		'-DCONFIG_NETDEVICES=1', '-DCONFIG_ETHERNET=1', '-DCONFIG_INET=1',
+		'-DCONFIG_NET_VENDOR_INTEL=1', '-DCONFIG_E1000E=1', '-DCONFIG_CRC32=1',
+		'-DCONFIG_PM=1', '-DCONFIG_PM_SLEEP=1', '-DCONFIG_PTP_1588_CLOCK=1',
+		'-DCONFIG_E1000E_HWTS=1', '-include', 'linux/kconfig.h', '-include',
+		linux + '/include/linux/compiler_types.h', '-isystem', kernel + '/freestnd-c-hdrs',
+		'-I', include, '-I', kernel + '/linuxkpi/include', '-I', kernel + '/c',
+		'-I', linux + '/include', '-I', include + '/uapi', '-I', linux + '/include/uapi',
+		'-I', linux + '/arch/x86/include', '-I', linux + '/arch/x86/include/uapi',
+		'-I', os.join_path(state, driver)]
+	bounds := os.join_path(include, 'generated/bounds.h')
+	hosttest.generate_bounds(linux, archive, bounds, bounds + '.d', bounds + '.json',
+		compiler_text, flags)!
+
+	mut rows := []json2.Any{}
+	mut objects := []string{}
+	mut compiled := 0
+	mut inventory_failed := false
+	for unit in units {
+		name := unit.all_before_last('.')
+		object := os.join_path(state, name + '.o')
+		log := os.join_path(state, name + '.log')
+		mut row := {
+			'source': json2.Any(driver + unit)
+			'compiled': json2.Any(false)
+			'log': json2.Any(name + '.log')
+		}
+		args := [...compiler, ...flags, '-DKBUILD_BASENAME="${name}"',
+			'-DKBUILD_MODNAME="e1000e"', '-D__KBUILD_MODNAME=kmod_e1000e',
+			'-DKBUILD_MODFILE="drivers/net/ethernet/intel/e1000e/e1000e"',
+			'-MD', '-MF', os.join_path(state, name + '.d'),
+			'-c', os.join_path(state, driver, unit), '-o', object]
+		if result := hosttest.capture(args, log, 120, os.environ()) {
+			row['exit_code'] = json2.Any(result.code)
+			if result.code == 0 {
+				compiled++
+				objects << object
+				row['compiled'] = json2.Any(true)
+				row['object_sha256'] = json2.Any(hosttest.file_digest(object)!)
+				symbol_log := os.join_path(state, name + '.undefined.log')
+				if symbols := hosttest.capture([...nm, '--undefined-only', object],
+					symbol_log, 120, os.environ()) {
+					row['symbols_exit_code'] = json2.Any(symbols.code)
+					if symbols.code == 0 {
+						row['undefined_symbols'] = json2.Any(hosttest.strings(imported_symbols(symbols.stdout)))
+					} else {
+						inventory_failed = true
+					}
+				} else {
+					inventory_failed = true
+					row['symbols_error'] = json2.Any(err.msg())
+				}
+				println('COMPILED ${unit}')
+			} else {
+				diagnostics := result.stderr.split_into_lines().filter(it.contains('error:'))
+				first := diagnostics[0] or { 'see ${log}' }
+				row['first_error'] = json2.Any(first)
+				println('FAILED ${unit}: ${first}')
+			}
+		} else {
+			row['tool_error'] = json2.Any(err.msg())
+			println('FAILED ${unit}: ${err.msg()}')
+		}
+		rows << json2.Any(row)
+	}
+
+	mut combined := map[string]json2.Any{}
+	combined['attempted'] = json2.Any(compiled == units.len)
+	if compiled == units.len {
+		object := os.join_path(state, 'e1000e.o')
+		if result := hosttest.capture([...linker, '-m', 'elf_x86_64', '-r', '-o',
+			object, ...objects], os.join_path(state, 'driver-link.log'), 120, os.environ()) {
+			combined['exit_code'] = json2.Any(result.code)
+			if result.code == 0 {
+				combined['object_sha256'] = json2.Any(hosttest.file_digest(object)!)
+				if symbols := hosttest.capture([...nm, '--undefined-only', object],
+					os.join_path(state, 'driver-undefined.log'), 120, os.environ()) {
+					combined['symbols_exit_code'] = json2.Any(symbols.code)
+					if symbols.code == 0 {
+						imports := imported_symbols(symbols.stdout)
+						combined['external_imports'] = json2.Any(hosttest.strings(imports))
+						println('Combined driver has ${imports.len} external imports; kernel link and runtime are untested')
+					} else {
+						inventory_failed = true
+					}
+				} else {
+					inventory_failed = true
+					combined['symbols_error'] = json2.Any(err.msg())
+				}
+			} else {
+				inventory_failed = true
+			}
+		} else {
+			inventory_failed = true
+			combined['tool_error'] = json2.Any(err.msg())
+		}
+	}
+
+	for file, expected in input_hashes {
+		if hosttest.file_digest(os.join_path(state, file))! != expected {
+			return error('Upstream audit input changed during compilation: ${file}')
+		}
+	}
+	// Detect modification of the shared import too; do not report results
+	// from an unauthenticated mixture of source/header revisions.
+	hosttest.verify_upstream(linux, pin)!
+	ok := compiled == units.len && !inventory_failed
+	hosttest.write_json(os.join_path(state, 'audit.json'), json2.Any({
+		'format': json2.Any(1)
+		'scope': json2.Any('unchanged e1000e compilation and external-import inventory')
+		'revision': json2.Any(revision)
+		'linux_version': pin['version']!
+		'archive_sha256': pin['sha256']!
+		'upstream_manifest_sha256': json2.Any(hosttest.file_digest(linux + '/.vinix-upstream.json')!)
+		'upstream_inputs': json2.Any(hosttest.string_map(input_hashes))
+		'compiler_flags': json2.Any(hosttest.strings(flags))
+		'compiled_units': json2.Any(compiled)
+		'total_units': json2.Any(units.len)
+		'compilation_and_inventory_completed': json2.Any(ok)
+		'kernel_link_tested': json2.Any(false)
+		'device_probe_tested': json2.Any(false)
+		'packet_io_tested': json2.Any(false)
+		'i219_hardware_tested': json2.Any(false)
+		'units': json2.Any(rows)
+		'driver_link': json2.Any(combined)
+	}))!
+	println('Compiled ${compiled}/${units.len} unchanged ${release} e1000e units against Vinix LinuxKPI')
+	println('Compilation is not driver support: PCI registration, kernel linking, packet I/O and I219 hardware remain unqualified')
+	return if ok { 0 } else { 1 }
+}
+
+fn main() {
+	mut keep := ''
+	if os.args.len == 3 && os.args[1] == '--state-dir' {
+		keep = os.args[2]
+	} else if os.args.len != 1 {
+		eprintln('Usage: audit_e1000e.v [--state-dir NEW_DIRECTORY]')
+		eprintln('Optional environment: CC, NM, LD, LINUXKPI_SOURCE_DIR')
+		exit(2)
+	}
+	exit(run(keep) or {
+		eprintln(err.msg())
+		exit(2)
+	})
+}

@@ -1,0 +1,53 @@
+name: T14 e1000e development checks
+on:
+  push:
+    branches: [codex/t14-gen2-e1000e]
+permissions:
+  contents: read
+concurrency:
+  group: t14-e1000e-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      V_C_ERROR_BUG_REPORT_DISABLED: '1'
+      V: /tmp/vinix-t14-v/v
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y clang lld llvm gcc make git curl libarchive-dev pkg-config
+      - name: Bootstrap pinned V compiler
+        run: sh tools/m1-wifi/get-v.sh /tmp/vinix-t14-v
+      - name: Check outgoing source policy
+        run: /tmp/vinix-t14-v/v run tools/git-source-policy.v 56a54feefb205d09d8a2524acbf0769b92f8ae34 HEAD
+      - name: Compile e1000e audit controller
+        run: /tmp/vinix-t14-v/v -cc clang -o /tmp/vinix-e1000e-audit tests/linuxkpi/audit_e1000e.v
+      - name: Fetch pinned kernel dependencies
+        run: cd kernel && ./get-deps
+      - name: Fetch and verify unchanged Linux source
+        run: build-support/run-v-tool.sh tests/linuxkpi/upstream_source.v fetch
+      - name: Audit unchanged e1000e units
+        run: /tmp/vinix-e1000e-audit --state-dir "$RUNNER_TEMP/e1000e-audit"
+      - name: Show compiler diagnostics
+        if: always()
+        shell: bash
+        run: |
+          if test -d "$RUNNER_TEMP/e1000e-audit"; then
+            for log in "$RUNNER_TEMP/e1000e-audit/"*.log; do
+              if test -f "$log"; then
+                tail -n 70 "$log"
+              fi
+            done
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: t14-e1000e-audit
+          path: ${{ runner.temp }}/e1000e-audit/
+          if-no-files-found: warn
+          retention-days: 7
