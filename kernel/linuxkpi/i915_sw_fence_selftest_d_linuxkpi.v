@@ -554,7 +554,11 @@ fn swf_timed(expire bool) bool {
 	swf_commit(0)
 	if expire {
 		start := swf_clock.nanoseconds()
-		for C.vinix_linuxkpi_swf_state(swf_node(0), 3) != 1 {
+		// Original Linux publishes done before invoking FENCE_FREE. A remote
+		// timer can expose done while that final callback is still pending.
+		// Wait for its notification too; exact counts are checked below.
+		for C.vinix_linuxkpi_swf_state(swf_node(0), 3) != 1
+			|| katomic.load(&swf_test_ledger.frees[0]) == 0 {
 			if swf_clock.nanoseconds() - start >= dmafence_test_timeout_ns { return false }
 			sched.reschedule()
 		}
