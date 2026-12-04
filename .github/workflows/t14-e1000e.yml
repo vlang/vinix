@@ -10,11 +10,11 @@ concurrency:
 jobs:
   audit:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       V_C_ERROR_BUG_REPORT_DISABLED: '1'
       V: /tmp/vinix-t14-v/v
-      VFLAGS: '-new-compiler -cc clang -gc none'
+      VFLAGS: '-cc clang -gc none'
     steps:
       - uses: actions/checkout@v6
         with:
@@ -22,31 +22,52 @@ jobs:
           persist-credentials: false
       - name: Install build dependencies
         run: sudo apt-get update && sudo apt-get install -y clang lld llvm gcc make git curl libarchive-dev pkg-config libgc-dev
-      - name: Bootstrap pinned V compiler
-        run: sh tools/m1-wifi/get-v.sh /tmp/vinix-t14-v
+      - name: Bootstrap matching pinned V compiler
+        env:
+          VFLAGS: ''
+        shell: bash
+        run: |
+          git init /tmp/vinix-t14-v
+          git -C /tmp/vinix-t14-v remote add origin https://github.com/vlang/v.git
+          git -C /tmp/vinix-t14-v fetch --depth=1 origin 04d4a6a894db001a81c832b1625773dc1f336116
+          git -C /tmp/vinix-t14-v checkout --detach FETCH_HEAD
+          test "$(git -C /tmp/vinix-t14-v rev-parse HEAD)" = 04d4a6a894db001a81c832b1625773dc1f336116
+          git init /tmp/vinix-t14-v/vc
+          git -C /tmp/vinix-t14-v/vc remote add origin https://github.com/vlang/vc.git
+          git -C /tmp/vinix-t14-v/vc fetch --depth=1 origin fddda833f11a3b8d3d09ccd20bc16b2a3e0acf6a
+          git -C /tmp/vinix-t14-v/vc checkout --detach FETCH_HEAD
+          test "$(git -C /tmp/vinix-t14-v/vc rev-parse HEAD)" = fddda833f11a3b8d3d09ccd20bc16b2a3e0acf6a
+          CC=clang make -C /tmp/vinix-t14-v local=1 VEXE=/tmp/vinix-t14-v/v
+          /tmp/vinix-t14-v/v version
       - name: Check outgoing source policy
-        run: /tmp/vinix-t14-v/v -new-compiler -cc clang -gc none run tools/git-source-policy.v 56a54feefb205d09d8a2524acbf0769b92f8ae34 HEAD
+        run: /tmp/vinix-t14-v/v -cc clang -gc none run tools/git-source-policy.v 56a54feefb205d09d8a2524acbf0769b92f8ae34 HEAD
       - name: Exercise MSI transaction failures
         if: ${{ !cancelled() }}
-        run: /tmp/vinix-t14-v/v -new-compiler -cc clang -gc none test kernel/linuxkpi/pcimsicore
+        run: /tmp/vinix-t14-v/v -cc clang -gc none test kernel/linuxkpi/pcimsicore
       - name: Exercise DMA ownership and teardown
         if: ${{ !cancelled() }}
-        run: /tmp/vinix-t14-v/v -new-compiler -cc clang -gc none test kernel/linuxkpi/dmacore
+        run: /tmp/vinix-t14-v/v -cc clang -gc none test kernel/linuxkpi/dmacore
+      - name: Exercise packet ownership and NAPI scheduling
+        if: ${{ !cancelled() }}
+        run: /tmp/vinix-t14-v/v -cc clang -gc none run tests/linuxkpi/networkcore_run.v
       - name: Compile e1000e audit controller
         id: audit_controller
         if: ${{ !cancelled() }}
-        run: /tmp/vinix-t14-v/v -new-compiler -cc clang -gc none -o /tmp/vinix-e1000e-audit tests/linuxkpi/audit_e1000e.v
+        run: /tmp/vinix-t14-v/v -cc clang -gc none -o /tmp/vinix-e1000e-audit tests/linuxkpi/audit_e1000e.v
       - name: Fetch pinned kernel dependencies
         id: dependencies
-        if: ${{ !cancelled() && steps.audit_controller.outcome == 'success' }}
+        if: ${{ !cancelled() }}
         run: cd kernel && ./get-deps
       - name: Fetch and verify unchanged Linux source
         id: upstream
-        if: ${{ !cancelled() && steps.audit_controller.outcome == 'success' }}
-        run: /tmp/vinix-t14-v/v -new-compiler -cc clang -gc none run tests/linuxkpi/upstream_source.v fetch
+        if: ${{ !cancelled() }}
+        run: /tmp/vinix-t14-v/v -cc clang -gc none run tests/linuxkpi/upstream_source.v fetch
       - name: Audit unchanged e1000e units
         if: ${{ !cancelled() && steps.audit_controller.outcome == 'success' && steps.upstream.outcome == 'success' && steps.dependencies.outcome == 'success' }}
         run: /tmp/vinix-e1000e-audit --state-dir "$RUNNER_TEMP/e1000e-audit"
+      - name: Build native x86 kernel with LinuxKPI
+        if: ${{ !cancelled() && steps.upstream.outcome == 'success' && steps.dependencies.outcome == 'success' }}
+        run: env -u VFLAGS make -C kernel -j2 ARCH=x86_64 CC=clang V=/tmp/vinix-t14-v/v LINUXKPI=1 LD_X86_64=ld.lld
       - name: Show compiler diagnostics
         if: always()
         shell: bash
