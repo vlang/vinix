@@ -10,6 +10,7 @@ module linuxkpi
 import event
 import event.eventstruct
 import klock
+import lib
 import linuxkpi.networkcore
 import proc
 import sched
@@ -135,16 +136,24 @@ fn network_bootstrap() bool {
 	}
 	network_init_state = 1
 	if !network_core_ready {
-		assert network_packets.initialize(networkcore.Gate{
+		// Initialization and epoch retirement are runtime operations. Keep them
+		// outside assertions, which production builds omit entirely.
+		if !network_packets.initialize(networkcore.Gate{
 			context: unsafe { &network_packet_lock }
 			enter: network_gate_enter
 			leave: network_gate_leave
-		})
-		assert network_scheduler.initialize(networkcore.Gate{
+		}) {
+			network_init_lock.release()
+			lib.kpanic(unsafe { nil }, c'linuxkpi: network packet pool initialization failed')
+		}
+		if !network_scheduler.initialize(networkcore.Gate{
 			context: unsafe { &network_napi_lock }
 			enter: network_gate_enter
 			leave: network_gate_leave
-		}, networkcore.NapiWake{signal: network_napi_wake})
+		}, networkcore.NapiWake{signal: network_napi_wake}) {
+			network_init_lock.release()
+			lib.kpanic(unsafe { nil }, c'linuxkpi: network NAPI scheduler initialization failed')
+		}
 		network_core_ready = true
 	}
 	network_init_lock.release()
@@ -493,8 +502,11 @@ fn network_close_finish(epoch u64) bool {
 		network_port_lock.release()
 		return false
 	}
+	if !network_scheduler.end_epoch(epoch) {
+		network_port_lock.release()
+		return false
+	}
 	network_port.phase = .finishing
-	assert network_scheduler.end_epoch(epoch)
 	network_port_lock.release()
 	inet.detach_owned(inet.driver_linuxkpi)
 	network_port_lock.acquire()

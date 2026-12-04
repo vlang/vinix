@@ -167,13 +167,32 @@ jobs:
       V_C_ERROR_BUG_REPORT_DISABLED: '1'
       V: /tmp/vinix-t14-v/v
       VFLAGS: '-cc clang -gc none'
+      CCACHE_DIR: /tmp/vinix-t14-ccache
+      CCACHE_MAXSIZE: '512M'
+      CCACHE_COMPILERCHECK: content
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Install build dependencies
-        run: sudo apt-get update && sudo apt-get install -y clang lld llvm gcc make git curl libarchive-dev pkg-config libgc-dev libcurl4-openssl-dev qemu-system-x86 ovmf xorriso mtools
+        run: sudo apt-get update && sudo apt-get install -y ccache clang lld llvm gcc make git curl libarchive-dev pkg-config libgc-dev libcurl4-openssl-dev qemu-system-x86 ovmf xorriso mtools
+      # This workflow runs only on pushes to the trusted development branch.
+      # Restore compiler results, never build trees or source verification state.
+      - name: Restore native compiler cache
+        id: native_ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/vinix-t14-ccache
+          key: t14-native-ccache-v1-ubuntu24-amd64-clang-v04d4a6a-linuxkpi1-e1000e1-serial1-${{ github.sha }}
+          restore-keys: |
+            t14-native-ccache-v1-ubuntu24-amd64-clang-v04d4a6a-linuxkpi1-e1000e1-serial1-
+      - name: Enable native compiler cache
+        shell: bash
+        run: |
+          test -x /usr/lib/ccache/clang
+          echo /usr/lib/ccache >> "$GITHUB_PATH"
+          ccache --zero-stats
       - name: Restore pinned V host tools
         id: v_cache
         uses: actions/cache/restore@v4
@@ -221,7 +240,16 @@ jobs:
         run: /tmp/vinix-t14-v/v -cc clang -gc none run tests/linuxkpi/upstream_source.v fetch
       - name: Build native kernel with original e1000e
         id: build
-        run: env -u VFLAGS make -C kernel -j2 ARCH=x86_64 CC=clang V=/tmp/vinix-t14-v/v LINUXKPI=1 LINUXKPI_E1000E=1 SERIAL_LOG=1 LD_X86_64=ld.lld
+        run: |
+          env -u VFLAGS make -C kernel -j2 ARCH=x86_64 CC=clang V=/tmp/vinix-t14-v/v LINUXKPI=1 LINUXKPI_E1000E=1 SERIAL_LOG=1 LD_X86_64=ld.lld
+          ccache --show-stats
+      # Save before boot so a failed VM run still preserves successful compiles.
+      - name: Save native compiler cache
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.native_ccache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/vinix-t14-ccache
+          key: ${{ steps.native_ccache.outputs.cache-primary-key }}
       - name: Boot original e1000e and verify traffic and rebind
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: bash
