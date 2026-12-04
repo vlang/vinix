@@ -46,6 +46,20 @@ is not a substitute for stopping the device itself.
    INTx setting, and releases the vector lease. An unsuccessful restoration
    retains all ownership needed for a retry.
 
+The internal `request_atomic` entry performs the same callback publication
+and MSI transaction without sleeping. The original-driver facade uses it
+while holding its IRQ-save admission gate so a concurrent fault fence cannot
+be followed by a late reactivation. The ordinary `request` entry retains its
+task-context check.
+
+If masking cannot be verified, `quarantine_detach` may unpublish a callback
+only after already admitted callbacks have drained. It retains the vector
+lease and the uncertain hardware transaction. The facade first quarantines
+DMA and fences new operations; it never treats callback detachment as proof
+that DMA stopped. If a Linux void-style unwind cannot drain the callback,
+the native boundary stops execution rather than return to code that can
+free the callback context.
+
 The bridge must serialize driver lifecycle operations. Waiting is permitted
 only in ordinary task context with interrupts and preemption enabled. Wait
 timeouts are explicit, from zero (a poll) through 60 seconds. Errors from
@@ -119,6 +133,23 @@ The cases cover failed-probe quarantine, failed and retried normal removal,
 successful rollback, the legacy callback path, physical-removal pinning,
 ancestor lifetime and repeated-removal refusal. This is a sequential
 lifecycle test, not an SMP or hardware model.
+
+Actual native IRQ lifecycle code with modeled PCI/CPU/scheduler dependencies:
+
+```text
+v run tests/linuxkpi-native-irq/run.v
+```
+
+This fixture copies the production native IRQ adapter, MSI transaction core,
+capability walker and vector allocator unchanged. It injects configuration
+writes that fail before or after taking effect, verifies callback publication
+and drainage, and checks retained leases, late vectors and removed owners.
+It does not emulate the device or prove SMP interleavings.
+
+The checked device core also calls each driver's shutdown-completion guard
+after ordinary and retained failed-probe owners have been asked to stop.
+An incomplete driver prevents a warm restart from abandoning live DMA
+or callback ownership. See [the e1000e integration](e1000e.md).
 
 Build the full x86 kernel with `LINUXKPI=1` to validate the native module and
 its ABI, and both architectures for the shared device-core changes. Native

@@ -65,7 +65,10 @@ fn fixture_config_write(domain u32, bus u32, slot u32, function u32,
 	if offset == 0x52 && value & 1 != 0 {
 		vector := u8(fixture_get(0x5c, 2))
 		state := &pci_irq_slots[vector]
-		assert state.occupied && state.registered && state.accepting
+		assert state.occupied && state.registered
+		// Re-enable can publish accepting after its checked config write:
+		// dispatch waits for the same native IRQ lock held above.
+		assert state.accepting || state.disable_depth > 0
 		assert state.callback != unsafe { nil }
 		assert fixture_get(4, 2) & (1 << 10) != 0
 		fixture_enable_observed_handler = true

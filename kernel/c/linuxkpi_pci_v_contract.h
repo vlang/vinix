@@ -31,8 +31,6 @@ typedef enum dl_dev_state vnp_link_state;
 #undef ffs
 #undef timezone
 #undef u64
-/* V owns this original Linux record; this declaration preserves its public symbol. */
-extern struct bus_type networkheadercore__pci_facade_bus_type __asm__("pci_bus_type");
 #include "linuxkpi_pci_native.h"
 #include "linuxkpi_pci_irq_native.h"
 #if !defined(CONFIG_PCI) || !defined(CONFIG_PCI_MSI)

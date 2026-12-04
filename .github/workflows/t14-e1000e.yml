@@ -92,6 +92,9 @@ jobs:
       - name: Exercise packet ownership and NAPI scheduling
         if: ${{ !cancelled() }}
         run: /tmp/vinix-t14-v/v -cc clang -gc none run tests/linuxkpi/networkcore_run.v
+      - name: Exercise Ethernet checksum and wide arithmetic
+        if: ${{ !cancelled() }}
+        run: /tmp/vinix-t14-v/v -cc clang -gc none run tests/linuxkpi/network_arithmetic_run.v
       - name: Check original x86 syscall header generation
         if: ${{ !cancelled() }}
         run: /tmp/vinix-t14-v/v -cc clang -gc none test tests/linuxkpi/hosttest/e1000e_syscall_headers_test.v

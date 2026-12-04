@@ -49,8 +49,11 @@ __global (
 	pci_facade_guard C.spinlock_t
 	pci_facade_bindings [8]PciBinding
 	pci_facade_driver &C.pci_driver = unsafe { nil }
-	pci_facade_bus_type C.bus_type
 )
+
+// Use the compiler-supported original-symbol export for this real record.
+@[export: 'pci_bus_type']
+__global pci_facade_bus_type C.bus_type
 
 fn C.vinix_linuxkpi_pci_native_register(voidptr, voidptr, voidptr, voidptr) i32
 fn C.vinix_linuxkpi_pci_native_unregister(voidptr) i32

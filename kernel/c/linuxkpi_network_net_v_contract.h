@@ -31,11 +31,18 @@ typedef netdev_features_t vnn_features;
 typedef const char *vnn_const_char_ptr;
 typedef const void *vnn_const_void_ptr;
 typedef const struct napi_struct *vnn_const_napi_ptr;
+typedef const struct sk_buff vnn_const_skb;
 #undef fls
 #undef ffs
 #undef timezone
 #undef u64
 #include "linuxkpi_network_native_abi.h"
+_Static_assert(sizeof(struct net_device_stats) % sizeof(unsigned long) == 0 &&
+               sizeof(struct net_device_stats) <= sizeof(struct rtnl_link_stats64),
+               "original legacy network counter prefix");
+_Static_assert(offsetof(struct net_device_stats, tx_compressed) ==
+               offsetof(struct rtnl_link_stats64, tx_compressed),
+               "original network counter ordering");
 _Static_assert(NETDEV_RSS_KEY_LEN == 52, "native RSS key capacity");
 _Static_assert(NETDEV_ALIGN == 32, "original net_device private tail alignment");
 _Static_assert(GRO_HASH_BUCKETS == 8, "original GRO hash bucket count");

@@ -43,9 +43,16 @@ fn echo_server() ! {
 					return error('Guest-to-host TCP payload mismatch')
 				}
 			}
-			if connection.write_ptr(unsafe { &buffer[0] }, count)! != count {
-				connection.close() or {}
-				return error('Short TCP echo')
+			// A successful stream write may be short. Preserve and echo the
+			// verified bytes until this whole read has been returned.
+			mut written := 0
+			for written < count {
+				output := connection.write_ptr(unsafe { &buffer[written] }, count - written)!
+				if output <= 0 || output > count - written {
+					connection.close() or {}
+					return error('Invalid TCP echo write length')
+				}
+				written += output
 			}
 			total += count
 		}

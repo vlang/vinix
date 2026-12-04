@@ -146,6 +146,8 @@ struct C.net_device_ops {
 	ndo_start_xmit fn (&C.sk_buff, &C.net_device) i32
 	ndo_set_features fn (&C.net_device, C.vnn_features) i32
 	ndo_validate_addr fn (&C.net_device) i32
+	ndo_get_stats64 fn (&C.net_device, &C.rtnl_link_stats64)
+	ndo_get_stats fn (&C.net_device) &C.net_device_stats
 }
 struct C.net_device {
 mut:
@@ -162,6 +164,8 @@ mut:
 	net_notifier_list C.list_head
 	flags u32
 	netdev_ops &C.net_device_ops
+	stats C.net_device_stats
+	core_stats voidptr
 	ifindex i32
 	hard_header_len u16
 	mtu u32

@@ -2,6 +2,8 @@
 // Called from the boot thread after native DMA initialization.
 module linuxkpi
 
+#include "linuxkpi_e1000e_native.h"
+
 @[c_extern]
 __global C.__vinix_e1000e_init_start u8
 @[c_extern]

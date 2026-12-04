@@ -46,6 +46,9 @@ fn test_real_callback_can_disable_without_waiting_and_cannot_free_itself() {
 	fixture_deliver()
 	assert fixture_callbacks == 1
 	assert pci_msi_enable(fixture_handle) == 0
+	fixture_deliver()
+	assert fixture_callbacks == 2
+	assert pci_irq_slots[fixture_irq].disable_depth == 1
 	assert pci_msi_free_irq(fixture_handle, voidptr(0x9876), 0) == 0
 	assert pci_msi_release(fixture_handle) == 0
 }
@@ -172,7 +175,10 @@ fn test_request_write_takes_effect_then_errors_without_exposing_callback() {
 	fixture_write_after_failure = true
 	fixture_fail_offset = 0x52
 	assert pci_msi_request(fixture_handle, voidptr(fixture_callback), voidptr(0x9876), 0) != 0
-	assert fixture_get(0x52, 2) & 1 != 0
+	// The enable write took effect, then both it and the rollback write
+	// reported failure. Never infer final hardware state from either error.
+	assert fixture_enable_observed_handler
+	assert pci_irq_slots[fixture_irq].transaction.phase() == .unknown
 	assert !pci_irq_slots[fixture_irq].registered
 	assert pci_irq_slots[fixture_irq].callback == unsafe { nil }
 	fixture_deliver()
