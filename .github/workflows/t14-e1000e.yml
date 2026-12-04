@@ -29,6 +29,9 @@ jobs:
       - name: Exercise MSI transaction failures
         if: ${{ !cancelled() }}
         run: /tmp/vinix-t14-v/v -new-compiler -cc clang -gc none test kernel/linuxkpi/pcimsicore
+      - name: Exercise DMA ownership and teardown
+        if: ${{ !cancelled() }}
+        run: /tmp/vinix-t14-v/v -new-compiler -cc clang -gc none test kernel/linuxkpi/dmacore
       - name: Compile e1000e audit controller
         id: audit_controller
         if: ${{ !cancelled() }}
