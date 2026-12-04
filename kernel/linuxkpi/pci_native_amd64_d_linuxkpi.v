@@ -63,7 +63,13 @@ fn pci_native_observe(dev &devcore.Device) (u32, u32, u32, u32, i32) {
 fn pci_native_matches(dev &devcore.Device) bool {
 	if !pci_foreign_active || pci_foreign_match == unsafe { nil } { return false }
 	_, identity, class_revision, subsystem, status := pci_native_observe(dev)
-	return status == 0 && pci_foreign_match(pci_foreign_context, identity, subsystem, class_revision)
+	matched := status == 0 && pci_foreign_match(pci_foreign_context, identity, subsystem, class_revision)
+	if dev.class == 2 && dev.subclass == 0 && dev.pci != unsafe { nil } {
+		C.kprintf(c'linuxkpi: Ethernet PCI %04x:%04x at 0000:%02x:%02x.%u match=%u status=%d\n',
+			u32(dev.vendor), u32(dev.device), u32(dev.pci.bus), u32(dev.pci.slot),
+			u32(dev.pci.function), if matched { u32(1) } else { u32(0) }, status)
+	}
+	return matched
 }
 
 fn pci_native_probe(mut dev devcore.Device) bool {
@@ -100,6 +106,9 @@ fn pci_native_probe(mut dev devcore.Device) bool {
 	if result == 0 {
 		C.kprintf(c'linuxkpi: unchanged e1000e bound %04x:%04x at 0000:%02x:%02x.%u\n',
 			u32(dev.vendor), u32(dev.device), bdf >> 8, (bdf >> 3) & 31, bdf & 7)
+	} else {
+		C.kprintf(c'linuxkpi: unchanged e1000e probe failed %04x:%04x at 0000:%02x:%02x.%u status=%d\n',
+			u32(dev.vendor), u32(dev.device), bdf >> 8, (bdf >> 3) & 31, bdf & 7, result)
 	}
 	return result == 0
 }

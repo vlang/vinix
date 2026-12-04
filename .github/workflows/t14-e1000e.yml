@@ -236,8 +236,7 @@ jobs:
           if test -d "$RUNNER_TEMP/e1000e-vm"; then
             for log in "$RUNNER_TEMP/e1000e-vm/"*.log; do
               if test -f "$log"; then
-                head -n 30 "$log"
-                tail -n 180 "$log"
+                cat "$log"
               fi
             done
           fi

@@ -134,7 +134,10 @@ fn run_guest() ! {
 		time.sleep(10 * time.millisecond)
 	}
 	result := agxhost.linux_guest_native_with_hooks(row,
-		agxhost.LinuxGuestNativeHooks{generate: network_fixture})!
+		agxhost.LinuxGuestNativeHooks{
+			generate: network_fixture
+			qemu_nic: 'user,model=e1000e'
+		})!
 	if result != 0 { return error('Native LinuxKPI guest failed') }
 	serial := os.read_file(state + '/serial.log')!
 	if !serial.contains(traffic_marker) || !serial.contains(rebind_marker) {

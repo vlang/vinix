@@ -183,16 +183,19 @@ fn pci_size_bars(slot &PciBinding) i32 {
 
 fn pci_discover_config(slot &PciBinding) i32 {
 	unsafe {
+	bdf := (u32(slot.bus.number) << 8) | slot.device.devfn
 	header, header_status := pci_raw_read(slot, 0x0e, 1)
-	if header_status != 0 { return header_status }
-	if header & 0x7f != 0 { return -95 }
+	if header_status != 0 { return pci_probe_failure(bdf, slot.token, c'config-header-read', header_status) }
+	if header & 0x7f != 0 { return pci_probe_failure(bdf, slot.token, c'config-header-type', -95) }
 	pin, pin_status := pci_raw_read(slot, 0x3d, 1)
-	if pin_status != 0 { return pin_status }
+	if pin_status != 0 { return pci_probe_failure(bdf, slot.token, c'config-pin-read', pin_status) }
 	 slot.device.hdr_type = u8(header); slot.device.pin = u8(pin) 
 	cap_status := pci_discover_capabilities(slot)
-	if cap_status != 0 { return cap_status }
-	if slot.device.msi_cap == 0 { return -95 }
-	return pci_size_bars(slot)
+	if cap_status != 0 { return pci_probe_failure(bdf, slot.token, c'config-capabilities', cap_status) }
+	if slot.device.msi_cap == 0 { return pci_probe_failure(bdf, slot.token, c'config-msi-required', -95) }
+	bar_status := pci_size_bars(slot)
+	if bar_status != 0 { return pci_probe_failure(bdf, slot.token, c'config-bars', bar_status) }
+	return bar_status
 
 	}
 }

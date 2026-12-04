@@ -28,6 +28,8 @@ pub:
 	generate fn (string,string,string,[]string,voidptr) !bool = unsafe { nil }
 	run fn ([]string,map[string]string,bool,voidptr) !bool = unsafe { nil }
 	iso fn (string,map[string]string,voidptr) !bool = unsafe { nil }
+	// Empty preserves the maintained guest's default hardware profile.
+	qemu_nic string
 	context voidptr
 }
 
@@ -148,8 +150,15 @@ fn guest_native_dispatch(method string, row map[string]json2.Any) !json2.Any {
 			mut argv := []string{cap: encoded_argv.len}
 			for item in encoded_argv { argv << guest_decode(item)! }
 			if argv.len == 0 { return error('empty QEMU command') }
+			if owner.hooks.qemu_nic != '' {
+				argv << ['-nic', owner.hooks.qemu_nic]
+			}
 			owner.log = os.create(guest_decode(row['log']!)!)!
 			owner.log_open = true
+			if owner.hooks.qemu_nic != '' {
+				owner.log.write_string('QEMU argv: ' + json2.encode(argv, escape_unicode: true) + '\n')!
+				owner.log.flush()
+			}
 			owner.child = os.new_process(argv[0])
 			owner.child.set_args(argv[1..])
 			owner.child.set_redirect_stdio_merged()

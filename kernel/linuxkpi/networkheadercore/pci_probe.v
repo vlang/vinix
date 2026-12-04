@@ -75,20 +75,34 @@ fn pci_dma_associated(device &C.device) bool {
 	}
 }
 
+// Failure diagnostics use the genuine printk entry and fixed strings only.
+// The caller retains all ownership and receives the original status unchanged.
+// Native-info failure has no trusted BDF, so identify that attempt by its token.
+fn pci_probe_failure(bdf u32, token u64, stage &char, status i32) i32 {
+	if bdf == ~u32(0) {
+		C._printk(c'\x01\x33linuxkpi: e1000e probe token=%08x%08x stage=%s status=%d\n',
+			u32(token >> 32), u32(token), stage, status)
+	} else {
+		C._printk(c'\x01\x33linuxkpi: e1000e probe 0000:%02x:%02x.%u stage=%s status=%d\n',
+			bdf >> 8, (bdf >> 3) & 31, bdf & 7, stage, status)
+	}
+	return status
+}
+
 fn pci_foreign_probe(context voidptr, native_owner voidptr, token u64, retained &voidptr) i32 {
 	unsafe {
-	if retained ==  nil  { return -22 }
+	if retained ==  nil  { return pci_probe_failure(~u32(0), token, c'retained-output', -22) }
 	driver :=  &C.pci_driver(context) 
 	info :=  &u32(C.vinix_stack_alloc(16)) 
 	mut result := C.vinix_linuxkpi_pci_native_info(token, info,
 		 info + 1 ,  info + 2 ,  info + 3 )
-	if result != 0 { return result }
+	if result != 0 { return pci_probe_failure(~u32(0), token, c'native-info', result) }
 	bdf :=  info[0] 
 	identity :=  info[1] 
 	class_revision :=  info[2] 
 	subsystem :=  info[3] 
 	id := pci_match_id(driver, identity, subsystem, class_revision)
-	if id ==  nil  { return -19 }
+	if id ==  nil  { return pci_probe_failure(bdf, token, c'id-match', -19) }
 	flags := pci_enter()
 	mut slot := &PciBinding( nil )
 	for i in 0 .. 8 {
@@ -104,7 +118,7 @@ fn pci_foreign_probe(context voidptr, native_owner voidptr, token u64, retained 
 		}
 	}
 	pci_leave(flags)
-	if slot ==  nil  { return -28 }
+	if slot ==  nil  { return pci_probe_failure(bdf, token, c'binding-slot', -28) }
 	pci_initialize_records(slot, driver, bdf, identity, class_revision, subsystem)
 	// Native checked removal owns every partial record from this point.
 	 *retained = voidptr(slot) 
@@ -112,20 +126,21 @@ fn pci_foreign_probe(context voidptr, native_owner voidptr, token u64, retained 
 	if result != 0 { return result }
 	result = dma_attach( &slot.device.dev , native_owner, token)
 	slot.dma_owned = pci_dma_associated( &slot.device.dev )
-	if result != 0 { return result }
+	if result != 0 { return pci_probe_failure(bdf, token, c'dma-attach', result) }
 	result = driver.probe( &slot.device , id)
 	slot.netdev = slot.device.dev.driver_data
-	if result != 0 { return result }
+	if result != 0 { return pci_probe_failure(bdf, token, c'driver-probe', result) }
 	slot.original_probed = true
-	if slot.error != 0 { return slot.error }
-	if slot.netdev ==  nil  { return -19 }
+	if slot.error != 0 { return pci_probe_failure(bdf, token, c'driver-error', slot.error) }
+	if slot.netdev ==  nil  { return pci_probe_failure(bdf, token, c'netdev-missing', -19) }
 	result = C.vinix_linuxkpi_network_device_activate(slot.netdev, voidptr(slot), voidptr(pci_network_fence))
-	if result != 0 { return result }
+	if result != 0 { return pci_probe_failure(bdf, token, c'network-activate', result) }
 	slot.opened = true
 	flags2 := pci_enter()
 	result = slot.error
 	if result == 0 { slot.phase = .active }
 	pci_leave(flags2)
+	if result != 0 { return pci_probe_failure(bdf, token, c'activation-error', result) }
 	return result
 
 	}
