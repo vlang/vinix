@@ -3,6 +3,7 @@
 module networkheadercore
 #include "linuxkpi_pci_v_contract.h"
 fn C.vinix_linuxkpi_network_device_open_failed(voidptr) bool
+fn C.vinix_linuxkpi_network_device_prepare_remove(voidptr) bool
 
 fn pci_remove_irq_fence(slot &PciBinding) i32 {
 	unsafe {
@@ -54,18 +55,18 @@ fn pci_foreign_remove(context voidptr, foreign voidptr) i32 {
 		return -5
 	}
 	if slot.original_probed && !slot.original_removed {
-		if !C.vinix_linuxkpi_network_device_quiesce(slot.netdev)
-			|| !C.vinix_linuxkpi_network_device_drained(slot.netdev) { return -16 }
-		slot.stopped = true
-		if slot.dma_owned {
-			close := dma_begin_close( &slot.device.dev )
-			if close != 0 { return close }
-		}
+		// Stop new native submissions, then let original remove cancel its
+		// workers before unregister performs ndo_stop and frees the rings.
+		// The helper releases RTNL before remove may wait for those workers.
+		if !C.vinix_linuxkpi_network_device_prepare_remove(slot.netdev) { return -16 }
 		slot.device.driver.remove( &slot.device )
 		slot.original_removed = true
 	}
-	if slot.netdev !=  nil  && !C.vinix_linuxkpi_network_device_released(slot.netdev) {
-		return -16
+	if slot.netdev !=  nil  {
+		// The facade retains a scalar release/stop proof; never dereference
+		// the original net_device after its driver's remove has returned.
+		if !C.vinix_linuxkpi_network_device_released(slot.netdev) { return -16 }
+		slot.stopped = true
 	}
 	// A void Linux cleanup may have quarantined ownership during remove.
 	check := pci_enter()
@@ -77,8 +78,8 @@ fn pci_foreign_remove(context voidptr, foreign voidptr) i32 {
 	if slot.dma_owned {
 		close := dma_begin_close( &slot.device.dev )
 		if close != 0 { return close }
-		// e1000e's PCI probe does not issue descriptor DMA before ndo_open.
-		// Otherwise require the successful real ndo_stop above.
+		// Probe-only unwind issues no descriptor DMA. After a successful
+		// probe require the never-opened or successful-stop release proof.
 		if slot.original_probed && !slot.stopped { return -16 }
 		drained := dma_finish_close( &slot.device.dev , true)
 		if drained != 0 { return drained }
@@ -106,3 +107,4 @@ fn pci_foreign_remove(context voidptr, foreign voidptr) i32 {
 
 	}
 }
+

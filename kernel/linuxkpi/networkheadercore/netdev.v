@@ -32,12 +32,17 @@ mut:
 	fence_context voidptr
 	fence HardwareFence = unsafe { nil }
 }
+struct NetworkRelease {
+	device voidptr
+	never_opened bool
+	stopped bool
+}
 __global (
 	network_device_guard C.spinlock_t
 	network_device NetworkDevice
 	network_rtnl C.mutex
 	network_rtnl_ready bool
-	network_last_released voidptr
+	network_last_released NetworkRelease
 )
 fn C.vinix_linuxkpi_network_begin(voidptr, voidptr, voidptr, voidptr, voidptr, voidptr) u64
 fn C.vinix_linuxkpi_network_attach(u64, &u8) bool
@@ -158,6 +163,12 @@ fn network_netdev_release(device &C.device) {
 	tx := network_device.tx_allocation
 	rx := network_device.rx_allocation
 	address := network_device.address
+	quiesced := !network_device.opened && !network_device.stop_failed && !network_device.open_failed
+	released := NetworkRelease{
+		device: dev
+		never_opened: quiesced && !network_device.open_attempted
+		stopped: quiesced && network_device.stopped
+	}
 	device_leave(flags)
 	// The singleton remains reserved until all genuine allocations are gone.
 	C.kfree(address)
@@ -165,7 +176,7 @@ fn network_netdev_release(device &C.device) {
 	C.kfree(rx)
 	C.kfree(allocation)
 	finish_flags := device_enter()
-	network_last_released = dev
+	network_last_released = released
 	network_device = NetworkDevice{}
 	device_leave(finish_flags)
 }
@@ -432,7 +443,9 @@ fn network_zero_features(dev &C.net_device) i32 {
 	return 0
 }
 
-fn network_quiesce_locked(dev &C.net_device) bool {
+// Close native admission before PCI remove without stopping the original
+// driver. Its remove callback must cancel its own work before ndo_stop.
+fn network_prepare_remove_locked(dev &C.net_device) bool {
 	flags := device_enter()
 	if dev == unsafe { nil } || network_device.device != dev || network_device.stop_failed
 		|| network_device.open_failed {
@@ -442,17 +455,25 @@ fn network_quiesce_locked(dev &C.net_device) bool {
 	if network_device.close_finished { device_leave(flags); return true }
 	epoch := network_device.epoch
 	closing := network_device.closing
-	opened := network_device.opened
 	device_leave(flags)
 	if epoch == 0 { return false }
 	if !closing {
 		// A native fault can already have moved this same epoch to closing.
 		if !C.vinix_linuxkpi_network_close_begin(epoch) && !C.vinix_linuxkpi_network_failed(epoch) { return false }
 	}
-	if !C.vinix_linuxkpi_network_tx_drain(epoch) { return false }
 	closing_flags := device_enter()
 	network_device.closing = true
 	device_leave(closing_flags)
+	return C.vinix_linuxkpi_network_tx_drain(epoch)
+}
+
+fn network_quiesce_locked(dev &C.net_device) bool {
+	if !network_prepare_remove_locked(dev) { return false }
+	flags := device_enter()
+	if network_device.close_finished { device_leave(flags); return true }
+	epoch := network_device.epoch
+	opened := network_device.opened
+	device_leave(flags)
 	if opened {
 		// Keep PRESENT set: e1000e's ndo_stop uses it to release the IRQ and
 		// disable the hardware. START clears before stop as in dev_close.
@@ -460,13 +481,13 @@ fn network_quiesce_locked(dev &C.net_device) bool {
 		C.netif_stop_queue(dev)
 		result := dev.netdev_ops.ndo_stop(dev)
 		stop_flags := device_enter()
-		network_device.stopped = true
 		if result != 0 {
 			network_device.stop_failed = true
 			network_device.error = result
 			device_leave(stop_flags)
 			return false
 		}
+		network_device.stopped = true
 		network_device.opened = false
 		unsafe { dev.flags &= ~u32(1) }
 		device_leave(stop_flags)
@@ -523,10 +544,18 @@ pub fn network_device_activate(value voidptr, fence_context voidptr, fence_funct
 	mac := unsafe { &u8(C.vinix_stack_alloc(6)) }
 	unsafe { C.memcpy(mac, dev.dev_addr, 6) }
 	if !C.vinix_linuxkpi_network_attach(epoch, mac) {
-		network_quiesce_locked(dev)
+		// Keep the successful open owned by original PCI remove, which
+		// cancels driver work before unregister invokes the real ndo_stop.
 		return -16
 	}
 	return 0
+}
+
+@[export: 'vinix_linuxkpi_network_device_prepare_remove']
+pub fn network_device_prepare_remove(value voidptr) bool {
+	rtnl_lock()
+	defer { rtnl_unlock() }
+	return network_prepare_remove_locked(unsafe { &C.net_device(value) })
 }
 
 @[export: 'vinix_linuxkpi_network_device_quiesce']
@@ -555,9 +584,11 @@ pub fn network_device_drained(value voidptr) bool {
 pub fn network_device_released(value voidptr) bool {
 	flags := device_enter()
 	defer { device_leave(flags) }
-	// Only compare identities; original PCI remove may already have freed it.
-	return value != unsafe { nil } && value == network_last_released
+	// Original PCI remove may already have freed the device. Its retained
+	// scalar record proves either no open attempt or a successful real stop.
+	return value != unsafe { nil } && value == network_last_released.device
 		&& value != voidptr(network_device.device)
+		&& (network_last_released.never_opened || network_last_released.stopped)
 }
 
 fn network_unregister_locked(dev &C.net_device) bool {
@@ -576,15 +607,24 @@ fn network_unregister_locked(dev &C.net_device) bool {
 @[export: 'unregister_netdevice_queue']
 pub fn unregister_netdevice_queue(dev &C.net_device, list &C.list_head) {
 	// The bounded single-port profile has no batch registration owner.
-	if list != unsafe { nil } { network_netdev_error(dev, -95); return }
-	network_unregister_locked(dev)
+	if list != unsafe { nil } {
+		network_netdev_error(dev, -95)
+		C.vinix_linuxkpi_bug(c'linuxkpi unsupported netdev unregister list', 0)
+		return
+	}
+	if !network_unregister_locked(dev) {
+		// The void Linux API must not return into driver resource frees.
+		C.vinix_linuxkpi_bug(c'linuxkpi netdev unregister failed', 0)
+	}
 }
 
 @[export: 'unregister_netdev']
 pub fn unregister_netdev(dev &C.net_device) {
 	rtnl_lock()
 	defer { rtnl_unlock() }
-	network_unregister_locked(dev)
+	if !network_unregister_locked(dev) {
+		C.vinix_linuxkpi_bug(c'linuxkpi netdev unregister failed', 0)
+	}
 }
 
 @[export: 'free_netdev']
@@ -654,3 +694,4 @@ pub fn netdev_xmit_more() bool {
 	// to this doorbell batch, even when the native software queue is nonempty.
 	return false
 }
+

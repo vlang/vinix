@@ -45,8 +45,10 @@ _Static_assert(sizeof(vnp_irq_handler) == 8 && sizeof(vnp_irq_return) == 4, "Lin
 _Static_assert(sizeof(vnp_power) == 4 && sizeof(vnp_channel) == 4, "PCI state ABI");
 int vinix_linuxkpi_dma_quarantine(struct device *);
 int vinix_linuxkpi_network_device_activate(void *, void *, void *);
+bool vinix_linuxkpi_network_device_prepare_remove(void *);
 bool vinix_linuxkpi_network_device_quiesce(void *);
 bool vinix_linuxkpi_network_device_drained(void *);
 bool vinix_linuxkpi_network_device_released(void *);
 bool vinix_linuxkpi_network_device_open_failed(void *);
 #endif
+
