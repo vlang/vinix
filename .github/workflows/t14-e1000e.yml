@@ -65,7 +65,7 @@ jobs:
       - name: Preserve pinned V bootstrap for local verification
         shell: bash
         run: |
-          tar -C /tmp/vinix-t14-v --exclude='*_test.v' --exclude='testdata' --exclude='tests' -czf "$RUNNER_TEMP/t14-v-bootstrap.tar.gz" vc/v.c vlib cmd/tools v.mod thirdparty
+          tar -C /tmp/vinix-t14-v --exclude='*_test.v' --exclude='testdata' --exclude='tests' -czf "$RUNNER_TEMP/t14-v-bootstrap.tar.gz" vc/v.c vlib cmd/tools cmd/v GNUmakefile v.mod thirdparty
           sha256sum "$RUNNER_TEMP/t14-v-bootstrap.tar.gz" > "$RUNNER_TEMP/t14-v-bootstrap.tar.gz.sha256"
       - uses: actions/upload-artifact@v7
         with:
@@ -80,10 +80,13 @@ jobs:
       - name: Exercise MSI transaction failures
         if: ${{ !cancelled() }}
         run: /tmp/vinix-t14-v/v -cc clang -gc none test kernel/linuxkpi/pcimsicore
+      - name: Exercise MSI-X table and rollback failures
+        if: ${{ !cancelled() }}
+        run: /tmp/vinix-t14-v/v -cc clang -gc none test kernel/linuxkpi/pcimsixcore
       - name: Exercise interrupt vector ownership
         if: ${{ !cancelled() }}
         run: /tmp/vinix-t14-v/v -cc clang -gc none test kernel/x86/idt/vectorpool
-      - name: Exercise actual native MSI lifecycle
+      - name: Exercise actual native PCI interrupt lifecycle
         if: ${{ !cancelled() }}
         env:
           VINIX_TEST_STATE: ${{ runner.temp }}/native-msi-lifecycle

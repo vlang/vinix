@@ -12,6 +12,29 @@ module. The contract namespaces Linux u64/timezone/ffs/fls as the existing
 headercore does, and checks key ABI widths and layout assumptions. It must be
 compiled with the PCI/device and DMA files in this module, not by itself.
 
+## Interrupt ownership
+
+PCI interrupt records are fixed per owner: one record for MSI, or up to three
+records for MSI-X. Each record retains its native vector handle, original
+callback and argument until native callback drainage succeeds. All-vector
+fences close admission before device state can retire.
+
+MSI-X accepts tables of at most eight entries, with table and pending-bit
+array in the same claimed memory BAR. The facade validates the complete
+extent and retains its exact ioremap lease through native group teardown.
+Native code independently checks capability state, BAR identity, mapping,
+entry indices and ownership. It snapshots and masks every advertised entry,
+including unused entries. An entry is unmasked only after its callback is
+published; function enable does not expose unrequested firmware messages.
+
+The pinned e1000e version can request only part of its MSI-X group before
+calling pci_disable_msix on an error path. That void cleanup must not release
+live callbacks. The facade fences and quarantines the owner, joins and
+unpublishes earlier callbacks, and retains the group and mapping. Failure to
+join is a fatal contract violation. Normal removal frees each handler before
+group restoration and releases the table lease only after the native group
+has released every vector.
+
 ## Packet ownership
 
 Each original skb record owns one native backing hold. Its actual skb->users
@@ -97,23 +120,33 @@ callbacks never enter the driver while inet's network lock is held.
 
 The checked PCI removal sequence is:
 
-1. Fence and synchronize the device's interrupt delivery.
-2. Call network_device_quiesce: close native admissions, drain TX callbacks,
-   then call original ndo_stop once. Keep the original net_device/NAPI records.
-3. Require network_device_drained before original pci_driver.remove.
-4. Original remove cancels its work/timers and calls unregister_netdev and
-   free_netdev. free_netdev removes NAPI and requires native close_finish.
-5. Drop the initial actual device reference. Its final release callback frees
-   metadata only after all other device references have gone.
-6. Query network_device_released using pointer identity only; never dereference
-   the old net_device after original remove.
+1. Fence and synchronize interrupt delivery, and clear PCI bus-master enable.
+2. Call network_device_prepare_remove to close native admissions and drain
+   native TX submissions. This does not call ndo_stop; it releases RTNL before
+   entering original remove.
+3. Original pci_driver.remove cancels its own timers and work before calling
+   unregister_netdev. The unregister facade then calls original ndo_stop once,
+   preserves PRESENT through the stop, and requires backing ownership to drain.
+4. Original free_netdev removes NAPI and requires native close_finish before
+   dropping the initial device reference. The final release callback frees
+   metadata only after all other actual device references have gone.
+5. Query network_device_released through retained scalar identity and lifecycle
+   proof. It requires either no open attempt or a successful real stop, and
+   excludes failed open/stop or a still-live device at the same address. It
+   never dereferences the old net_device after original remove.
+6. Close DMA admission and complete checked DMA/PCI retirement only after that
+   proof, interrupt cleanup, and all outstanding mapping/user checks.
 
 A failed ndo_open is recorded separately by network_device_open_failed and is
-quarantined. It is not presented as a completed ndo_stop, and clearing PCI
-bus-master enable alone is not accepted as proof that DMA completed. Failed
-stop, outstanding packet/netdev/device references or incomplete NAPI removal
-also retain their owner storage. The PCI bridge must preserve its whole owner
-when a checked boundary returns false.
+quarantined. A successful open followed by failed native attachment remains
+owned for original remove to cancel work before the real stop. Clearing PCI
+bus-master enable alone is not accepted as proof that DMA completed.
+
+A failed preparation or incomplete checked retirement retains the whole owner.
+Once original cleanup calls the void unregister API, a failed stop or backing
+drain invokes the native BUG path; returning would let the original destructor
+free resources still in use. Outstanding references or incomplete final NAPI
+removal also prevent storage retirement.
 
 ## Verification boundary
 

@@ -7,6 +7,25 @@ module networkheadercore
 
 type PciLinuxIrq = fn (i32, voidptr) C.vnp_irq_return
 enum PciPhase { free preparing active closing retired }
+struct PciIrqRecord {
+mut:
+	handle u64
+	irq u32
+	handler PciLinuxIrq = unsafe { nil }
+	argument voidptr
+	name &C.vnp_const_char = unsafe { nil }
+	registered bool
+	registration u32
+	entries u32
+	invoked u32
+	reject_flags u32
+	reject_phase u32
+	reject_error i32
+}
+struct PciIrqReference {
+	owner &PciBinding = unsafe { nil }
+	index int
+}
 struct PciBinding {
 mut:
 	device C.pci_dev
@@ -31,21 +50,12 @@ mut:
 	initial_command u16
 	config_touched bool
 	config_poisoned bool
-	msi_handle u64
-	msi_irq u32
-	irq_handler PciLinuxIrq = unsafe { nil }
-	irq_argument voidptr
-	irq_name &C.vnp_const_char = unsafe { nil }
+	interrupts [3]PciIrqRecord
+	msix_group u64
+	msix_table voidptr
 	irq_busy bool
 	irq_mutex C.mutex
-	irq_registered bool
 	irq_quarantined bool
-	irq_registration u32
-	irq_entries u32
-	irq_invoked u32
-	irq_reject_flags u32
-	irq_reject_phase u32
-	irq_reject_error i32
 	saved [16]u32
 	saved_pcie [7]u16
 	saved_pcie_valid u32
@@ -161,7 +171,8 @@ fn pci_store_u32(destination voidptr, value u32) {
 
 fn pci_reap_locked(slot &PciBinding) {
 	unsafe {
-	if slot.phase == .retired && slot.device_released && slot.bus_released && slot.users == 0 {
+	if slot.phase == .retired && slot.device_released && slot.bus_released && slot.users == 0
+		&& !pci_irq_owned_locked(slot) && slot.msix_group == 0 && slot.msix_table == nil {
 		 C.memset(slot, 0, sizeof(PciBinding)) 
 	}
 
@@ -234,4 +245,5 @@ fn pci_foreign_match(context voidptr, identity u32, subsystem u32, class_revisio
 
 	}
 }
+
 

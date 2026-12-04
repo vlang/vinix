@@ -54,6 +54,10 @@ fn fixture_config_read(domain u32, bus u32, slot u32, function u32,
 	if domain != 0 || bus != 0 || slot != 1 || function != 0 { return 2 }
 	if (width != 1 && width != 2 && width != 4) || offset + width > 256
 		|| offset & (width - 1) != 0 { return 1 }
+	if offset == 0 && width == 4 {
+		if fixture_identity_reads_until_failure == 0 { return 2 }
+		if fixture_identity_reads_until_failure > 0 { fixture_identity_reads_until_failure-- }
+	}
 	unsafe { *value = fixture_get(u32(offset), width) }
 	return 0
 }
@@ -78,6 +82,20 @@ fn fixture_config_write(domain u32, bus u32, slot u32, function u32,
 		assert fixture_get(4, 2) & (1 << 10) != 0
 		fixture_enable_observed_handler = true
 	}
+	if offset == 0x72 && value & 0x8000 != 0 {
+		// Observe callback publication at actual function-enable transport.
+		mut published := false
+		for index in 32 .. 240 {
+			state := &pci_irq_slots[index]
+			if state.occupied && state.mode == .msix && state.registered {
+				assert state.accepting && state.callback != unsafe { nil }
+				published = true
+			}
+		}
+		assert published
+		for index in 0 .. 5 { assert fixture_msix_table[index * 4 + 3] & 1 != 0 }
+		fixture_msix_enable_observed_handler = true
+	}
 	failing := fixture_write_failure && (fixture_fail_offset < 0 || u64(fixture_fail_offset) == offset)
 	if !failing || fixture_write_after_failure { fixture_put(u32(offset), width, value) }
 	return if failing { i32(2) } else { i32(0) }
@@ -95,6 +113,7 @@ fn fixture_command(domain u32, bus u32, slot u32, function u32, clear u16, set u
 fn fixture_checked_remove(mut _dev devcore.Device) bool { return false }
 
 fn fixture_reset() {
+	fixture_msix_reset_state()
 	pci_irq_slots = [256]PciIrqSlot{}
 	pci_irq_lock = klock.Lock{}
 	pci_irq_diagnostic_reports = 0
@@ -203,4 +222,5 @@ fn fixture_finish_during_free() {
 	fixture_scheduled = true
 	sched.fixture_hook(unsafe { nil })
 }
+
 

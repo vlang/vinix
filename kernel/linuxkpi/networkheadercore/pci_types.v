@@ -179,5 +179,10 @@ mut:
 	pcie_cap_lock C.spinlock_t
 	saved_config_space [16]u32
 }
-struct C.msix_entry {}
+struct C.msix_entry {
+mut:
+	vector u32
+	entry u16
+}
 struct C.irq_affinity {}
+

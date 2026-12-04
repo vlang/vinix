@@ -159,12 +159,12 @@ fn pci_network_fence(context voidptr) {
 		// re-enable this owner until checked removal and a fresh probe.
 		slot.phase = .closing
 		if slot.error == 0 { slot.error = -5 }
-		mut status := i32(0)
-		if slot.irq_registered { status = C.vinix_linuxkpi_pci_msi_disable(slot.msi_handle) }
+		mut status := pci_irq_disable_all_locked(slot)
 		command := C.vinix_linuxkpi_pci_native_command(slot.token, 4, 0x400)
 		if status == 0 { status = command }
 		pci_leave(flags)
 		if status != 0 { pci_record_error(slot, status); pci_poison_dma(slot) }
 	}
 }
+
 

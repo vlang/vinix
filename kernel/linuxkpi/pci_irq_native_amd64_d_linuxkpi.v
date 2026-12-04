@@ -48,6 +48,9 @@ mut:
 	owner &devcore.Device = unsafe { nil }
 	bdf u32
 	identity u32
+	mode PciIrqMode
+	msix_group &PciMsixGroup = unsafe { nil }
+	msix_entry u16
 	msi_capability u16
 	transaction pcimsicore.Transaction
 	original_intx_disabled bool
@@ -71,6 +74,8 @@ mut:
 struct PciIrqDiagnostic {
 mut:
 	report bool
+	msix bool
+	table_index u32
 	bdf u32
 	vector u32
 	generation u64
@@ -183,7 +188,50 @@ fn pci_irq_set_intx_disabled(mut slot PciIrqSlot, disabled bool) i32 {
 	} else { pci_irq_io }
 }
 
-// Called with pci_irq_lock held at free_irq, before disabling MSI.
+fn pci_irq_source_requestable(slot &PciIrqSlot) bool {
+	if slot.mode == .msix {
+		group := slot.msix_group
+		if group == unsafe { nil } || !group.occupied { return false }
+		phase := group.transaction.phase()
+		return phase == .prepared || phase == .disabled || phase == .enabled
+	}
+	return slot.transaction.phase() == .prepared || slot.transaction.phase() == .disabled
+}
+
+// The caller has published this vector's callback under pci_irq_lock. Enabling
+// an MSI-X function leaves every table entry masked; only this entry is armed.
+fn pci_irq_source_request(mut slot PciIrqSlot) i32 {
+	if slot.mode == .msix {
+		mut group := slot.msix_group
+		mut status := pci_msix_set_intx_disabled(mut group, true)
+		if status == 0 && group.transaction.phase() != .enabled {
+			status = group.transaction.enable()
+		}
+		if status == 0 { status = group.transaction.unmask(slot.msix_entry) }
+		return status
+	}
+	mut status := pci_irq_set_intx_disabled(mut slot, true)
+	if status == 0 { status = slot.transaction.enable() }
+	return status
+}
+
+fn pci_irq_source_disable(mut slot PciIrqSlot) i32 {
+	if slot.mode == .msix {
+		mut group := slot.msix_group
+		return group.transaction.mask(slot.msix_entry)
+	}
+	return slot.transaction.disable()
+}
+
+fn pci_irq_source_enable(mut slot PciIrqSlot) i32 {
+	if slot.mode == .msix {
+		mut group := slot.msix_group
+		return group.transaction.unmask(slot.msix_entry)
+	}
+	return slot.transaction.enable()
+}
+
+// Called with pci_irq_lock held at free_irq, before disabling the source.
 // These reads have no acknowledgement side effect; device ICR is never read.
 // The report is bounded across the boot and printed after dropping the lock.
 fn pci_irq_diagnostic_read(mut report PciIrqDiagnostic, slot &PciIrqSlot,
@@ -194,11 +242,21 @@ fn pci_irq_diagnostic_read(mut report PciIrqDiagnostic, slot &PciIrqSlot,
 	return value
 }
 
+fn pci_irq_diagnostic_table_read(mut report PciIrqDiagnostic, slot &PciIrqSlot,
+	offset u32) u32 {
+	if report.config_status != 0 { return 0 }
+	value, status := pci_msix_table_read(voidptr(slot.msix_group), offset)
+	report.config_status = status
+	return value
+}
+
 fn pci_irq_diagnostic_snapshot(slot &PciIrqSlot) PciIrqDiagnostic {
 	if pci_irq_diagnostic_reports >= 8 { return PciIrqDiagnostic{} }
 	pci_irq_diagnostic_reports++
 	mut report := PciIrqDiagnostic{
 		report: true
+		msix: slot.mode == .msix
+		table_index: u32(slot.msix_entry)
 		bdf: slot.bdf
 		vector: u32(slot.lease.vector)
 		generation: slot.lease.generation
@@ -210,8 +268,17 @@ fn pci_irq_diagnostic_snapshot(slot &PciIrqSlot) PciIrqDiagnostic {
 		last_result: slot.last_result
 		disable_depth: slot.disable_depth
 	}
-	capability := slot.msi_capability
 	report.command = pci_irq_diagnostic_read(mut report, slot, 4, 2)
+	if slot.mode == .msix {
+		report.control = pci_irq_diagnostic_read(mut report, slot, slot.msix_group.capability + 2, 2)
+		offset := u32(slot.msix_entry) * 16
+		report.address_low = pci_irq_diagnostic_table_read(mut report, slot, offset)
+		report.address_high = pci_irq_diagnostic_table_read(mut report, slot, offset + 4)
+		report.data = pci_irq_diagnostic_table_read(mut report, slot, offset + 8)
+		report.mask = pci_irq_diagnostic_table_read(mut report, slot, offset + 12)
+		return report
+	}
+	capability := slot.msi_capability
 	report.control = pci_irq_diagnostic_read(mut report, slot, capability + 2, 2)
 	report.address_low = pci_irq_diagnostic_read(mut report, slot, capability + 4, 4)
 	wide := report.control & 0x80 != 0
@@ -230,11 +297,18 @@ fn pci_irq_diagnostic_snapshot(slot &PciIrqSlot) PciIrqDiagnostic {
 
 fn pci_irq_diagnostic_print(report PciIrqDiagnostic, disable_status i32) {
 	if !report.report { return }
-	C.kprintf(c'linuxkpi: PCI MSI free 0000:%02x:%02x.%u irq=%u gen=%llu elapsed-us=%llu entries=%u admitted=%u completed=%u active=%u result=%d depth=%u disable-status=%d\n',
-		report.bdf >> 8, (report.bdf >> 3) & 31, report.bdf & 7,
+	kind := if report.msix { c'MSI-X' } else { c'MSI' }
+	C.kprintf(c'linuxkpi: PCI %s free 0000:%02x:%02x.%u irq=%u gen=%llu elapsed-us=%llu entries=%u admitted=%u completed=%u active=%u result=%d depth=%u disable-status=%d\n',
+		kind, report.bdf >> 8, (report.bdf >> 3) & 31, report.bdf & 7,
 		report.vector, report.generation, report.elapsed_us, report.entries,
 		report.admitted, report.completed, report.active, report.last_result,
 		report.disable_depth, disable_status)
+	if report.msix {
+		C.kprintf(c'linuxkpi: PCI MSI-X config irq=%u entry=%u status=%d command=%04x control=%04x address=%08x:%08x data=%08x vector-control=%08x\n',
+			report.vector, report.table_index, report.config_status, report.command,
+			report.control, report.address_high, report.address_low, report.data, report.mask)
+		return
+	}
 	C.kprintf(c'linuxkpi: PCI MSI config irq=%u status=%d command=%04x control=%04x address=%08x:%08x data=%04x mask=%08x pending=%08x\n',
 		report.vector, report.config_status, report.command, report.control,
 		report.address_high, report.address_low, report.data, report.mask, report.pending)
@@ -270,6 +344,7 @@ fn pci_irq_interrupt(vector u32, _frame &cpulocal.GPRState) {
 }
 
 fn pci_irq_discard_slot(mut slot PciIrqSlot) i32 {
+	if slot.mode == .msix { return pci_irq_invalid }
 	if slot.registered || slot.active != 0 || slot.accepting { return pci_irq_busy }
 	if !idt.release_managed_vector(slot.lease, voidptr(pci_irq_interrupt)) {
 		return pci_irq_io
@@ -334,7 +409,7 @@ fn pci_msi_allocate(native_owner voidptr, out_handle &u64, out_irq &u32) i32 {
 		existing := unsafe { &pci_irq_slots[index] }
 		if !existing.occupied { continue }
 		if voidptr(existing.owner) == native_owner {
-			pci_irq_write_outputs(existing, out_handle, out_irq)
+			if existing.mode == .msi { pci_irq_write_outputs(existing, out_handle, out_irq) }
 			return pci_irq_busy
 		}
 		if existing.bdf == bdf { return pci_irq_busy }
@@ -405,9 +480,7 @@ fn pci_msi_request_atomic(handle u64, handler voidptr, dev_id voidptr, flags u64
 	if slot.busy || slot.registered || slot.active != 0 || slot.owner.removal_pending() {
 		return pci_irq_busy
 	}
-	if slot.transaction.phase() != .prepared && slot.transaction.phase() != .disabled {
-		return pci_irq_invalid
-	}
+	if !pci_irq_source_requestable(slot) { return pci_irq_invalid }
 	slot.callback = unsafe { PciIrqCallback(handler) }
 	slot.dev_id = dev_id
 	slot.registered = true
@@ -416,8 +489,7 @@ fn pci_msi_request_atomic(handle u64, handler voidptr, dev_id voidptr, flags u64
 	slot.requested_at = hpet_clock.nanoseconds()
 	// An IRQ arriving while these writes complete waits for this same lock.
 	// The callback is either fully published or withdrawn before it can run.
-	mut status := pci_irq_set_intx_disabled(mut slot, true)
-	if status == 0 { status = slot.transaction.enable() }
+	status := pci_irq_source_request(mut slot)
 	if status != 0 {
 		slot.accepting = false
 		slot.registered = false
@@ -441,7 +513,7 @@ fn pci_msi_disable(handle u64) i32 {
 	if !slot.registered { return pci_irq_invalid }
 	if slot.disable_depth == ~u32(0) { return pci_irq_overflow }
 	slot.accepting = false
-	status := slot.transaction.disable()
+	status := pci_irq_source_disable(mut slot)
 	if status != 0 { return status }
 	slot.disable_depth++
 	return 0
@@ -455,7 +527,7 @@ fn pci_msi_enable(handle u64) i32 {
 	if (slot.busy && slot.detaching) || slot.owner.removal_pending() { return pci_irq_busy }
 	if !slot.registered || slot.disable_depth == 0 { return pci_irq_invalid }
 	if slot.disable_depth > 1 { slot.disable_depth--; return 0 }
-	status := slot.transaction.enable()
+	status := pci_irq_source_enable(mut slot)
 	if status != 0 { return status }
 	slot.disable_depth = 0
 	slot.accepting = true
@@ -531,7 +603,7 @@ fn pci_msi_free_irq(handle u64, dev_id voidptr, timeout_ns u64) i32 {
 	slot.busy = true
 	slot.detaching = true
 	slot.accepting = false
-	status := slot.transaction.disable()
+	status := pci_irq_source_disable(mut slot)
 	if status != 0 {
 		slot.busy = false
 		slot.detaching = false
@@ -550,6 +622,7 @@ fn pci_msi_release(handle u64) i32 {
 	pci_irq_lock.acquire()
 	defer { pci_irq_lock.release() }
 	mut slot := pci_irq_lookup(handle) or { return pci_irq_invalid }
+	if slot.mode == .msix { return pci_irq_invalid }
 	if slot.busy || slot.registered || slot.active != 0 || slot.accepting {
 		return pci_irq_busy
 	}
@@ -588,3 +661,4 @@ fn pci_msi_quarantine_detach(handle u64, dev_id voidptr, timeout_ns u64) i32 {
 	pci_irq_lock.release()
 	return pci_irq_wait(handle, timeout_ns, true)
 }
+

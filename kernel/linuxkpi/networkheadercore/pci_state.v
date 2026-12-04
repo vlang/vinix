@@ -42,7 +42,7 @@ pub fn pci_save_state(device &C.pci_dev) i32 {
 fn pci_restore_saved(slot &PciBinding) i32 {
 	unsafe {
 	flags := pci_enter()
-	if slot.phase != .preparing || slot.irq_registered || !slot.dma_owned || slot.error != 0 {
+	if slot.phase != .preparing || pci_irq_registered_locked(slot) || !slot.dma_owned || slot.error != 0 {
 		pci_leave(flags)
 		return -16
 	}
@@ -66,7 +66,7 @@ fn pci_restore_saved(slot &PciBinding) i32 {
 		if rc != 0 { return rc }
 	}
 	publish := pci_enter()
-	if slot.phase != .preparing || slot.irq_registered || slot.error != 0 {
+	if slot.phase != .preparing || pci_irq_registered_locked(slot) || slot.error != 0 {
 		pci_leave(publish)
 		return -16
 	}
@@ -91,3 +91,4 @@ pub fn pci_restore_state(device &C.pci_dev) {
 
 	}
 }
+

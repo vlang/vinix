@@ -42,6 +42,8 @@ typedef enum dl_dev_state vnp_link_state;
 _Static_assert(DEVICE_COUNT_RESOURCE == 11, "runtime PCI resource profile");
 _Static_assert(sizeof(vnp_ulong) == 8 && sizeof(vnp_resource_size) == 8, "PCI scalar widths");
 _Static_assert(sizeof(vnp_irq_handler) == 8 && sizeof(vnp_irq_return) == 4, "Linux IRQ ABI");
+_Static_assert(sizeof(((struct msix_entry *)0)->vector) == 4 &&
+               sizeof(((struct msix_entry *)0)->entry) == 2, "Linux MSI-X entry fields");
 _Static_assert(sizeof(vnp_power) == 4 && sizeof(vnp_channel) == 4, "PCI state ABI");
 int vinix_linuxkpi_dma_quarantine(struct device *);
 int vinix_linuxkpi_network_device_activate(void *, void *, void *);
@@ -51,4 +53,5 @@ bool vinix_linuxkpi_network_device_drained(void *);
 bool vinix_linuxkpi_network_device_released(void *);
 bool vinix_linuxkpi_network_device_open_failed(void *);
 #endif
+
 

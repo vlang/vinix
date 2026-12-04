@@ -10,18 +10,16 @@ fn pci_remove_irq_fence(slot &PciBinding) i32 {
 	if !pci_irq_sleep_lock(slot) { return -35 }
 	defer { pci_irq_sleep_unlock(slot) }
 	flags := pci_enter()
-	handle := slot.msi_handle
-	registered := slot.irq_registered
+	mut status := pci_irq_disable_all_locked(slot)
 	pci_leave(flags)
-	if registered {
-		disabled := C.vinix_linuxkpi_pci_msi_disable(handle)
-		if disabled != 0 { return disabled }
+	for i in 0 .. 3 {
+		handle := slot.interrupts[i].handle
+		if handle != 0 {
+			drained := C.vinix_linuxkpi_pci_msi_synchronize(handle, 5000000000)
+			if status == 0 { status = drained }
+		}
 	}
-	if handle != 0 {
-		drained := C.vinix_linuxkpi_pci_msi_synchronize(handle, 5000000000)
-		if drained != 0 { return drained }
-	}
-	return 0
+	return status
 
 	}
 }
@@ -70,10 +68,10 @@ fn pci_foreign_remove(context voidptr, foreign voidptr) i32 {
 	}
 	// A void Linux cleanup may have quarantined ownership during remove.
 	check := pci_enter()
-	unsafe_now := slot.irq_quarantined || slot.config_poisoned || slot.irq_registered
+	unsafe_now := slot.irq_quarantined || slot.config_poisoned || pci_irq_registered_locked(slot)
 	pci_leave(check)
 	if unsafe_now { return -5 }
-	released := pci_release_msi(slot)
+	released := pci_release_interrupts(slot)
 	if released != 0 { return released }
 	if slot.dma_owned {
 		close := dma_begin_close( &slot.device.dev )
@@ -86,7 +84,8 @@ fn pci_foreign_remove(context voidptr, foreign voidptr) i32 {
 		slot.dma_owned = false
 	}
 	final_flags := pci_enter()
-	if slot.users != 0 || slot.irq_busy {
+	if slot.users != 0 || slot.irq_busy || pci_irq_owned_locked(slot)
+		|| slot.msix_group != 0 || slot.msix_table != nil {
 		pci_leave(final_flags)
 		return -16
 	}
@@ -107,4 +106,5 @@ fn pci_foreign_remove(context voidptr, foreign voidptr) i32 {
 
 	}
 }
+
 

@@ -25,6 +25,12 @@ fn main() {
 	os.mkdir_all(modules) or { panic(err) }
 	os.cp(os.join_path(repository, 'kernel', 'linuxkpi', 'pci_irq_native_amd64_d_linuxkpi.v'),
 		os.join_path(source, 'native.v')) or { panic(err) }
+	os.cp(os.join_path(repository, 'kernel', 'linuxkpi', 'pci_msix_native_amd64_d_linuxkpi.v'),
+		os.join_path(source, 'msix_native.v')) or { panic(err) }
+	os.cp(os.join_path(fixtures, 'msix_fixture.v'),
+		os.join_path(source, 'msix_fixture.v')) or { panic(err) }
+	os.cp(os.join_path(fixtures, 'msix_cases_test.v'),
+		os.join_path(source, 'msix_cases_test.v')) or { panic(err) }
 	os.cp(os.join_path(fixtures, 'fixture.v'),
 		os.join_path(source, 'fixture.v')) or { panic(err) }
 	os.cp(os.join_path(fixtures, 'cases_test.v'),
@@ -41,6 +47,8 @@ fn main() {
 		os.cp(os.join_path(repository, 'kernel', 'c', name), os.join_path(source, 'include', name)) or { panic(err) }
 	}
 	for item in [['linuxkpi/pcimsicore', 'linuxkpi/pcimsicore', 'core.v'],
+		['linuxkpi/pcimsixcore', 'linuxkpi/pcimsixcore', 'core.v'],
+		['x86/kio', 'x86/kio', 'kio.v'],
 		['x86/idt/vectorpool', 'x86/idt/vectorpool', 'core.v'],
 		['pci', 'pci', 'capabilities.v']] {
 		target := os.join_path(modules, item[1])
@@ -57,3 +65,4 @@ fn main() {
 	println('native IRQ fixture state: ' + output)
 	if result.exit_code != 0 { exit(result.exit_code) }
 }
+
