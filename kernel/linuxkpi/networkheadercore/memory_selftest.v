@@ -12,6 +12,36 @@ fn network_memory_release(pointer voidptr) {
 	network_vfree(unsafe { &C.vnm_const_void(pointer) })
 }
 
+// Keep the native -no-builtin fixture independent of fixed-array indexing
+// runtime helpers while exercising exactly the same six boundary sizes.
+fn network_memory_size_selftest(size uint) i32 {
+	ordinary := network_vmalloc(size)
+	if ordinary == unsafe { nil } { return -4 }
+	if uint(ordinary) & (C.PAGE_SIZE - 1) != 0 {
+		network_memory_release(ordinary)
+		return -5
+	}
+	unsafe {
+		bytes := &u8(ordinary)
+		bytes[0] = 0x5a
+		bytes[size - 1] = 0xa5
+	}
+	network_memory_release(ordinary)
+
+	zeroed := network_vzalloc(size)
+	if zeroed == unsafe { nil } { return -6 }
+	mut valid := uint(zeroed) & (C.PAGE_SIZE - 1) == 0
+	unsafe {
+		bytes := &u8(zeroed)
+		for i := uint(0); i < size; i++ {
+			if bytes[i] != 0 { valid = false; break }
+		}
+	}
+	network_memory_release(zeroed)
+	if !valid { return -7 }
+	return 0
+}
+
 @[export: 'vinix_linuxkpi_network_memory_selftest']
 pub fn network_memory_selftest() i32 {
 	if !C.vinix_linuxkpi_may_sleep() { return -1 }
@@ -34,31 +64,15 @@ pub fn network_memory_selftest() i32 {
 		return -3
 	}
 	// The injected failure is one-shot; normal requests must now work.
-	for size in [uint(1), 33, 4095, 4096, 4097, 16384]! {
-		ordinary := network_vmalloc(size)
-		if ordinary == unsafe { nil } { return -4 }
-		if uint(ordinary) & (C.PAGE_SIZE - 1) != 0 {
-			network_memory_release(ordinary)
-			return -5
-		}
-		unsafe {
-			bytes := &u8(ordinary)
-			bytes[0] = 0x5a
-			bytes[size - 1] = 0xa5
-		}
-		network_memory_release(ordinary)
-
-		zeroed := network_vzalloc(size)
-		if zeroed == unsafe { nil } { return -6 }
-		mut valid := uint(zeroed) & (C.PAGE_SIZE - 1) == 0
-		unsafe {
-			bytes := &u8(zeroed)
-			for i := uint(0); i < size; i++ {
-				if bytes[i] != 0 { valid = false; break }
-			}
-		}
-		network_memory_release(zeroed)
-		if !valid { return -7 }
-	}
-	return 0
+	mut result := network_memory_size_selftest(1)
+	if result != 0 { return result }
+	result = network_memory_size_selftest(33)
+	if result != 0 { return result }
+	result = network_memory_size_selftest(4095)
+	if result != 0 { return result }
+	result = network_memory_size_selftest(4096)
+	if result != 0 { return result }
+	result = network_memory_size_selftest(4097)
+	if result != 0 { return result }
+	return network_memory_size_selftest(16384)
 }

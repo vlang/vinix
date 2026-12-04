@@ -91,7 +91,7 @@ pub fn pci_ioremap(offset C.vnp_resource_size, size C.vnp_ulong) voidptr {
 		other_first := existing.physical & ~u64(4095)
 		other_end := (existing.physical + existing.length + 4095) & ~u64(4095)
 		if first < other_end && other_first < end
-			&& (existing.owner != owner || existing.preparing) {
+			&& (voidptr(existing.owner) != voidptr(owner) || existing.preparing) {
 			// Closing owners remain represented here until their iounmap;
 			// pending same-page maps have not finished cache synchronization.
 			pci_leave(flags)
