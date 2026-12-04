@@ -352,7 +352,7 @@ ifeq ($(LINUXKPI),1)
         E1000E_NAMES := 82571 ich8lan 80003es2lan mac manage nvm phy param ethtool netdev ptp
         E1000E_OBJ := $(addprefix obj/linuxkpi/e1000e/,$(addsuffix .o,$(E1000E_NAMES)))
         E1000E_CPPFLAGS := -include vinix/e1000e_profile.h -I $(E1000E_SOURCE)/include -I $(E1000E_SOURCE)/include/uapi -I $(E1000E_DRIVER)
-        LINUXKPI_OBJ += obj/linuxkpi/networkheadercore.o obj/linuxkpi/e1000e_timecounter.o $(E1000E_OBJ)
+        LINUXKPI_OBJ += obj/linuxkpi/networkheadercore.o obj/linuxkpi/e1000e_timecounter.o obj/linuxkpi/e1000e_hexdump.o $(E1000E_OBJ)
     endif
 endif
 
@@ -559,7 +559,7 @@ $(E1000E_MANIFEST): $(E1000E_IMPORTER) $(LINUXKPI_ARCHIVE)
 linuxkpi-e1000e-verify: $(E1000E_MANIFEST)
 	V="$(V)" sh ../build-support/run-v-tool.sh ../tests/linuxkpi/e1000e_source.v verify "$(LINUXKPI_SOURCE_DIR)" "$(LINUXKPI_ARCHIVE)" "$(E1000E_SOURCE)"
 
-$(E1000E_OBJ) obj/linuxkpi/networkheadercore.o obj/linuxkpi/e1000e_timecounter.o: | linuxkpi-e1000e-verify
+$(E1000E_OBJ) obj/linuxkpi/networkheadercore.o obj/linuxkpi/e1000e_timecounter.o obj/linuxkpi/e1000e_hexdump.o: | linuxkpi-e1000e-verify
 
 obj/linuxkpi/networkheadercore.c: $(wildcard linuxkpi/networkheadercore/*.v) $(wildcard c/linuxkpi_network*_v_contract.h c/linuxkpi_pci*_v_contract.h) ../tests/linuxkpi/generate_module.v $(LINUXKPI_V_TOOL_HELPERS) $(V_CONFIG_STAMP)
 	mkdir -p "$(@D)"
@@ -572,6 +572,11 @@ obj/linuxkpi/networkheadercore.o: obj/linuxkpi/networkheadercore.c GNUmakefile $
 obj/linuxkpi/e1000e_timecounter.o: GNUmakefile $(V_CONFIG_STAMP) $(E1000E_MANIFEST)
 	mkdir -p "$(@D)"
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(LINUXKPI_CPPFLAGS) $(E1000E_CPPFLAGS) -Werror=implicit-function-declaration -Werror=incompatible-pointer-types -std=gnu11 -DKBUILD_BASENAME='"timecounter"' -DKBUILD_MODNAME='"e1000e"' -D__KBUILD_MODNAME=kmod_e1000e -c "$(E1000E_SOURCE)/kernel/time/timecounter.c" -o $@
+
+# Reuse original bounded hex formatting and printk dispatch for driver dumps.
+obj/linuxkpi/e1000e_hexdump.o: GNUmakefile $(V_CONFIG_STAMP) $(E1000E_MANIFEST)
+	mkdir -p "$(@D)"
+	$(CC) $(CFLAGS) $(CPPFLAGS) $(LINUXKPI_CPPFLAGS) $(E1000E_CPPFLAGS) -Werror=implicit-function-declaration -Werror=incompatible-pointer-types -std=gnu11 -DKBUILD_BASENAME='"hexdump"' -DKBUILD_MODNAME='"e1000e"' -D__KBUILD_MODNAME=kmod_e1000e -c "$(E1000E_SOURCE)/lib/hexdump.c" -o $@
 
 obj/linuxkpi/e1000e/%.o: GNUmakefile $(V_CONFIG_STAMP) $(E1000E_MANIFEST)
 	mkdir -p "$(@D)"

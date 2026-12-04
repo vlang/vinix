@@ -23,7 +23,7 @@ fn input_set(linux string, archive string, pin map[string]json2.Any) !map[string
 	hosttest.verify_upstream(linux, pin)!
 	prefix := 'linux-' + pin['version']!.str() + '/'
 	mut names := [driver_path + 'Makefile', 'drivers/net/ethernet/intel/Kconfig',
-		'kernel/time/timecounter.c']
+		'kernel/time/timecounter.c', 'lib/hexdump.c']
 	names << driver_units.map(driver_path + it)
 	names << driver_headers.map(driver_path + it)
 	members := hosttest.archive_members(archive, names.map(prefix + it))!

@@ -4,6 +4,8 @@ module linuxkpi
 
 #include "linuxkpi_e1000e_native.h"
 
+fn C.vinix_linuxkpi_network_memory_selftest() i32
+
 @[c_extern]
 __global C.__vinix_e1000e_init_start u8
 @[c_extern]
@@ -23,6 +25,22 @@ pub fn e1000e_initialise() bool {
 	}
 	entry := unsafe { *&voidptr(start) }
 	if entry == unsafe { nil } { return false }
+	// Exercise the production metadata allocator before a driver can own
+	// any rings. Repetition plus exact settled page equality detects leaks.
+	before := selftest_free_baseline()
+	for _ in 0 .. 200 {
+		status := C.vinix_linuxkpi_network_memory_selftest()
+		if status != 0 {
+			C.kprintf(c'linuxkpi: Ethernet metadata allocation self-test failed: %d\n', status)
+			return false
+		}
+	}
+	after := selftest_free_baseline()
+	if after != before {
+		C.kprintf(c'linuxkpi: Ethernet metadata allocation retained pages: before=%llu after=%llu\n', before, after)
+		return false
+	}
+	C.kprintf(c'linuxkpi: Ethernet metadata allocation alignment, zeroing and OOM tests passed; no pages retained\n')
 	initialize := unsafe { E1000eInitcall(entry) }
 	result := initialize()
 	if result != 0 {
