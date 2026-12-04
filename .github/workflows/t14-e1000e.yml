@@ -14,24 +14,35 @@ jobs:
     env:
       V_C_ERROR_BUG_REPORT_DISABLED: '1'
       V: /tmp/vinix-t14-v/v
+      VFLAGS: '-new-compiler -cc clang -gc none'
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Install build dependencies
-        run: sudo apt-get update && sudo apt-get install -y clang lld llvm gcc make git curl libarchive-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y clang lld llvm gcc make git curl libarchive-dev pkg-config libgc-dev
       - name: Bootstrap pinned V compiler
         run: sh tools/m1-wifi/get-v.sh /tmp/vinix-t14-v
       - name: Check outgoing source policy
-        run: /tmp/vinix-t14-v/v run tools/git-source-policy.v 56a54feefb205d09d8a2524acbf0769b92f8ae34 HEAD
+        run: /tmp/vinix-t14-v/v -new-compiler -cc clang -gc none run tools/git-source-policy.v 56a54feefb205d09d8a2524acbf0769b92f8ae34 HEAD
+      - name: Exercise MSI transaction failures
+        if: ${{ !cancelled() }}
+        run: /tmp/vinix-t14-v/v -new-compiler -cc clang -gc none test kernel/linuxkpi/pcimsicore
       - name: Compile e1000e audit controller
-        run: /tmp/vinix-t14-v/v -cc clang -o /tmp/vinix-e1000e-audit tests/linuxkpi/audit_e1000e.v
+        id: audit_controller
+        if: ${{ !cancelled() }}
+        run: /tmp/vinix-t14-v/v -new-compiler -cc clang -gc none -o /tmp/vinix-e1000e-audit tests/linuxkpi/audit_e1000e.v
       - name: Fetch pinned kernel dependencies
+        id: dependencies
+        if: ${{ !cancelled() && steps.audit_controller.outcome == 'success' }}
         run: cd kernel && ./get-deps
       - name: Fetch and verify unchanged Linux source
-        run: build-support/run-v-tool.sh tests/linuxkpi/upstream_source.v fetch
+        id: upstream
+        if: ${{ !cancelled() && steps.audit_controller.outcome == 'success' }}
+        run: /tmp/vinix-t14-v/v -new-compiler -cc clang -gc none run tests/linuxkpi/upstream_source.v fetch
       - name: Audit unchanged e1000e units
+        if: ${{ !cancelled() && steps.audit_controller.outcome == 'success' && steps.upstream.outcome == 'success' && steps.dependencies.outcome == 'success' }}
         run: /tmp/vinix-e1000e-audit --state-dir "$RUNNER_TEMP/e1000e-audit"
       - name: Show compiler diagnostics
         if: always()
