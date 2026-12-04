@@ -221,7 +221,7 @@ jobs:
         run: /tmp/vinix-t14-v/v -cc clang -gc none run tests/linuxkpi/upstream_source.v fetch
       - name: Build native kernel with original e1000e
         id: build
-        run: env -u VFLAGS make -C kernel -j2 ARCH=x86_64 CC=clang V=/tmp/vinix-t14-v/v LINUXKPI=1 LINUXKPI_E1000E=1 LD_X86_64=ld.lld
+        run: env -u VFLAGS make -C kernel -j2 ARCH=x86_64 CC=clang V=/tmp/vinix-t14-v/v LINUXKPI=1 LINUXKPI_E1000E=1 SERIAL_LOG=1 LD_X86_64=ld.lld
       - name: Boot original e1000e and verify traffic and rebind
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: bash

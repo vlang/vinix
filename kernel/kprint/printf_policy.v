@@ -14,8 +14,18 @@ mut:
 	len uint
 }
 
+// The opt-in serial log keeps the production optimizer and all assertions
+// unchanged while making headless test and hardware diagnostics observable.
+@[inline]
+fn serial_output_enabled() bool {
+	mut enabled := false
+	$if !prod { enabled = true }
+	$if serial_log ? { enabled = true }
+	return enabled
+}
+
 fn policy_putchar(character i32, _ voidptr) {
-	$if !prod {
+	if serial_output_enabled() {
 		policy_serial(u8(character), false)
 	}
 }
@@ -45,7 +55,7 @@ fn policy_buffer_putchar(character i32, context voidptr) {
 pub fn printf_policy(format &char, arguments voidptr, kind i32) i32 {
 	unsafe {
 		if kind == 0 {
-			$if prod { return 0 }
+			if !serial_output_enabled() { return 0 }
 			printf_lock.acquire()
 			result := C.vp_format(policy_putchar, nil, format, arguments)
 			printf_lock.release()

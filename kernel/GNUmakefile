@@ -12,6 +12,11 @@ PREFIX := /usr/local
 # Target architecture: x86_64 (default) or aarch64.
 ARCH ?= x86_64
 STACK_GUARD_TEST ?= 0
+# Capture ordinary kernel diagnostics without disabling optimization.
+SERIAL_LOG ?= 0
+ifneq ($(filter $(SERIAL_LOG),0 1),$(SERIAL_LOG))
+    $(error SERIAL_LOG must be 0 or 1)
+endif
 
 # Opt-in until the complete i915 kernel API surface is implemented. The
 # imported Linux driver stays byte-for-byte upstream in third_party/.
@@ -302,7 +307,7 @@ endif
 # changes. Keep the selected configuration in the prerequisite name so moving
 # between a QEMU SMP build and a hardware-safe Apple build cannot reuse a
 # stale obj/blob.c.o.
-V_CONFIG_STAMP := obj/.v-config-$(ARCH)-limine-mp-$(LIMINE_MP)-alloc-track-$(ALLOC_TRACK)-linuxkpi-$(LINUXKPI)-e1000e-$(LINUXKPI_E1000E)-pci-test-$(PCI_CONFIG_TEST)-pci-topology-$(PCI_TOPOLOGY_TEST)-acpi-test-$(ACPI_SYNC_TEST)-stack-guard-$(STACK_GUARD_TEST)
+V_CONFIG_STAMP := obj/.v-config-$(ARCH)-limine-mp-$(LIMINE_MP)-alloc-track-$(ALLOC_TRACK)-linuxkpi-$(LINUXKPI)-e1000e-$(LINUXKPI_E1000E)-pci-test-$(PCI_CONFIG_TEST)-pci-topology-$(PCI_TOPOLOGY_TEST)-acpi-test-$(ACPI_SYNC_TEST)-stack-guard-$(STACK_GUARD_TEST)-serial-log-$(SERIAL_LOG)
 
 ifeq ($(ACPI_SYNC_TEST),1)
     override VFLAGS += -d acpi_sync_test
@@ -369,6 +374,10 @@ ifeq ($(PROD),false)
 else
     override VFLAGS += -prod
     override CPPFLAGS += -DPROD
+endif
+
+ifeq ($(SERIAL_LOG),1)
+    override VFLAGS += -d serial_log
 endif
 
 # V's -os vinix sets __vinix__ in the V layer but does NOT emit #define __vinix__
