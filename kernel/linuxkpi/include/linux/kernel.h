@@ -18,6 +18,9 @@
 #include <linux/panic.h>
 #include <linux/printk.h>
 #include <linux/sprintf.h>
+/* Original Linux generic I/O data-direction values. */
+#define READ 0
+#define WRITE 1
 /* Original split shifts also accept a 32-bit operand without shifting by 32. */
 #define upper_32_bits(n) ((u32)(((n) >> 16) >> 16))
 #define lower_32_bits(n) ((u32)((n) & 0xffffffff))

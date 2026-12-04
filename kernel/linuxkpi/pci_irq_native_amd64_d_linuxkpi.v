@@ -18,6 +18,8 @@ import x86.idt.vectorpool
 
 #include "pci_config.h"
 #include "linuxkpi_pci_irq_native.h"
+#include "stack_slots.h"
+fn C.vinix_stack_alloc(uint) voidptr
 
 fn C.vinix_pci_config_read(u32, u32, u32, u32, u64, u32, &u32) i32
 fn C.vinix_pci_config_write(u32, u32, u32, u32, u64, u32, u32) i32
@@ -84,10 +86,11 @@ fn pci_irq_transport_status(status i32) i32 {
 }
 
 fn pci_irq_raw_read(bdf u32, offset u16, width u8) (u32, i32) {
-	mut value := u32(0)
+	value := unsafe { &u32(C.vinix_stack_alloc(4)) }
+	unsafe { *value = 0 }
 	status := C.vinix_pci_config_read(0, bdf >> 8, (bdf >> 3) & 31,
-		bdf & 7, u64(offset), u32(width), unsafe { &value })
-	return value, pci_irq_transport_status(status)
+		bdf & 7, u64(offset), u32(width), value)
+	return unsafe { *value }, pci_irq_transport_status(status)
 }
 
 fn pci_irq_capability_read(bdf u32, offset u16, width u8) (u32, int) {
@@ -293,6 +296,13 @@ fn pci_msi_allocate(native_owner voidptr, out_handle &u64, out_irq &u32) i32 {
 @[export: 'vinix_linuxkpi_pci_msi_request']
 fn pci_msi_request(handle u64, handler voidptr, dev_id voidptr, flags u64) i32 {
 	if !smp_boot_context() { return pci_irq_deadlock }
+	return pci_msi_request_atomic(handle, handler, dev_id, flags)
+}
+
+// Nonwaiting publication. The facade validates task context, holds its
+// lifecycle mutex, and serializes this transaction with its IRQ-safe fence.
+@[export: 'vinix_linuxkpi_pci_msi_request_atomic']
+fn pci_msi_request_atomic(handle u64, handler voidptr, dev_id voidptr, flags u64) i32 {
 	if handler == unsafe { nil } { return pci_irq_invalid }
 	// No shared, threaded, oneshot, affinity or no-autoenable emulation.
 	if flags != 0 { return pci_irq_unsupported }

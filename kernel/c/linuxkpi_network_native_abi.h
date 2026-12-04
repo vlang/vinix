@@ -18,6 +18,8 @@ typedef void (*vinix_network_publish_fn)(void *, uint64_t);
 _Static_assert(sizeof(void *) == 8 && sizeof(vinix_network_create_fn) == 8 &&
                sizeof(vinix_network_poll_fn) == 8, "native callback width");
 
+bool vinix_linuxkpi_network_random_ready(void);
+bool vinix_linuxkpi_network_rss_key_fill(void *, uint32_t);
 uint64_t vinix_linuxkpi_network_begin(void *, void *, void *, void *, void *, void *);
 bool vinix_linuxkpi_network_attach(uint64_t, uint8_t *);
 bool vinix_linuxkpi_network_carrier(uint64_t, bool);

@@ -15,8 +15,9 @@ fn C.atomic_read(&C.atomic_t) i32
 
 @[export: 'device_initialize']
 pub fn device_initialize(device &C.device) {
-	if device == unsafe { nil } { return }
 	unsafe {
+	if device ==  nil  { return }
+	
 		C.kref_init(&device.kobj.kref)
 		C.INIT_LIST_HEAD(&device.kobj.entry)
 		device.kobj.state_initialized = 1
@@ -29,27 +30,35 @@ pub fn device_initialize(device &C.device) {
 		C.INIT_LIST_HEAD(&device.links.consumers)
 		C.INIT_LIST_HEAD(&device.links.defer_sync)
 		mut no_driver := u32(0)
-		C.memcpy(&device.links.status, &no_driver, 4)
+		pci_store_u32(&device.links.status, u32(no_driver))
+	
+
 	}
 }
 
 @[export: 'get_device']
 pub fn get_device(device &C.device) &C.device {
-	if device != unsafe { nil } && C.kref_get_unless_zero(unsafe { &device.kobj.kref }) {
+	unsafe {
+	if device !=  nil  && C.kref_get_unless_zero( &device.kobj.kref ) {
 		return device
 	}
-	return unsafe { nil }
+	return  nil 
+
+	}
 }
 
 @[export: 'put_device']
 pub fn put_device(device &C.device) {
-	if device == unsafe { nil } { return }
-	if C.refcount_dec_and_test(unsafe { &device.kobj.kref.refcount }) {
-		if device.release != unsafe { nil } {
+	unsafe {
+	if device ==  nil  { return }
+	if C.refcount_dec_and_test( &device.kobj.kref.refcount ) {
+		if device.release !=  nil  {
 			device.release(device)
 		} else {
 			// Retain a record without a declared destructor; never infer its owner.
 			C.WARN_ON_ONCE(true)
 		}
+	}
+
 	}
 }

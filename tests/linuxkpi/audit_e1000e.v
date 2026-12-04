@@ -172,7 +172,12 @@ fn audit_network_facade(state string, kernel string, compiler []string,
 		'napi_complete_done', 'vinix_linuxkpi_napi_synchronize', '__netif_napi_del',
 		'vinix_linuxkpi_network_device_activate', 'vinix_linuxkpi_network_device_quiesce',
 		'vinix_linuxkpi_network_device_drained', 'vinix_linuxkpi_network_device_released',
-		'vinix_linuxkpi_network_device_open_failed']
+		'vinix_linuxkpi_network_device_open_failed',
+		'__pci_register_driver', 'pci_unregister_driver', 'pci_enable_device_mem',
+		'pci_disable_device', 'pci_request_selected_regions', 'pci_release_selected_regions',
+		'pci_read_config_word', 'pci_write_config_word', 'pci_set_master', 'pci_clear_master',
+		'pci_enable_msi', 'pci_disable_msi', 'request_threaded_irq', 'free_irq',
+		'synchronize_irq', 'disable_irq_nosync', 'disable_irq', 'enable_irq']
 	missing := required.filter(it !in exports)
 	imports := imported_symbols(symbols.stdout)
 	allocator_imports := hosttest.allocation_symbols(imports.join('\n'))
@@ -215,7 +220,7 @@ fn audit_driver_profile(state string, compiler []string, flags []string,
 		args := [...compiler, ...flags, '-DKBUILD_BASENAME="${name}"',
 			'-DKBUILD_MODNAME="e1000e"', '-D__KBUILD_MODNAME=kmod_e1000e',
 			'-DKBUILD_MODFILE="drivers/net/ethernet/intel/e1000e/e1000e"',
-			'-MD', '-MF', os.join_path(state, prefix + name + '.d'),
+			'-ferror-limit=0', '-MD', '-MF', os.join_path(state, prefix + name + '.d'),
 			'-c', os.join_path(state, driver, unit), '-o', object]
 		if result := hosttest.capture(args, log, 120, os.environ()) {
 			row['exit_code'] = json2.Any(result.code)
@@ -243,6 +248,7 @@ fn audit_driver_profile(state string, compiler []string, flags []string,
 				first := diagnostics[0] or { 'see ${log}' }
 				row['first_error'] = json2.Any(first)
 				println('${label} FAILED ${unit}: ${first}')
+				for diagnostic in diagnostics { eprintln(diagnostic) }
 			}
 		} else {
 			row['tool_error'] = json2.Any(err.msg())
@@ -267,6 +273,7 @@ fn audit_driver_profile(state string, compiler []string, flags []string,
 						imports := imported_symbols(symbols.stdout)
 						combined['external_imports'] = json2.Any(hosttest.strings(imports))
 						println('${label} combined driver has ${imports.len} external imports; kernel link and runtime are untested')
+						if label == 'RUNTIME' { for symbol in imports { println('RUNTIME IMPORT ' + symbol) } }
 					} else {
 						inventory_failed = true
 					}
@@ -334,6 +341,15 @@ fn run(keep string) !int {
 		if file.split('/').any(it == '..' || it == '.' || it == '') {
 			return error('Unexpected UAPI archive pathname')
 		}
+		path := os.join_path(state, file)
+		os.mkdir_all(os.dir(path))!
+		os.write_file_array(path, bytes)!
+		input_hashes[file] = sha256.sum(bytes).hex()
+	}
+
+	// Original x86 headers need declaration-only syscall number inventories.
+	for file, bytes in hosttest.e1000e_unistd64_inputs(archive, release)! {
+		if file in input_hashes { return error('Duplicate syscall compiler input: ' + file) }
 		path := os.join_path(state, file)
 		os.mkdir_all(os.dir(path))!
 		os.write_file_array(path, bytes)!

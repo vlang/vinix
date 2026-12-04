@@ -2,6 +2,7 @@
 #ifndef VINIX_LINUXKPI_PCI_V_CONTRACT_H
 #define VINIX_LINUXKPI_PCI_V_CONTRACT_H
 #include "linuxkpi_network_dma_v_contract.h"
+#include "stack_slots.h"
 #define u64 vkh_linux_u64
 #define timezone vkh_linux_timezone
 #define ffs vkh_linux_ffs
@@ -13,6 +14,7 @@
 #include <linux/slab.h>
 #include <linux/ioport.h>
 typedef typeof(((struct device *)0)->driver_override) vnp_driver_override;
+typedef struct module vnp_module;
 typedef const struct pci_dev vnp_const_pci_dev;
 typedef const struct pci_device_id vnp_const_pci_id;
 typedef const struct pci_device_id *vnp_id_ptr;
@@ -29,6 +31,8 @@ typedef enum dl_dev_state vnp_link_state;
 #undef ffs
 #undef timezone
 #undef u64
+/* V owns this original Linux record; this declaration preserves its public symbol. */
+extern struct bus_type networkheadercore__pci_facade_bus_type __asm__("pci_bus_type");
 #include "linuxkpi_pci_native.h"
 #include "linuxkpi_pci_irq_native.h"
 #if !defined(CONFIG_PCI) || !defined(CONFIG_PCI_MSI)
@@ -46,4 +50,5 @@ int vinix_linuxkpi_network_device_activate(void *, void *, void *);
 bool vinix_linuxkpi_network_device_quiesce(void *);
 bool vinix_linuxkpi_network_device_drained(void *);
 bool vinix_linuxkpi_network_device_released(void *);
+bool vinix_linuxkpi_network_device_open_failed(void *);
 #endif

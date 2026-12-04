@@ -22,7 +22,8 @@ fn input_set(linux string, archive string, pin map[string]json2.Any) !map[string
 	}
 	hosttest.verify_upstream(linux, pin)!
 	prefix := 'linux-' + pin['version']!.str() + '/'
-	mut names := [driver_path + 'Makefile', 'drivers/net/ethernet/intel/Kconfig']
+	mut names := [driver_path + 'Makefile', 'drivers/net/ethernet/intel/Kconfig',
+		'kernel/time/timecounter.c']
 	names << driver_units.map(driver_path + it)
 	names << driver_headers.map(driver_path + it)
 	members := hosttest.archive_members(archive, names.map(prefix + it))!
@@ -64,6 +65,10 @@ fn input_set(linux string, archive string, pin map[string]json2.Any) !map[string
 			return error('The pinned generic selection changed: ' + name)
 		}
 		result['include/asm/' + name] = ('#include <asm-generic/' + name + '>\n').bytes()
+	}
+	for name, bytes in hosttest.e1000e_unistd64_inputs(archive, 'linux-' + pin['version']!.str())! {
+		if name in result { return error('Duplicate authenticated compiler input: ' + name) }
+		result[name] = bytes
 	}
 	return result
 }

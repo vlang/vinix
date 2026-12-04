@@ -102,6 +102,7 @@ fn kmain_thread() {
 	// IOMMUs come before the first driver that does DMA: a unit that is on
 	// decides what every device behind it may reach.
 	dma.initialise()
+	$if linuxkpi_e1000e ? { linuxkpi.e1000e_initialise() }
 	// Polled whether or not a card was found: one can arrive later, in a
 	// slot, and with none the poll costs a test of a flag.
 	e1000.initialise()

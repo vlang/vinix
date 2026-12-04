@@ -28,16 +28,20 @@ struct C.vnp_power {}
 struct C.vnp_channel {}
 @[typedef]
 struct C.vnp_link_state {}
-struct C.module {}
+@[typedef]
+struct C.vnp_module {}
 @[typedef]
 struct C.vnp_driver_override {
+mut:
 	name &C.vnp_const_char
 	@lock C.spinlock_t
 }
 struct C.kref {
+mut:
 	refcount C.refcount_t
 }
 struct C.kobject {
+mut:
 	name &C.vnp_const_char
 	entry C.list_head
 	parent &C.kobject
@@ -45,26 +49,31 @@ struct C.kobject {
 	state_initialized u32
 }
 struct C.dev_links_info {
+mut:
 	suppliers C.list_head
 	consumers C.list_head
 	defer_sync C.list_head
 	status C.vnp_link_state
 }
 struct C.device_dma_parameters {
+mut:
 	max_segment_size u32
 	segment_boundary_mask C.vnp_ulong
 	min_align_mask u32
 }
 struct C.bus_type {
+mut:
 	name &C.vnp_const_char
 }
 struct C.device_driver {
+mut:
 	name &C.vnp_const_char
 	bus &C.bus_type
-	owner &C.module
+	owner &C.vnp_module
 	mod_name &C.vnp_const_char
 }
 struct C.device {
+mut:
 	kobj C.kobject
 	parent &C.device
 	init_name &C.vnp_const_char
@@ -84,6 +93,7 @@ struct C.device {
 	release fn (&C.device) = unsafe { nil }
 }
 struct C.resource {
+mut:
 	start C.vnp_resource_size
 	end C.vnp_resource_size
 	name &C.vnp_const_char
@@ -93,6 +103,7 @@ struct C.resource {
 	child &C.resource
 }
 struct C.pci_device_id {
+mut:
 	vendor u32
 	device u32
 	subvendor u32
@@ -103,10 +114,12 @@ struct C.pci_device_id {
 	override_only u32
 }
 struct C.pci_dynids {
+mut:
 	@lock C.spinlock_t
 	list C.list_head
 }
 struct C.pci_driver {
+mut:
 	node C.list_head
 	name &C.vnp_const_char
 	id_table &C.vnp_const_pci_id
@@ -117,6 +130,7 @@ struct C.pci_driver {
 	dynids C.pci_dynids
 }
 struct C.pci_bus {
+mut:
 	node C.list_head
 	parent &C.pci_bus
 	children C.list_head
@@ -130,6 +144,7 @@ struct C.pci_bus {
 	dev C.device
 }
 struct C.pci_dev {
+mut:
 	bus_list C.list_head
 	bus &C.pci_bus
 	devfn u32

@@ -201,6 +201,11 @@ fn reset_done(context voidptr) bool {
 }
 
 fn card_matches(dev &devcore.Device) bool {
+	$if linuxkpi_e1000e ? {
+		// Reserve the emulated e1000e device for the selected Linux driver,
+		// including a failed probe, so tests cannot pass on this native path.
+		if dev.device == id_82574l { return false }
+	}
 	if dev.bus != .pci || dev.vendor != intel_vendor {
 		return false
 	}

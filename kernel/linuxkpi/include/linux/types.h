@@ -43,6 +43,7 @@ typedef unsigned long ulong;
 #ifndef VINIX_LINUXKPI_HOST_TEST
 typedef unsigned int u_int;
 typedef __kernel_pid_t pid_t;
+typedef __kernel_key_t key_t;
 typedef __kernel_clockid_t clockid_t;
 typedef __kernel_clock_t clock_t;
 typedef __kernel_uid32_t uid_t;

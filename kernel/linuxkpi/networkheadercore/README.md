@@ -73,6 +73,22 @@ Activation installs the permanent hardware-fence callback, applies MTU 1500
 and zero offload features, calls original ndo_open, and attaches to inet owner
 7. No carrier-up/DHCP publication precedes successful open and attach.
 
+The native stack owns multicast membership but provides no per-group hardware
+address notification through this scalar bridge. Activation requests
+IFF_ALLMULTI so original e1000e admits IPv6 neighbor discovery and joined
+multicast groups; inet performs final destination filtering. Unicast and
+broadcast filtering remain programmed by the original driver.
+
+Epoch admission requires the existing kernel CSPRNG to be securely seeded.
+netdev_rss_key_fill obtains one 52-byte key from krandom and reuses it throughout
+the boot, including reset and rebind. It never substitutes deterministic bytes
+or publishes a partially initialized key. Link-mode conversion helpers use the
+original mask width, report any high bits lost by the legacy representation,
+and always update its lower 32 bits. The generic timestamp-information helper
+returns EOPNOTSUPP with no capability bits and PHC index -1. The original
+e1000e-specific ethtool callback adds its hardware capabilities independently;
+this profile does not expose that optional control frontend to userspace.
+
 RTNL is a real LinuxKPI mutex. Native TX uses mutex_trylock, never a blocking
 lock: teardown holds RTNL while draining native TX. A failed try retains the
 same skb as BUSY, and external rtnl_unlock wakes the native worker. This also

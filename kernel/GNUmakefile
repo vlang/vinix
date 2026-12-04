@@ -16,6 +16,17 @@ STACK_GUARD_TEST ?= 0
 # Opt-in until the complete i915 kernel API surface is implemented. The
 # imported Linux driver stays byte-for-byte upstream in third_party/.
 LINUXKPI ?= 0
+# Opt-in unchanged Intel e1000e driver. Its network facade uses the same
+# original Linux declarations and configuration as the driver objects.
+LINUXKPI_E1000E ?= 0
+ifneq ($(filter $(LINUXKPI_E1000E),0 1),$(LINUXKPI_E1000E))
+    $(error LINUXKPI_E1000E must be 0 or 1)
+endif
+ifeq ($(LINUXKPI_E1000E),1)
+ifneq ($(LINUXKPI),1)
+    $(error LINUXKPI_E1000E requires LINUXKPI=1)
+endif
+endif
 LINUXKPI_COBJ := $(patsubst c/%.c,obj/c/%.c.o,$(wildcard c/linuxkpi*.c))
 LINUXKPI_SOURCE_DIR ?= $(abspath ../third_party/linux-i915/linux-6.6.157)
 LINUXKPI_ARCHIVE ?= $(abspath $(dir $(LINUXKPI_SOURCE_DIR))/linux-6.6.157.tar.xz)
@@ -291,7 +302,7 @@ endif
 # changes. Keep the selected configuration in the prerequisite name so moving
 # between a QEMU SMP build and a hardware-safe Apple build cannot reuse a
 # stale obj/blob.c.o.
-V_CONFIG_STAMP := obj/.v-config-$(ARCH)-limine-mp-$(LIMINE_MP)-alloc-track-$(ALLOC_TRACK)-linuxkpi-$(LINUXKPI)-pci-test-$(PCI_CONFIG_TEST)-pci-topology-$(PCI_TOPOLOGY_TEST)-acpi-test-$(ACPI_SYNC_TEST)-stack-guard-$(STACK_GUARD_TEST)
+V_CONFIG_STAMP := obj/.v-config-$(ARCH)-limine-mp-$(LIMINE_MP)-alloc-track-$(ALLOC_TRACK)-linuxkpi-$(LINUXKPI)-e1000e-$(LINUXKPI_E1000E)-pci-test-$(PCI_CONFIG_TEST)-pci-topology-$(PCI_TOPOLOGY_TEST)-acpi-test-$(ACPI_SYNC_TEST)-stack-guard-$(STACK_GUARD_TEST)
 
 ifeq ($(ACPI_SYNC_TEST),1)
     override VFLAGS += -d acpi_sync_test
@@ -333,6 +344,16 @@ ifeq ($(LINUXKPI),1)
     LINUXKPI_FIXTURE_OBJ := $(LINUXKPI_FIXTURE_C:.c=.o)
     LINUXKPI_OBJ += $(LINUXKPI_FIXTURE_OBJ)
     $(LINUXKPI_COBJ): override CPPFLAGS += $(LINUXKPI_CPPFLAGS)
+    ifeq ($(LINUXKPI_E1000E),1)
+        override VFLAGS += -d linuxkpi_e1000e
+        override CPPFLAGS += -DVINIX_LINUXKPI_E1000E
+        E1000E_SOURCE := $(abspath obj/linuxkpi/e1000e-source)
+        E1000E_DRIVER := $(E1000E_SOURCE)/drivers/net/ethernet/intel/e1000e
+        E1000E_NAMES := 82571 ich8lan 80003es2lan mac manage nvm phy param ethtool netdev ptp
+        E1000E_OBJ := $(addprefix obj/linuxkpi/e1000e/,$(addsuffix .o,$(E1000E_NAMES)))
+        E1000E_CPPFLAGS := -include vinix/e1000e_profile.h -I $(E1000E_SOURCE)/include -I $(E1000E_SOURCE)/include/uapi -I $(E1000E_DRIVER)
+        LINUXKPI_OBJ += obj/linuxkpi/networkheadercore.o obj/linuxkpi/e1000e_timecounter.o $(E1000E_OBJ)
+    endif
 endif
 
 # ALLOC_TRACK=1 records the call chain of every live slab allocation, for
@@ -515,6 +536,37 @@ obj/linuxkpi/exchange128.a: obj/linuxkpi/exchange128core.o
 	$(AR) rcs $@ $<
 
 -include obj/linuxkpi/exchange128core.d
+
+ifeq ($(LINUXKPI_E1000E),1)
+E1000E_IMPORTER := ../tests/linuxkpi/e1000e_source.v $(LINUXKPI_V_TOOL_HELPERS) linuxkpi/upstream.json
+E1000E_MANIFEST := $(E1000E_SOURCE)/.vinix-e1000e.json
+
+$(E1000E_MANIFEST): $(E1000E_IMPORTER) $(LINUXKPI_ARCHIVE)
+	V="$(V)" sh ../build-support/run-v-tool.sh ../tests/linuxkpi/e1000e_source.v prepare "$(LINUXKPI_SOURCE_DIR)" "$(LINUXKPI_ARCHIVE)" "$(E1000E_SOURCE)"
+	touch $@
+
+.PHONY: linuxkpi-e1000e-verify
+linuxkpi-e1000e-verify: $(E1000E_MANIFEST)
+	V="$(V)" sh ../build-support/run-v-tool.sh ../tests/linuxkpi/e1000e_source.v verify "$(LINUXKPI_SOURCE_DIR)" "$(LINUXKPI_ARCHIVE)" "$(E1000E_SOURCE)"
+
+$(E1000E_OBJ) obj/linuxkpi/networkheadercore.o obj/linuxkpi/e1000e_timecounter.o: | linuxkpi-e1000e-verify
+
+obj/linuxkpi/networkheadercore.c: $(wildcard linuxkpi/networkheadercore/*.v) $(wildcard c/linuxkpi_network*_v_contract.h c/linuxkpi_pci*_v_contract.h) ../tests/linuxkpi/generate_module.v $(LINUXKPI_V_TOOL_HELPERS) $(V_CONFIG_STAMP)
+	mkdir -p "$(@D)"
+	V="$(V)" sh ../build-support/run-v-tool.sh ../tests/linuxkpi/generate_module.v linuxkpi/networkheadercore $@ --arch amd64 -d nofloat
+
+obj/linuxkpi/networkheadercore.o: obj/linuxkpi/networkheadercore.c GNUmakefile $(V_CONFIG_STAMP) $(E1000E_MANIFEST)
+	$(CC) $(CFLAGS) $(CPPFLAGS) $(LINUXKPI_CPPFLAGS) $(E1000E_CPPFLAGS) -DKBUILD_BASENAME='"network"' -DKBUILD_MODNAME='"vinix_network"' -D__KBUILD_MODNAME=kmod_vinix_network -Werror=implicit-function-declaration -Werror=incompatible-pointer-types -Werror=return-type -ferror-limit=0 -Wno-unused-function -std=gnu11 -c $< -o $@
+
+# Reuse the driver's original clock conversion helper without a local C port.
+obj/linuxkpi/e1000e_timecounter.o: GNUmakefile $(V_CONFIG_STAMP) $(E1000E_MANIFEST)
+	mkdir -p "$(@D)"
+	$(CC) $(CFLAGS) $(CPPFLAGS) $(LINUXKPI_CPPFLAGS) $(E1000E_CPPFLAGS) -Werror=implicit-function-declaration -Werror=incompatible-pointer-types -std=gnu11 -DKBUILD_BASENAME='"timecounter"' -DKBUILD_MODNAME='"e1000e"' -D__KBUILD_MODNAME=kmod_e1000e -c "$(E1000E_SOURCE)/kernel/time/timecounter.c" -o $@
+
+obj/linuxkpi/e1000e/%.o: GNUmakefile $(V_CONFIG_STAMP) $(E1000E_MANIFEST)
+	mkdir -p "$(@D)"
+	$(CC) $(CFLAGS) $(CPPFLAGS) $(LINUXKPI_CPPFLAGS) $(E1000E_CPPFLAGS) -Werror=implicit-function-declaration -Werror=incompatible-pointer-types -std=gnu11 -DKBUILD_BASENAME='"$*"' -DKBUILD_MODNAME='"e1000e"' -D__KBUILD_MODNAME=kmod_e1000e -DKBUILD_MODFILE='"drivers/net/ethernet/intel/e1000e/e1000e"' -c "$(E1000E_DRIVER)/$*.c" -o $@
+endif
 
 # The original SipHash translation unit expects Kbuild export declarations.
 obj/linuxkpi/siphash.o: override CPPFLAGS += -include linux/export.h

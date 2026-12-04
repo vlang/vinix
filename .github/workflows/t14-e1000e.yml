@@ -82,6 +82,9 @@ jobs:
       - name: Exercise packet ownership and NAPI scheduling
         if: ${{ !cancelled() }}
         run: /tmp/vinix-t14-v/v -cc clang -gc none run tests/linuxkpi/networkcore_run.v
+      - name: Check original x86 syscall header generation
+        if: ${{ !cancelled() }}
+        run: /tmp/vinix-t14-v/v -cc clang -gc none test tests/linuxkpi/hosttest/e1000e_syscall_headers_test.v
       - name: Compile e1000e audit controller
         id: audit_controller
         if: ${{ !cancelled() }}
@@ -114,15 +117,6 @@ jobs:
       - name: Audit unchanged e1000e units
         if: ${{ !cancelled() && steps.audit_controller.outcome == 'success' && steps.upstream.outcome == 'success' && steps.dependencies.outcome == 'success' }}
         run: /tmp/vinix-e1000e-audit --state-dir "$RUNNER_TEMP/e1000e-audit"
-      - name: Build native x86 kernel with LinuxKPI
-        if: ${{ !cancelled() && steps.upstream.outcome == 'success' && steps.dependencies.outcome == 'success' }}
-        run: env -u VFLAGS make -C kernel -j2 ARCH=x86_64 CC=clang V=/tmp/vinix-t14-v/v LINUXKPI=1 LD_X86_64=ld.lld
-      - name: Build shared device core for ARM64
-        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
-        shell: bash
-        run: |
-          env -u VFLAGS make -C kernel clean
-          env -u VFLAGS make -C kernel -j2 ARCH=aarch64 CC=clang V=/tmp/vinix-t14-v/v
       - name: Show compiler diagnostics
         if: always()
         shell: bash
@@ -135,10 +129,172 @@ jobs:
               fi
             done
           fi
+      - name: Preserve complete case-sensitive audit inputs
+        if: always()
+        shell: bash
+        run: |
+          if test -d "$RUNNER_TEMP/e1000e-audit"; then
+            tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/e1000e-audit.tar.gz" e1000e-audit
+            sha256sum "$RUNNER_TEMP/e1000e-audit.tar.gz" > "$RUNNER_TEMP/e1000e-audit.tar.gz.sha256"
+          fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: t14-e1000e-audit
-          path: ${{ runner.temp }}/e1000e-audit/
+          path: |
+            ${{ runner.temp }}/e1000e-audit.tar.gz
+            ${{ runner.temp }}/e1000e-audit.tar.gz.sha256
           if-no-files-found: warn
           retention-days: 7
+
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      V_C_ERROR_BUG_REPORT_DISABLED: '1'
+      V: /tmp/vinix-t14-v/v
+      VFLAGS: '-cc clang -gc none'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y clang lld llvm gcc make git curl libarchive-dev pkg-config libgc-dev libcurl4-openssl-dev qemu-system-x86 ovmf xorriso mtools
+      - name: Restore pinned V host tools
+        id: v_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/vinix-t14-v
+          key: t14-v-ubuntu24-amd64-04d4a6a894db001a81c832b1625773dc1f336116-fddda833f11a3b8d3d09ccd20bc16b2a3e0acf6a-gc1
+      - name: Bootstrap matching pinned V compiler
+        if: steps.v_cache.outputs.cache-hit != 'true'
+        env:
+          VFLAGS: ''
+        shell: bash
+        run: |
+          git init /tmp/vinix-t14-v
+          git -C /tmp/vinix-t14-v remote add origin https://github.com/vlang/v.git
+          git -C /tmp/vinix-t14-v fetch --depth=1 origin 04d4a6a894db001a81c832b1625773dc1f336116
+          git -C /tmp/vinix-t14-v checkout --detach FETCH_HEAD
+          test "$(git -C /tmp/vinix-t14-v rev-parse HEAD)" = 04d4a6a894db001a81c832b1625773dc1f336116
+          git init /tmp/vinix-t14-v/vc
+          git -C /tmp/vinix-t14-v/vc remote add origin https://github.com/vlang/vc.git
+          git -C /tmp/vinix-t14-v/vc fetch --depth=1 origin fddda833f11a3b8d3d09ccd20bc16b2a3e0acf6a
+          git -C /tmp/vinix-t14-v/vc checkout --detach FETCH_HEAD
+          test "$(git -C /tmp/vinix-t14-v/vc rev-parse HEAD)" = fddda833f11a3b8d3d09ccd20bc16b2a3e0acf6a
+          CC=clang make -C /tmp/vinix-t14-v local=1 VEXE=/tmp/vinix-t14-v/v
+          /tmp/vinix-t14-v/v version
+      - name: Build pinned host garbage collector
+        if: steps.v_cache.outputs.cache-hit != 'true'
+        env:
+          VFLAGS: ''
+        shell: bash
+        run: |
+          clang -O2 -pthread -DGC_THREADS=1 -DTHREAD_LOCAL_ALLOC=1 -DGC_BUILTIN_ATOMIC=1 -DALL_INTERIOR_POINTERS=1 -DUSE_MMAP=1 -DUSE_MUNMAP=1 -DHANDLE_FORK=1 -I /tmp/vinix-t14-v/thirdparty/libgc/include -c /tmp/vinix-t14-v/thirdparty/libgc/gc.c -o "$RUNNER_TEMP/vinix-host-gc.o"
+          mkdir -p /tmp/vinix-t14-v/thirdparty/tcc/lib
+          ar rcs /tmp/vinix-t14-v/thirdparty/tcc/lib/libgc.a "$RUNNER_TEMP/vinix-host-gc.o"
+          /tmp/vinix-t14-v/v -cc clang -o "$RUNNER_TEMP/vinix-policy-host" tools/git-source-policy.v
+      - name: Save pinned V host tools
+        if: steps.v_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/vinix-t14-v
+          key: t14-v-ubuntu24-amd64-04d4a6a894db001a81c832b1625773dc1f336116-fddda833f11a3b8d3d09ccd20bc16b2a3e0acf6a-gc1
+
+      - name: Fetch pinned kernel dependencies
+        run: cd kernel && ./get-deps
+      - name: Fetch and verify unchanged Linux source
+        run: /tmp/vinix-t14-v/v -cc clang -gc none run tests/linuxkpi/upstream_source.v fetch
+      - name: Build native kernel with original e1000e
+        id: build
+        run: env -u VFLAGS make -C kernel -j2 ARCH=x86_64 CC=clang V=/tmp/vinix-t14-v/v LINUXKPI=1 LINUXKPI_E1000E=1 LD_X86_64=ld.lld
+      - name: Boot original e1000e and verify traffic and rebind
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: |
+          test -f /usr/share/OVMF/OVMF_CODE_4M.fd
+          /tmp/vinix-t14-v/v -cc clang -gc none -o /tmp/vinix-e1000e-vm tests/linuxkpi/e1000e_vm.v
+          /tmp/vinix-e1000e-vm --kernel kernel/bin/vinix --state-dir "$RUNNER_TEMP/e1000e-vm" --firmware /usr/share/OVMF/OVMF_CODE_4M.fd --timeout 360
+      - name: Show guest diagnostics
+        if: always()
+        shell: bash
+        run: |
+          if test -d "$RUNNER_TEMP/e1000e-vm"; then
+            for log in "$RUNNER_TEMP/e1000e-vm/"*.log; do
+              if test -f "$log"; then
+                head -n 30 "$log"
+                tail -n 180 "$log"
+              fi
+            done
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: t14-e1000e-native
+          path: |
+            ${{ runner.temp }}/e1000e-vm/
+            kernel/obj/blob.c
+            kernel/obj/linuxkpi/networkheadercore.c
+          if-no-files-found: warn
+          retention-days: 7
+
+  arm64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      V_C_ERROR_BUG_REPORT_DISABLED: '1'
+      V: /tmp/vinix-t14-v/v
+      VFLAGS: '-cc clang -gc none'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y clang lld llvm gcc make git curl libarchive-dev pkg-config libgc-dev libcurl4-openssl-dev
+      - name: Restore pinned V host tools
+        id: v_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/vinix-t14-v
+          key: t14-v-ubuntu24-amd64-04d4a6a894db001a81c832b1625773dc1f336116-fddda833f11a3b8d3d09ccd20bc16b2a3e0acf6a-gc1
+      - name: Bootstrap matching pinned V compiler
+        if: steps.v_cache.outputs.cache-hit != 'true'
+        env:
+          VFLAGS: ''
+        shell: bash
+        run: |
+          git init /tmp/vinix-t14-v
+          git -C /tmp/vinix-t14-v remote add origin https://github.com/vlang/v.git
+          git -C /tmp/vinix-t14-v fetch --depth=1 origin 04d4a6a894db001a81c832b1625773dc1f336116
+          git -C /tmp/vinix-t14-v checkout --detach FETCH_HEAD
+          test "$(git -C /tmp/vinix-t14-v rev-parse HEAD)" = 04d4a6a894db001a81c832b1625773dc1f336116
+          git init /tmp/vinix-t14-v/vc
+          git -C /tmp/vinix-t14-v/vc remote add origin https://github.com/vlang/vc.git
+          git -C /tmp/vinix-t14-v/vc fetch --depth=1 origin fddda833f11a3b8d3d09ccd20bc16b2a3e0acf6a
+          git -C /tmp/vinix-t14-v/vc checkout --detach FETCH_HEAD
+          test "$(git -C /tmp/vinix-t14-v/vc rev-parse HEAD)" = fddda833f11a3b8d3d09ccd20bc16b2a3e0acf6a
+          CC=clang make -C /tmp/vinix-t14-v local=1 VEXE=/tmp/vinix-t14-v/v
+          /tmp/vinix-t14-v/v version
+      - name: Build pinned host garbage collector
+        if: steps.v_cache.outputs.cache-hit != 'true'
+        env:
+          VFLAGS: ''
+        shell: bash
+        run: |
+          clang -O2 -pthread -DGC_THREADS=1 -DTHREAD_LOCAL_ALLOC=1 -DGC_BUILTIN_ATOMIC=1 -DALL_INTERIOR_POINTERS=1 -DUSE_MMAP=1 -DUSE_MUNMAP=1 -DHANDLE_FORK=1 -I /tmp/vinix-t14-v/thirdparty/libgc/include -c /tmp/vinix-t14-v/thirdparty/libgc/gc.c -o "$RUNNER_TEMP/vinix-host-gc.o"
+          mkdir -p /tmp/vinix-t14-v/thirdparty/tcc/lib
+          ar rcs /tmp/vinix-t14-v/thirdparty/tcc/lib/libgc.a "$RUNNER_TEMP/vinix-host-gc.o"
+          /tmp/vinix-t14-v/v -cc clang -o "$RUNNER_TEMP/vinix-policy-host" tools/git-source-policy.v
+      - name: Save pinned V host tools
+        if: steps.v_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/vinix-t14-v
+          key: t14-v-ubuntu24-amd64-04d4a6a894db001a81c832b1625773dc1f336116-fddda833f11a3b8d3d09ccd20bc16b2a3e0acf6a-gc1
+
+      - name: Fetch pinned kernel dependencies
+        run: cd kernel && ./get-deps
+      - name: Build shared device core for ARM64
+        run: env -u VFLAGS make -C kernel -j2 ARCH=aarch64 CC=clang V=/tmp/vinix-t14-v/v

@@ -82,7 +82,7 @@ fn transfer(fd isize, round int) bool {
 		for i in 0 .. 4096 { sent[i] = u8((round * 17 + i * 31 + 0xa5) & 255) }
 		mut offset := isize(0)
 		for offset < 4096 {
-			count := syscall3(1, fd, isize(unsafe { &sent[offset] }), 4096 - offset)
+			count := syscall3(1, fd, isize(&sent[offset]), 4096 - offset)
 			if count == -11 {
 				if !ready(fd, 4) { return false }
 				continue
@@ -92,7 +92,7 @@ fn transfer(fd isize, round int) bool {
 		}
 		offset = 0
 		for offset < 4096 {
-			count := syscall3(0, fd, isize(unsafe { &received[offset] }), 4096 - offset)
+			count := syscall3(0, fd, isize(&received[offset]), 4096 - offset)
 			if count == -11 {
 				if !ready(fd, 1) { return false }
 				continue
@@ -118,7 +118,7 @@ fn find_bound_device(name &u8) bool {
 		mut found := false
 		mut valid := true
 		for {
-			count := syscall3(217, fd, isize(unsafe { &entries[0] }), 1024)
+			count := syscall3(217, fd, isize(&entries[0]), 1024)
 			if count < 0 || count > 1024 { valid = false; break }
 			if count == 0 { break }
 			mut offset := isize(0)
@@ -132,7 +132,7 @@ fn find_bound_device(name &u8) bool {
 					&& entries[offset + 19 + 10] == u8(46) {
 					// This single-port test must not accidentally choose another NIC.
 					if found { valid = false; break }
-					for i in 0 .. 12 { unsafe { name[i] = entries[offset + 19 + i] } }
+					for i in 0 .. 12 { name[i] = entries[offset + 19 + i] }
 					found = true
 				}
 				offset += length
@@ -150,29 +150,25 @@ fn check_device_attribute(name &u8, suffix &char, expected &char) bool {
 		mut path := [128]u8{}
 		prefix := c'/sys/bus/pci/devices/'
 		mut offset := 0
-		unsafe {
-			for prefix[offset] != 0 { path[offset] = u8(prefix[offset]); offset++ }
-			for i in 0 .. 12 { path[offset] = name[i]; offset++ }
-			path[offset] = u8(47)
-			offset++
-			mut i := 0
-			for suffix[i] != 0 {
-				if offset >= 127 { return false }
-				path[offset] = u8(suffix[i]); offset++; i++
-			}
+		for prefix[offset] != 0 { path[offset] = u8(prefix[offset]); offset++ }
+		for i in 0 .. 12 { path[offset] = name[i]; offset++ }
+		path[offset] = u8(47)
+		offset++
+		mut i := 0
+		for suffix[i] != 0 {
+			if offset >= 127 { return false }
+			path[offset] = u8(suffix[i]); offset++; i++
 		}
-		fd := syscall3(2, isize(unsafe { &path[0] }), 0, 0)
+		fd := syscall3(2, isize(&path[0]), 0, 0)
 		if fd < 0 { return false }
 		mut value := [64]u8{}
-		count := syscall3(0, fd, isize(unsafe { &value[0] }), 64)
+		count := syscall3(0, fd, isize(&value[0]), 64)
 		syscall3(3, fd, 0, 0)
 		if count < 0 || count >= 64 { return false }
 		mut expected_length := isize(0)
-		unsafe {
-			for expected[expected_length] != 0 {
-				if expected_length >= count || value[expected_length] != u8(expected[expected_length]) { return false }
-				expected_length++
-			}
+		for expected[expected_length] != 0 {
+			if expected_length >= count || value[expected_length] != u8(expected[expected_length]) { return false }
+			expected_length++
 		}
 		return count == expected_length
 	}
@@ -190,15 +186,15 @@ fn rebind_device(serial isize) bool {
 	// Every fixed-array access below has an explicit local range bound.
 	unsafe {
 		mut name := [13]u8{}
-		if !find_bound_device(unsafe { &name[0] })
-			|| !check_device_attribute(unsafe { &name[0] }, c'vendor', c'0x8086\n')
-			|| !check_device_attribute(unsafe { &name[0] }, c'device', c'0x10d3\n')
-			|| !check_device_attribute(unsafe { &name[0] }, c'state', c'bound\n') { return false }
-		if !write_device_control(c'/sys/bus/pci/drivers/e1000e-linux/unbind', unsafe { &name[0] })
-			|| !check_device_attribute(unsafe { &name[0] }, c'state', c'unbound\n')
-			|| !check_device_attribute(unsafe { &name[0] }, c'dma', c'domain: none\n') { return false }
-		if !write_device_control(c'/sys/bus/pci/drivers/e1000e-linux/bind', unsafe { &name[0] })
-			|| !check_device_attribute(unsafe { &name[0] }, c'state', c'bound\n') { return false }
+		if !find_bound_device(&name[0])
+			|| !check_device_attribute(&name[0], c'vendor', c'0x8086\n')
+			|| !check_device_attribute(&name[0], c'device', c'0x10d3\n')
+			|| !check_device_attribute(&name[0], c'state', c'bound\n') { return false }
+		if !write_device_control(c'/sys/bus/pci/drivers/e1000e-linux/unbind', &name[0])
+			|| !check_device_attribute(&name[0], c'state', c'unbound\n')
+			|| !check_device_attribute(&name[0], c'dma', c'domain: none\n') { return false }
+		if !write_device_control(c'/sys/bus/pci/drivers/e1000e-linux/bind', &name[0])
+			|| !check_device_attribute(&name[0], c'state', c'bound\n') { return false }
 		emit(serial, c'E1000E REBIND: PASS checked unbind, DMA domain release and fresh probe\n')
 		return true
 	}

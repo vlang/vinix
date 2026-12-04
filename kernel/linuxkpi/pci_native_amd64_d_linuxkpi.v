@@ -9,6 +9,7 @@ import lib
 
 #include "pci_config.h"
 #include "linuxkpi_pci_native.h"
+#include "stack_slots.h"
 
 type PciForeignMatch = fn (voidptr, u32, u32, u32) bool
 type PciForeignProbe = fn (voidptr, voidptr, u64, &voidptr) i32
@@ -258,12 +259,13 @@ fn pci_native_read(handle u64, offset u32, width u32, value &u32) i32 {
 	mut binding := pci_native_acquire(handle) or { return -19 }
 	defer { pci_native_put(mut binding) }
 	if !pci_native_present(binding) { return -19 }
-	mut result := u32(0)
+	result := unsafe { &u32(C.vinix_stack_alloc(4)) }
+	unsafe { *result = 0 }
 	status := C.vinix_pci_config_read(0, binding.bdf >> 8, (binding.bdf >> 3) & 31,
-		binding.bdf & 7, u64(offset), width, unsafe { &result })
+		binding.bdf & 7, u64(offset), width, result)
 	if status != 0 { return pci_irq_transport_status(status) }
 	if !pci_native_present(binding) { return -19 }
-	unsafe { *value = result }
+	unsafe { *value = *result }
 	return 0
 }
 @[export: 'vinix_linuxkpi_pci_native_write']

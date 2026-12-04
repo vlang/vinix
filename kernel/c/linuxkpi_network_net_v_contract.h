@@ -20,8 +20,11 @@
 #include <net/netdev_rx_queue.h>
 #include <linux/skbuff.h>
 #include <linux/etherdevice.h>
+#include <linux/ethtool.h>
 #include <linux/slab.h>
 #include <linux/spinlock.h>
+typedef unsigned long vnn_ulong;
+typedef const unsigned long vnn_const_ulong;
 typedef enum skb_drop_reason vnn_drop_reason;
 typedef gro_result_t vnn_gro_result;
 typedef netdev_features_t vnn_features;
@@ -33,6 +36,7 @@ typedef const struct napi_struct *vnn_const_napi_ptr;
 #undef timezone
 #undef u64
 #include "linuxkpi_network_native_abi.h"
+_Static_assert(NETDEV_RSS_KEY_LEN == 52, "native RSS key capacity");
 _Static_assert(NETDEV_ALIGN == 32, "original net_device private tail alignment");
 _Static_assert(GRO_HASH_BUCKETS == 8, "original GRO hash bucket count");
 _Static_assert(sizeof(vnn_drop_reason) == 4 && sizeof(vnn_gro_result) == 4,

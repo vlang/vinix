@@ -4,6 +4,8 @@
 #include <linux/types.h>
 /* Use the actual upstream flag definitions, including their numeric values. */
 #include <linux/gfp_types.h>
+#include <linux/instruction_pointer.h>
+#include <linux/numa.h>
 struct kmem_cache;
 struct list_lru;
 
@@ -74,6 +76,12 @@ void *kmem_cache_zalloc(struct kmem_cache *, gfp_t);
 #define ZERO_SIZE_PTR ((void *)16UL)
 #include <vinix/integer_policy.h>
 void *kmalloc(size_t, gfp_t) __must_check;
+/* Preserve the original caller/node boundary for allocation provenance. */
+void *__kmalloc_node_track_caller(size_t, gfp_t, int, unsigned long);
+#define kmalloc_node_track_caller(size, flags, node) \
+    __kmalloc_node_track_caller(size, flags, node, _RET_IP_)
+#define kmalloc_track_caller(size, flags) \
+    __kmalloc_node_track_caller(size, flags, NUMA_NO_NODE, _RET_IP_)
 void *kzalloc(size_t, gfp_t) __must_check;
 void *kmalloc_array(size_t, size_t, gfp_t) __must_check;
 void *kcalloc(size_t, size_t, gfp_t) __must_check;

@@ -20,6 +20,10 @@
  */
 int32_t vinix_linuxkpi_pci_msi_allocate(void *native_owner,
                                      uint64_t *handle, uint32_t *irq);
+/* Nonwaiting variant: caller holds its lifecycle mutex and IRQ-safe admission
+ * lock after validating ordinary task context before lock entry. */
+int32_t vinix_linuxkpi_pci_msi_request_atomic(uint64_t handle, void *handler,
+                                           void *dev_id, uint64_t flags);
 int32_t vinix_linuxkpi_pci_msi_request(uint64_t handle, void *handler,
                                     void *dev_id, uint64_t flags);
 /* Non-waiting nested disable/enable. Only successful disables add a level. */

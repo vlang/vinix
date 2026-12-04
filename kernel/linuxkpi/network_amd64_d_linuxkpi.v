@@ -5,6 +5,7 @@
 module linuxkpi
 
 #include "linuxkpi_network_native_abi.h"
+#include <stack_slots.h>
 
 import event
 import event.eventstruct
@@ -22,6 +23,13 @@ type NetworkDiscard = fn (voidptr, u64, u32, u64)
 type NetworkFence = fn (voidptr)
 type NetworkPoll = fn (voidptr, i32) i32
 type NetworkPublish = fn (voidptr, u64)
+
+// Explicit caller-stack storage preserves the fixed-array inet boundary.
+// The original MAC pointer remains borrowed only for this synchronous call.
+struct NetworkMac {
+mut:
+	bytes [6]u8
+}
 
 struct NetworkOps {
 	context voidptr
@@ -167,7 +175,8 @@ fn network_bootstrap() bool {
 @[export: 'vinix_linuxkpi_network_begin']
 fn network_begin(context voidptr, create voidptr, ready voidptr, submit voidptr, discard voidptr, fence voidptr) u64 {
 	if context == unsafe { nil } || create == unsafe { nil } || ready == unsafe { nil } || submit == unsafe { nil }
-		|| discard == unsafe { nil } || fence == unsafe { nil } || !network_bootstrap() { return 0 }
+		|| discard == unsafe { nil } || fence == unsafe { nil }
+		|| !network_random_ready() || !network_bootstrap() { return 0 }
 	network_port_lock.acquire()
 	defer { network_port_lock.release() }
 	if network_port.phase != .idle { return 0 }
@@ -213,7 +222,9 @@ fn network_attach(epoch u64, mac &u8) bool {
 	// attach is outside the gate, but finish/reuse cannot overtake its undo.
 	network_port.io_running++
 	network_port_lock.release()
-	attached := inet.attach_if_idle(unsafe { &[6]u8(mac) }, inet.driver_linuxkpi)
+	address := unsafe { &NetworkMac(C.vinix_stack_alloc(sizeof(NetworkMac))) }
+	unsafe { C.memcpy(&address.bytes[0], mac, 6) }
+	attached := inet.attach_if_idle(unsafe { &address.bytes }, inet.driver_linuxkpi)
 	network_port_lock.acquire()
 	current := network_port.epoch == epoch && network_port.phase == .attaching && !network_port.fault
 	if current {

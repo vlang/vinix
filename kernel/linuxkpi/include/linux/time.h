@@ -8,6 +8,9 @@
 #define timeval vinix_linux_timeval
 #endif
 #include <linux/time64.h>
+/* Original time32.h declaration over the original UAPI return record.
+ * An executed legacy timestamp conversion still needs its native owner. */
+struct __kernel_old_timeval ns_to_kernel_old_timeval(s64 nsec);
 #ifdef VINIX_LINUXKPI_HOST_TEST
 #pragma pop_macro("timeval")
 #endif

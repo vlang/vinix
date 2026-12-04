@@ -25,7 +25,7 @@ SECTIONS
     text_start = .;
 
     .text : {
-        *(.text .text.*)
+        *(.text .text.* .init.text .init.text.*)
     } :text
 
     /* Move to the next memory page for .rodata */
@@ -35,7 +35,12 @@ SECTIONS
     rodata_start = .;
 
     .rodata : {
-        *(.rodata .rodata.*)
+        *(.rodata .rodata.* .init.rodata .init.rodata.*)
+        /* Only the unchanged e1000e module initializer runs at network init. */
+        . = ALIGN(8);
+        __vinix_e1000e_init_start = .;
+        KEEP(*e1000e/netdev.o(.initcall6.init))
+        __vinix_e1000e_init_end = .;
     } :rodata
 
     /* Move to the next memory page for .data */
@@ -50,7 +55,7 @@ SECTIONS
         __vinix_percpu_start = .;
         KEEP(*(.data..percpu .data..percpu.*))
         __vinix_percpu_end = .;
-        *(.data .data.*)
+        *(.data .data.* .init.data .init.data.*)
 
         /* Place the sections that contain the Limine requests as part of the .data */
         /* output section. */

@@ -424,6 +424,10 @@ fn network_zero_features(dev &C.net_device) i32 {
 		dev.mtu = 1500
 		dev.min_mtu = 1500
 		dev.max_mtu = 1500
+		// inet owns software multicast membership; this bridge has no
+		// per-group address notifications. Admit multicast for IPv6 ND
+		// and joined groups, leaving destination filtering to inet.
+		dev.flags |= u32(0x200) // IFF_ALLMULTI
 	}
 	return 0
 }
