@@ -88,5 +88,9 @@ pub fn network_folio_put(folio &C.folio) {
 
 @[export: 'vinix_linuxkpi_page_to_pfn']
 pub fn network_page_to_pfn(page &C.vnm_const_page) uint {
-	network_page_without_owner()
+	// The freestanding module generator can omit a callee's noreturn
+	// attribute. Preserve nonreturning control flow in this ABI body too.
+	for {
+		network_page_without_owner()
+	}
 }
