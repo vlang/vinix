@@ -97,7 +97,10 @@ pub fn allocate_managed_vector(handler voidptr) ?vectorpool.Lease {
 	// Use the explicitly sized integer view: assembly reads an aligned 64-bit
 	// entry, and the publication must not tear or race an interrupt thunk.
 	unsafe {
-		katomic.store(mut &u64(&interrupt_table[lease.vector]), u64(handler))
+		// Keep a named scalar pointer: a cast in a mutable call argument can
+		// make the pinned V compiler pass a temporary instead of this slot.
+		mut entry := &u64(&interrupt_table[lease.vector])
+		katomic.store(mut entry, u64(handler))
 	}
 	return lease
 }

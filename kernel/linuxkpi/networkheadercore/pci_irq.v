@@ -135,7 +135,13 @@ pub fn pci_disable_msi(device &C.pci_dev) {
 	slot := pci_acquire(voidptr(device)) or { C.WARN_ON_ONCE(true); return }
 	defer { pci_put(slot) }
 	status := pci_release_msi(slot)
-	if status != 0 { pci_record_error(slot, status); pci_poison_dma(slot); C.WARN_ON_ONCE(true) }
+	if status != 0 {
+		pci_probe_failure((u32(slot.bus.number) << 8) | slot.device.devfn,
+			slot.token, c'msi-release', status)
+		pci_record_error(slot, status)
+		pci_poison_dma(slot)
+		C.WARN_ON_ONCE(true)
+	}
 
 	}
 }
