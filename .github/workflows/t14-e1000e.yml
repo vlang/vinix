@@ -22,7 +22,14 @@ jobs:
           persist-credentials: false
       - name: Install build dependencies
         run: sudo apt-get update && sudo apt-get install -y clang lld llvm gcc make git curl libarchive-dev pkg-config libgc-dev libcurl4-openssl-dev
+      - name: Restore pinned V host tools
+        id: v_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/vinix-t14-v
+          key: t14-v-ubuntu24-amd64-04d4a6a894db001a81c832b1625773dc1f336116-fddda833f11a3b8d3d09ccd20bc16b2a3e0acf6a-gc1
       - name: Bootstrap matching pinned V compiler
+        if: steps.v_cache.outputs.cache-hit != 'true'
         env:
           VFLAGS: ''
         shell: bash
@@ -40,14 +47,23 @@ jobs:
           CC=clang make -C /tmp/vinix-t14-v local=1 VEXE=/tmp/vinix-t14-v/v
           /tmp/vinix-t14-v/v version
       - name: Build pinned host garbage collector
+        if: steps.v_cache.outputs.cache-hit != 'true'
         env:
           VFLAGS: ''
         shell: bash
         run: |
-          /tmp/vinix-t14-v/v -cc clang -d use_bundled_libgc -o "$RUNNER_TEMP/vinix-policy-host" tools/git-source-policy.v
+          clang -O2 -pthread -DGC_THREADS=1 -DTHREAD_LOCAL_ALLOC=1 -DGC_BUILTIN_ATOMIC=1 -DALL_INTERIOR_POINTERS=1 -DUSE_MMAP=1 -DUSE_MUNMAP=1 -DHANDLE_FORK=1 -I /tmp/vinix-t14-v/thirdparty/libgc/include -c /tmp/vinix-t14-v/thirdparty/libgc/gc.c -o "$RUNNER_TEMP/vinix-host-gc.o"
           mkdir -p /tmp/vinix-t14-v/thirdparty/tcc/lib
-          ar rcs /tmp/vinix-t14-v/thirdparty/tcc/lib/libgc.a /tmp/vinix-t14-v/thirdparty/libgc/gc.o
+          ar rcs /tmp/vinix-t14-v/thirdparty/tcc/lib/libgc.a "$RUNNER_TEMP/vinix-host-gc.o"
+          /tmp/vinix-t14-v/v -cc clang -o "$RUNNER_TEMP/vinix-policy-host" tools/git-source-policy.v
+      - name: Save pinned V host tools
+        if: steps.v_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/vinix-t14-v
+          key: t14-v-ubuntu24-amd64-04d4a6a894db001a81c832b1625773dc1f336116-fddda833f11a3b8d3d09ccd20bc16b2a3e0acf6a-gc1
       - name: Check outgoing source policy
+        if: ${{ !cancelled() }}
         run: /tmp/vinix-t14-v/v -cc clang -gc none run tools/git-source-policy.v 56a54feefb205d09d8a2524acbf0769b92f8ae34 HEAD
       - name: Exercise MSI transaction failures
         if: ${{ !cancelled() }}
@@ -70,6 +86,14 @@ jobs:
         id: audit_controller
         if: ${{ !cancelled() }}
         run: /tmp/vinix-t14-v/v -cc clang -gc none -o /tmp/vinix-e1000e-audit tests/linuxkpi/audit_e1000e.v
+      - name: Compile Ethernet build and guest tooling
+        id: ethernet_tools
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          /tmp/vinix-t14-v/v -cc clang -gc none -o /tmp/vinix-e1000e-source tests/linuxkpi/e1000e_source.v
+          /tmp/vinix-t14-v/v -cc clang -gc none -o /tmp/vinix-e1000e-source-check tests/linuxkpi/e1000e_source_check.v
+          /tmp/vinix-t14-v/v -cc clang -gc none -o /tmp/vinix-e1000e-vm tests/linuxkpi/e1000e_vm.v
       - name: Fetch pinned kernel dependencies
         id: dependencies
         if: ${{ !cancelled() }}
@@ -78,6 +102,15 @@ jobs:
         id: upstream
         if: ${{ !cancelled() }}
         run: /tmp/vinix-t14-v/v -cc clang -gc none run tests/linuxkpi/upstream_source.v fetch
+      - name: Exercise authenticated Ethernet input ownership
+        if: ${{ !cancelled() && steps.ethernet_tools.outcome == 'success' && steps.upstream.outcome == 'success' }}
+        run: /tmp/vinix-e1000e-source-check /tmp/vinix-e1000e-source third_party/linux-i915/linux-6.6.157 third_party/linux-i915/linux-6.6.157.tar.xz "$RUNNER_TEMP/e1000e-source-check"
+      - name: Compile Ethernet guest payload
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        shell: bash
+        run: |
+          /tmp/vinix-t14-v/v -cc clang -gc none run tests/linuxkpi/generate_module.v tests/linuxkpi/e1000efixture "$RUNNER_TEMP/e1000e-guest.c" --arch amd64 -d nofloat
+          clang --target=x86_64-linux-musl -std=gnu11 -O2 -nostdlib -ffreestanding -fno-stack-protector -fno-pie -I kernel/c -isystem kernel/freestnd-c-hdrs -static -fuse-ld=lld -Wl,-e,_start -Wl,--build-id=none "$RUNNER_TEMP/e1000e-guest.c" tests/linuxkpi/initfixture/entry.S -o "$RUNNER_TEMP/e1000e-guest"
       - name: Audit unchanged e1000e units
         if: ${{ !cancelled() && steps.audit_controller.outcome == 'success' && steps.upstream.outcome == 'success' && steps.dependencies.outcome == 'success' }}
         run: /tmp/vinix-e1000e-audit --state-dir "$RUNNER_TEMP/e1000e-audit"
@@ -97,6 +130,7 @@ jobs:
           if test -d "$RUNNER_TEMP/e1000e-audit"; then
             for log in "$RUNNER_TEMP/e1000e-audit/"*.log; do
               if test -f "$log"; then
+                head -n 45 "$log"
                 tail -n 70 "$log"
               fi
             done

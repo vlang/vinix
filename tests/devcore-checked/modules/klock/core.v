@@ -5,11 +5,11 @@ pub struct Lock {
 mut:
 	held bool
 }
-pub fn (mut lock Lock) acquire() {
-	assert !lock.held
-	lock.held = true
+pub fn (mut guard Lock) acquire() {
+	assert !guard.held
+	guard.held = true
 }
-pub fn (mut lock Lock) release() {
-	assert lock.held
-	lock.held = false
+pub fn (mut guard Lock) release() {
+	assert guard.held
+	guard.held = false
 }

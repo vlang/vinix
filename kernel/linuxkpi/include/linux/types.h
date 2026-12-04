@@ -49,6 +49,7 @@ typedef __kernel_uid32_t uid_t;
 typedef __kernel_gid32_t gid_t;
 typedef __kernel_mode_t mode_t;
 typedef __kernel_off_t off_t;
+typedef __kernel_ulong_t ino_t;
 typedef u64 blkcnt_t;
 #endif
 struct callback_head {

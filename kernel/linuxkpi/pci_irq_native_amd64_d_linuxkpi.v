@@ -457,3 +457,27 @@ fn pci_msi_release(handle u64) i32 {
 	}
 	return pci_irq_discard_slot(mut slot)
 }
+
+// Revoke a callback after a failed hardware stop. The permanent dispatcher and
+// vector remain owned; release still requires verified config restoration.
+// A failed wait changes no callback ownership: the caller must not destroy it.
+@[export: 'vinix_linuxkpi_pci_msi_quarantine_detach']
+fn pci_msi_quarantine_detach(handle u64, dev_id voidptr, timeout_ns u64) i32 {
+	if !smp_boot_context() { return pci_irq_deadlock }
+	if timeout_ns > pci_irq_max_wait_ns { return pci_irq_invalid }
+	pci_irq_lock.acquire()
+	mut slot := pci_irq_lookup(handle) or {
+		pci_irq_lock.release()
+		return pci_irq_invalid
+	}
+	if slot.busy { pci_irq_lock.release(); return pci_irq_busy }
+	if !slot.registered || slot.dev_id != dev_id {
+		pci_irq_lock.release()
+		return pci_irq_invalid
+	}
+	slot.accepting = false
+	slot.busy = true
+	slot.detaching = true
+	pci_irq_lock.release()
+	return pci_irq_wait(handle, timeout_ns, true)
+}

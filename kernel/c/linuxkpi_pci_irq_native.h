@@ -32,4 +32,7 @@ int32_t vinix_linuxkpi_pci_msi_free_irq(uint64_t handle, void *dev_id,
 /* Requires a detached callback. Restores config, then releases the lease. */
 int32_t vinix_linuxkpi_pci_msi_release(uint64_t handle);
 
+/* Zero revokes dev_id after failed hardware stop; vector ownership remains.
+ * Caller poisons DMA before allowing destructive Linux unwind. */
+int32_t vinix_linuxkpi_pci_msi_quarantine_detach(uint64_t, void *, uint64_t);
 #endif
