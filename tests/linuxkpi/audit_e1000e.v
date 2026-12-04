@@ -11,6 +11,9 @@ import os
 const driver = 'drivers/net/ethernet/intel/e1000e/'
 const units = ['82571.c', 'ich8lan.c', '80003es2lan.c', 'mac.c', 'manage.c',
 	'nvm.c', 'phy.c', 'param.c', 'ethtool.c', 'netdev.c', 'ptp.c']
+const runtime_helpers = ['kernel/time/timecounter.c', 'lib/hexdump.c']
+const helper_exports = ['timecounter_init', 'timecounter_read', 'timecounter_cyc2time',
+	'print_hex_dump', 'hex_dump_to_buffer']
 const local_headers = ['80003es2lan.h', '82571.h', 'defines.h', 'e1000.h',
 	'e1000e_trace.h', 'hw.h', 'ich8lan.h', 'mac.h', 'manage.h', 'nvm.h',
 	'phy.h', 'regs.h']
@@ -177,7 +180,9 @@ fn audit_network_facade(state string, kernel string, compiler []string,
 		'pci_disable_device', 'pci_request_selected_regions', 'pci_release_selected_regions',
 		'pci_read_config_word', 'pci_write_config_word', 'pci_set_master', 'pci_clear_master',
 		'pci_enable_msi', 'pci_disable_msi', 'request_threaded_irq', 'free_irq',
-		'synchronize_irq', 'disable_irq_nosync', 'disable_irq', 'enable_irq']
+		'synchronize_irq', 'disable_irq_nosync', 'disable_irq', 'enable_irq',
+		'vmalloc', 'vzalloc', 'vfree', '__alloc_pages', '__folio_put',
+		'vinix_linuxkpi_page_to_pfn', 'ioremap', 'iounmap']
 	missing := required.filter(it !in exports)
 	imports := imported_symbols(symbols.stdout)
 	allocator_imports := hosttest.allocation_symbols(imports.join('\n'))
@@ -202,18 +207,19 @@ struct DriverAudit {
 	completed bool
 }
 
-fn audit_driver_profile(state string, compiler []string, flags []string,
-	nm []string, linker []string, prefix string, label string) !DriverAudit {
+fn audit_source_profile(state string, compiler []string, flags []string,
+	nm []string, linker []string, prefix string, label string,
+	sources []string, required_exports []string) !DriverAudit {
 	mut rows := []json2.Any{}
 	mut objects := []string{}
 	mut compiled := 0
 	mut inventory_failed := false
-	for unit in units {
-		name := unit.all_before_last('.')
+	for source in sources {
+		name := os.file_name(source).all_before_last('.')
 		object := os.join_path(state, prefix + name + '.o')
 		log := os.join_path(state, prefix + name + '.log')
 		mut row := {
-			'source': json2.Any(driver + unit)
+			'source': json2.Any(source)
 			'compiled': json2.Any(false)
 			'log': json2.Any(prefix + name + '.log')
 		}
@@ -221,7 +227,7 @@ fn audit_driver_profile(state string, compiler []string, flags []string,
 			'-DKBUILD_MODNAME="e1000e"', '-D__KBUILD_MODNAME=kmod_e1000e',
 			'-DKBUILD_MODFILE="drivers/net/ethernet/intel/e1000e/e1000e"',
 			'-ferror-limit=0', '-MD', '-MF', os.join_path(state, prefix + name + '.d'),
-			'-c', os.join_path(state, driver, unit), '-o', object]
+			'-c', os.join_path(state, source), '-o', object]
 		if result := hosttest.capture(args, log, 120, os.environ()) {
 			row['exit_code'] = json2.Any(result.code)
 			if result.code == 0 {
@@ -242,36 +248,49 @@ fn audit_driver_profile(state string, compiler []string, flags []string,
 					inventory_failed = true
 					row['symbols_error'] = json2.Any(err.msg())
 				}
-				println('${label} COMPILED ${unit}')
+				println('${label} COMPILED ${source}')
 			} else {
 				diagnostics := result.stderr.split_into_lines().filter(it.contains('error:'))
 				first := diagnostics[0] or { 'see ${log}' }
 				row['first_error'] = json2.Any(first)
-				println('${label} FAILED ${unit}: ${first}')
+				println('${label} FAILED ${source}: ${first}')
 				for diagnostic in diagnostics { eprintln(diagnostic) }
 			}
 		} else {
 			row['tool_error'] = json2.Any(err.msg())
-			println('${label} FAILED ${unit}: ${err.msg()}')
+			println('${label} FAILED ${source}: ${err.msg()}')
 		}
 		rows << json2.Any(row)
 	}
 
 	mut combined := map[string]json2.Any{}
-	combined['attempted'] = json2.Any(compiled == units.len)
-	if compiled == units.len {
+	combined['attempted'] = json2.Any(compiled == sources.len)
+	if compiled == sources.len {
 		object := os.join_path(state, prefix + 'e1000e.o')
 		if result := hosttest.capture([...linker, '-m', 'elf_x86_64', '-r', '-o',
 			object, ...objects], os.join_path(state, prefix + 'driver-link.log'), 120, os.environ()) {
 			combined['exit_code'] = json2.Any(result.code)
 			if result.code == 0 {
 				combined['object_sha256'] = json2.Any(hosttest.file_digest(object)!)
-				if symbols := hosttest.capture([...nm, '--undefined-only', object],
+				if symbols := hosttest.capture([...nm, object],
 					os.join_path(state, prefix + 'driver-undefined.log'), 120, os.environ()) {
 					combined['symbols_exit_code'] = json2.Any(symbols.code)
 					if symbols.code == 0 {
 						imports := imported_symbols(symbols.stdout)
 						combined['external_imports'] = json2.Any(hosttest.strings(imports))
+						mut exports := []string{}
+						for line in symbols.stdout.split_into_lines() {
+							fields := line.fields()
+							if fields.len >= 2 && fields[fields.len - 2] == 'T' {
+								exports << fields.last()
+							}
+						}
+						missing := required_exports.filter(it !in exports)
+						combined['missing_exports'] = json2.Any(hosttest.strings(missing))
+						if missing.len != 0 {
+							inventory_failed = true
+							println('${label} FAILED required exports: ' + missing.join(', '))
+						}
 						println('${label} combined driver has ${imports.len} external imports; kernel link and runtime are untested')
 						if label == 'RUNTIME' { for symbol in imports { println('RUNTIME IMPORT ' + symbol) } }
 					} else {
@@ -290,7 +309,7 @@ fn audit_driver_profile(state string, compiler []string, flags []string,
 		}
 	}
 
-	return DriverAudit{rows, combined, compiled, compiled == units.len && !inventory_failed}
+	return DriverAudit{rows, combined, compiled, compiled == sources.len && !inventory_failed}
 }
 
 fn run(keep string) !int {
@@ -314,6 +333,7 @@ fn run(keep string) !int {
 	mut files := [driver + 'Makefile', 'drivers/net/ethernet/intel/Kconfig']
 	files << units.map(driver + it)
 	files << local_headers.map(driver + it)
+	files << runtime_helpers
 	members := hosttest.archive_members(archive, files.map(prefix + it))!
 	mut input_hashes := map[string]string{}
 	for file in files {
@@ -392,9 +412,15 @@ fn run(keep string) !int {
 
 	facade := audit_network_facade(state, kernel, compiler, flags, nm)!
 
-	inventory := audit_driver_profile(state, compiler, flags, nm, linker, '', 'INVENTORY')!
+	inventory := audit_source_profile(state, compiler, flags, nm, linker, '', 'INVENTORY',
+		units.map(driver + it), []string{})!
 	runtime_flags := e1000e_runtime_flags(flags)
-	runtime := audit_driver_profile(state, compiler, runtime_flags, nm, linker, 'runtime-', 'RUNTIME')!
+	runtime := audit_source_profile(state, compiler, runtime_flags, nm, linker, 'runtime-', 'RUNTIME',
+		units.map(driver + it), []string{})!
+	// Helpers use the same runtime configuration. Require the real entry points
+	// as well as compilation: CONFIG_PRINTK controls print_hex_dump itself.
+	helpers := audit_source_profile(state, compiler, runtime_flags, nm, linker, 'helper-', 'HELPERS',
+		runtime_helpers, helper_exports)!
 
 	for file, expected in input_hashes {
 		if hosttest.file_digest(os.join_path(state, file))! != expected {
@@ -404,7 +430,7 @@ fn run(keep string) !int {
 	// Detect modification of the shared import too; do not report results
 	// from an unauthenticated mixture of source/header revisions.
 	hosttest.verify_upstream(linux, pin)!
-	ok := inventory.completed && runtime.completed && facade.completed
+	ok := inventory.completed && runtime.completed && facade.completed && helpers.completed
 	hosttest.write_json(os.join_path(state, 'audit.json'), json2.Any({
 		'format': json2.Any(1)
 		'scope': json2.Any('unchanged e1000e compilation and external-import inventory')
@@ -422,6 +448,14 @@ fn run(keep string) !int {
 		'packet_io_tested': json2.Any(false)
 		'i219_hardware_tested': json2.Any(false)
 		'network_facade': json2.Any(facade.metadata)
+		'runtime_helpers': json2.Any({
+			'compiled_units': json2.Any(helpers.compiled)
+			'total_units': json2.Any(runtime_helpers.len)
+			'required_exports': json2.Any(hosttest.strings(helper_exports))
+			'compilation_and_inventory_completed': json2.Any(helpers.completed)
+			'units': json2.Any(helpers.rows)
+			'helper_link': json2.Any(helpers.combined)
+		})
 		'runtime_driver': json2.Any({
 			'profile': json2.Any('kernel/linuxkpi/include/vinix/e1000e_profile.h')
 			'profile_sha256': json2.Any(hosttest.file_digest(kernel + '/linuxkpi/include/vinix/e1000e_profile.h')!)
@@ -436,6 +470,7 @@ fn run(keep string) !int {
 		'driver_link': json2.Any(inventory.combined)
 	}))!
 	println('Inventory compiled ${inventory.compiled}/${units.len}; runtime profile compiled ${runtime.compiled}/${units.len} unchanged ${release} e1000e units')
+	println('Runtime helper compilation and export inventory completed: ${helpers.completed} (${helpers.compiled}/${runtime_helpers.len} compiled)')
 	println('Compilation is not driver support: PCI registration, kernel linking, packet I/O and I219 hardware remain unqualified')
 	return if ok { 0 } else { 1 }
 }
