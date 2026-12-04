@@ -15,10 +15,13 @@ dwords on a 64-bit capability, including a zero high dword, and accesses
 message data as 16 bits. Configuration writes are read back and the PCI
 vendor/device identity is checked.
 
-MSI-X, legacy shared interrupts, threaded interrupts, affinity changes and
-nonzero request flags return an unsupported error. The bridge must not report
-those facilities as working. It may select single MSI only after unsupported
-choices have left no retained ownership.
+The single-MSI allocation entry does not allocate MSI-X groups. The e1000e
+binding uses the separate bounded group allocator in
+`kernel/linuxkpi/pci_msix_native_amd64_d_linuxkpi.v`, described in
+[the e1000e integration](e1000e.md#interrupt-modes-in-the-vm-and-on-the-target).
+Legacy shared interrupts, threaded interrupts, affinity changes and nonzero
+request flags remain unsupported. The bridge may select single MSI after an
+unsuccessful alternative only when that attempt has left no retained ownership.
 
 INTx masking uses the native locked 16-bit COMMAND update, preserving PCI
 STATUS and unrelated COMMAND bits. The original INTx-disable bit is restored
@@ -140,10 +143,12 @@ Actual native IRQ lifecycle code with modeled PCI/CPU/scheduler dependencies:
 v run tests/linuxkpi-native-irq/run.v
 ```
 
-This fixture copies the production native IRQ adapter, MSI transaction core,
-capability walker and vector allocator unchanged. It injects configuration
-writes that fail before or after taking effect, verifies callback publication
-and drainage, and checks retained leases, late vectors and removed owners.
+This fixture copies the production native IRQ adapters, MSI and MSI-X
+transaction cores, capability walker and vector allocator unchanged. It
+injects configuration writes that fail before or after taking effect,
+verifies callback publication and drainage, and checks retained leases,
+late vectors and removed owners. MSI-X cases also exercise the production
+MMIO table path, sibling-vector independence and failed group restoration.
 It does not emulate the device or prove SMP interleavings.
 
 The checked device core also calls each driver's shutdown-completion guard
