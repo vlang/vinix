@@ -189,12 +189,24 @@ fn rebind_device(serial isize) bool {
 		if !find_bound_device(&name[0])
 			|| !check_device_attribute(&name[0], c'vendor', c'0x8086\n')
 			|| !check_device_attribute(&name[0], c'device', c'0x10d3\n')
-			|| !check_device_attribute(&name[0], c'state', c'bound\n') { return false }
-		if !write_device_control(c'/sys/bus/pci/drivers/e1000e-linux/unbind', &name[0])
-			|| !check_device_attribute(&name[0], c'state', c'unbound\n')
-			|| !check_device_attribute(&name[0], c'dma', c'domain: none\n') { return false }
+			|| !check_device_attribute(&name[0], c'state', c'bound\n') {
+			emit(serial, c'E1000E REBIND: failed to identify the bound test device\n')
+			return false
+		}
+		if !write_device_control(c'/sys/bus/pci/drivers/e1000e-linux/unbind', &name[0]) {
+			emit(serial, c'E1000E REBIND: checked unbind control failed\n')
+			return false
+		}
+		if !check_device_attribute(&name[0], c'state', c'unbound\n')
+			|| !check_device_attribute(&name[0], c'dma', c'domain: none\n') {
+			emit(serial, c'E1000E REBIND: unbound state or DMA release was not established\n')
+			return false
+		}
 		if !write_device_control(c'/sys/bus/pci/drivers/e1000e-linux/bind', &name[0])
-			|| !check_device_attribute(&name[0], c'state', c'bound\n') { return false }
+			|| !check_device_attribute(&name[0], c'state', c'bound\n') {
+			emit(serial, c'E1000E REBIND: fresh bind failed\n')
+			return false
+		}
 		emit(serial, c'E1000E REBIND: PASS checked unbind, DMA domain release and fresh probe\n')
 		return true
 	}
@@ -212,7 +224,10 @@ fn traffic(serial isize) bool {
 		}
 		syscall3(3, fd, 0, 0)
 		if !good { return false }
-		if cycle == 0 && !rebind_device(serial) { return false }
+		if cycle == 0 {
+			emit(serial, c'E1000E TCP: first connection verified 1048576 bytes each direction\n')
+			if !rebind_device(serial) { return false }
+		}
 	}
 	return true
 }

@@ -70,6 +70,9 @@ pub struct Handle {
 pub mut:
 	kernel_charge kbudget.Charge
 	l             klock.Lock
+	// Shared by dup/fork. Lazily created only for sleepable I/O backends;
+	// l still protects metadata, including publication of this owned gate.
+	io_gate       voidptr
 	resource      &resource.Resource = unsafe { nil }
  // The path resource stays alive across blocking/delegated opens and for
  // metadata through Handle.node, even when resource is a different device.
@@ -165,6 +168,7 @@ fn (mut this Handle) unref() {
 		return
 	}
 
+	this.destroy_io_gate()
 	kbudget.release(this.kernel_charge)
 	release_description_locks(this, false)
 	this.text_writer.release()
@@ -565,12 +569,10 @@ pub fn (mut this Handle) read(buf voidptr, count u64) ?i64 {
 		}
 		return ret
 	}
-	this.l.acquire()
-	defer {
-		this.l.release()
-	}
+	sleepable := this.io_enter()?
+	defer { this.io_leave(sleepable) }
 	start := u64(this.loc)
-	ret := this.resource.read(voidptr(this), buf, start, count) or { return none }
+	ret := this.io_read(sleepable, buf, start, count) or { return none }
 	if stat.isreg(this.resource.stat.mode) { proc.account_file_transfer(ret, false) }
 	this.loc += ret
 	if ret > 0 && stat.isreg(this.resource.stat.mode) {
@@ -700,10 +702,8 @@ pub fn (mut this Handle) write(buf voidptr, count u64) ?i64 {
 	if stream_mode(this.resource.stat.mode) {
 		return this.resource.write(voidptr(this), buf, 0, count)
 	}
-	this.l.acquire()
-	defer {
-		this.l.release()
-	}
+	sleepable := this.io_enter()?
+	defer { this.io_leave(sleepable) }
 	// Recheck file policy for every operation, including descriptions opened
 	// before chattr sealed the inode. All write/writev/sendfile/splice paths
 	// pass through here; testing only at open lets an old FD bypass the seal.
@@ -720,17 +720,17 @@ pub fn (mut this Handle) write(buf voidptr, count u64) ?i64 {
 	mut ret := i64(0)
 	if this.flags & resource.o_append != 0 && stat.isreg(this.resource.stat.mode) {
 		limit := proc.soft_limit(proc.current_thread().process, proc.rlimit_fsize)
-		appended := resource.append_write(mut res, voidptr(this), buf, count, limit)?
+		appended := this.io_append(sleepable, buf, count, limit)?
 		ret = appended.written
 		this.loc = i64(appended.end)
 	} else {
 		allowed := limited_write_count(this.resource, u64(this.loc), count)?
-		ret = this.resource.write(voidptr(this), buf, u64(this.loc), allowed)?
+		ret = this.io_write(sleepable, buf, u64(this.loc), allowed)?
 		this.loc += ret
 	}
 	if stat.isreg(this.resource.stat.mode) { proc.account_file_transfer(ret, true) }
 	if this.flags & resource.o_dsync != 0 {
-		resource.sync_resource(mut res, voidptr(this)) or { return none }
+		this.io_sync(sleepable) or { return none }
 	}
 	return ret
 }
@@ -1239,17 +1239,17 @@ pub fn syscall_fsync(_ voidptr, fdnum int) (u64, u64) {
 	defer { fd.unref() }
 	mut handle := fd.handle
 	handle.mac_check(proc.mac_write) or { return errno.err, errno.get() }
-	handle.l.acquire()
-	defer { handle.l.release() }
 	if handle.flags & resource.o_path != 0 {
 		return errno.err, errno.ebadf
 	}
+	sleepable := handle.io_enter() or { return errno.err, errno.get() }
+	defer { handle.io_leave(sleepable) }
 	mut res := handle.resource
 	mode := res.stat.mode
 	if !stat.isreg(mode) && !stat.isdir(mode) && !stat.isblk(mode) {
 		return errno.err, errno.einval
 	}
-	resource.sync_resource(mut res, voidptr(handle)) or { return errno.err, errno.get() }
+	handle.io_sync(sleepable) or { return errno.err, errno.get() }
 	return 0, 0
 }
 
@@ -1337,14 +1337,14 @@ pub fn pread_pinned_descriptor(mut fd FD, buf voidptr, count u64, offset i64, to
 		return 0, 0
 	}
 	if !to_user {
-		handle.l.acquire()
-		read := handle.resource.read(voidptr(handle), buf, u64(offset), count) or {
-			handle.l.release()
+		sleepable := handle.io_enter() or { return errno.err, errno.get() }
+		read := handle.io_read(sleepable, buf, u64(offset), count) or {
+			handle.io_leave(sleepable)
 			return errno.err, errno.get()
 		}
 		if stat.isreg(mode) { proc.account_file_transfer(read, false) }
 		if read > 0 && stat.isreg(mode) { handle.sequential_read(u64(offset), u64(read)) }
-		handle.l.release()
+		handle.io_leave(sleepable)
 		return u64(read), 0
 	}
 	scratch := proc.reserve_kernel(.scratch, (if count < user_io_chunk { count } else { user_io_chunk }) * 2 + 128) or { return errno.err, errno.get() }
@@ -1357,15 +1357,18 @@ pub fn pread_pinned_descriptor(mut fd FD, buf voidptr, count u64, offset i64, to
 	mut done := u64(0)
 	for done < count {
 		chunk := if count - done < user_io_chunk { count - done } else { user_io_chunk }
-		handle.l.acquire()
-		read := handle.resource.read(voidptr(handle), buffer, u64(offset) + done, chunk) or {
-			handle.l.release()
+		sleepable := handle.io_enter() or {
+			if done != 0 { return done, 0 }
+			return errno.err, errno.get()
+		}
+		read := handle.io_read(sleepable, buffer, u64(offset) + done, chunk) or {
+			handle.io_leave(sleepable)
 			if done != 0 { return done, 0 }
 			return errno.err, errno.get()
 		}
 		if stat.isreg(mode) { proc.account_file_transfer(read, false) }
 		if read > 0 && stat.isreg(mode) { handle.sequential_read(u64(offset) + done, u64(read)) }
-		handle.l.release()
+		handle.io_leave(sleepable)
 		if read <= 0 { break }
 		if !usercopy.copy_to_user(u64(buf) + done, buffer, u64(read)) {
 			if done != 0 { return done, 0 }
@@ -1458,16 +1461,20 @@ fn pwrite_pinned(mut fd FD, buf voidptr, requested u64, offset i64, from_user bo
 			if done != 0 { return done, 0 }
 			return errno.err, errno.get()
 		}
-		handle.l.acquire()
+		sleepable := handle.io_enter() or {
+			security.end_user_device_write(block_token)
+			if done != 0 { return done, 0 }
+			return errno.err, errno.get()
+		}
 		data := if from_user { buffer } else { voidptr(address) }
-		written := res.write(voidptr(handle), data, u64(offset) + done, chunk) or {
-			handle.l.release()
+		written := handle.io_write(sleepable, data, u64(offset) + done, chunk) or {
+			handle.io_leave(sleepable)
 			security.end_user_device_write(block_token)
 			if done != 0 { return done, 0 }
 			return errno.err, errno.get()
 		}
 		if stat.isreg(mode) { proc.account_file_transfer(written, true) }
-		handle.l.release()
+		handle.io_leave(sleepable)
 		security.end_user_device_write(block_token)
 		if written <= 0 { break }
 		done += u64(written)

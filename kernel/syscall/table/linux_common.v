@@ -765,13 +765,11 @@ fn syscall_linux_sendfile(_ voidptr, out_fd int, in_fd int, offset_ptr u64, coun
 		sink.mac_check(proc.mac_write) or { return errno.err, errno.get() }
 		// Direct splice reaches the sink only after getting data. Probe the
 		// regular source at the selected position without advancing its cursor.
-		source.l.acquire()
-		defer {
-			source.l.release()
-		}
+		sleepable := source.io_enter() or { return errno.err, errno.get() }
+		defer { source.io_leave(sleepable) }
 		position := if positioned { input_offset } else { source.loc }
 		mut byte := u8(0)
-		got := source.resource.read(voidptr(source), unsafe { &byte }, u64(position), 1) or {
+		got := source.io_read(sleepable, unsafe { &byte }, u64(position), 1) or {
 			return errno.err, errno.get()
 		}
 		if got == 0 {

@@ -123,8 +123,13 @@ fn pci_native_remove(mut dev devcore.Device) bool {
 	foreign := binding.foreign
 	pci_native_lock.release()
 	if foreign != unsafe { nil } {
-		if pci_foreign_remove == unsafe { nil }
-			|| pci_foreign_remove(pci_foreign_context, foreign) != 0 { return false }
+		if pci_foreign_remove == unsafe { nil } { return false }
+		result := pci_foreign_remove(pci_foreign_context, foreign)
+		if result != 0 {
+			C.kprintf(c'linuxkpi: e1000e removal retained 0000:%02x:%02x.%u status=%d\n',
+				binding.bdf >> 8, (binding.bdf >> 3) & 31, binding.bdf & 7, result)
+			return false
+		}
 	}
 	pci_native_lock.acquire()
 	// Foreign cleanup has closed admission. Never call its completed

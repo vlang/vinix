@@ -2387,16 +2387,19 @@ pub fn seek_pinned_descriptor(fd &file.FD, offset i64, whence int) (u64, u64) {
 	if whence < seek_set || whence > seek_hole { return errno.err, errno.einval }
 	handle.mac_check(proc.mac_inspect) or { return errno.err, errno.get() }
 
-	handle.l.acquire()
-	defer {
-		handle.l.release()
-	}
+	sleepable := handle.io_enter() or { return errno.err, errno.get() }
+	defer { handle.io_leave(sleepable) }
 
 	mut backing := handle.resource
 	if mut backing is resource.SeekableResource {
 		seekable := resource.SeekableResource(backing)
 		stack_seekable := unsafe { &seekable }
-		result := stack_seekable.seek_offset(offset, whence) or { return errno.err, errno.get() }
+		if sleepable { handle.l.release() }
+		result := stack_seekable.seek_offset(offset, whence) or {
+			if sleepable { handle.l.acquire() }
+			return errno.err, errno.get()
+		}
+		if sleepable { handle.l.acquire() }
 		return result, 0
 	}
 

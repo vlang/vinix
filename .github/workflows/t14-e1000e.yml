@@ -91,6 +91,12 @@ jobs:
         env:
           VINIX_TEST_STATE: ${{ runner.temp }}/native-msi-lifecycle
         run: /tmp/vinix-t14-v/v -cc clang -gc none run tests/linuxkpi-native-irq/run.v
+      - name: Exercise sleepable sysfs callback ownership
+        if: ${{ !cancelled() }}
+        env:
+          VEXE: /tmp/vinix-t14-v/v
+          VINIX_TEST_STATE: ${{ runner.temp }}/file-sleepable-io
+        run: /tmp/vinix-t14-v/v -cc clang -gc none run tests/file-sleepable-io/run.v
       - name: Exercise checked device removal
         if: ${{ !cancelled() }}
         env:
@@ -173,7 +179,7 @@ jobs:
             ${{ runner.temp }}/e1000e-audit.tar.gz
             ${{ runner.temp }}/e1000e-audit.tar.gz.sha256
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 90
 
   native:
     runs-on: ubuntu-24.04
@@ -295,7 +301,7 @@ jobs:
             kernel/obj/blob.c
             kernel/obj/linuxkpi/networkheadercore.c
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 90
 
   arm64:
     runs-on: ubuntu-24.04

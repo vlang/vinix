@@ -334,6 +334,12 @@ fn read_transfer_offset(address u64) ?TransferOffset {
 }
 
 fn splice_file_offset(handle &file.Handle, offset TransferOffset, length u64) ?TransferOffset {
+	mut res := handle.resource
+	if offset.address == 0 && resource.sleepable_io(mut res) {
+		// Resolve a selected shared cursor only after the transfer owns its
+		// I/O gate, alongside read/write/lseek on the same description.
+		return TransferOffset{fixed: true}
+	}
 	position := if offset.address == 0 { handle.loc } else { offset.value }
 	if position < 0 || length > u64(0x7fffffffffffffff) - u64(position) {
 		return none
@@ -341,8 +347,30 @@ fn splice_file_offset(handle &file.Handle, offset TransferOffset, length u64) ?T
 	return TransferOffset{address: offset.address, value: position, fixed: true}
 }
 
+fn transfer_position(mut handle file.Handle, selected bool) i64 {
+	if selected { handle.l.acquire() }
+	position := handle.loc
+	if selected { handle.l.release() }
+	return position
+}
+
+fn selected_transfer_offset(mut handle file.Handle, offset TransferOffset, length u64) ?TransferOffset {
+	if offset.address != 0 { return offset }
+	position := transfer_position(mut handle, true)
+	if position < 0 || length > u64(0x7fffffffffffffff) - u64(position) { return none }
+	return if offset.fixed { TransferOffset{value: position, fixed: true} } else { offset }
+}
+
+fn transfer_advance(mut handle file.Handle, selected bool, fixed bool, start u64, count i64) {
+	if selected { handle.l.acquire() }
+	handle.loc = if fixed { i64(start) + count } else { handle.loc + count }
+	if selected { handle.l.release() }
+}
+
 // An explicit offset is written back instead of advancing the description.
-fn move_between(mut source file.FD, source_offset TransferOffset, mut sink file.FD, sink_offset TransferOffset, length u64, flags u32) (u64, u64) {
+fn move_between(mut source file.FD, requested_source_offset TransferOffset, mut sink file.FD, requested_sink_offset TransferOffset, length u64, flags u32) (u64, u64) {
+	mut source_offset := requested_source_offset
+	mut sink_offset := requested_sink_offset
 	if source_offset.value < 0 || sink_offset.value < 0
 		|| sink.handle.resource is resource.NoByteIOResource {
 		return errno.err, errno.einval
@@ -354,6 +382,32 @@ fn move_between(mut source file.FD, source_offset TransferOffset, mut sink file.
 	sink_handle.mac_check(proc.mac_write) or { return errno.err, errno.get() }
 	if length == 0 {
 		return 0, 0
+	}
+	// Only opted-in backends take these gates. Stable pointer order prevents
+	// opposite-direction transfers from deadlocking; dup aliases take one.
+	mut first := source_handle
+	mut second := sink_handle
+	if u64(voidptr(first)) > u64(voidptr(second)) {
+		first = sink_handle
+		second = source_handle
+	}
+	first_selected := first.io_gate_enter() or { return errno.err, errno.get() }
+	defer { first.io_gate_leave(first_selected) }
+	second_selected := if voidptr(first) == voidptr(second) { false } else {
+		second.io_gate_enter() or { return errno.err, errno.get() }
+	}
+	defer { second.io_gate_leave(second_selected) }
+	source_selected := if voidptr(source_handle) == voidptr(first) { first_selected } else { second_selected }
+	sink_selected := if voidptr(sink_handle) == voidptr(first) { first_selected } else { second_selected }
+	if source_selected {
+		source_offset = selected_transfer_offset(mut source_handle, source_offset, length) or {
+			return errno.err, errno.einval
+		}
+	}
+	if sink_selected {
+		sink_offset = selected_transfer_offset(mut sink_handle, sink_offset, length) or {
+			return errno.err, errno.einval
+		}
 	}
 	mut source_pipe := pipe_from_fd(source) or { unsafe { nil } }
 	mut sink_pipe := pipe_from_fd(sink) or { unsafe { nil } }
@@ -393,7 +447,7 @@ fn move_between(mut source file.FD, source_offset TransferOffset, mut sink file.
 		read_from := if source_offset.address != 0 || source_offset.fixed {
 			u64(source_offset.value) + moved
 		} else {
-			u64(source_handle.loc)
+			u64(transfer_position(mut source_handle, source_selected))
 		}
 		read_result := if source_pipe != unsafe { nil } {
 			source_pipe.read_with_mode(buffer, chunk, nonblocking || moved != 0)
@@ -417,7 +471,7 @@ fn move_between(mut source file.FD, source_offset TransferOffset, mut sink file.
 		write_to := if sink_offset.address != 0 || sink_offset.fixed {
 			u64(sink_offset.value) + moved
 		} else {
-			u64(sink_handle.loc)
+			u64(transfer_position(mut sink_handle, sink_selected))
 		}
 		put := sink_handle.resource.write(voidptr(sink_handle), buffer, write_to, u64(got)) or {
 			unsafe { free(buffer) }
@@ -436,10 +490,10 @@ fn move_between(mut source file.FD, source_offset TransferOffset, mut sink file.
 
 		// Only a side without an explicit offset advances its descriptor.
 		if source_offset.address == 0 {
-			source_handle.loc = if source_offset.fixed { i64(read_from) + put } else { source_handle.loc + put }
+			transfer_advance(mut source_handle, source_selected, source_offset.fixed, read_from, put)
 		}
 		if sink_offset.address == 0 {
-			sink_handle.loc = if sink_offset.fixed { i64(write_to) + put } else { sink_handle.loc + put }
+			transfer_advance(mut sink_handle, sink_selected, sink_offset.fixed, write_to, put)
 		}
 
 		moved += u64(put)

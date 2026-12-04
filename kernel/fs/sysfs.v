@@ -423,6 +423,10 @@ fn (mut this SysFSResource) poll_status(_access int) int {
 	return 0x145 // IN | OUT | RDNORM | WRNORM
 }
 
+fn (this &SysFSResource) sleepable_io() bool {
+	return this.kind == .attribute
+}
+
 fn (mut this SysFSResource) read(handle voidptr, buf voidptr, loc u64, count u64) ?i64 {
 	if stat.isdir(this.stat.mode) {
 		errno.set(errno.eisdir)

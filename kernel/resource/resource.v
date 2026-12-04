@@ -71,6 +71,27 @@ pub interface SeekableResource {
 	seek_offset(offset i64, whence int) ?u64
 }
 
+// Callback-backed attributes may wait for device work while serving byte I/O.
+// This immutable capability selects a sleepable per-description I/O gate;
+// ordinary files and streams keep their existing handle-lock contract.
+pub interface SleepableIOResource {
+	sleepable_io() bool
+}
+
+struct SleepableIOScratch {
+mut:
+	backend SleepableIOResource
+}
+
+pub fn sleepable_io(mut res Resource) bool {
+	if mut res is SleepableIOResource {
+		mut scratch := unsafe { &SleepableIOScratch(C.__builtin_alloca(sizeof(SleepableIOScratch))) }
+		unsafe { scratch.backend = SleepableIOResource(res) }
+		return scratch.backend.sleepable_io()
+	}
+	return false
+}
+
 // A descriptor can support mapping, ioctls or size queries without byte I/O.
 pub interface NoByteIOResource {
 	no_byte_io()
