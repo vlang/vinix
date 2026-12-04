@@ -15,5 +15,6 @@ int32_t vinix_linuxkpi_pci_native_info(uint64_t, uint32_t *, uint32_t *, uint32_
 int32_t vinix_linuxkpi_pci_native_read(uint64_t, uint32_t, uint32_t, uint32_t *);
 int32_t vinix_linuxkpi_pci_native_write(uint64_t, uint32_t, uint32_t, uint32_t);
 int32_t vinix_linuxkpi_pci_native_command(uint64_t, uint16_t, uint16_t);
+bool vinix_linuxkpi_pci_native_may_wait(void);
 void vinix_linuxkpi_pci_native_fatal(void);
 #endif

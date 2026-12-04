@@ -29,6 +29,8 @@ typedef enum dma_data_direction vnd_direction;
 #undef timezone
 #undef u64
 #include "linuxkpi_network_dma_native.h"
+#include "stack_slots.h"
+#include "linuxkpi_v_primitives.h"
 _Static_assert(sizeof(vnd_dma_addr) == 8, "DMA address width");
 _Static_assert(sizeof(vnd_u64) == 8, "Linux mask width");
 _Static_assert(sizeof(vnd_direction) == 4, "Linux DMA direction width");
@@ -36,4 +38,5 @@ _Static_assert(sizeof(size_t) == 8 && sizeof(unsigned long) == 8, "x86 DMA word 
 int vinix_linuxkpi_dma_attach(struct device *, void *native_owner, uint64_t generation);
 int vinix_linuxkpi_dma_begin_close(struct device *);
 int vinix_linuxkpi_dma_finish_close(struct device *, bool hardware_quiesced);
+int vinix_linuxkpi_dma_quarantine(struct device *);
 #endif

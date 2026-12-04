@@ -15,13 +15,10 @@ struct C.vnd_u64 {}
 struct C.vnd_direction {}
 @[typedef]
 struct C.spinlock_t {}
-struct C.device {
-	dma_mask &C.vnd_u64
-	coherent_dma_mask C.vnd_u64
-}
 struct C.page {}
 
 fn C.memcpy(voidptr, voidptr, uint) voidptr
+fn C.vinix_stack_alloc(uint) voidptr
 fn C.vkp_spin_lock_irqsave(voidptr) uint
 fn C.vkp_spin_unlock_irqrestore(voidptr, uint)
 fn C.WARN_ON_ONCE(bool) bool
@@ -114,12 +111,12 @@ pub fn dma_attach(device &C.device, native_owner voidptr, generation u64) i32 {
 	mut flags := dma_enter()
 	mut index := -1
 	for i in 0 .. 8 {
-		if network_dma_devices[i].phase != .free
-			&& network_dma_devices[i].device == voidptr(device) {
+		entry := unsafe { &network_dma_devices[i] }
+		if entry.phase != .free && entry.device == voidptr(device) {
 			dma_leave(flags)
 			return -16
 		}
-		if index < 0 && network_dma_devices[i].phase == .free { index = i }
+		if index < 0 && entry.phase == .free { index = i }
 	}
 	if index < 0 { dma_leave(flags); return -28 }
 	mut slot := unsafe { &network_dma_devices[index] }
@@ -285,11 +282,14 @@ pub fn dma_alloc(device &C.device, bytes uint, handle &C.vnd_dma_addr,
 	}
 	slot := dma_acquire(device, true) or { return unsafe { nil } }
 	defer { dma_put(slot) }
-	mut bus := u64(0)
+	// A typed C output pointer can escape V's local-address analysis.
+	// This synchronous eight-byte result belongs on this calling stack.
+	bus := unsafe { &u64(C.vinix_stack_alloc(sizeof(u64))) }
+	unsafe { *bus = 0 }
 	cpu := C.vinix_linuxkpi_network_dma_alloc(slot.native, slot.generation, u64(bytes),
-		unsafe { &bus }, u64(attributes))
+		bus, u64(attributes))
 	if cpu != unsafe { nil } {
-		unsafe { C.memcpy(handle, &bus, 8) }
+		unsafe { C.memcpy(handle, bus, 8) }
 	}
 	return cpu
 }
@@ -310,8 +310,8 @@ pub fn dma_begin_close(device &C.device) i32 {
 	flags := dma_enter()
 	mut found := &DmaBinding(unsafe { nil })
 	for i in 0 .. 8 {
-		if network_dma_devices[i].device == voidptr(device)
-			&& network_dma_devices[i].phase in [.active, .closing] {
+		entry := unsafe { &network_dma_devices[i] }
+		if entry.device == voidptr(device) && entry.phase in [.active, .closing] {
 			found = unsafe { &network_dma_devices[i] }
 			break
 		}
@@ -334,8 +334,8 @@ pub fn dma_finish_close(device &C.device, hardware_quiesced bool) i32 {
 	flags := dma_enter()
 	mut slot := &DmaBinding(unsafe { nil })
 	for i in 0 .. 8 {
-		if network_dma_devices[i].device == voidptr(device)
-			&& network_dma_devices[i].phase in [.closing, .quarantined] {
+		entry := unsafe { &network_dma_devices[i] }
+		if entry.device == voidptr(device) && entry.phase in [.closing, .quarantined] {
 			slot = unsafe { &network_dma_devices[i] }
 			break
 		}

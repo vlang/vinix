@@ -128,6 +128,17 @@ fn pci_native_remove(mut dev devcore.Device) bool {
 	return true
 }
 
+// Native system sleep fails until original PM and platform power transitions exist.
+fn pci_native_suspend(mut dev devcore.Device) bool {
+	return false
+}
+fn pci_native_shutdown(mut dev devcore.Device) {
+	// Checked teardown fences MSI and bus mastering before releasing storage.
+	if !pci_native_remove(mut dev) {
+		lib.kpanic(unsafe { nil }, c'linuxkpi: PCI shutdown could not quiesce device')
+	}
+}
+
 // This profile admits one built-in Linux PCI driver; its native registration
 // record is permanent. Original records are retained on every failed cleanup.
 @[export: 'vinix_linuxkpi_pci_native_register']
@@ -160,6 +171,9 @@ fn pci_native_register(context voidptr, matches voidptr, probe voidptr, remove v
 			matches: pci_native_matches
 			probe: pci_native_probe
 			remove_checked: pci_native_remove
+			suspend: pci_native_suspend
+			shutdown: pci_native_shutdown
+			shutdown_complete: pci_native_shutdown_complete
 		}) or {
 			pci_foreign_active = false
 			pci_foreign_context = unsafe { nil }
@@ -281,5 +295,17 @@ fn pci_native_command(handle u64, clear u16, set u16) i32 {
 @[noreturn]
 @[export: 'vinix_linuxkpi_pci_native_fatal']
 fn pci_native_fatal() {
-	lib.kpanic(unsafe { nil }, c'linuxkpi: IRQ callback failed to quiesce; unsafe driver unwind stopped')
+	lib.kpanic(unsafe { nil }, c'linuxkpi: ownership could not quiesce; unsafe driver unwind stopped')
+}
+
+@[export: 'vinix_linuxkpi_pci_native_may_wait']
+fn pci_native_may_wait() bool { return smp_boot_context() }
+
+fn pci_native_shutdown_complete() bool {
+	pci_native_lock.acquire()
+	defer { pci_native_lock.release() }
+	for i in 0 .. 8 {
+		if pci_native_bindings[i].owner != unsafe { nil } { return false }
+	}
+	return true
 }

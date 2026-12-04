@@ -138,7 +138,7 @@ Those remain integration gates for the actual binding.
 
 ## Native port adapter
 
-kernel/linuxkpi/network_amd64_d_linuxkpi.v is enabled with LINUXKPI=1 and supplies the IRQ-safe gates, event-generation
+kernel/linuxkpi/network_amd64_d_linuxkpi.v supplies the IRQ-safe gates, event-generation
 waits, persistent bounded worker and 64-entry TX queue. inet owner 7 has its
 own weak send entry and starts with carrier down. Carrier publication, TX and
 NAPI run in worker context; lwIP's send callback only copies and queues its
@@ -194,5 +194,6 @@ the callback pin drops, even when there is no remaining work.
 The permanent worker and fixed backing are allocated/retained once per boot
 on first use, never once per packet or reconnect. Worker constructor failure
 is unwound and is retryable. The adapter exposes capability boundaries;
-original Linux skb/netdev construction and the e1000e binding still require
-their own verified facade before any controller may be enabled.
+the original Linux skb/netdev construction is in networkheadercore and needs
+its own genuine-header compilation and runtime validation before any
+controller may be enabled.

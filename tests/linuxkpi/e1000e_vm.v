@@ -13,6 +13,7 @@ import strconv
 import time
 
 const traffic_marker = 'E1000E TCP: PASS 2097152 bytes each direction across 2 connections'
+const rebind_marker = 'E1000E REBIND: PASS checked unbind, DMA domain release and fresh probe'
 const echo_marker = 'E1000E HOST: PASS 2097152 verified bytes echoed'
 
 fn echo_server() ! {
@@ -129,11 +130,11 @@ fn run_guest() ! {
 		agxhost.LinuxGuestNativeHooks{generate: network_fixture})!
 	if result != 0 { return error('Native LinuxKPI guest failed') }
 	serial := os.read_file(state + '/serial.log')!
-	if !serial.contains(traffic_marker) {
-		return error('Missing bidirectional TCP verification')
+	if !serial.contains(traffic_marker) || !serial.contains(rebind_marker) {
+		return error('Missing bidirectional TCP or checked driver rebind verification')
 	}
-	if !serial.contains('linuxkpi: unchanged e1000e bound 8086:10d3') {
-		return error('QEMU NIC was not bound by the unchanged Linux e1000e driver')
+	if serial.count('linuxkpi: unchanged e1000e bound 8086:10d3') != 2 {
+		return error('QEMU NIC must complete exactly two unchanged Linux e1000e probes')
 	}
 	if serial.contains('e1000: ready') {
 		return error('Native e1000 must not substitute for the Linux driver')
@@ -150,7 +151,7 @@ fn run_guest() ! {
 	if server.code != 0 || !server_log.contains(echo_marker) {
 		return error('Host TCP payload verification failed: ' + server_log)
 	}
-	println('Unchanged Linux e1000e QEMU traffic: PASS (2 MiB verified in each direction)')
+	println('Unchanged Linux e1000e QEMU traffic: PASS (2 MiB each direction, checked unbind and fresh probe)')
 	println('Physical I219 hardware is not emulated or qualified by this test')
 }
 

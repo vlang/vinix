@@ -5,6 +5,7 @@
 /* Use the actual upstream flag definitions, including their numeric values. */
 #include <linux/gfp_types.h>
 struct kmem_cache;
+struct list_lru;
 
 /* Linux 6.6.157 flag values. Disabled diagnostic/accounting facilities use
  * exactly the conditional definitions from that version; native caches
@@ -61,6 +62,8 @@ struct kmem_cache *kmem_cache_create(const char *, unsigned int, unsigned int,
 void kmem_cache_destroy(struct kmem_cache *);
 int kmem_cache_shrink(struct kmem_cache *);
 void *kmem_cache_alloc(struct kmem_cache *, gfp_t) __must_check;
+/* Original declaration: LRU allocation needs its own native owner. */
+void *kmem_cache_alloc_lru(struct kmem_cache *, struct list_lru *, gfp_t);
 void kmem_cache_free(struct kmem_cache *, void *);
 unsigned int kmem_cache_size(struct kmem_cache *);
 #define KMEM_CACHE(__struct, __flags) \

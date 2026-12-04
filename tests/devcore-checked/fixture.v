@@ -25,6 +25,10 @@ __global (
 	fixture_dma_blocks int
 	fixture_binding_live bool
 	fixture_checked_saw_binding bool
+	fixture_shutdown_calls int
+	fixture_guard_calls int
+	fixture_guard_after_shutdown int
+	fixture_shutdown_ready bool
 )
 
 fn publish_driver(_driver &Driver) {}
@@ -90,6 +94,10 @@ fn fixture_reset() {
 	fixture_dma_blocks = 0
 	fixture_binding_live = false
 	fixture_checked_saw_binding = false
+	fixture_shutdown_calls = 0
+	fixture_guard_calls = 0
+	fixture_guard_after_shutdown = 0
+	fixture_shutdown_ready = true
 }
 
 fn fixture_driver(checked bool) &Driver {
@@ -119,4 +127,11 @@ fn fixture_dispose_pin(mut dev Device) {
 		dev.sysfs_path.free()
 		free(dev)
 	}
+}
+
+fn fixture_shutdown(mut _dev Device) { fixture_shutdown_calls++ }
+fn fixture_shutdown_complete() bool {
+	fixture_guard_calls++
+	fixture_guard_after_shutdown = fixture_shutdown_calls
+	return fixture_shutdown_ready
 }

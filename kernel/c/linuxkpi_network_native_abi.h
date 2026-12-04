@@ -27,6 +27,7 @@ bool vinix_linuxkpi_network_close_begin(uint64_t);
 bool vinix_linuxkpi_network_tx_drain(uint64_t);
 bool vinix_linuxkpi_network_close_finish(uint64_t);
 bool vinix_linuxkpi_network_failed(uint64_t);
+bool vinix_linuxkpi_network_backing_drained(uint64_t);
 
 uint32_t vinix_linuxkpi_network_packet_capacity(void);
 void *vinix_linuxkpi_network_packet_allocate(uint64_t, uint32_t, uint32_t,

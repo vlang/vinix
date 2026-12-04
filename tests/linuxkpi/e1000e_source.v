@@ -129,6 +129,8 @@ fn prepare(output string, expected map[string][]u8, pin map[string]json2.Any) ! 
 		hashes[name] = json2.Any(checksum)
 	}
 	manifest := os.join_path(output, manifest_name)
+	// A dangling link reports exists=false; reject it before writing JSON.
+	if os.is_link(manifest) { return error('Symlinked e1000e manifest') }
 	if !os.exists(manifest) {
 		hosttest.write_json(manifest, json2.Any({
 			'format': json2.Any(1)

@@ -90,7 +90,7 @@ fn e1000e_runtime_flags(base []string) []string {
 	return flags
 }
 
-fn audit_network_dma_facade(state string, kernel string, compiler []string,
+fn audit_network_facade(state string, kernel string, compiler []string,
 	flags []string, nm []string) !FacadeAudit {
 	mut row := {
 		'attempted': json2.Any(true)
@@ -105,11 +105,11 @@ fn audit_network_dma_facade(state string, kernel string, compiler []string,
 	row['runtime_profile'] = json2.Any('kernel/linuxkpi/include/vinix/e1000e_profile.h')
 	row['runtime_profile_sha256'] = json2.Any(hosttest.file_digest(profile)!)
 	source := os.join_path(kernel, 'linuxkpi/networkheadercore')
-	generated := os.join_path(state, 'network-dma-facade.c')
-	generator_log := os.join_path(state, 'network-dma-facade-generate.log')
+	generated := os.join_path(state, 'network-facade.c')
+	generator_log := os.join_path(state, 'network-facade-generate.log')
 	if !os.is_dir(source) {
 		row['error'] = json2.Any('Missing networkheadercore source directory')
-		println('FAILED native DMA facade: missing source directory')
+		println('FAILED native Ethernet facade: missing source directory')
 		return FacadeAudit{row, false}
 	}
 	if result := hosttest.generate_module_capture(source, generated, 'amd64', ['nofloat']) {
@@ -119,14 +119,14 @@ fn audit_network_dma_facade(state string, kernel string, compiler []string,
 	} else {
 		os.write_file(generator_log, err.msg())!
 		row['generator_error'] = json2.Any(err.msg())
-		println('FAILED native DMA facade generation: see ' + generator_log)
+		println('FAILED native Ethernet facade generation: see ' + generator_log)
 		return FacadeAudit{row, false}
 	}
-	object := os.join_path(state, 'network-dma-facade.o')
-	log := os.join_path(state, 'network-dma-facade.log')
-	args := [...compiler, ...facade_flags, '-DKBUILD_BASENAME="network_dma"',
-		'-DKBUILD_MODNAME="vinix_network_dma"', '-D__KBUILD_MODNAME=kmod_vinix_network_dma',
-		'-Werror=return-type', '-MD', '-MF', os.join_path(state, 'network-dma-facade.d'),
+	object := os.join_path(state, 'network-facade.o')
+	log := os.join_path(state, 'network-facade.log')
+	args := [...compiler, ...facade_flags, '-DKBUILD_BASENAME="network"',
+		'-DKBUILD_MODNAME="vinix_network"', '-D__KBUILD_MODNAME=kmod_vinix_network',
+		'-Werror=return-type', '-ferror-limit=0', '-MD', '-MF', os.join_path(state, 'network-facade.d'),
 		'-c', generated, '-o', object]
 	if result := hosttest.capture(args, log, 120, os.environ()) {
 		row['exit_code'] = json2.Any(result.code)
@@ -134,17 +134,18 @@ fn audit_network_dma_facade(state string, kernel string, compiler []string,
 			diagnostics := result.stderr.split_into_lines().filter(it.contains('error:'))
 			first := diagnostics[0] or { 'see ' + log }
 			row['first_error'] = json2.Any(first)
-			println('FAILED native DMA facade: ' + first)
+			println('FAILED native Ethernet facade: ' + first)
+			for diagnostic in diagnostics { eprintln(diagnostic) }
 			return FacadeAudit{row, false}
 		}
 		row['compiled'] = json2.Any(true)
 		row['object_sha256'] = json2.Any(hosttest.file_digest(object)!)
 	} else {
 		row['tool_error'] = json2.Any(err.msg())
-		println('FAILED native DMA facade: ' + err.msg())
+		println('FAILED native Ethernet facade: ' + err.msg())
 		return FacadeAudit{row, false}
 	}
-	symbol_log := os.join_path(state, 'network-dma-facade-symbols.log')
+	symbol_log := os.join_path(state, 'network-facade-symbols.log')
 	symbols := hosttest.capture([...nm, object], symbol_log, 120, os.environ()) or {
 		row['symbols_error'] = json2.Any(err.msg())
 		return FacadeAudit{row, false}
@@ -162,7 +163,16 @@ fn audit_network_dma_facade(state string, kernel string, compiler []string,
 		'vinix_linuxkpi_dma_finish_close', 'dma_set_mask', 'dma_set_coherent_mask',
 		'dma_map_single_attrs', 'dma_map_page_attrs', 'dma_unmap_page_attrs',
 		'dma_sync_single_for_cpu', 'dma_sync_single_for_device', 'dma_alloc_attrs',
-		'dma_free_attrs']
+		'dma_free_attrs', 'vinix_linuxkpi_dma_quarantine',
+		'device_initialize', 'get_device', 'put_device',
+		'alloc_etherdev_mqs', 'alloc_netdev_mqs', 'register_netdev',
+		'unregister_netdev', 'free_netdev', 'eth_type_trans', '__netdev_alloc_skb',
+		'kfree_skb_reason', 'napi_gro_receive', 'netif_napi_add_weight',
+		'napi_enable', 'napi_disable', 'napi_schedule_prep', '__napi_schedule',
+		'napi_complete_done', 'vinix_linuxkpi_napi_synchronize', '__netif_napi_del',
+		'vinix_linuxkpi_network_device_activate', 'vinix_linuxkpi_network_device_quiesce',
+		'vinix_linuxkpi_network_device_drained', 'vinix_linuxkpi_network_device_released',
+		'vinix_linuxkpi_network_device_open_failed']
 	missing := required.filter(it !in exports)
 	imports := imported_symbols(symbols.stdout)
 	allocator_imports := hosttest.allocation_symbols(imports.join('\n'))
@@ -172,9 +182,9 @@ fn audit_network_dma_facade(state string, kernel string, compiler []string,
 	row['unowned_allocator_imports'] = json2.Any(allocator_imports)
 	row['abi_and_inventory_completed'] = json2.Any(ok)
 	println(if ok {
-		'COMPILED native DMA facade against original Linux declarations; runtime untested'
+		'COMPILED native Ethernet facade against original Linux declarations; runtime untested'
 	} else {
-		'FAILED native DMA facade export/allocation inventory: see ' + symbol_log
+		'FAILED native Ethernet facade export/allocation inventory: see ' + symbol_log
 	})
 	return FacadeAudit{row, ok}
 }
@@ -364,7 +374,7 @@ fn run(keep string) !int {
 	hosttest.generate_bounds(linux, archive, bounds, bounds + '.d', bounds + '.json',
 		compiler_text, flags)!
 
-	facade := audit_network_dma_facade(state, kernel, compiler, flags, nm)!
+	facade := audit_network_facade(state, kernel, compiler, flags, nm)!
 
 	inventory := audit_driver_profile(state, compiler, flags, nm, linker, '', 'INVENTORY')!
 	runtime_flags := e1000e_runtime_flags(flags)
@@ -395,7 +405,7 @@ fn run(keep string) !int {
 		'device_probe_tested': json2.Any(false)
 		'packet_io_tested': json2.Any(false)
 		'i219_hardware_tested': json2.Any(false)
-		'network_dma_facade': json2.Any(facade.metadata)
+		'network_facade': json2.Any(facade.metadata)
 		'runtime_driver': json2.Any({
 			'profile': json2.Any('kernel/linuxkpi/include/vinix/e1000e_profile.h')
 			'profile_sha256': json2.Any(hosttest.file_digest(kernel + '/linuxkpi/include/vinix/e1000e_profile.h')!)

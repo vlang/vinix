@@ -151,3 +151,54 @@ fn test_physical_removal_pins_failed_owner_and_parent_and_never_frees_on_retry()
 	fixture_dispose_pin(mut dev)
 	fixture_dispose_pin(mut parent)
 }
+
+fn test_shutdown_checks_failed_probe_owners_before_guard() {
+	fixture_reset()
+	fixture_probe_ok = false
+	fixture_release_ok = false
+	fixture_shutdown_ready = false
+	mut driver := fixture_driver(true)
+	driver.shutdown = fixture_shutdown
+	driver.shutdown_complete = fixture_shutdown_complete
+	mut dev := fixture_device()
+	assert dev.state == .failed
+	assert dev.cleanup_pending
+	assert !shutdown_quiesce_all()
+	assert fixture_shutdown_calls == 1
+	assert fixture_guard_calls == 1
+	assert fixture_guard_after_shutdown == 1
+	assert fixture_dma_releases == 0
+	fixture_release_ok = true
+	assert unbind(mut dev)
+	assert remove(mut dev)
+}
+
+fn test_shutdown_guard_sees_off_table_quarantined_owners() {
+	fixture_reset()
+	fixture_release_ok = false
+	fixture_shutdown_ready = false
+	mut driver := fixture_driver(true)
+	driver.shutdown = fixture_shutdown
+	driver.shutdown_complete = fixture_shutdown_complete
+	mut dev := fixture_device()
+	assert !remove(mut dev)
+	assert device_count() == 0
+	assert driver.bound == 0
+	assert !shutdown_quiesce_all()
+	assert fixture_shutdown_calls == 0
+	assert fixture_guard_calls == 1
+	assert fixture_dma_releases == 0
+	assert dev.driver_data == voidptr(0x1234)
+	fixture_dispose_pin(mut dev)
+}
+
+fn test_shutdown_without_new_guard_keeps_legacy_behavior() {
+	fixture_reset()
+	mut driver := fixture_driver(false)
+	driver.shutdown = fixture_shutdown
+	mut dev := fixture_device()
+	assert shutdown_quiesce_all()
+	assert fixture_shutdown_calls == 1
+	assert fixture_guard_calls == 0
+	assert remove(mut dev)
+}

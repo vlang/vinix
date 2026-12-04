@@ -80,6 +80,10 @@ pub mut:
 	suspend  fn (mut dev Device) bool  = unsafe { nil }
 	resume   fn (mut dev Device) bool  = unsafe { nil }
 	shutdown fn (mut dev Device)       = unsafe { nil }
+	// Called once after all device shutdown callbacks. A driver may retain
+	// failed or physically removed owners outside the visible device table.
+	// False refuses reset/power transition rather than abandoning live DMA.
+	shutdown_complete fn () bool = unsafe { nil }
 	reset    fn (mut dev Device) bool  = unsafe { nil }
 	// How many devices it has.
 	bound int
@@ -636,15 +640,31 @@ fn resume_from(first int) {
 	}
 }
 
-// Stop every bound device before the machine powers off or resets, last
-// added first. Nothing is unbound: there is no afterwards.
-pub fn shutdown_all() {
+// Stop visible owners, then ask each driver about any off-table ownership.
+// Keeping the checked part separate permits deterministic lifecycle tests;
+// the public shutdown boundary never returns when a guard rejects reset.
+fn shutdown_quiesce_all() bool {
 	gate_enter()
+	defer { gate_leave() }
 	for i := devcore_device_count - 1; i >= 0; i-- {
 		mut dev := devcore_devices[i]
-		if dev.state == .bound && dev.driver.shutdown != unsafe { nil } {
+		if dev.driver != unsafe { nil } && (dev.state == .bound || dev.cleanup_pending)
+			&& dev.driver.shutdown != unsafe { nil } {
 			dev.driver.shutdown(mut dev)
 		}
 	}
-	gate_leave()
+	mut complete := true
+	for i := devcore_driver_count - 1; i >= 0; i-- {
+		driver := &devcore_drivers[i]
+		if driver.shutdown_complete != unsafe { nil } && !driver.shutdown_complete() {
+			complete = false
+		}
+	}
+	return complete
+}
+
+pub fn shutdown_all() {
+	if !shutdown_quiesce_all() {
+		panic('devcore: driver retained ownership; unsafe system reset stopped')
+	}
 }

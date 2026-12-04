@@ -90,14 +90,14 @@ __global (
 )
 
 fn network_gate_enter(context voidptr) u64 {
-	mut lock := unsafe { &klock.Lock(context) }
-	lock.acquire()
+	mut gate_lock := unsafe { &klock.Lock(context) }
+	gate_lock.acquire()
 	return 0
 }
 
 fn network_gate_leave(context voidptr, _ u64) {
-	mut lock := unsafe { &klock.Lock(context) }
-	lock.release()
+	mut gate_lock := unsafe { &klock.Lock(context) }
+	gate_lock.release()
 }
 
 fn network_notify() {

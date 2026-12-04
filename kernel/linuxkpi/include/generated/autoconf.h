@@ -11,6 +11,8 @@
  * Native AMD/X86 encryption services remain disabled; their original absent
  * configuration supplies the zero SME/SEV masks used by page-table types. */
 #define CONFIG_ARCH_HAS_MEM_ENCRYPT 1
+/* Original x86 Kconfig selects its genuine special-PTE bit helpers. */
+#define CONFIG_ARCH_HAS_PTE_SPECIAL 1
 /* Exact x86 Kconfig selection avoids the generic duplicate frame helper.
  * FRAME_POINTER/HARDENED_USERCOPY remain disabled: this declares no native
  * Linux stack-bound validation service. */
