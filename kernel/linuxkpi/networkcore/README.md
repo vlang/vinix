@@ -135,3 +135,64 @@ requires live backing counts to return to zero each time.
 Host tests do not establish original Linux record compatibility, native
 IRQ/worker behavior, DMA correctness, QEMU traffic or physical I219 link.
 Those remain integration gates for the actual binding.
+
+## Native port adapter
+
+kernel/linuxkpi/network_amd64_d_linuxkpi.v is enabled with LINUXKPI=1 and supplies the IRQ-safe gates, event-generation
+waits, persistent bounded worker and 64-entry TX queue. inet owner 7 has its
+own weak send entry and starts with carrier down. Carrier publication, TX and
+NAPI run in worker context; lwIP's send callback only copies and queues its
+borrowed frame. No ndo callback runs with inet's network lock held.
+
+The declarations are in kernel/c/linuxkpi_network_native_abi.h. No original
+Linux record is passed by value. Handles are (epoch uint64, slot uint32,
+generation uint64). Callback wrappers preserve the original poll's int32 ABI.
+
+network_begin(ctx, create, ready, submit, discard, fence) returns the port
+epoch, or zero without taking ctx. These addresses have these contracts:
+
+- create(ctx, epoch, slot, generation, base, capacity, offset, length) returns
+  true after creating one original skb around the existing backing hold.
+  False leaves that hold native-owned and retains no original record.
+- ready(ctx) reads original queue/carrier/running state and permits submit
+  only while the original Linux TX queue permits it.
+- submit(ctx, epoch, slot, generation) returns true for NETDEV_TX_OK, false
+  for NETDEV_TX_BUSY. The same original record survives a BUSY retry.
+- discard(ctx, epoch, slot, generation) consumes the original queued skb;
+  its final destruction releases the backing through packet_release.
+- fence(ctx) stops hardware and IRQ delivery after a detected runtime
+  contract fault. It does not free context or call a blocking NAPI disable
+  from the polling worker.
+
+The original queue-wake path must call network_tx_wake(epoch). The worker
+checks ready before submit and blocks after BUSY until that notification.
+A notification during ready/submit is remembered, preventing a lost wake.
+A queue not yet converted to an original skb remains native-owned.
+
+Lifecycle control is serialized by the facade. Begin precedes original NAPI
+registration. Successful original probe and ndo_open precede network_attach.
+Carrier events can be recorded before attach but cannot start DHCP before it.
+To remove, call network_close_begin, network_tx_drain, original ndo_stop and
+NAPI removal, then network_close_finish before freeing the original net_device
+or callback context. Also drain the original driver's workqueues, timers,
+IRQ handlers and DMA owners according to its removal protocol. A false finish
+retains the context; it never fabricates completion. Faults close admissions
+and fence hardware while preserving resources for this teardown.
+
+packet_allocate returns the backing base and writes slot/generation outputs;
+kind 0 is TX, 1 is RX. packet_span sets linear geometry. packet_retain/release
+operate on native holds. packet_input takes and consumes its own temporary
+RX backing hold; its caller still consumes the original skb afterward.
+It receives the full Ethernet offset/length, including the MAC header.
+
+napi_add stores stable original-pointer poll/publication wrappers in a fixed
+ledger. The remaining napi_* exports map to their core names. disable and
+synchronize wait using native event generations and reject a wait from the
+polling worker itself. Normal completion wakes synchronize waiters after
+the callback pin drops, even when there is no remaining work.
+
+The permanent worker and fixed backing are allocated/retained once per boot
+on first use, never once per packet or reconnect. Worker constructor failure
+is unwound and is retryable. The adapter exposes capability boundaries;
+original Linux skb/netdev construction and the e1000e binding still require
+their own verified facade before any controller may be enabled.

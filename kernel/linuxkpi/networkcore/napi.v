@@ -376,7 +376,6 @@ pub fn (mut n NapiScheduler) dispatch_one() DispatchResult {
 	// remove and reuse cannot pass the running pin during the callback.
 	slot.running = false
 	mut kind := DispatchKind.polled
-	mut wake := false
 	if work < 0 || work > weight || (work < weight && !slot.completed)
 		|| (work == weight && slot.completed) {
 		slot.fault = true
@@ -392,10 +391,10 @@ pub fn (mut n NapiScheduler) dispatch_one() DispatchResult {
 			slot.queued = true
 		}
 	}
-	wake = slot.queued || (slot.state & napi_disable) != 0
 	n.gate.leave(n.gate.context, irq)
-	// Also wake a disable waiter after dropping the running pin.
-	if wake { n.wake.signal(n.wake.context) }
+	// Wake synchronize/disable waiters after dropping the callback pin, even
+	// when normal completion leaves no queued work and no DISABLE bit.
+	n.wake.signal(n.wake.context)
 	return DispatchResult{kind: kind, handle: handle, work: work}
 }
 
@@ -409,4 +408,11 @@ pub fn (mut n NapiScheduler) quiescent(h NapiHandle) bool {
 	if index < 0 { return false }
 	slot := unsafe { &n.slots[index] }
 	return !slot.running && !slot.queued && (slot.state & napi_sched) == 0
+}
+
+pub fn (mut n NapiScheduler) empty() bool {
+	if !n.initialized { return true }
+	irq := n.gate.enter(n.gate.context)
+	defer { n.gate.leave(n.gate.context, irq) }
+	return n.count == 0
 }

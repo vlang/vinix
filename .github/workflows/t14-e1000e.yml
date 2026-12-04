@@ -39,11 +39,27 @@ jobs:
           test "$(git -C /tmp/vinix-t14-v/vc rev-parse HEAD)" = fddda833f11a3b8d3d09ccd20bc16b2a3e0acf6a
           CC=clang make -C /tmp/vinix-t14-v local=1 VEXE=/tmp/vinix-t14-v/v
           /tmp/vinix-t14-v/v version
+      - name: Build pinned host garbage collector
+        env:
+          VFLAGS: ''
+        shell: bash
+        run: |
+          /tmp/vinix-t14-v/v -cc clang -d use_bundled_libgc -o "$RUNNER_TEMP/vinix-policy-host" tools/git-source-policy.v
+          mkdir -p /tmp/vinix-t14-v/thirdparty/tcc/lib
+          ar rcs /tmp/vinix-t14-v/thirdparty/tcc/lib/libgc.a /tmp/vinix-t14-v/thirdparty/libgc/gc.o
       - name: Check outgoing source policy
         run: /tmp/vinix-t14-v/v -cc clang -gc none run tools/git-source-policy.v 56a54feefb205d09d8a2524acbf0769b92f8ae34 HEAD
       - name: Exercise MSI transaction failures
         if: ${{ !cancelled() }}
         run: /tmp/vinix-t14-v/v -cc clang -gc none test kernel/linuxkpi/pcimsicore
+      - name: Exercise interrupt vector ownership
+        if: ${{ !cancelled() }}
+        run: /tmp/vinix-t14-v/v -cc clang -gc none test kernel/x86/idt/vectorpool
+      - name: Exercise checked device removal
+        if: ${{ !cancelled() }}
+        env:
+          VINIX_TEST_STATE: ${{ runner.temp }}/devcore-checked
+        run: /tmp/vinix-t14-v/v -cc clang -gc none run tests/devcore-checked/run.v
       - name: Exercise DMA ownership and teardown
         if: ${{ !cancelled() }}
         run: /tmp/vinix-t14-v/v -cc clang -gc none test kernel/linuxkpi/dmacore
@@ -68,6 +84,12 @@ jobs:
       - name: Build native x86 kernel with LinuxKPI
         if: ${{ !cancelled() && steps.upstream.outcome == 'success' && steps.dependencies.outcome == 'success' }}
         run: env -u VFLAGS make -C kernel -j2 ARCH=x86_64 CC=clang V=/tmp/vinix-t14-v/v LINUXKPI=1 LD_X86_64=ld.lld
+      - name: Build shared device core for ARM64
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        shell: bash
+        run: |
+          env -u VFLAGS make -C kernel clean
+          env -u VFLAGS make -C kernel -j2 ARCH=aarch64 CC=clang V=/tmp/vinix-t14-v/v
       - name: Show compiler diagnostics
         if: always()
         shell: bash

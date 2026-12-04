@@ -265,7 +265,7 @@ fn recover(mut dev Device, by_hand bool) {
 	dev.last_reset_ns = now
 	katomic.inc(mut &dev.resets)
 
-	if driver.reset != unsafe { nil } && driver.reset(mut dev) {
+	if !dev.cleanup_pending && driver.reset != unsafe { nil } && driver.reset(mut dev) {
 		C.kprintf(c'devcore: %.*s reset by %.*s\n', i32(dev.name.len), dev.name.str,
 			i32(driver.name.len), driver.name.str)
 		if dev.state == .failed {
@@ -275,12 +275,8 @@ fn recover(mut dev Device, by_hand bool) {
 		}
 		return
 	}
-	if driver.remove != unsafe { nil } && driver.probe != unsafe { nil } {
-		if dev.state == .bound {
-			unbind_locked(mut dev)
-		} else {
-			dev.state = .unbound
-		}
+	if (driver.remove != unsafe { nil } || driver.remove_checked != unsafe { nil })
+		&& driver.probe != unsafe { nil } && unbind_locked(mut dev) {
 		if bind_locked(mut dev, mut driver) {
 			C.kprintf(c'devcore: %.*s probed again by %.*s\n', i32(dev.name.len), dev.name.str,
 				i32(driver.name.len), driver.name.str)
@@ -294,8 +290,8 @@ fn recover(mut dev Device, by_hand bool) {
 // keeps it, marked failed, and is no longer asked to suspend it or shut it
 // down.
 fn give_up(mut dev Device) {
-	if dev.state == .bound {
-		if !unbind_locked(mut dev) {
+	if dev.driver != unsafe { nil } && (dev.state == .bound || dev.state == .failed) {
+		if dev.cleanup_pending || !unbind_locked(mut dev) {
 			unpublish_binding(dev)
 			if devcore_hooks.dma_block != unsafe { nil } {
 				devcore_hooks.dma_block(mut dev)

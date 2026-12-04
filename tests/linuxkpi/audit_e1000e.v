@@ -72,6 +72,99 @@ fn imported_symbols(output string) []string {
 	return imports
 }
 
+
+// Compile the V facade separately against the same genuine Linux profile.
+// Its public definitions meet the original prototypes through the included
+// contract. Verify exported symbols so an empty/stale object cannot pass.
+struct FacadeAudit {
+	metadata map[string]json2.Any
+	completed bool
+}
+
+fn audit_network_dma_facade(state string, kernel string, compiler []string,
+	flags []string, nm []string) !FacadeAudit {
+	mut row := {
+		'attempted': json2.Any(true)
+		'generated': json2.Any(false)
+		'compiled': json2.Any(false)
+		'abi_and_inventory_completed': json2.Any(false)
+		'runtime_tested': json2.Any(false)
+	}
+	source := os.join_path(kernel, 'linuxkpi/networkheadercore')
+	generated := os.join_path(state, 'network-dma-facade.c')
+	generator_log := os.join_path(state, 'network-dma-facade-generate.log')
+	if !os.is_dir(source) {
+		row['error'] = json2.Any('Missing networkheadercore source directory')
+		println('FAILED native DMA facade: missing source directory')
+		return FacadeAudit{row, false}
+	}
+	if result := hosttest.generate_module_capture(source, generated, 'amd64', ['nofloat']) {
+		os.write_file(generator_log, result.stdout + result.stderr)!
+		row['generated'] = json2.Any(true)
+		row['generated_sha256'] = json2.Any(hosttest.file_digest(generated)!)
+	} else {
+		os.write_file(generator_log, err.msg())!
+		row['generator_error'] = json2.Any(err.msg())
+		println('FAILED native DMA facade generation: see ' + generator_log)
+		return FacadeAudit{row, false}
+	}
+	object := os.join_path(state, 'network-dma-facade.o')
+	log := os.join_path(state, 'network-dma-facade.log')
+	args := [...compiler, ...flags, '-DKBUILD_BASENAME="network_dma"',
+		'-DKBUILD_MODNAME="vinix_network_dma"', '-D__KBUILD_MODNAME=kmod_vinix_network_dma',
+		'-Werror=return-type', '-MD', '-MF', os.join_path(state, 'network-dma-facade.d'),
+		'-c', generated, '-o', object]
+	if result := hosttest.capture(args, log, 120, os.environ()) {
+		row['exit_code'] = json2.Any(result.code)
+		if result.code != 0 {
+			diagnostics := result.stderr.split_into_lines().filter(it.contains('error:'))
+			first := diagnostics[0] or { 'see ' + log }
+			row['first_error'] = json2.Any(first)
+			println('FAILED native DMA facade: ' + first)
+			return FacadeAudit{row, false}
+		}
+		row['compiled'] = json2.Any(true)
+		row['object_sha256'] = json2.Any(hosttest.file_digest(object)!)
+	} else {
+		row['tool_error'] = json2.Any(err.msg())
+		println('FAILED native DMA facade: ' + err.msg())
+		return FacadeAudit{row, false}
+	}
+	symbol_log := os.join_path(state, 'network-dma-facade-symbols.log')
+	symbols := hosttest.capture([...nm, object], symbol_log, 120, os.environ()) or {
+		row['symbols_error'] = json2.Any(err.msg())
+		return FacadeAudit{row, false}
+	}
+	row['symbols_exit_code'] = json2.Any(symbols.code)
+	if symbols.code != 0 { return FacadeAudit{row, false} }
+	mut exports := []string{}
+	for line in symbols.stdout.split_into_lines() {
+		fields := line.fields()
+		if fields.len >= 2 && fields[fields.len - 2] == 'T' {
+			exports << fields.last()
+		}
+	}
+	required := ['vinix_linuxkpi_dma_attach', 'vinix_linuxkpi_dma_begin_close',
+		'vinix_linuxkpi_dma_finish_close', 'dma_set_mask', 'dma_set_coherent_mask',
+		'dma_map_single_attrs', 'dma_map_page_attrs', 'dma_unmap_page_attrs',
+		'dma_sync_single_for_cpu', 'dma_sync_single_for_device', 'dma_alloc_attrs',
+		'dma_free_attrs']
+	missing := required.filter(it !in exports)
+	imports := imported_symbols(symbols.stdout)
+	allocator_imports := hosttest.allocation_symbols(imports.join('\n'))
+	ok := missing.len == 0 && !allocator_imports
+	row['missing_exports'] = json2.Any(hosttest.strings(missing))
+	row['external_imports'] = json2.Any(hosttest.strings(imports))
+	row['unowned_allocator_imports'] = json2.Any(allocator_imports)
+	row['abi_and_inventory_completed'] = json2.Any(ok)
+	println(if ok {
+		'COMPILED native DMA facade against original Linux declarations; runtime untested'
+	} else {
+		'FAILED native DMA facade export/allocation inventory: see ' + symbol_log
+	})
+	return FacadeAudit{row, ok}
+}
+
 fn run(keep string) !int {
 	pin := hosttest.upstream_pin()!
 	release := 'linux-' + pin['version']!.str()
@@ -159,6 +252,8 @@ fn run(keep string) !int {
 	bounds := os.join_path(include, 'generated/bounds.h')
 	hosttest.generate_bounds(linux, archive, bounds, bounds + '.d', bounds + '.json',
 		compiler_text, flags)!
+
+	facade := audit_network_dma_facade(state, kernel, compiler, flags, nm)!
 
 	mut rows := []json2.Any{}
 	mut objects := []string{}
@@ -252,7 +347,7 @@ fn run(keep string) !int {
 	// Detect modification of the shared import too; do not report results
 	// from an unauthenticated mixture of source/header revisions.
 	hosttest.verify_upstream(linux, pin)!
-	ok := compiled == units.len && !inventory_failed
+	ok := compiled == units.len && !inventory_failed && facade.completed
 	hosttest.write_json(os.join_path(state, 'audit.json'), json2.Any({
 		'format': json2.Any(1)
 		'scope': json2.Any('unchanged e1000e compilation and external-import inventory')
@@ -269,6 +364,7 @@ fn run(keep string) !int {
 		'device_probe_tested': json2.Any(false)
 		'packet_io_tested': json2.Any(false)
 		'i219_hardware_tested': json2.Any(false)
+		'network_dma_facade': json2.Any(facade.metadata)
 		'units': json2.Any(rows)
 		'driver_link': json2.Any(combined)
 	}))!

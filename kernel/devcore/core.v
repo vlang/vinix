@@ -20,14 +20,15 @@
 // A driver is a table of function pointers, all optional but `probe`:
 //
 //	matches   whether it drives this device
-//	probe     take the device; false leaves it unbound
+//	probe     take the device; failed checked cleanup retains a failed owner
 //	remove    give it back: stop it, free what probe made
+//	remove_checked  fallible cleanup, including a probe that failed part way
 //	suspend   quiesce for system sleep, keeping what resume needs
 //	resume    bring it back after sleep
 //	shutdown  stop DMA and interrupts and flush, before power off or reset
 //	reset     recover a device that stopped answering
 //
-// A driver with no `remove` cannot be unbound, and says so in sysfs rather
+// A driver with neither removal callback cannot be unbound, and says so in sysfs rather
 // than pretending. A driver that was not written against this core still
 // records itself (claim()), so that the list of devices and drivers is the
 // truth about the machine either way.
@@ -40,6 +41,7 @@
 module devcore
 
 import acpisync
+import katomic
 import klock
 import pci
 
@@ -57,7 +59,7 @@ pub enum State {
 	// A driver has it.
 	bound
 	// A driver had it and gave up on it: it stopped answering and could not be
-	// reset. It stays listed, and can be bound again by hand.
+	// reset. It stays listed. A retained owner must be released before rebinding.
 	failed
 	// Taken out of the machine.
 	removed
@@ -70,6 +72,11 @@ pub mut:
 	matches  fn (dev &Device) bool     = unsafe { nil }
 	probe    fn (mut dev Device) bool  = unsafe { nil }
 	remove   fn (mut dev Device)       = unsafe { nil }
+	// Optional replacement for remove, also called after probe returns false.
+	// True means callbacks and DMA can no longer reach the driver's storage.
+	// False retains the driver_data, DMA domain and owning record for retry;
+	// cleanup must be safe for partial initialization and repeated calls.
+	remove_checked fn (mut dev Device) bool = unsafe { nil }
 	suspend  fn (mut dev Device) bool  = unsafe { nil }
 	resume   fn (mut dev Device) bool  = unsafe { nil }
 	shutdown fn (mut dev Device)       = unsafe { nil }
@@ -103,6 +110,9 @@ pub mut:
 	// The driver's own state for this device.
 	driver_data voidptr
 	state       State
+	// A checked cleanup could not establish safe release. Recovery must retry
+	// cleanup before resetting or probing partially destroyed driver state.
+	cleanup_pending bool
 
 	// Sleep. `suspended` is set between a successful suspend and its resume;
 	// a wakeup-capable device may end a system sleep when wakeup is enabled.
@@ -130,6 +140,33 @@ pub mut:
 	// Where it is under /sys/devices once published; owned.
 	sysfs_path string
 	published  bool
+mut:
+	// Atomic publication to IRQ paths that cannot take the sleeping binding
+	// gate. The plain state/cleanup_pending fields remain gate-protected.
+	lifetime_flags u32
+}
+
+const lifetime_cleanup = u32(1)
+const lifetime_removed = u32(2)
+
+// These accessors do not acquire the binding gate. The caller must already
+// own a reference whose lifetime is pinned by the driver binding.
+pub fn (dev &Device) has_been_removed() bool {
+	return katomic.load(&dev.lifetime_flags) & lifetime_removed != 0
+}
+
+pub fn (dev &Device) removal_pending() bool {
+	return katomic.load(&dev.lifetime_flags) != 0
+}
+
+fn set_cleanup_pending(mut dev Device, pending bool) {
+	dev.cleanup_pending = pending
+	flags := katomic.load(&dev.lifetime_flags)
+	katomic.store(mut &dev.lifetime_flags, if pending {
+		flags | lifetime_cleanup
+	} else {
+		flags & ~lifetime_cleanup
+	})
 }
 
 pub const max_drivers = 64
@@ -324,18 +361,27 @@ fn offer_locked(mut dev Device) bool {
 }
 
 fn bind_locked(mut dev Device, mut driver Driver) bool {
-	if dev.state == .bound || dev.state == .removed {
+	if dev.driver != unsafe { nil } || dev.state == .bound || dev.state == .removed {
 		return false
 	}
 	dev.driver = unsafe { driver }
 	dev.driver_data = unsafe { nil }
+	set_cleanup_pending(mut dev, false)
 	if !driver.probe(mut dev) {
-		// A probe that fails half way must not leave the device able to
-		// reach memory.
+		dev.probe_failures++
+		if driver.remove_checked != unsafe { nil } && !driver.remove_checked(mut dev) {
+			// Failed probe can still own DMA or callbacks. Make that owner
+			// visible and prevent another driver from taking the function.
+			set_cleanup_pending(mut dev, true)
+			dev.state = .failed
+			dev.suspended = false
+			driver.bound++
+			publish_binding(dev)
+			return false
+		}
 		release_dma(mut dev, driver)
 		dev.driver = unsafe { nil }
 		dev.driver_data = unsafe { nil }
-		dev.probe_failures++
 		return false
 	}
 	dev.state = .bound
@@ -365,7 +411,7 @@ pub fn claim(mut dev Device, mut driver Driver) bool {
 	defer {
 		gate_leave()
 	}
-	if dev.state == .bound || dev.state == .removed {
+	if dev.driver != unsafe { nil } || dev.state == .bound || dev.state == .removed {
 		return false
 	}
 	dev.driver = unsafe { driver }
@@ -381,6 +427,7 @@ pub fn bind(mut dev Device, name string) bool {
 	defer {
 		gate_leave()
 	}
+	if dev.driver != unsafe { nil } { return false }
 	mut driver := find_driver(dev.bus, name) or { return false }
 	if driver.probe == unsafe { nil } {
 		return false
@@ -405,20 +452,27 @@ pub fn unbind(mut dev Device) bool {
 }
 
 fn unbind_locked(mut dev Device) bool {
-	if dev.state != .bound || dev.driver == unsafe { nil } {
+	if (dev.state != .bound && dev.state != .failed) || dev.driver == unsafe { nil } {
 		return false
 	}
 	mut driver := dev.driver
-	if driver.remove == unsafe { nil } {
-		return false
+	if driver.remove_checked != unsafe { nil } {
+		if !driver.remove_checked(mut dev) {
+			set_cleanup_pending(mut dev, true)
+			return false
+		}
+		unpublish_binding(dev)
+	} else {
+		if driver.remove == unsafe { nil } { return false }
+		unpublish_binding(dev)
+		driver.remove(mut dev)
 	}
-	unpublish_binding(dev)
-	driver.remove(mut dev)
 	release_dma(mut dev, driver)
 	driver.bound--
 	dev.driver = unsafe { nil }
 	dev.driver_data = unsafe { nil }
 	dev.state = .unbound
+	set_cleanup_pending(mut dev, false)
 	dev.suspended = false
 	return true
 }
@@ -430,6 +484,14 @@ fn unbind_locked(mut dev Device) bool {
 // it, and whatever the bus kept for the device must stay as it is too.
 pub fn remove(mut dev Device) bool {
 	gate_enter()
+	// A previous failed physical removal kept this record precisely because
+	// callbacks or a retained child may still reference it. Repeated removal
+	// cannot turn that quarantine into an unconditional free.
+	if dev.state == .removed {
+		gate_leave()
+		return false
+	}
+	mut pinned := false
 	// Children first: what hangs off a bridge goes before the bridge.
 	for {
 		mut child := &Device(unsafe { nil })
@@ -444,10 +506,11 @@ pub fn remove(mut dev Device) bool {
 		if child == unsafe { nil } {
 			break
 		}
-		remove(mut child)
+		// A retained child still owns its parent pointer and bus context.
+		if !remove(mut child) { pinned = true }
 	}
-	mut pinned := false
-	if dev.state == .bound && !unbind_locked(mut dev) {
+	if dev.driver != unsafe { nil } && (dev.state == .bound || dev.state == .failed)
+		&& (pinned || !unbind_locked(mut dev)) {
 		pinned = true
 		C.kprintf(c'devcore: %.*s removed, but driver %.*s cannot release it; its record is kept\n',
 			i32(dev.name.len), dev.name.str, i32(dev.driver.name.len), dev.driver.name.str)
@@ -467,7 +530,10 @@ pub fn remove(mut dev Device) bool {
 			break
 		}
 	}
+	// Stop IRQ-side accesses before publishing the ordinary removed state.
+	katomic.store(mut &dev.lifetime_flags, katomic.load(&dev.lifetime_flags) | lifetime_removed)
 	dev.state = .removed
+	if pinned { set_cleanup_pending(mut dev, true) }
 	devcore_table_lock.release()
 	forget_work(dev)
 	gate_leave()

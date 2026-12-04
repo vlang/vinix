@@ -226,3 +226,16 @@ fn test_napi_capacity_unique_context_and_exhausted_generation() {
 	assert f.scheduler.end_epoch(~u64(0))
 	assert !f.scheduler.begin_epoch(1)
 }
+
+fn test_napi_normal_completion_wakes_synchronize_waiters() {
+	mut f := napi_fixture()
+	defer { free_napi_fixture(f) }
+	assert f.scheduler.enable(f.handle)
+	assert f.scheduler.schedule(f.handle)
+	assert !f.scheduler.quiescent(f.handle)
+	before := f.wakes
+	assert f.scheduler.dispatch_one().kind == .polled
+	assert f.scheduler.quiescent(f.handle)
+	assert f.wakes > before
+	f.retire_enabled()
+}

@@ -20,6 +20,9 @@ typedef __kernel_dev_t dev_t;
 typedef unsigned short umode_t;
 typedef unsigned int gfp_t;
 typedef unsigned int __bitwise slab_flags_t;
+/* Original Linux 6.6 filesystem scalar types pulled in by netdevice users. */
+typedef unsigned int __bitwise fmode_t;
+typedef u64 sector_t;
 #define pgoff_t unsigned long
 typedef u64 phys_addr_t;
 typedef u64 dma_addr_t;
@@ -46,6 +49,7 @@ typedef __kernel_uid32_t uid_t;
 typedef __kernel_gid32_t gid_t;
 typedef __kernel_mode_t mode_t;
 typedef __kernel_off_t off_t;
+typedef u64 blkcnt_t;
 #endif
 struct callback_head {
     struct callback_head *next;

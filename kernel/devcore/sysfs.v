@@ -127,7 +127,7 @@ fn publish_driver(driver &Driver) {
 	if driver.probe != unsafe { nil } {
 		fs.sysfs_attribute(bind, 0o200, unsafe { nil }, store_bind, voidptr(driver))
 	}
-	if driver.remove != unsafe { nil } {
+	if driver.remove != unsafe { nil } || driver.remove_checked != unsafe { nil } {
 		fs.sysfs_attribute(unbind, 0o200, unsafe { nil }, store_unbind, voidptr(driver))
 	}
 	unsafe {
@@ -509,7 +509,7 @@ fn store_bind(context voidptr, data &u8, length u64) u64 {
 	if dev == unsafe { nil } {
 		return errno.enodev
 	}
-	if dev.state == .bound {
+	if dev.driver != unsafe { nil } || dev.state == .bound {
 		return errno.ebusy
 	}
 	return if bind(mut dev, driver.name) { u64(0) } else { u64(errno.enodev) }
