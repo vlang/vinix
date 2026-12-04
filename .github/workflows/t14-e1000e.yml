@@ -62,6 +62,18 @@ jobs:
         with:
           path: /tmp/vinix-t14-v
           key: t14-v-ubuntu24-amd64-04d4a6a894db001a81c832b1625773dc1f336116-fddda833f11a3b8d3d09ccd20bc16b2a3e0acf6a-gc1
+      - name: Preserve pinned V bootstrap for local verification
+        shell: bash
+        run: |
+          tar -C /tmp/vinix-t14-v --exclude='*_test.v' --exclude='testdata' --exclude='tests' -czf "$RUNNER_TEMP/t14-v-bootstrap.tar.gz" vc/v.c vlib cmd/tools v.mod thirdparty
+          sha256sum "$RUNNER_TEMP/t14-v-bootstrap.tar.gz" > "$RUNNER_TEMP/t14-v-bootstrap.tar.gz.sha256"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: t14-v-bootstrap
+          path: |
+            ${{ runner.temp }}/t14-v-bootstrap.tar.gz
+            ${{ runner.temp }}/t14-v-bootstrap.tar.gz.sha256
+          retention-days: 7
       - name: Check outgoing source policy
         if: ${{ !cancelled() }}
         run: /tmp/vinix-t14-v/v -cc clang -gc none run tools/git-source-policy.v 56a54feefb205d09d8a2524acbf0769b92f8ae34 HEAD
@@ -252,7 +264,7 @@ jobs:
           key: ${{ steps.native_ccache.outputs.cache-primary-key }}
       - name: Boot original e1000e and verify traffic and rebind
         env:
-          VINIX_E1000E_QEMU_TRACE: e1000e_irq_*,apic_deliver_irq
+          VINIX_E1000E_QEMU_TRACE: e1000e_irq_msix_notify*,e1000e_irq_msi_notify*
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: bash
         run: |
