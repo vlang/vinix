@@ -48,6 +48,18 @@ fn pci_original_irq(irq u32, context voidptr) i32 {
 	handler := slot.irq_handler
 	argument := slot.irq_argument
 	registered := slot.irq_registered && slot.phase in [.preparing, .active] && slot.error == 0
+	if slot.irq_entries != ~u32(0) { slot.irq_entries++ }
+	if registered && handler != nil {
+		if slot.irq_invoked != ~u32(0) { slot.irq_invoked++ }
+	} else if slot.irq_reject_flags == 0 {
+		// Capture only the first rejected admission; never print in an IRQ.
+		if !slot.irq_registered { slot.irq_reject_flags |= 1 }
+		if slot.phase !in [.preparing, .active] { slot.irq_reject_flags |= 2 }
+		if slot.error != 0 { slot.irq_reject_flags |= 4 }
+		if handler == nil { slot.irq_reject_flags |= 8 }
+		slot.irq_reject_phase = u32(slot.phase)
+		slot.irq_reject_error = slot.error
+	}
 	pci_leave(flags)
 	if !registered || handler ==  nil  { return 0 }
 	result :=  &C.vnp_irq_return(C.vinix_stack_alloc(4)) 
@@ -55,6 +67,25 @@ fn pci_original_irq(irq u32, context voidptr) i32 {
 	 *result = handler(i32(irq), argument); C.memcpy(native_result, result, 4); return *native_result 
 
 	}
+}
+
+// Called only after activation fails, with the PCI owner still retained.
+// free_irq keeps this last registration's counters; a rejected legacy request
+// cannot replace the MSI test's evidence. All formatting happens outside IRQs
+// and after releasing the PCI guard.
+fn pci_irq_report_failure(slot &PciBinding) {
+	flags := pci_enter()
+	bdf := (u32(slot.bus.number) << 8) | slot.device.devfn
+	registration := slot.irq_registration
+	entries := slot.irq_entries
+	invoked := slot.irq_invoked
+	reject_flags := slot.irq_reject_flags
+	reject_phase := slot.irq_reject_phase
+	reject_error := slot.irq_reject_error
+	pci_leave(flags)
+	C._printk(c'\x01\x33linuxkpi: e1000e IRQ 0000:%02x:%02x.%u registration=%u entries=%u invoked=%u reject=0x%x reject_phase=%u reject_error=%d\n',
+		bdf >> 8, (bdf >> 3) & 31, bdf & 7, registration, entries, invoked,
+		reject_flags, reject_phase, reject_error)
 }
 
 fn pci_irq_sleep_lock(slot &PciBinding) bool {
@@ -218,6 +249,12 @@ pub fn request_threaded_irq(irq u32, handler C.vnp_irq_handler, thread C.vnp_irq
 		return -16
 	}
 	
+		if slot.irq_registration != ~u32(0) { slot.irq_registration++ }
+		slot.irq_entries = 0
+		slot.irq_invoked = 0
+		slot.irq_reject_flags = 0
+		slot.irq_reject_phase = 0
+		slot.irq_reject_error = 0
 		slot.irq_busy = true
 		slot.irq_registered = true
 		slot.irq_handler = original
@@ -351,3 +388,4 @@ pub fn enable_irq(irq u32) {
 		if status != 0 { pci_poison_dma(slot); pci_network_fence(voidptr(slot)) }
 	}
 }
+

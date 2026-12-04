@@ -30,6 +30,8 @@ pub:
 	iso fn (string,map[string]string,voidptr) !bool = unsafe { nil }
 	// Empty preserves the maintained guest's default hardware profile.
 	qemu_nic string
+	// Optional QEMU trace patterns; each is one argument without a shell.
+	qemu_traces []string
 	context voidptr
 }
 
@@ -153,9 +155,12 @@ fn guest_native_dispatch(method string, row map[string]json2.Any) !json2.Any {
 			if owner.hooks.qemu_nic != '' {
 				argv << ['-nic', owner.hooks.qemu_nic]
 			}
+			for pattern in owner.hooks.qemu_traces {
+				if pattern != '' { argv << ['-trace', 'enable=' + pattern] }
+			}
 			owner.log = os.create(guest_decode(row['log']!)!)!
 			owner.log_open = true
-			if owner.hooks.qemu_nic != '' {
+			if owner.hooks.qemu_nic != '' || owner.hooks.qemu_traces.len != 0 {
 				owner.log.write_string('QEMU argv: ' + json2.encode(argv, escape_unicode: true) + '\n')!
 				owner.log.flush()
 			}

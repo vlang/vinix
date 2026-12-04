@@ -48,6 +48,7 @@ mut:
 	owner &devcore.Device = unsafe { nil }
 	bdf u32
 	identity u32
+	msi_capability u16
 	transaction pcimsicore.Transaction
 	original_intx_disabled bool
 	intx_touched bool
@@ -59,6 +60,35 @@ mut:
 	disable_depth u32
 	callback PciIrqCallback = unsafe { nil }
 	dev_id voidptr
+	// Saturating observations only; callback ownership remains in active.
+	entries u32
+	admitted u32
+	completed u32
+	last_result i32
+	requested_at u64
+}
+
+struct PciIrqDiagnostic {
+mut:
+	report bool
+	bdf u32
+	vector u32
+	generation u64
+	elapsed_us u64
+	entries u32
+	admitted u32
+	completed u32
+	active u32
+	last_result i32
+	disable_depth u32
+	config_status i32
+	command u32
+	control u32
+	address_low u32
+	address_high u32
+	data u32
+	mask u32
+	pending u32
 }
 
 __global (
@@ -66,6 +96,7 @@ __global (
 	// Neither the slots nor their dispatcher are freed. Accepted callbacks
 	// hold their dev_id through active, independent of late LAPIC deliveries.
 	pci_irq_slots [256]PciIrqSlot
+	pci_irq_diagnostic_reports u32
 )
 
 // Called with pci_irq_lock held. The token includes the vector generation.
@@ -152,6 +183,63 @@ fn pci_irq_set_intx_disabled(mut slot PciIrqSlot, disabled bool) i32 {
 	} else { pci_irq_io }
 }
 
+// Called with pci_irq_lock held at free_irq, before disabling MSI.
+// These reads have no acknowledgement side effect; device ICR is never read.
+// The report is bounded across the boot and printed after dropping the lock.
+fn pci_irq_diagnostic_read(mut report PciIrqDiagnostic, slot &PciIrqSlot,
+	offset u16, width u8) u32 {
+	if report.config_status != 0 { return 0 }
+	value, status := pci_irq_config_read(voidptr(slot), offset, width)
+	report.config_status = status
+	return value
+}
+
+fn pci_irq_diagnostic_snapshot(slot &PciIrqSlot) PciIrqDiagnostic {
+	if pci_irq_diagnostic_reports >= 8 { return PciIrqDiagnostic{} }
+	pci_irq_diagnostic_reports++
+	mut report := PciIrqDiagnostic{
+		report: true
+		bdf: slot.bdf
+		vector: u32(slot.lease.vector)
+		generation: slot.lease.generation
+		elapsed_us: (hpet_clock.nanoseconds() - slot.requested_at) / 1000
+		entries: slot.entries
+		admitted: slot.admitted
+		completed: slot.completed
+		active: slot.active
+		last_result: slot.last_result
+		disable_depth: slot.disable_depth
+	}
+	capability := slot.msi_capability
+	report.command = pci_irq_diagnostic_read(mut report, slot, 4, 2)
+	report.control = pci_irq_diagnostic_read(mut report, slot, capability + 2, 2)
+	report.address_low = pci_irq_diagnostic_read(mut report, slot, capability + 4, 4)
+	wide := report.control & 0x80 != 0
+	if wide {
+		report.address_high = pci_irq_diagnostic_read(mut report, slot, capability + 8, 4)
+	}
+	data_offset := capability + if wide { u16(12) } else { u16(8) }
+	report.data = pci_irq_diagnostic_read(mut report, slot, data_offset, 2)
+	if report.control & 0x100 != 0 {
+		mask_offset := capability + if wide { u16(16) } else { u16(12) }
+		report.mask = pci_irq_diagnostic_read(mut report, slot, mask_offset, 4)
+		report.pending = pci_irq_diagnostic_read(mut report, slot, mask_offset + 4, 4)
+	}
+	return report
+}
+
+fn pci_irq_diagnostic_print(report PciIrqDiagnostic, disable_status i32) {
+	if !report.report { return }
+	C.kprintf(c'linuxkpi: PCI MSI free 0000:%02x:%02x.%u irq=%u gen=%llu elapsed-us=%llu entries=%u admitted=%u completed=%u active=%u result=%d depth=%u disable-status=%d\n',
+		report.bdf >> 8, (report.bdf >> 3) & 31, report.bdf & 7,
+		report.vector, report.generation, report.elapsed_us, report.entries,
+		report.admitted, report.completed, report.active, report.last_result,
+		report.disable_depth, disable_status)
+	C.kprintf(c'linuxkpi: PCI MSI config irq=%u status=%d command=%04x control=%04x address=%08x:%08x data=%04x mask=%08x pending=%08x\n',
+		report.vector, report.config_status, report.command, report.control,
+		report.address_high, report.address_low, report.data, report.mask, report.pending)
+}
+
 fn pci_irq_interrupt(vector u32, _frame &cpulocal.GPRState) {
 	if vector >= 256 {
 		apic.lapic_eoi()
@@ -159,6 +247,7 @@ fn pci_irq_interrupt(vector u32, _frame &cpulocal.GPRState) {
 	}
 	pci_irq_lock.acquire()
 	mut slot := unsafe { &pci_irq_slots[vector] }
+	if slot.occupied && slot.entries != ~u32(0) { slot.entries++ }
 	if !slot.occupied || !slot.registered || !slot.accepting
 		|| slot.callback == unsafe { nil } || slot.active == ~u32(0) {
 		pci_irq_lock.release()
@@ -166,12 +255,15 @@ fn pci_irq_interrupt(vector u32, _frame &cpulocal.GPRState) {
 		return
 	}
 	slot.active++
+	if slot.admitted != ~u32(0) { slot.admitted++ }
 	callback := slot.callback
 	dev_id := slot.dev_id
 	pci_irq_lock.release()
 	// Never invoke foreign driver code while holding the ownership lock.
-	callback(vector, dev_id)
+	result := callback(vector, dev_id)
 	pci_irq_lock.acquire()
+	if slot.completed != ~u32(0) { slot.completed++ }
+	slot.last_result = result
 	slot.active--
 	pci_irq_lock.release()
 	apic.lapic_eoi()
@@ -258,6 +350,7 @@ fn pci_msi_allocate(native_owner voidptr, out_handle &u64, out_irq &u32) i32 {
 			owner: owner
 			bdf: bdf
 			identity: identity
+			msi_capability: capabilities.msi_offset
 		}
 	}
 	command, command_status := pci_irq_config_read(voidptr(slot), 4, 2)
@@ -320,6 +413,7 @@ fn pci_msi_request_atomic(handle u64, handler voidptr, dev_id voidptr, flags u64
 	slot.registered = true
 	slot.accepting = true
 	slot.disable_depth = 0
+	slot.requested_at = hpet_clock.nanoseconds()
 	// An IRQ arriving while these writes complete waits for this same lock.
 	// The callback is either fully published or withdrawn before it can run.
 	mut status := pci_irq_set_intx_disabled(mut slot, true)
@@ -433,6 +527,7 @@ fn pci_msi_free_irq(handle u64, dev_id voidptr, timeout_ns u64) i32 {
 		pci_irq_lock.release()
 		return pci_irq_invalid
 	}
+	report := pci_irq_diagnostic_snapshot(slot)
 	slot.busy = true
 	slot.detaching = true
 	slot.accepting = false
@@ -441,9 +536,11 @@ fn pci_msi_free_irq(handle u64, dev_id voidptr, timeout_ns u64) i32 {
 		slot.busy = false
 		slot.detaching = false
 		pci_irq_lock.release()
+		pci_irq_diagnostic_print(report, status)
 		return status
 	}
 	pci_irq_lock.release()
+	pci_irq_diagnostic_print(report, status)
 	return pci_irq_wait(handle, timeout_ns, true)
 }
 

@@ -137,6 +137,7 @@ fn run_guest() ! {
 		agxhost.LinuxGuestNativeHooks{
 			generate: network_fixture
 			qemu_nic: 'user,model=e1000e'
+			qemu_traces: os.getenv('VINIX_E1000E_QEMU_TRACE').split(',').filter(it != '')
 		})!
 	if result != 0 { return error('Native LinuxKPI guest failed') }
 	serial := os.read_file(state + '/serial.log')!

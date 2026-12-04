@@ -134,7 +134,10 @@ fn pci_foreign_probe(context voidptr, native_owner voidptr, token u64, retained 
 	if slot.error != 0 { return pci_probe_failure(bdf, token, c'driver-error', slot.error) }
 	if slot.netdev ==  nil  { return pci_probe_failure(bdf, token, c'netdev-missing', -19) }
 	result = C.vinix_linuxkpi_network_device_activate(slot.netdev, voidptr(slot), voidptr(pci_network_fence))
-	if result != 0 { return pci_probe_failure(bdf, token, c'network-activate', result) }
+	if result != 0 {
+		pci_irq_report_failure(slot)
+		return pci_probe_failure(bdf, token, c'network-activate', result)
+	}
 	slot.opened = true
 	flags2 := pci_enter()
 	result = slot.error
@@ -164,3 +167,4 @@ fn pci_network_fence(context voidptr) {
 		if status != 0 { pci_record_error(slot, status); pci_poison_dma(slot) }
 	}
 }
+

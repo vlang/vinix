@@ -251,6 +251,8 @@ jobs:
           path: /tmp/vinix-t14-ccache
           key: ${{ steps.native_ccache.outputs.cache-primary-key }}
       - name: Boot original e1000e and verify traffic and rebind
+        env:
+          VINIX_E1000E_QEMU_TRACE: e1000e_irq_*,apic_deliver_irq
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: bash
         run: |

@@ -40,6 +40,12 @@ mut:
 	irq_mutex C.mutex
 	irq_registered bool
 	irq_quarantined bool
+	irq_registration u32
+	irq_entries u32
+	irq_invoked u32
+	irq_reject_flags u32
+	irq_reject_phase u32
+	irq_reject_error i32
 	saved [16]u32
 	saved_pcie [7]u16
 	saved_pcie_valid u32
@@ -228,3 +234,4 @@ fn pci_foreign_match(context voidptr, identity u32, subsystem u32, class_revisio
 
 	}
 }
+

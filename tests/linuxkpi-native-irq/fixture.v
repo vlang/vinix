@@ -13,6 +13,11 @@ import x86.cpu.local as cpulocal
 import x86.hpet as hpet_clock
 import x86.idt
 
+// Host output transport for the unchanged native diagnostic calls.
+#include <stdio.h>
+#define kprintf printf
+fn C.kprintf(&char, ...) i32
+
 __global (
 	fixture_config [256]u8
 	fixture_write_failure bool
@@ -92,6 +97,7 @@ fn fixture_checked_remove(mut _dev devcore.Device) bool { return false }
 fn fixture_reset() {
 	pci_irq_slots = [256]PciIrqSlot{}
 	pci_irq_lock = klock.Lock{}
+	pci_irq_diagnostic_reports = 0
 	fixture_config = [256]u8{}
 	fixture_write_failure = false
 	fixture_write_after_failure = false
@@ -197,3 +203,4 @@ fn fixture_finish_during_free() {
 	fixture_scheduled = true
 	sched.fixture_hook(unsafe { nil })
 }
+
