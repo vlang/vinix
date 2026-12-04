@@ -11,9 +11,11 @@ import time
 
 #include "linuxkpi_network_ratelimit_native.h"
 
-// The included C declaration owns the const format-pointer ABI. Translated
-// interop suppresses a conflicting synthesized non-const C prototype.
-fn C._printk(&char, ...) i32
+// The genuine const format type and independent C identifier are declared
+// by the header. Its assembler name is the existing native printk service.
+@[typedef]
+struct C.vnr_const_char {}
+fn C.vinix_linuxkpi_network_ratelimit_printk(&C.vnr_const_char, ...voidptr) i32
 
 __global (
 	network_rate_lock klock.Lock
@@ -28,7 +30,9 @@ fn network_ratelimit() i32 {
 	// The native printk service queues without sleeping. Emit after releasing
 	// the rate lock, so formatting and logger locks cannot invert its order.
 	if decision.suppressed != 0 {
-		C._printk(c'\x01\x34net_ratelimit: %u callbacks suppressed\n', decision.suppressed)
+		C.vinix_linuxkpi_network_ratelimit_printk(
+			unsafe { &C.vnr_const_char(c'\x01\x34net_ratelimit: %u callbacks suppressed\n') },
+			decision.suppressed)
 	}
 	return if decision.allowed { i32(1) } else { i32(0) }
 }
