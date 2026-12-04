@@ -258,9 +258,10 @@ jobs:
         run: |
           env -u VFLAGS make -C kernel -j2 ARCH=x86_64 CC=clang V=/tmp/vinix-t14-v/v LINUXKPI=1 LINUXKPI_E1000E=1 SERIAL_LOG=1 LD_X86_64=ld.lld
           ccache --show-stats
-      # Save before boot so a failed VM run still preserves successful compiles.
+      # ccache retains only successful compiler results. Preserve those even
+      # if a different translation unit fails, and before a failed VM boot.
       - name: Save native compiler cache
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.native_ccache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.native_ccache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: /tmp/vinix-t14-ccache

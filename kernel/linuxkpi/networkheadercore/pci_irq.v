@@ -28,19 +28,23 @@ fn pci_poison_dma(slot &PciBinding) {
 // An acquired reference pins the owner; its fixed vector records never move.
 fn pci_irq_index_locked(slot &PciBinding, irq u32) int {
 	for i in 0 .. 3 {
-		if slot.interrupts[i].handle != 0 && slot.interrupts[i].irq == irq { return i }
+		// The loop is bounded by the fixed record count; freestanding V
+		// must not import the general runtime's fixed-array bounds helper.
+		unsafe {
+			if slot.interrupts[i].handle != 0 && slot.interrupts[i].irq == irq { return i }
+		}
 	}
 	return -1
 }
 fn pci_irq_owned_locked(slot &PciBinding) bool {
 	for i in 0 .. 3 {
-		if slot.interrupts[i].handle != 0 { return true }
+		if unsafe { slot.interrupts[i].handle } != 0 { return true }
 	}
 	return false
 }
 fn pci_irq_registered_locked(slot &PciBinding) bool {
 	for i in 0 .. 3 {
-		if slot.interrupts[i].registered { return true }
+		if unsafe { slot.interrupts[i].registered } { return true }
 	}
 	return false
 }
@@ -52,7 +56,7 @@ fn pci_irq_acquire(irq u32) ?PciIrqReference {
 			slot := &pci_facade_bindings[i]
 			if slot.phase in [.free, .retired] { continue }
 			index := pci_irq_index_locked(slot, irq)
-			if index < 0 { continue }
+			if index < 0 || index >= 3 { continue }
 			if slot.users == ~u32(0) { return none }
 			slot.users++
 			return PciIrqReference{owner: slot, index: index}
@@ -97,7 +101,7 @@ fn pci_irq_report_failure(slot &PciBinding) {
 	for i in 0 .. 3 {
 		flags := pci_enter()
 		bdf := (u32(slot.bus.number) << 8) | slot.device.devfn
-		record := slot.interrupts[i]
+		record := unsafe { slot.interrupts[i] }
 		pci_leave(flags)
 		if record.registration == 0 && record.handle == 0 { continue }
 		C._printk(c'\x01\x33linuxkpi: e1000e IRQ 0000:%02x:%02x.%u index=%u registration=%u entries=%u invoked=%u reject=0x%x reject_phase=%u reject_error=%d\n',
@@ -120,8 +124,9 @@ fn pci_irq_sleep_unlock(slot &PciBinding) {
 fn pci_irq_disable_all_locked(slot &PciBinding) i32 {
 	mut status := i32(0)
 	for i in 0 .. 3 {
-		if !slot.interrupts[i].registered { continue }
-		result := C.vinix_linuxkpi_pci_msi_disable(slot.interrupts[i].handle)
+		record := unsafe { slot.interrupts[i] }
+		if !record.registered { continue }
+		result := C.vinix_linuxkpi_pci_msi_disable(record.handle)
 		if status == 0 { status = result }
 	}
 	return status
@@ -349,7 +354,9 @@ pub fn synchronize_irq(irq u32) {
 }
 
 fn pci_disable_owned(slot &PciBinding, index int) {
-	status := C.vinix_linuxkpi_pci_msi_disable(slot.interrupts[index].handle)
+	if index < 0 || index >= 3 { C.vinix_linuxkpi_pci_native_fatal(); return }
+	handle := unsafe { slot.interrupts[index].handle }
+	status := C.vinix_linuxkpi_pci_msi_disable(handle)
 	if status != 0 {
 		pci_record_error(slot, status)
 		pci_poison_dma(slot)
@@ -372,7 +379,9 @@ pub fn disable_irq(irq u32) {
 	if !pci_irq_sleep_lock(slot) { C.vinix_linuxkpi_pci_native_fatal() }
 	defer { pci_irq_sleep_unlock(slot) }
 	pci_disable_owned(slot, reference.index)
-	if C.vinix_linuxkpi_pci_msi_synchronize(slot.interrupts[reference.index].handle, 5000000000) != 0 {
+	if reference.index < 0 || reference.index >= 3 { C.vinix_linuxkpi_pci_native_fatal(); return }
+	handle := unsafe { slot.interrupts[reference.index].handle }
+	if C.vinix_linuxkpi_pci_msi_synchronize(handle, 5000000000) != 0 {
 		pci_poison_dma(slot)
 		C.vinix_linuxkpi_pci_native_fatal()
 	}
