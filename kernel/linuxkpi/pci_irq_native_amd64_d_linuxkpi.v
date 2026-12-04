@@ -19,7 +19,7 @@ import x86.idt.vectorpool
 #include "pci_config.h"
 #include "linuxkpi_pci_irq_native.h"
 #include "stack_slots.h"
-fn C.vinix_stack_alloc(uint) voidptr
+fn C.vinix_stack_alloc(u64) voidptr
 
 fn C.vinix_pci_config_read(u32, u32, u32, u32, u64, u32, &u32) i32
 fn C.vinix_pci_config_write(u32, u32, u32, u32, u64, u32, u32) i32

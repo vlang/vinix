@@ -115,6 +115,8 @@ int __must_check vinix_linuxkpi_put_user(void __user *destination,
 extern __must_check long strncpy_from_user(char *dst,
 		const char __user *src, long count);
 extern __must_check int check_zeroed_user(const void __user *from, size_t size);
+/* Nofault kernel string copying must retain its own fault recovery owner. */
+long strncpy_from_kernel_nofault(char *dst, const void *unsafe_addr, long count);
 
 /* Unsafe reads/copies and flush-cache variants need their own contracts. */
 #endif

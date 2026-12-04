@@ -58,8 +58,8 @@ fn skb_metadata(epoch u64, slot u32, generation u64, base voidptr, capacity u32,
 		skb.tail = offset + length
 		skb.end = capacity - shared_bytes
 		skb.len = length
-		skb.mac_header = ~u16(0)
-		skb.transport_header = ~u16(0)
+		skb.mac_header = u16(0xffff)
+		skb.transport_header = u16(0xffff)
 		skb.truesize = capacity + u32(C.SKB_DATA_ALIGN(sizeof(C.sk_buff)))
 		C.refcount_set(&skb.users, 1)
 		info := C.skb_shinfo(skb)
@@ -242,7 +242,7 @@ fn network_skb_discard(_ voidptr, epoch u64, slot u32, generation u64) {
 
 fn network_receive_skb(napi &C.napi_struct, skb &C.sk_buff) bool {
 	mut accepted := false
-	if skb_span_valid(skb) && skb.vlan_all == 0 && skb.mac_header != ~u16(0) {
+	if skb_span_valid(skb) && skb.vlan_all == 0 && skb.mac_header != u16(0xffff) {
 		flags := skb_enter()
 		index := skb_binding_index(skb)
 		mut entry := SkbBinding{}
@@ -273,7 +273,7 @@ pub fn eth_type_trans(skb &C.sk_buff, dev &C.net_device) u16 {
 	header := skb.data
 	unsafe { skb.dev = dev; skb.mac_len = 14; skb.pkt_type = 0 }
 	C.skb_reset_mac_header(skb)
-	C.skb_pull(skb, 14)
+	C.skb_pull_inline(skb, 14)
 	mut broadcast := true
 	mut local := true
 	for i in 0 .. 6 {

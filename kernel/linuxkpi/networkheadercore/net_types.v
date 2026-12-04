@@ -223,7 +223,7 @@ fn C.mutex_is_locked(&C.mutex) bool
 fn C.skb_shinfo(&C.sk_buff) &C.skb_shared_info
 fn C.skb_reserve(&C.sk_buff, i32)
 fn C.skb_reset_mac_header(&C.sk_buff)
-fn C.skb_pull(&C.sk_buff, u32) voidptr
+fn C.skb_pull_inline(&C.sk_buff, u32) voidptr
 fn C.netif_device_present(&C.net_device) bool
 fn C.netif_running(&C.net_device) bool
 fn C.netif_carrier_ok(&C.net_device) bool

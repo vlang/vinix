@@ -8,6 +8,8 @@
 #define timeval vinix_linux_timeval
 #endif
 #include <linux/time64.h>
+/* The compatibility declarations retain Linux's original 32-bit records. */
+#include <vdso/time32.h>
 /* Original time32.h declaration over the original UAPI return record.
  * An executed legacy timestamp conversion still needs its native owner. */
 struct __kernel_old_timeval ns_to_kernel_old_timeval(s64 nsec);

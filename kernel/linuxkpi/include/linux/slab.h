@@ -82,6 +82,8 @@ void *__kmalloc_node_track_caller(size_t, gfp_t, int, unsigned long);
     __kmalloc_node_track_caller(size, flags, node, _RET_IP_)
 #define kmalloc_track_caller(size, flags) \
     __kmalloc_node_track_caller(size, flags, NUMA_NO_NODE, _RET_IP_)
+/* Original virtual-or-physical allocation API; no kmalloc-only alias. */
+void *kvmalloc(size_t size, gfp_t flags) __alloc_size(1);
 void *kzalloc(size_t, gfp_t) __must_check;
 void *kmalloc_array(size_t, size_t, gfp_t) __must_check;
 void *kcalloc(size_t, size_t, gfp_t) __must_check;

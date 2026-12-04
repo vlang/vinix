@@ -241,6 +241,16 @@ fn formats() i32 {
   expect(&result, C.snprintf(&text[0], 5, c'%s', c'abcdef') == 6 && C.strcmp(&text[0], c'abcd') == 0 && text[5] == char(`x`), 124)
   expect(&result, C.snprintf(&text[0], 0, c'%s', c'abcdef') == 6 && text[0] == char(`a`), 125)
   expect(&result, C.scnprintf(&text[0], 5, c'%s', c'abcdef') == 4 && C.strcmp(&text[0], c'abcd') == 0, 126)
+  // These pointer formats are used by unchanged e1000e for its MAC
+  // diagnostics and hardware-clock name; exercise native C varargs too.
+  mut mac := [u8(0x02), u8(0xab), u8(0x00), u8(0x7f), u8(0x80), u8(0xff)]!
+  expect(&result, C.snprintf(&text[0], sizeof(text), c'%pM', &mac[0]) == 17 && C.strcmp(&text[0], c'02:ab:00:7f:80:ff') == 0, 1001)
+  expect(&result, C.snprintf(&text[0], sizeof(text), c'%pm', &mac[0]) == 12 && C.strcmp(&text[0], c'02ab007f80ff') == 0, 1002)
+  expect(&result, C.snprintf(&text[0], sizeof(text), c'%pMR/%pmR', &mac[0], &mac[0]) == 30 && C.strcmp(&text[0], c'ff:80:7f:00:ab:02/ff807f00ab02') == 0, 1003)
+  expect(&result, C.snprintf(&text[0], sizeof(text), c'%pMF', &mac[0]) == 17 && C.strcmp(&text[0], c'02-ab-00-7f-80-ff') == 0, 1004)
+  expect(&result, C.snprintf(&text[0], sizeof(text), c'%20.8pM', &mac[0]) == 20 && C.strcmp(&text[0], c'            02:ab:00') == 0, 1005)
+  C.memset(&text[0], i32(`x`), sizeof(text))
+  expect(&result, C.snprintf(&text[0], 5, c'%pM', &mac[0]) == 17 && C.strcmp(&text[0], c'02:a') == 0 && text[5] == char(`x`), 1006)
   mut untouched := i32(37)
   invalid := &char(c'before%nnever')
   expect(&result, C.snprintf(&text[0], sizeof(text), invalid, &untouched) == 6 && C.strcmp(&text[0], c'before') == 0 && untouched == 37, 130)

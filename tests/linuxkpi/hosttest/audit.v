@@ -28,4 +28,8 @@ pub fn audit_headers_from_source(directory string, linux string) ! {
 		os.join_path(directory, 'linux/mm.h'))!
 	generate_driver_header(.ioprio, os.join_path(linux, DriverHeader.ioprio.source_path()),
 		os.join_path(directory, 'linux/ioprio.h'))!
+	generate_driver_header(.sock, os.join_path(linux, DriverHeader.sock.source_path()),
+		os.join_path(directory, 'net/sock.h'))!
+	generate_driver_header(.swap, os.join_path(linux, DriverHeader.swap.source_path()),
+		os.join_path(directory, 'linux/swap.h'))!
 }

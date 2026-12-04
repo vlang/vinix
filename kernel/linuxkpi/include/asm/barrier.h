@@ -3,6 +3,14 @@
 #define VINIX_LINUX_BARRIER_H
 #include <linux/compiler.h>
 #include <vinix/runtime.h>
+#include "linuxkpi_barrier_native.h"
+/* Device ordering is stronger than ordinary cached-memory SMP ordering. */
+#define mb() vinix_linuxkpi_mb()
+#define rmb() vinix_linuxkpi_rmb()
+#define wmb() vinix_linuxkpi_wmb()
+#define dma_mb() vinix_linuxkpi_dma_mb()
+#define dma_rmb() vinix_linuxkpi_dma_rmb()
+#define dma_wmb() vinix_linuxkpi_dma_wmb()
 #define smp_mb() __atomic_thread_fence(__ATOMIC_SEQ_CST)
 #define smp_rmb() __atomic_thread_fence(__ATOMIC_ACQUIRE)
 #define smp_wmb() __atomic_thread_fence(__ATOMIC_RELEASE)

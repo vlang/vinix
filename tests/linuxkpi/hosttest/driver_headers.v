@@ -7,6 +7,8 @@ pub enum DriverHeader {
 	elf
 	mm
 	ioprio
+	sock
+	swap
 }
 
 pub fn (kind DriverHeader) source_path() string {
@@ -14,11 +16,14 @@ pub fn (kind DriverHeader) source_path() string {
 		.elf { 'arch/x86/include/asm/elf.h' }
 		.mm { 'include/linux/mm.h' }
 		.ioprio { 'include/linux/ioprio.h' }
+		.sock { 'include/net/sock.h' }
+		.swap { 'include/linux/swap.h' }
 	}
 }
 
-// Import the pinned public headers while leaving the native task ELF state
-// and address-space ownership operations unresolved until they have owners.
+// Import the pinned public headers while leaving native task ELF, address
+// space, socket fragments and reclaim operations unresolved until owned.
+// Original records and every byte outside the selected inlines are retained.
 pub fn generate_driver_header(kind DriverHeader, input_arg string, output_arg string) ! {
 	input := resolve_path(input_arg)!
 	output := resolve_path(output_arg)!
@@ -41,6 +46,8 @@ pub fn generate_driver_header(kind DriverHeader, input_arg string, output_arg st
 		.elf { 'fcc1c97bf331e66d0e3c69e3b4267d990d63f87b822637741844b689685919aa' }
 		.mm { 'd8099984661c784a083cfc39eed0e4cd517045414326eee3a15d942e6799621f' }
 		.ioprio { '502b3e20d7488e6c7ab26416e49c7ae3ebf3f29aa4b15a2d4146f719e2432a4d' }
+		.sock { 'df1a3980ced9e62fc81ee56f3812705beafb6955073b7e90cad3854d847ebb99' }
+		.swap { '7ce1d6a14fb249efd5912e2c714c2522b9c3244c1ea374c3e31ce805fc39d23e' }
 	}
 	original := os.read_file(input)!
 	if text_sha(original) != expected {
@@ -56,6 +63,8 @@ pub fn generate_driver_header(kind DriverHeader, input_arg string, output_arg st
 		}
 		.mm { { 'vma_is_foreign': 'extern bool vma_is_foreign(struct vm_area_struct *vma);' } }
 		.ioprio { { 'task_nice_ioclass': 'extern int task_nice_ioclass(struct task_struct *task);' } }
+		.sock { { 'sk_page_frag': 'extern struct page_frag *sk_page_frag(struct sock *sk);' } }
+		.swap { { 'mm_account_reclaimed_pages': 'extern void mm_account_reclaimed_pages(unsigned long pages);' } }
 	}
 	generated := native_inline_declarations(original, prefix, signatures)!
 	if bounds_file_state(input)! != before || sha(input)! != expected {

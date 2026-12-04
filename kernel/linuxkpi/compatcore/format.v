@@ -389,6 +389,29 @@ fn vkrf_unsupported(out &FormatOutput, extension &char, len uint) {
 	}
 }
 
+// Original Linux %pM/%pm rules: six bytes, optional separators,
+// forward or reverse order, then ordinary string precision and padding.
+fn vkrf_mac(out &FormatOutput, address &u8, spec FormatSpec, separated bool, suffix u8) {
+	unsafe {
+		if vkrf_bad_pointer(out, address, spec) { return }
+		text := &char(C.vinix_stack_alloc(18))
+		hex := c'0123456789abcdef'
+		mut position := uint(0)
+		for i := uint(0); i < 6; i++ {
+			value := address[if suffix == `R` { 5 - i } else { i }]
+			text[position] = hex[value >> 4]
+			text[position + 1] = hex[value & 15]
+			position += 2
+			if separated && i < 5 {
+				text[position] = if suffix == `F` { char(`-`) } else { char(`:`) }
+				position++
+			}
+		}
+		text[position] = 0
+		vkrf_string(out, text, spec)
+	}
+}
+
 fn vkrf_pointer(out &FormatOutput, extension &char, len uint, ptr voidptr, original FormatSpec) {
 	unsafe {
 		mut spec := original
@@ -410,6 +433,7 @@ fn vkrf_pointer(out &FormatOutput, extension &char, len uint, ptr voidptr, origi
 				}
 			}
 			`R`, `r` { vkrf_resource(out, ptr, spec, extension[0] == char(`R`)) }
+			`M`, `m` { vkrf_mac(out, ptr, spec, extension[0] == char(`M`), if len > 1 { u8(extension[1]) } else { u8(0) }) }
 			`h` { vkrf_hex_bytes(out, ptr, spec, if len > 1 { u8(extension[1]) } else { u8(0) }) }
 			`b` { vkrf_bitmap(out, ptr, spec, len > 1 && extension[1] == char(`l`)) }
 			`a` {

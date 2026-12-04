@@ -7,6 +7,12 @@
  * here: in_interrupt()/in_atomic() remain unavailable. The NMI query is
  * declared for unchanged SRCU inlines but remains unresolved at link time. */
 bool in_nmi(void);
+/* Original non-RT in_softirq() reports a softirq/BH nesting count. The
+ * native preemption counter cannot provide those bits; keep this separate
+ * ownership query unresolved until native BH accounting is implemented. */
+unsigned long vinix_linuxkpi_softirq_count(void);
+#define softirq_count() vinix_linuxkpi_softirq_count()
+#define in_softirq() (softirq_count())
 /* Exact Linux bit positions needed by unchanged vtime's disabled-accounting
  * inlines. Native preempt_count does not encode IRQ/BH context in these bits. */
 #define SOFTIRQ_OFFSET (1UL << 8)

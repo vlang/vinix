@@ -44,6 +44,9 @@ typedef unsigned long ulong;
 typedef unsigned int u_int;
 typedef __kernel_pid_t pid_t;
 typedef __kernel_key_t key_t;
+typedef __kernel_fd_set fd_set;
+typedef __kernel_timer_t timer_t;
+typedef __kernel_mqd_t mqd_t;
 typedef __kernel_clockid_t clockid_t;
 typedef __kernel_clock_t clock_t;
 typedef __kernel_uid32_t uid_t;
@@ -68,4 +71,7 @@ typedef int (*cmp_r_func_t)(const void *, const void *, const void *);
 typedef int (*cmp_func_t)(const void *, const void *);
 typedef struct { int counter; } atomic_t;
 typedef struct { s64 counter; } atomic64_t;
+/* Original Linux 6.6.157 RCU reference record, used by dst_entry. */
+typedef struct { atomic_t refcnt; } rcuref_t;
+#define RCUREF_INIT(i) { .refcnt = ATOMIC_INIT(i - 1) }
 #endif
