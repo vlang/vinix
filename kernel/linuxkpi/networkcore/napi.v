@@ -398,3 +398,15 @@ pub fn (mut n NapiScheduler) dispatch_one() DispatchResult {
 	if wake { n.wake.signal(n.wake.context) }
 	return DispatchResult{kind: kind, handle: handle, work: work}
 }
+
+// Readiness for native napi_synchronize. Mask the source before waiting.
+// This does not disable future scheduling; running also pins callback storage.
+pub fn (mut n NapiScheduler) quiescent(h NapiHandle) bool {
+	if !n.initialized { return false }
+	irq := n.gate.enter(n.gate.context)
+	defer { n.gate.leave(n.gate.context, irq) }
+	index := n.index_of(h)
+	if index < 0 { return false }
+	slot := unsafe { &n.slots[index] }
+	return !slot.running && !slot.queued && (slot.state & napi_sched) == 0
+}

@@ -190,6 +190,7 @@ fn fixture_poll(context voidptr, budget int) int {
 		else {}
 	}
 	f.last_complete = f.scheduler.complete(f.handle, 3)
+	assert !f.scheduler.quiescent(f.handle)
 	if f.polls == 1 { f.first_complete = f.last_complete }
 	if f.mode == .complete_full { return budget }
 	if f.mode == .disable_during {

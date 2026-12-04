@@ -21,7 +21,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Install build dependencies
-        run: sudo apt-get update && sudo apt-get install -y clang lld llvm gcc make git curl libarchive-dev pkg-config libgc-dev
+        run: sudo apt-get update && sudo apt-get install -y clang lld llvm gcc make git curl libarchive-dev pkg-config libgc-dev libcurl4-openssl-dev
       - name: Bootstrap matching pinned V compiler
         env:
           VFLAGS: ''

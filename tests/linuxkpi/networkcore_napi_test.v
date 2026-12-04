@@ -35,6 +35,7 @@ fn test_napi_duplicate_schedule_repolls_without_reenabling_irq() {
 	assert f.scheduler.dispatch_one().kind == .polled
 	assert f.last_complete
 	assert f.original_state == napi_listed
+	assert f.scheduler.quiescent(f.handle)
 	assert f.polls == 2
 	f.retire_enabled()
 }
