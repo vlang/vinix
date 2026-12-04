@@ -71,11 +71,6 @@ jobs:
       - name: Exercise interrupt vector ownership
         if: ${{ !cancelled() }}
         run: /tmp/vinix-t14-v/v -cc clang -gc none test kernel/x86/idt/vectorpool
-      - name: Verify device memory barrier instructions
-        if: ${{ !cancelled() }}
-        env:
-          VINIX_TEST_STATE: ${{ runner.temp }}/device-barriers
-        run: /tmp/vinix-t14-v/v -cc clang -gc none run tests/linuxkpi/barrier_run.v
       - name: Exercise actual native MSI lifecycle
         if: ${{ !cancelled() }}
         env:
@@ -114,6 +109,11 @@ jobs:
         id: dependencies
         if: ${{ !cancelled() }}
         run: cd kernel && ./get-deps
+      - name: Verify device memory barrier instructions
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        env:
+          VINIX_TEST_STATE: ${{ runner.temp }}/device-barriers
+        run: /tmp/vinix-t14-v/v -cc clang -gc none run tests/linuxkpi/barrier_run.v
       - name: Fetch and verify unchanged Linux source
         id: upstream
         if: ${{ !cancelled() }}

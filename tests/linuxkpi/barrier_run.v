@@ -65,7 +65,8 @@ fn verify_arch(source string, work string, arch string, triple string,
 		tag := arch + optimization
 		object := work + '/' + tag + '.o'
 		checked(['clang', '-target', triple, '-std=gnu11', '-ffreestanding',
-			'-fno-builtin', '-fno-stack-protector', optimization,
+			'-fno-builtin', '-fno-stack-protector', '-nostdinc', optimization,
+			'-isystem', hosttest.root() + '/kernel/freestnd-c-hdrs',
 			'-I', hosttest.root() + '/kernel/c', '-c', generated, '-o', object],
 			work + '/' + tag + '-compile.log')!
 		undefined := checked(['llvm-nm', '--undefined-only', object],

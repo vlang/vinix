@@ -2,6 +2,7 @@
 // Linux net_ratelimit's default 5-second / 10-message policy, using the native
 // monotonic clock. A contended IRQ-save try-lock suppresses without waiting.
 @[has_globals]
+@[translated]
 module linuxkpi
 
 import klock
@@ -10,6 +11,8 @@ import time
 
 #include "linuxkpi_network_ratelimit_native.h"
 
+// The included C declaration owns the const format-pointer ABI. Translated
+// interop suppresses a conflicting synthesized non-const C prototype.
 fn C._printk(&char, ...) i32
 
 __global (

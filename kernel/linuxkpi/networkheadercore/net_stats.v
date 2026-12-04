@@ -32,12 +32,11 @@ pub fn dev_get_stats(dev &C.net_device, storage &C.rtnl_link_stats64) &C.rtnl_li
 	// The profile never allocates Linux per-CPU core_stats. Do not silently
 	// omit foreign accounting if a future caller violates that contract.
 	net_require(dev.core_stats == unsafe { nil })
-	ops := dev.netdev_ops
-	if ops.ndo_get_stats64 != unsafe { nil } {
+	if dev.netdev_ops.ndo_get_stats64 != unsafe { nil } {
 		C.memset(storage, 0, sizeof(C.rtnl_link_stats64))
-		ops.ndo_get_stats64(dev, storage)
-	} else if ops.ndo_get_stats != unsafe { nil } {
-		source := ops.ndo_get_stats(dev)
+		dev.netdev_ops.ndo_get_stats64(dev, storage)
+	} else if dev.netdev_ops.ndo_get_stats != unsafe { nil } {
+		source := dev.netdev_ops.ndo_get_stats(dev)
 		net_require(source != unsafe { nil })
 		network_copy_legacy_stats(storage, source)
 	} else {
