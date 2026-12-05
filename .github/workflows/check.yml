@@ -1,11 +1,15 @@
 name: Build Vinix kernel
 
 on:
+  pull_request:
+    paths-ignore:
+      - "**.md"
   push:
     branches:
-    - main
+      - main
+      - master
     paths-ignore:
-    - "**.md"
+      - "**.md"
 
 jobs:
   vinix-build:
