@@ -73,7 +73,9 @@ fn poll_network() {
 }
 
 fn kmain_thread() {
-	$if largepage_selftest ? { sched.selftest_largepage_smp() }
+	$if largepage_selftest ? {
+		sched.selftest_largepage_smp()
+	}
 	acpisync.scheduler_ready()
 	acpisync.test_native()
 	term.framebuffer_init()
@@ -107,7 +109,9 @@ fn kmain_thread() {
 	// slot, and with none the poll costs a test of a flag.
 	e1000.initialise()
 	rtl8169.initialise()
-	$if net_carrier_selftest ? { inet.carrier_selftest() }
+	$if net_carrier_selftest ? {
+		inet.carrier_selftest()
+	}
 	sched.set_device_poll_callback(voidptr(poll_network))
 	pipe.initialise(voidptr(userland.signal_broken_pipe))
 	futex.initialise()
@@ -233,6 +237,12 @@ fn kmain_thread() {
 	// Its thermal zones and fans.
 	acpipm.initialise_thermal()
 	acpipm.initialise_backlight()
+
+	// Take the kernel-session image here: the initramfs has been unpacked, so
+	// a boot that enters it does not pay for that again, but no user program
+	// runs yet, so none is saved. resume_at_boot() entered such an image
+	// before any of this ran; the saved processor returns there.
+	syspower.fastboot_at_boot()
 
 	userland.start_program(false, vfs_root, '/sbin/init', ['/sbin/init'], [], '/dev/console',
 		'/dev/console', '/dev/console') or { panic('Could not start init process') }
