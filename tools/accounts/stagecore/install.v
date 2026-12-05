@@ -7,6 +7,8 @@ import os
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+// renameat is declared in stdio.h, which V does not include on Linux hosts.
+#include <stdio.h>
 
 fn C.fstat(int, &C.stat) int
 fn C.openat(int, &char, int, ...int) int
